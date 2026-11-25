@@ -1,0 +1,210 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Letter;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class CorrespondenceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function person(string $level = 'department_manager'): User
+    {
+        return User::factory()->create(['organization_level' => $level, 'is_active' => true, 'can_access_erp' => true]);
+    }
+
+    private function payload(array $recipients, array $extra = []): array
+    {
+        return $extra + ['submission_key' => (string) Str::uuid(), 'intent' => 'send', 'subject' => 'Test letter', 'body' => 'Official text', 'priority' => 'normal', 'to' => $recipients];
+    }
+
+    public function test_send_read_edit_archive_and_access_are_independent(): void
+    {
+        $sender = $this->person(); $first = $this->person('supervisor'); $second = $this->person(); $other = $this->person();
+        $payload = $this->payload([$first->id, $second->id]);
+        $this->actingAs($sender)->post('/correspondence', $payload)->assertRedirect();
+        $letter = Letter::firstOrFail(); $url = '/correspondence/'.$letter->id;
+        $this->post('/correspondence', $payload)->assertRedirect();
+        $this->assertSame(1, Letter::count());
+        $this->actingAs($other)->get($url)->assertForbidden();
+        $this->actingAs($first)->get($url)->assertOk();
+        $this->assertNotNull($letter->mailboxes()->where('user_id', $first->id)->value('read_at'));
+        $this->assertNull($letter->mailboxes()->where('user_id', $second->id)->value('read_at'));
+        $this->post($url.'/archive')->assertRedirect();
+        $this->assertNull($letter->mailboxes()->where('user_id', $second->id)->value('archived_at'));
+        $this->actingAs($sender)->delete($url)->assertForbidden();
+        $this->put($url, ['subject'=>'Tampered','body'=>'Changed','priority'=>'normal','intent'=>'update','to'=>[$other->id]])->assertSessionHasErrors('to');
+        $this->travel(10)->minutes();
+        $this->put($url, ['subject'=>'Updated','body'=>'Changed','priority'=>'urgent','intent'=>'update'])->assertRedirect();
+        $this->assertSame(2, $letter->versions()->count());
+        $this->travel(5)->minutes();
+        $this->put($url, ['subject'=>'Late','body'=>'Late','priority'=>'normal','intent'=>'update'])->assertForbidden();
+        $this->assertSame('Updated', $letter->fresh()->subject);
+    }
+
+    public function test_referral_chain_reply_and_closure_preserve_original(): void
+    {
+        $a=$this->person(); $b=$this->person(); $c=$this->person('supervisor'); $d=$this->person();
+        $this->actingAs($a)->post('/correspondence', $this->payload([$b->id]))->assertRedirect();
+        $letter=Letter::firstOrFail(); $url='/correspondence/'.$letter->id;
+        $this->actingAs($b)->post($url.'/refer', ['targets'=>[$c->id],'note'=>'Review'])->assertRedirect();
+        $parent=$letter->referrals()->firstOrFail();
+        $this->actingAs($c)->post($url.'/refer', ['targets'=>[$d->id],'note'=>'Check','parent_referral_id'=>$parent->id])->assertRedirect();
+        $child=$letter->referrals()->where('to_user_id',$d->id)->firstOrFail();
+        $this->assertEquals($parent->id,$child->parent_referral_id);
+        $this->actingAs($b)->post($url.'/referrals/'.$child->id, ['status'=>'completed','result'=>'Unauthorized'])->assertForbidden();
+        $this->actingAs($d)->post($url.'/referrals/'.$child->id, ['status'=>'answered','result'=>'Done'])->assertRedirect();
+        $this->actingAs($c)->post($url.'/referrals/'.$child->id, ['status'=>'completed'])->assertRedirect();
+        $this->post($url.'/referrals/'.$parent->id, ['status'=>'answered','result'=>'Done'])->assertRedirect();
+        $this->actingAs($b)->post($url.'/referrals/'.$parent->id, ['status'=>'completed'])->assertRedirect();
+        $this->post($url.'/reply', ['body'=>'Text reply'])->assertRedirect();
+        $this->post('/correspondence', $this->payload([$a->id], ['related_letter_id'=>$letter->id,'relation_type'=>'reply']))->assertRedirect();
+        $this->assertSame(2, Letter::count());
+        $this->assertEquals($letter->id, Letter::latest('id')->first()->related_letter_id);
+        $this->actingAs($a)->post($url.'/close')->assertRedirect();
+        $this->assertNotNull($letter->fresh()->closed_at);
+        $this->assertGreaterThan(5, $letter->events()->count());
+    }
+
+    public function test_populated_mailboxes_eager_load_only_the_current_users_mailbox(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person('supervisor');
+        $other = $this->person();
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload([], [
+            'intent' => 'draft', 'subject' => 'My private draft',
+        ]))->assertRedirect();
+        $draft = Letter::where('subject', 'My private draft')->firstOrFail();
+        $this->actingAs($other)->post('/correspondence', $this->payload([], [
+            'intent' => 'draft', 'subject' => "Someone else's private draft",
+        ]))->assertRedirect();
+
+        $this->actingAs($sender)->get('/correspondence?box=drafts')
+            ->assertOk()
+            ->assertSee('My private draft')
+            ->assertDontSee("Someone else's private draft")
+            ->assertViewHas('letters', fn ($letters) => $letters->total() === 1
+                && $letters->first()->is($draft)
+                && $letters->first()->relationLoaded('mailboxes'));
+
+        $this->post('/correspondence', $this->payload([$recipient->id], [
+            'cc' => [$other->id], 'subject' => 'Sent mailbox regression',
+        ]))->assertRedirect();
+        $sent = Letter::where('subject', 'Sent mailbox regression')->firstOrFail();
+
+        $assertPersonalMailbox = fn (User $user) => fn ($letters) => $letters->total() === 1
+            && $letters->first()->is($sent)
+            && $letters->first()->relationLoaded('mailboxes')
+            && $letters->first()->mailboxes->count() === 1
+            && (int) $letters->first()->mailboxes->first()->user_id === (int) $user->id;
+
+        $this->get('/correspondence?box=sent')->assertOk()
+            ->assertViewHas('letters', $assertPersonalMailbox($sender));
+        $this->actingAs($recipient)->get('/correspondence?box=inbox')->assertOk()
+            ->assertViewHas('letters', $assertPersonalMailbox($recipient));
+    }
+
+    public function test_drafts_eligibility_and_private_files(): void
+    {
+        Storage::fake('local');
+        $a=$this->person(); $b=$this->person(); $staff=$this->person('staff');
+        $this->actingAs($staff)->get('/correspondence')->assertForbidden();
+        $this->actingAs($a)->post('/correspondence', $this->payload([$staff->id]))->assertSessionHasErrors('to');
+        $this->post('/correspondence', $this->payload([], ['intent'=>'draft']))->assertRedirect();
+        $draft=Letter::firstOrFail();
+        $this->actingAs($b)->get('/correspondence/'.$draft->id)->assertForbidden();
+        $this->actingAs($a)->delete('/correspondence/'.$draft->id)->assertRedirect();
+        $this->assertSame(0,Letter::count());
+        $this->post('/correspondence', $this->payload([$b->id], ['attachments'=>[UploadedFile::fake()->create('note.pdf', 10, 'application/pdf')]]))->assertRedirect();
+        $letter=Letter::firstOrFail(); $file=$letter->attachments()->firstOrFail();
+        $url='/correspondence/'.$letter->id.'/attachments/'.$file->id;
+        Storage::disk('local')->assertExists($file->path);
+        $this->actingAs($staff)->get($url)->assertForbidden();
+        $this->actingAs($b)->get($url)->assertOk();
+    }
+    public function test_correspondence_is_nested_under_personnel_for_eligible_users_only(): void
+    {
+        $manager = $this->person('department_manager');
+        $staff = $this->person('staff');
+        $this->actingAs($manager)
+            ->view('layouts.sidebar')
+            ->assertSeeInOrder([
+                'data-accordion-section="personnel"',
+                '<div class="sidebar-accordion-panel" data-accordion-panel><div class="sidebar-submenu">',
+                '<a class="sidebar-sublink',
+                'href="'.route('correspondence.index').'">',
+                'مکاتبات اداری</a>',
+            ], false)
+            ->assertDontSee('href="'.route('correspondence.index').'" title="مکاتبات اداری"', false);
+
+        $this->actingAs($staff)
+            ->view('layouts.sidebar')
+            ->assertDontSee('مکاتبات اداری');
+    }
+
+    public function test_legacy_manager_role_aliases_are_eligible_without_granting_admin_wildcard_access(): void
+    {
+        // A recognised legacy manager role remains authoritative even when an
+        // old/stale organization_level value is present on the user record.
+        $manager = User::factory()->create([
+            'organization_level' => 'staff',
+            'is_active' => true,
+            'can_access_erp' => true,
+        ]);
+        $manager->assignRole(\Spatie\Permission\Models\Role::findOrCreate('SaleManager', 'web'));
+
+        $this->assertTrue(\App\Services\Correspondence\Eligibility::allows($manager));
+        $this->assertTrue(\App\Services\Correspondence\Eligibility::users()->whereKey($manager->id)->exists());
+        $this->actingAs($manager)->get('/correspondence')->assertOk();
+        $this->actingAs($manager)->view('layouts.sidebar')->assertSee('مکاتبات اداری');
+
+        $systemAdmin = User::factory()->create([
+            'organization_level' => null,
+            'is_active' => true,
+            'can_access_erp' => true,
+        ]);
+        $systemAdmin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
+
+        $this->actingAs($systemAdmin)->get('/correspondence')->assertForbidden();
+        $this->actingAs($systemAdmin)->view('layouts.sidebar')->assertDontSee('مکاتبات اداری');
+    }
+
+    public function test_admin_wildcard_cannot_read_letters_or_personal_notifications(): void
+    {
+        $sender=$this->person(); $target=$this->person(); $admin=$this->person('staff');
+        $admin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin','web'));
+        $this->actingAs($sender)->post('/correspondence',$this->payload([$target->id],['priority'=>'urgent']))->assertRedirect();
+        $letter=Letter::firstOrFail();
+        $this->actingAs($admin)->get('/correspondence')->assertForbidden();
+        $this->get('/correspondence/'.$letter->id)->assertForbidden();
+        $this->assertSame(0,\App\Models\SystemNotification::query()->forUser($admin)->where('type','correspondence')->count());
+        $this->assertSame(1,\App\Models\SystemNotification::query()->forUser($target)->where('type','correspondence')->count());
+        $admin->update(['organization_level'=>'department_manager']);
+        $this->actingAs($admin->fresh())->get('/correspondence/'.$letter->id)->assertForbidden();
+    }
+
+    public function test_numbering_cc_and_deadline_reminders(): void
+    {
+        $sender=$this->person(); $target=$this->person(); $cc=$this->person('supervisor');
+        $this->actingAs($sender)->post('/correspondence',$this->payload([$target->id],['cc'=>[$cc->id],'due_at'=>now()->addHours(2)->format('Y-m-d H:i:s')]))->assertRedirect();
+        $this->post('/correspondence',$this->payload([$target->id]))->assertRedirect();
+        $letters=Letter::orderBy('id')->get();
+        $this->assertNotSame($letters[0]->number,$letters[1]->number);
+        $this->assertMatchesRegularExpression('/^\d{4}-M-\d{6,}$/',$letters[0]->number);
+        $this->assertSame('cc',$letters[0]->recipients()->where('user_id',$cc->id)->value('kind'));
+        $this->artisan('correspondence:remind')->assertSuccessful();
+        $this->artisan('correspondence:remind')->assertSuccessful();
+        $this->assertSame(1,\App\Models\SystemNotification::where('user_id',$target->id)->where('unique_key','like','letter:%:due-%')->count());
+        $this->assertSame(0,\App\Models\SystemNotification::where('user_id',$cc->id)->where('unique_key','like','letter:%:due-%')->count());
+        $this->actingAs($cc)->get('/correspondence/'.$letters[0]->id)->assertOk();
+    }
+
+}

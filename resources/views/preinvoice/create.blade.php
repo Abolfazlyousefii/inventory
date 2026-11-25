@@ -39,6 +39,7 @@ return [
 'variety_id' => (int) $it->variant_id,
 'variant_id' => (int) $it->variant_id,
 'variant_name' => $variant->variant_name ?? null,
+'source_warehouse_id' => $it->source_warehouse_id !== null ? (int) $it->source_warehouse_id : null,
 'quantity' => (int) $it->quantity,
 'price' => (int) $it->price,
 'item_id' => (int) $it->id,

@@ -18,8 +18,13 @@
 
     $salesActive = $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'customers.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*');
     $financeActive = $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*', 'finance.reports.*');
-    $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*');
+    $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*', 'correspondence.*');
     $configActive = $isRoute('categories.*', 'model-lists.*', 'shipping-methods.*', 'activity-logs.*', 'inventory-webhooks.*', 'admin.invoice-payment-settings.*');
+    $correspondenceVisible = \App\Services\Correspondence\Eligibility::allows(auth()->user());
+    $personnelPermissions = ['users.view', 'permissions.view', 'roles.view', 'personnel.leaves.use', 'personnel.leaves.review', 'personnel.reports.use', 'personnel.reports.review'];
+    $personnelVisible = $correspondenceVisible || collect($personnelPermissions)->contains(
+        fn (string $permission): bool => \App\Support\PermissionCatalog::userHasPermission(auth()->user(), $permission)
+    );
 
     $initialOpenSection = match (true) {
         $productsActive => 'products',
@@ -117,6 +122,9 @@
                         @endcanPermission
                         @canPermission('stock_in.view')
                             <a class="sidebar-sublink {{ $is('purchases.*') }}" href="{{ route('purchases.index') }}">خرید کالا</a>
+                        @endcanPermission
+                        @canPermission('products.price_changes.view')
+                            <a class="sidebar-sublink {{ $is('products.yuan.*') }}" href="{{ route('products.yuan.index') }}">مدیریت قیمت یوان</a>
                         @endcanPermission
                         @canPermission('products.price_changes.view')
                             <a class="sidebar-sublink {{ $is('products.price-changes.*') ?: $pathActive('products/price-changes', 'products/price-changes/*') }}" href="{{ route('products.price-changes.index') }}">تغییر قیمت کالا</a>
@@ -250,7 +258,7 @@
             </div>
         @endcanAnyPermission
 
-        @canAnyPermission(['users.view','permissions.view','roles.view','personnel.leaves.use','personnel.leaves.review','personnel.reports.use','personnel.reports.review'])
+        @if($personnelVisible)
             <div class="sidebar-accordion-item {{ $personnelActive ? 'is-open' : '' }}" data-accordion-section="personnel">
                 <button type="button" class="sidebar-section-title sidebar-accordion-trigger {{ $personnelActive ? 'is-active' : '' }}" data-accordion-trigger aria-expanded="{{ $personnelActive ? 'true' : 'false' }}" title="پرسنل و همکاری">
                     <span class="sidebar-section-main"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="sidebar-label">پرسنل و همکاری</span></span>
@@ -260,9 +268,10 @@
                     @canAnyPermission(['users.view','permissions.view','roles.view'])<a class="sidebar-sublink {{ $is('users.*','admin.permissions.*','admin.roles.*','admin.personnel.*') }}" href="{{ route('users.index') }}">مدیریت پرسنل</a>@endcanAnyPermission
                     @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])<a class="sidebar-sublink {{ $is('personnel.leaves.*') }}" href="{{ route('personnel.leaves.index') }}">مرخصی‌ها</a>@endcanAnyPermission
                     @canAnyPermission(['personnel.reports.use','personnel.reports.review'])<a class="sidebar-sublink {{ $is('personnel.reports.*') }}" href="{{ route('personnel.reports.index') }}">گزارش‌های کار</a>@endcanAnyPermission
+                    @if($correspondenceVisible)<a class="sidebar-sublink {{ $is('correspondence.*') }}" href="{{ route('correspondence.index') }}">مکاتبات اداری</a>@endif
                 </div></div>
             </div>
-        @endcanAnyPermission
+        @endif
 
         @canAnyPermission(['categories.view','model_lists.view','shipping_methods.view','logs.view','inventory_webhooks.view','settings.edit'])
             <div class="sidebar-accordion-item {{ $configActive ? 'is-open' : '' }}" data-accordion-section="config">

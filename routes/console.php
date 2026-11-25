@@ -139,3 +139,6 @@ if (config('nobitex.enabled') && config('nobitex.schedule_enabled')) {
       ->timezone('Asia/Tehran')->withoutOverlapping(20)
       ->onFailure(fn () => Log::error('CNY_NOBITEX_UPDATE_SCHEDULE_FAILED'));
 }
+
+Schedule::call(fn () => Artisan::call('correspondence:remind'))
+    ->name('correspondence-deadlines')->everyFiveMinutes()->withoutOverlapping(10);
