@@ -1,6 +1,7 @@
 @extends('layouts.app')
 @php use App\Models\SalesReturnDocument; use App\Models\SalesReturnDocumentItem; use Morilog\Jalali\Jalalian; $labels=SalesReturnDocument::statusLabels(); $sources=SalesReturnDocument::sourceTypeLabels(); @endphp
 @section('content')
+@if(session('return_edit_notice'))<div class="alert alert-info" role="status">{{ session('return_edit_notice') }}</div>@endif
 	<div class="container-fluid" dir="rtl">
         @if($document->return_flow && !$document->isSimpleWorkflow())<div class="alert alert-light border">نوع عملیات: <strong>{{ $document->isFinancialOnly() ? 'صرفاً مالی؛ بدون تحویل کالا' : 'برگشت فیزیکی به انبار' }}</strong>@if($document->isFinancialOnly())<div class="small mt-1">دلیل: {{ $document->financial_only_reason }}</div>@endif</div>@endif
         @php
@@ -21,7 +22,7 @@
                     <a class="btn btn-sm btn-primary mt-2" href="{{ route('vouchers.return-from-sale.applied.edit',$document) }}">{{ $protectedReturn ? 'اصلاح دریافت' : 'ویرایش مرجوعی' }}</a>
                 @endif
                 @if($canVoidReturn)
-                <details class="mt-3"><summary>ابطال سند با حفظ سابقه</summary><form method="POST" action="{{ route('vouchers.return-from-sale.applied.void',$document) }}" class="mt-2">@csrf
+                <details class="mt-3" id="return-void-correction" @if(session('return_edit_notice')) open @endif><summary>اصلاح سند: ابطال با حفظ سابقه و ثبت مجدد</summary><form method="POST" action="{{ route('vouchers.return-from-sale.applied.void',$document) }}" class="mt-2">@csrf
                     <input type="hidden" name="document_version" value="{{ \App\Support\InboundReviewVersion::token($document) }}">
                     <label class="form-label">دلیل ابطال</label><textarea name="reason" class="form-control" required minlength="3" maxlength="1000"></textarea>
                     <p class="small mt-2">فقط اثر ثبت‌شدهٔ همین سند برمی‌گردد. کمبود موجودی آزاد، کل عملیات را متوقف می‌کند.</p><button class="btn btn-sm btn-danger">تأیید ابطال</button>

@@ -107,3 +107,7 @@
 .hr-row .hr-inline-decision{grid-column:1/-1;grid-row:auto}.hr-row .hr-row-status{grid-column:auto;grid-row:auto}@media(max-width:760px){.hr-row .hr-row-status{grid-column:3;grid-row:1/3}.hr-row .hr-inline-decision{grid-column:1/-1;grid-row:auto}}
 
 .hr-row .hr-inline-rejection{grid-column:1/-1;grid-row:auto;color:#a12b41;background:#fff1f3;border-right:3px solid #d45a71;padding:9px 12px;border-radius:7px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.hr #hrDateDialog::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:#19354f55}.hr #hrDateDialog{filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;isolation:isolate;background:var(--hr-surface,#fff);width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+
+.hr #hrDateDialog jdp-overlay{display:none!important;pointer-events:none!important}

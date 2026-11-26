@@ -87,7 +87,7 @@
  const normalize=value=>value.replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>1775?1776:1632)));
  if(dateDialog&&window.jalaliDatepicker){
   window.jalaliDatepicker.startWatch({selector:'#hrDatePicker',container:'#hrDateDialog',autoShow:false,time:false,persianDigits:false,hideAfterChange:true});
-  const open=input=>{dateTarget=input;datePicker.value=normalize(input.value);window.jalaliDatepicker.updateOptions({container:'#hrDateDialog',autoShow:false,time:false});dateDialog.showModal();window.jalaliDatepicker.show(datePicker);};
+  const open=input=>{dateTarget=input;datePicker.value=normalize(input.value);window.jalaliDatepicker.updateOptions({container:'#hrDateDialog',autoShow:false,time:false});dateDialog.showModal();window.jalaliDatepicker.show(datePicker);document.querySelectorAll('jdp-container,jdp-overlay').forEach(element=>{if(!dateDialog.contains(element))dateDialog.append(element);});};
   root.addEventListener('click',e=>{const button=e.target.closest('[data-hr-calendar]');if(button){e.preventDefault();e.stopPropagation();open(button.previousElementSibling);}});
   datePicker.addEventListener('jdp:change',()=>{if(!dateTarget)return;dateTarget.value=datePicker.value;dateTarget.dispatchEvent(new Event('change',{bubbles:true}));dateDialog.close();});
   const closeDate=()=>{datePicker.blur();window.jalaliDatepicker.hide();dateDialog.close();};
