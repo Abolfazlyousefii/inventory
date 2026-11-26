@@ -1,10 +1,10 @@
 @extends('layouts.app')
-@section('title',$kind==='leave'?'مرخصی و مأموریت':'گزارش کار')
+@section('title',$kind==='leave'?'مرخصی‌های پرسنل':'گزارش کار')
 @include('personnel.workflows.assets')
 @section('content')
 @php($prefix='personnel.'.($kind==='leave'?'leaves':'reports'))
 <div class="hr hr-kind-{{ $kind }}" data-hr-workspace>
-<header class="hr-heading"><div class="hr-heading-copy"><span class="hr-heading-icon">@include('personnel.workflows.icon',['name'=>$kind])</span><div><small>پرسنل و همکاری</small><h1>{{ $kind==='leave'?'مرخصی و مأموریت':'گزارش کار' }}</h1><p>{{ $kind==='leave'?'درخواست مرخصی و پیگیری مرحله‌به‌مرحلهٔ تأیید':'ثبت فعالیت‌ها، پیوست‌ها و گفت‌وگو با مسئول مربوطه' }}</p></div></div>
+<header class="hr-heading"><div class="hr-heading-copy"><span class="hr-heading-icon">@include('personnel.workflows.icon',['name'=>$kind])</span><div><small>پرسنل و همکاری</small><h1>{{ $kind==='leave'?'مرخصی‌های پرسنل':'گزارش کار' }}</h1><p>{{ $kind==='leave'?'درخواست مرخصی و پیگیری مرحله‌به‌مرحلهٔ تأیید':'ثبت فعالیت‌ها، پیوست‌ها و گفت‌وگو با مسئول مربوطه' }}</p></div></div>
 <div class="hr-heading-actions">@if($kind==='leave')<a class="hr-button hr-secondary" data-hr-export data-export-url="{{ route($prefix.'.export') }}" href="{{ route($prefix.'.export',request()->only(['tab','q','status','from','to'])) }}">@include('personnel.workflows.icon',['name'=>'download']) خروجی CSV</a><a class="hr-button hr-secondary" data-hr-export data-export-url="{{ route($prefix.'.print') }}" target="_blank" rel="noopener" href="{{ route($prefix.'.print',request()->only(['tab','q','status','from','to'])) }}">@include('personnel.workflows.icon',['name'=>'print']) چاپ / PDF</a>@endif
 @if($canUse)<a class="hr-button" data-hr-compose href="{{ route($prefix.'.create') }}">@include('personnel.workflows.icon',['name'=>'plus']) {{ $kind==='leave'?'ثبت مرخصی':'ثبت گزارش کار' }}</a>@endif</div></header>
 <nav class="hr-tabs" aria-label="نوع فهرست">
