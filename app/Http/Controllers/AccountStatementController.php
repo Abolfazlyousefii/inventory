@@ -374,7 +374,7 @@ class AccountStatementController extends Controller
             'invoice_payment_total' => (int) $allInvoicePayments->flatten(1)->sum('amount'),
         ];
 
-        return view('account-statements.show', compact(
+        return view($printStatement ? 'account-statements.print' : 'account-statements.show', compact(
             'customer',
             'ledgers',
             'effectiveLedgerIds',
