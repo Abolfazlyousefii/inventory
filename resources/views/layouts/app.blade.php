@@ -58,6 +58,7 @@
     <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261125-notif7">
     <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261011">
 	@vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v=20261126a">
     @stack('styles')
     <link rel="stylesheet" href="{{ asset('css/rial-inputs.css') }}?v=20261027a">
     <link id="app-theme-tokens" rel="stylesheet" href="{{ asset('css/app-theme.css') }}?v=20261025d">
@@ -261,7 +262,8 @@
 </section>
 
 
-<script src="{{ asset('js/app-shell.js') }}?v=20261125-notif5"></script>
+<script src="{{ asset('js/app-shell.js') }}?v=20261126-leave-actions"></script>
+<script defer src="{{ asset('js/personnel-leave-actions.js') }}?v=20261126a"></script>
 @stack('scripts')
 </body>
 </html>

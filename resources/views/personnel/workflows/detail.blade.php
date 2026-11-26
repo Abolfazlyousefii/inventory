@@ -9,6 +9,7 @@
 @if($kind==='leave' && $entry->source==='ariya-crm' && ($entry->payload['crm_approval_route']??null)==='legacy' && $entry->status==='pending')<p class="hr-help">این درخواست از گردش قدیمی CRM منتقل شده است؛ تصمیم یکی از تأییدکنندگان مجاز کافی است و مراحل تأیید تازه‌ای برای آن ساخته نشده است.</p>@endif
 @if($kind==='report' && filled($entry->payload['crm_feedback']??null))<div class="hr-description"><strong>بازخورد ثبت‌شده در CRM</strong><p>{{ $entry->payload['crm_feedback'] }}</p>@if($entry->payload['crm_rating']??null)<small>امتیاز: {{ $entry->payload['crm_rating'] }} از ۵</small>@endif</div>@endif
 @if(!empty($entry->payload['crm_missing_attachments']))<p class="hr-help" role="status">{{ count($entry->payload['crm_missing_attachments']) }} پیوست این گزارش در فایل‌های CRM موجود نبود؛ سابقه آن حفظ شده و نیازمند بازیابی از بکاپ است.</p>@endif
+@if(($entry->payload['leave_type']??'')==='ماموریت')<div class="hr-note"><strong>مقصد:</strong> {{ $entry->payload['mission_destination']??'—' }}<br><strong>موضوع:</strong> {{ $entry->payload['mission_subject']??'—' }}</div>@endif
 @if($entry->attachments->isNotEmpty())<div class="hr-files">@foreach($entry->attachments as $file)<a class="hr-button hr-secondary" href="{{ route('personnel.attachments.download',$file->id) }}">↧ {{ $file->name }}</a>@endforeach</div>@endif
 @if($entry->steps->isNotEmpty())
 @php($historicalRoute=$entry->source==='ariya-crm' && ($entry->payload['organization_routing_version']??null)!==\App\Services\Personnel\PersonnelRoutingReconciliation::VERSION)

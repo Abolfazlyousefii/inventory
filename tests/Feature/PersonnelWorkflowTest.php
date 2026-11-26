@@ -188,6 +188,7 @@ class PersonnelWorkflowTest extends TestCase
         $this->actingAs($substitute)->postJson($url, ['action' => 'reject', 'version' => 1])->assertUnprocessable();
         $this->assertSame('pending', $entry->steps()->first()->status);
         $this->postJson($url, ['action' => 'reject', 'version' => 1, 'body' => 'امکان جایگزینی ندارم'])->assertOk();
+        $this->actingAs($staff)->get('/personnel/leaves')->assertOk()->assertSee('علت رد:')->assertSee('امکان جایگزینی ندارم');
         $this->assertSame('rejected', $entry->fresh()->status);
         $this->actingAs($supervisor)->postJson($url, ['action' => 'approve', 'version' => 2])->assertForbidden();
         $supervisor->permissions()->detach();
@@ -287,4 +288,49 @@ class PersonnelWorkflowTest extends TestCase
         $this->actingAs($this->person())->get('/personnel/leaves/create', ['X-Requested-With' => 'XMLHttpRequest'])->assertForbidden();
     }
 
+
+    public function test_hourly_leave_is_emergency_only_and_medical_daily_requires_private_certificate(): void
+    {
+        Storage::fake('local');
+        [$staff,$substitute] = $this->team();
+        $data = $this->leave($substitute);
+        foreach (['استحقاقی','استعلاجی'] as $type) {
+            $this->actingAs($staff)->postJson('/personnel/leaves', array_replace($data,['leave_type'=>$type,'leave_unit'=>'ساعتی','start_time'=>'08:00','end_time'=>'09:00']))->assertUnprocessable()->assertJsonValidationErrors('leave_type');
+        }
+        $data['leave_type']='استعلاجی';
+        $data['start_date']=$data['end_date']=Jalalian::fromCarbon(today())->format('Y/m/d');
+        $this->postJson('/personnel/leaves',$data)->assertUnprocessable()->assertJsonValidationErrors('attachments');
+        $data['attachments']=[UploadedFile::fake()->create('doctor.pdf',10,'application/pdf')];
+        $this->postJson('/personnel/leaves',$data)->assertCreated();
+        $entry=PersonnelEntry::firstOrFail();
+        $this->assertSame('pending',$entry->status);
+        Storage::disk('local')->assertExists($entry->attachments()->firstOrFail()->path);
+        $this->actingAs($this->person([],['personnel.leaves.use']))->get('/personnel/attachments/'.$entry->attachments()->first()->id)->assertForbidden();
+    }
+
+    public function test_mission_requires_destination_subject_and_uses_the_same_approval_chain(): void
+    {
+        [$staff,$substitute,$supervisor,$internal,$executive]=$this->team();
+        $data=array_replace($this->leave($substitute),['leave_type'=>'ماموریت','leave_unit'=>'ساعتی','start_time'=>'08:00','end_time'=>'10:00']);
+        $this->actingAs($staff)->postJson('/personnel/leaves',$data)->assertUnprocessable()->assertJsonValidationErrors(['mission_destination','mission_subject']);
+        $this->postJson('/personnel/leaves',$data+['mission_destination'=>'شعبه انبار','mission_subject'=>'تحویل کالا'])->assertCreated();
+        $entry=PersonnelEntry::firstOrFail();
+        $this->assertSame('شعبه انبار',$entry->payload['mission_destination']);
+        $this->assertSame(120,$entry->payload['minutes']);
+        $this->assertSame([$substitute->id,$supervisor->id,$internal->id,$executive->id],$entry->steps()->pluck('approver_id')->all());
+    }
+
+    public function test_current_approver_gets_inline_actions_in_list_and_notification_but_next_manager_does_not(): void
+    {
+        [$staff,$substitute,$supervisor]=$this->team();
+        $this->actingAs($staff)->postJson('/personnel/leaves',$this->leave($substitute))->assertCreated();
+        $entry=PersonnelEntry::firstOrFail();
+        $notification=\App\Models\SystemNotification::create(['user_id'=>$substitute->id,'type'=>'personnel.workflow','title'=>'تأیید جایگزینی','message'=>'درخواست مرخصی','notifiable_type'=>PersonnelEntry::class,'notifiable_id'=>$entry->id]);
+        $this->actingAs($substitute)->get('/personnel/leaves?tab=team')->assertOk()->assertSee('data-personnel-decision',false)->assertSee('رد با توضیح');
+        $this->getJson('/notifications/latest')->assertOk()->assertJsonPath('items.0.decision.entry_id',$entry->id)->assertJsonPath('items.0.decision.version',1);
+        $this->actingAs($supervisor)->get('/personnel/leaves?tab=team')->assertOk()->assertDontSee('data-personnel-decision',false);
+        $this->actingAs($substitute)->postJson('/personnel/leaves/'.$entry->id.'/decision',['action'=>'approve','version'=>1])->assertOk();
+        $this->getJson('/notifications/latest')->assertOk()->assertJsonPath('items.0.decision',null);
+        $this->actingAs($supervisor)->get('/personnel/leaves?tab=team')->assertOk()->assertSee('data-personnel-decision',false);
+    }
 }

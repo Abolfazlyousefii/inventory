@@ -26,10 +26,13 @@ class PersonnelWorkflow
         if ($hourly && (! $start->isSameDay($end) || ! preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $from) || ! preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $to) || $to <= $from)) {
             $this->invalid('end_time', 'مرخصی ساعتی باید در همان روز و با ساعت پایان بعد از شروع باشد.');
         }
+        if ($hourly && ! in_array($data['leave_type'], ['اضطراری', 'ماموریت'], true)) {
+            $this->invalid('leave_type', 'مرخصی ساعتی فقط از نوع اضطراری است؛ مأموریت جداگانه ثبت می‌شود.');
+        }
         if ($data['leave_type'] === 'اضطراری' && ! $hourly) {
             $this->invalid('leave_unit', 'مرخصی اضطراری فقط به صورت ساعتی است.');
         }
-        if (! $hourly && $start->lt(now()->addHours(48))) {
+        if ($data['leave_type'] === 'استحقاقی' && ! $hourly && $start->lt(now()->addHours(48))) {
             $this->invalid('start_date', 'مرخصی روزانه باید حداقل ۴۸ ساعت پیش از شروع ثبت شود.');
         }
         $substitute = null;
@@ -64,7 +67,7 @@ class PersonnelWorkflow
             }
         }
 
-        return ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'description' => $data['reason'] ?? null, 'title' => $data['leave_type'].' '.$data['leave_unit'], 'payload' => ['leave_type' => $data['leave_type'], 'leave_unit' => $data['leave_unit'], 'start_time' => $from, 'end_time' => $to, 'minutes' => $minutes, 'substitute_user_id' => $substitute?->id]];
+        return ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'description' => $data['reason'] ?? null, 'title' => $data['leave_type'].' '.$data['leave_unit'], 'payload' => ['leave_type' => $data['leave_type'], 'leave_unit' => $data['leave_unit'], 'start_time' => $from, 'end_time' => $to, 'minutes' => $minutes, 'substitute_user_id' => $substitute?->id, 'days' => $hourly ? 0 : (int) $start->diffInDays($end) + 1, 'mission_destination' => $data['leave_type'] === 'ماموریت' ? trim($data['mission_destination']) : null, 'mission_subject' => $data['leave_type'] === 'ماموریت' ? trim($data['mission_subject']) : null]];
     }
 
     public function snapshot(PersonnelEntry $entry, User $author): void
@@ -117,7 +120,17 @@ class PersonnelWorkflow
     {
         $eventId = $entry->events()->reorder()->max('id');
         foreach (array_unique($recipients) as $id) {
-            app(NotificationService::class)->notifyUserAfterCommit($id, 'personnel.workflow', 'به‌روزرسانی درخواست پرسنلی', 'برای مشاهده جزئیات به پرسنل و همکاری مراجعه کنید.', route('personnel.'.($entry->kind === 'leave' ? 'leaves' : 'reports').'.show', $entry->id), [
+            $title = 'به‌روزرسانی درخواست پرسنلی';
+            $message = 'برای مشاهده جزئیات به پرسنل و همکاری مراجعه کنید.';
+            if ($entry->kind === 'leave') {
+                $authorName = $entry->user?->name ?: 'همکار';
+                $step = $entry->steps()->where('status', 'pending')->where('approver_id', $id)->first();
+                $title = $step ? ($step->stage === 'substitute' ? 'تأیید جایگزینی برای '.$authorName : 'درخواست تأیید '.$entry->title) : 'وضعیت '.$entry->title;
+                $message = $authorName.' · '.PersonnelDates::display($entry->start_date).' تا '.PersonnelDates::display($entry->end_date);
+                if (($entry->payload['leave_unit'] ?? '') === 'ساعتی') $message .= ' · '.$entry->payload['start_time'].' تا '.$entry->payload['end_time'];
+                $message .= $step ? ' · منتظر تصمیم شما' : ' · '.$entry->label();
+            }
+            app(NotificationService::class)->notifyUserAfterCommit($id, 'personnel.workflow', $title, $message, route('personnel.'.($entry->kind === 'leave' ? 'leaves' : 'reports').'.show', $entry->id), [
                 'notifiable_type' => PersonnelEntry::class, 'notifiable_id' => $entry->id,
                 'unique_key' => 'personnel-event:'.$entry->id.':'.$eventId,
             ]);
@@ -128,7 +141,7 @@ class PersonnelWorkflow
     {
         return DB::transaction(function () use ($entry, $actor, $action, $version, $reason) {
             $entry = PersonnelEntry::whereKey($entry->id)->lockForUpdate()->firstOrFail();
-            abort_if($entry->version !== $version, 409, 'اطلاعات تغییر کرده است؛ جزئیات را دوباره باز کنید.');
+            abort_if($entry->version !== $version, 409, 'اطلاعات درخواست تغییر کرده است؛ فهرست را تازه کنید.');
             $recipients = [$entry->user_id];
             if ($action === 'cancel') {
                 abort_unless($entry->user_id === $actor->id && $this->access->canUse($actor, 'leave') && $entry->status === 'pending', 403);

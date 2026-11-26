@@ -8,10 +8,38 @@
  const baselines=new WeakMap();
  function initForm(scope){
   const form=scope.querySelector('form[data-hr-save]');if(!form)return;
-  const unit=form.querySelector('[data-hr-unit]');
-  const hours=()=>form.querySelectorAll('[data-hr-hourly]').forEach(x=>{const show=unit.value==='ساعتی';x.hidden=!show;x.querySelectorAll('select').forEach(select=>select.disabled=!show);});
-  form.querySelectorAll('[data-hr-time]').forEach(field=>{const input=field.querySelector('input'),hour=field.querySelector('[data-hr-clock="hour"]'),minute=field.querySelector('[data-hr-clock="minute"]');const parts=input.value.split(':');hour.value=parts[0]||'08';minute.value=parts[1]||'00';field.addEventListener('change',()=>{input.value=hour.value+':'+minute.value;});});
-  unit?.addEventListener('change',hours);if(unit)hours();baselines.set(form,snapshot(form));
+  const unit=form.querySelector('[data-hr-unit]'),mode=form.querySelector('[data-hr-mode]'),type=form.querySelector('[name=leave_type]');
+  const from=form.querySelector('[name=start_date]'),to=form.querySelector('[name=end_date]');
+  const duration=()=>{
+   const target=form.querySelector('[data-hr-duration]');if(!target)return;
+   if(unit.value==='ساعتی'){
+    const start=form.elements.start_time.value.split(':').map(Number),end=form.elements.end_time.value.split(':').map(Number),minutes=(end[0]*60+end[1])-(start[0]*60+start[1]);
+    target.textContent=minutes>0?'مدت درخواست: '+Math.floor(minutes/60)+' ساعت و '+minutes%60+' دقیقه':'ساعت پایان باید بعد از ساعت شروع باشد.';
+   }else{try{const days=window.FinanceDate.toGregorianDay(to.value)-window.FinanceDate.toGregorianDay(from.value)+1;target.textContent=days>0?'مدت درخواست: '+days+' روز':'تاریخ پایان باید پس از شروع یا همان روز باشد.';}catch{target.textContent='برای محاسبه مدت، تاریخ شروع و پایان را انتخاب کنید.';}}
+  };
+  const hours=()=>{
+   const hourly=unit.value==='ساعتی';
+   form.querySelectorAll('[data-hr-hourly]').forEach(x=>{x.hidden=!hourly;x.querySelectorAll('select').forEach(select=>select.disabled=!hourly);});
+   const endField=form.querySelector('[data-hr-end-date]'),startField=form.querySelector('[data-hr-start-date]');if(endField)endField.hidden=hourly;if(startField)startField.classList.toggle('hr-span',hourly);
+   if(hourly&&from&&to)to.value=from.value;
+   duration();
+  };
+  form.querySelectorAll('[data-hr-time]').forEach(field=>{const input=field.querySelector('input'),hour=field.querySelector('[data-hr-clock="hour"]'),minute=field.querySelector('[data-hr-clock="minute"]');const parts=input.value.split(':');hour.value=parts[0]||'08';minute.value=parts[1]||'00';field.addEventListener('change',()=>{input.value=hour.value+':'+minute.value;duration();});});
+  let dailyType=['استحقاقی','استعلاجی'].includes(type?.value)?type.value:'استحقاقی';
+  const policy=()=>{
+   if(!mode)return;
+   const mission=mode.value==='mission',hourly=mode.value==='hourly';
+   form.querySelector('[data-hr-daily-type]').hidden=mission||hourly;
+   form.querySelector('[data-hr-mission-unit]').hidden=!mission;
+   form.querySelectorAll('[data-hr-mission]').forEach(x=>{x.hidden=!mission;x.querySelector('input').required=mission;x.querySelector('input').disabled=!mission;});
+   if(mission)type.value='ماموریت';else if(hourly){type.value='اضطراری';unit.value='ساعتی';}else{type.value=dailyType;unit.value='روزانه';}
+   const medical=form.querySelector('[data-hr-medical]'),needed=type.value==='استعلاجی';medical.hidden=!needed;medical.querySelector('input').required=needed;medical.querySelector('input').disabled=!needed;
+   hours();
+  };
+  mode?.addEventListener('change',policy);type?.addEventListener('change',()=>{dailyType=type.value;policy();});
+  unit?.addEventListener('change',hours);
+  if(from){from.addEventListener('change',hours);from.addEventListener('input',hours);to.addEventListener('change',duration);to.addEventListener('input',duration);}
+  if(mode)policy();else if(unit)hours();baselines.set(form,snapshot(form));
  }
  const dirty=form=>form&&baselines.has(form)&&snapshot(form)!==baselines.get(form);
  function closeCompose(){if(submitting)return;const form=composeHost.querySelector('form');if(dirty(form)&&!confirm('اطلاعات واردشده ذخیره نشده است. فرم بسته شود؟'))return;composeRequest?.abort();composeDialog.close();composeHost.replaceChildren();}
@@ -53,6 +81,7 @@
   try{const response=await fetch(form.getAttribute('action'),{method:'POST',headers:{...headers,Accept:'application/json'},body});let data;try{data=await response.json();}catch{throw Error('پاسخ معتبر دریافت نشد؛ پیش از تلاش مجدد سوابق را بررسی کنید.');}if(!response.ok)throw Error(Object.values(data.errors||{}).flat().join('\n')||data.message||'ثبت انجام نشد.');if(!data.ok||!data.url)throw Error('پاسخ ثبت معتبر نیست.');if(composeDialog?.contains(form)){baselines.delete(form);submitting=false;composeDialog.close();composeHost.replaceChildren();await loadList(window.location.href);root.querySelector('[data-hr-feedback]').textContent=data.message||'ثبت با موفقیت انجام شد؛ سوابق با فیلتر فعلی نمایش داده می‌شود.';}else{window.location.assign(data.url);}}
   catch(error){if(feedback)feedback.textContent=error.message;submitting=false;buttons.forEach(x=>x.disabled=false);}
  });
+ document.addEventListener('personnel-decision-recorded',()=>loadList(window.location.href));
  initForm(root);
  const dateDialog=root.querySelector('#hrDateDialog'),datePicker=root.querySelector('#hrDatePicker');
  const normalize=value=>value.replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>1775?1776:1632)));

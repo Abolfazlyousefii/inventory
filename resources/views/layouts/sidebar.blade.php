@@ -258,7 +258,7 @@
                 </button>
                 <div class="sidebar-accordion-panel" data-accordion-panel><div class="sidebar-submenu">
                     @canAnyPermission(['users.view','permissions.view','roles.view'])<a class="sidebar-sublink {{ $is('users.*','admin.permissions.*','admin.roles.*','admin.personnel.*') }}" href="{{ route('users.index') }}">مدیریت پرسنل</a>@endcanAnyPermission
-                    @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])<a class="sidebar-sublink {{ $is('personnel.leaves.*') }}" href="{{ route('personnel.leaves.index') }}">مرخصی‌ها</a>@endcanAnyPermission
+                    @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])<a class="sidebar-sublink {{ $is('personnel.leaves.*') }}" href="{{ route('personnel.leaves.index') }}">مرخصی و مأموریت</a>@endcanAnyPermission
                     @canAnyPermission(['personnel.reports.use','personnel.reports.review'])<a class="sidebar-sublink {{ $is('personnel.reports.*') }}" href="{{ route('personnel.reports.index') }}">گزارش‌های کار</a>@endcanAnyPermission
                 </div></div>
             </div>
