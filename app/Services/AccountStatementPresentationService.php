@@ -29,6 +29,43 @@ class AccountStatementPresentationService
         return CustomerLedger::query()->fromSub($datedEntries, 'customer_ledgers');
     }
 
+    /** Validate Jalali input once; every consumer uses the same document-date boundaries. */
+    public function dateRange(\Illuminate\Http\Request $request): array
+    {
+        $input = $request->validate(['from' => 'nullable|string|max:10', 'to' => 'nullable|string|max:10']);
+        $range = ['from' => null, 'to' => null];
+        foreach ($range as $key => $_) {
+            if (filled($input[$key] ?? null)) {
+                $range[$key] = \App\Support\JalaliDate::toGregorianDate($input[$key]);
+                if (!$range[$key]) throw \Illuminate\Validation\ValidationException::withMessages([$key => 'تاریخ شمسی معتبر وارد کنید.']);
+            }
+        }
+        if ($range['from'] && $range['to'] && $range['from'] > $range['to']) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['to' => 'تاریخ پایان نباید قبل از تاریخ شروع باشد.']);
+        }
+        return $range;
+    }
+
+    public function inRange(Builder $query, array $range): Builder
+    {
+        return $query->when($range['from'], fn ($q, $date) => $q->where('statement_date', '>=', $date))
+            ->when($range['to'], fn ($q, $date) => $q->where('statement_date', '<=', $date));
+    }
+
+    public function rangeTotals(Customer $customer, array $range): array
+    {
+        $base = $this->entries($customer)->effectiveForBalance();
+        $opening = (int) $customer->opening_balance;
+        if ($range['from']) {
+            $opening += (int) (clone $base)->where('statement_date', '<', $range['from'])
+                ->selectRaw("COALESCE(SUM(CASE WHEN type = 'debit' THEN amount WHEN type = 'credit' THEN -amount ELSE 0 END), 0) AS movement")->value('movement');
+        }
+        $period = $this->inRange(clone $base, $range);
+        $debit = (int) (clone $period)->where('type', 'debit')->sum('amount');
+        $credit = (int) (clone $period)->where('type', 'credit')->sum('amount');
+        return ['opening' => $opening, 'debit' => $debit, 'credit' => $credit, 'closing' => $opening + $debit - $credit];
+    }
+
     /** Balances after each entry, in document-date order, including across page boundaries. */
     public function pageBalances(Customer $customer, Collection $rows, Collection $effectiveIds, int $netBalance): array
     {

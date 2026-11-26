@@ -112,14 +112,18 @@ class AccountStatementController extends Controller
         return "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE({$column}, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '')";
     }
 
-    public function show(Customer $customer)
+    public function show(Customer $customer, Request $request)
     {
         $presentation = app(\App\Services\AccountStatementPresentationService::class);
-        $ledgers = $presentation->entries($customer)
+        $dateRange = $presentation->dateRange($request);
+        $rangeTotals = $presentation->rangeTotals($customer, $dateRange);
+        $printStatement = $request->boolean('print');
+        $statementQuery = $presentation->inRange($presentation->entries($customer), $dateRange);
+        $ledgers = $statementQuery
             ->orderByDesc('statement_date')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->paginate(25);
+            ->paginate($printStatement || $request->query('export') === 'csv' ? max(1, (clone $statementQuery)->count()) : 25, ['*'], 'page', $printStatement || $request->query('export') === 'csv' ? 1 : null)->withQueryString();
         $effectiveLedgerIds = CustomerLedger::query()
             ->effectiveForBalance()
             ->whereIn('id', $ledgers->getCollection()->pluck('id'))
@@ -204,6 +208,20 @@ class AccountStatementController extends Controller
 
         $netBalance = (int) $customer->opening_balance + $totalDebit - $totalCredit;
         $ledgerBalances = $presentation->pageBalances($customer, $ledgers->getCollection(), $effectiveLedgerIds, $netBalance);
+        if ($request->query('export') === 'csv') {
+            return response()->streamDownload(function () use ($customer, $ledgers, $ledgerBalances, $rangeTotals, $request, $effectiveLedgerIds) {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF");
+                $safe = static fn ($value) => preg_match('/^[=+@\-\t\r]/u', (string) $value) ? "'".$value : $value;
+                fputcsv($out, array_map($safe, ['گردش حساب', $customer->display_name, $request->query('from', ''), $request->query('to', '')]));
+                fputcsv($out, ['مانده ابتدای بازه', $rangeTotals['opening']]);
+                fputcsv($out, ['تاریخ سند', 'شناسه گردش', 'شرح', 'بدهکار', 'بستانکار', 'مانده پس از سند', 'اثر در مانده']);
+                foreach ($ledgers as $row) fputcsv($out, [\App\Support\JalaliDate::date($row->statement_date), $row->id, $safe($row->note ?? ''), $row->type === 'debit' ? $row->amount : 0, $row->type === 'credit' ? $row->amount : 0, $ledgerBalances[$row->id] ?? '', $effectiveLedgerIds->has($row->id) ? 'مؤثر' : 'غیرمؤثر']);
+                fputcsv($out, ['جمع بدهکار', $rangeTotals['debit'], 'جمع بستانکار', $rangeTotals['credit']]);
+                fputcsv($out, ['مانده پایان بازه', $rangeTotals['closing']]);
+                fclose($out);
+            }, 'customer-'.$customer->id.'-statement.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
         $adjustments = ActivityLog::query()
             ->with('user:id,name')
             ->where('subject_type', Customer::class)
@@ -379,7 +397,7 @@ class AccountStatementController extends Controller
             'customerInvoices',
             'paymentInvoiceOptions',
             'invoiceSummaries',
-            'statementTotals'
+            'statementTotals', 'dateRange', 'rangeTotals', 'printStatement'
         ));
     }
 

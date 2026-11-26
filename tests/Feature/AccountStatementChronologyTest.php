@@ -173,4 +173,56 @@ class AccountStatementChronologyTest extends TestCase
         $ids = collect([$first->id => true, $second->id => true]);
         $this->assertSame([$second->id => 1030, $first->id => 1010], app(\App\Services\AccountStatementPresentationService::class)->pageBalances($this->customer, $rows, $ids, 1060));
     }
+
+    public function test_jalali_range_includes_both_days_and_carries_prior_balance(): void
+    {
+        $this->entry('2026-09-30 23:59:59', 200);
+        $debit = $this->entry('2026-10-01 00:00:00', 100);
+        $credit = $this->entry('2026-11-01 12:00:00', 50, 'credit', '2026-10-02', true);
+        $this->entry('2026-10-03 00:00:00', 400);
+        $before = DB::table('customer_ledgers')->get()->toJson();
+        $response = $this->get(route('account-statements.show', ['customer'=>$this->customer, 'from'=>'۱۴۰۵/۰۷/۰۹', 'to'=>'۱۴۰۵/۰۷/۱۰']))->assertOk();
+        $this->assertSame([$credit->id, $debit->id], $response['ledgers']->pluck('id')->all());
+        $this->assertSame(['opening'=>1200,'debit'=>100,'credit'=>50,'closing'=>1250], $response['rangeTotals']);
+        $this->assertSame(1650, $response['netBalance']);
+        $this->assertSame([$credit->id=>1250, $debit->id=>1300], $response['ledgerBalances']);
+        $this->assertSame($before, DB::table('customer_ledgers')->get()->toJson());
+    }
+
+    public function test_invalid_and_reversed_ranges_are_rejected(): void
+    {
+        foreach ([['from'=>'1405/13/01'], ['from'=>'1405/07/10','to'=>'1405/07/09']] as $range) {
+            $this->from(route('account-statements.show', $this->customer))
+                ->get(route('account-statements.show', ['customer'=>$this->customer]+$range))
+                ->assertRedirect()->assertSessionHasErrors();
+        }
+    }
+
+    public function test_empty_and_one_sided_ranges_have_correct_balances(): void
+    {
+        $this->entry('2026-10-01 10:00:00', 100);
+        $url = route('account-statements.show', $this->customer);
+        $empty = $this->get($url.'?from=1405/08/01')->assertOk();
+        $this->assertSame(0, $empty['ledgers']->total());
+        $this->assertSame(['opening'=>1100,'debit'=>0,'credit'=>0,'closing'=>1100], $empty['rangeTotals']);
+        $early = $this->get($url.'?to=1405/07/08')->assertOk();
+        $this->assertSame(['opening'=>1000,'debit'=>0,'credit'=>0,'closing'=>1000], $early['rangeTotals']);
+    }
+
+    public function test_print_and_csv_use_the_whole_filtered_range_including_other_pages(): void
+    {
+        for ($i=0;$i<27;$i++) $this->entry('2026-10-01 12:00:00', 10);
+        $this->entry('2026-10-03 12:00:00', 500);
+        $url = route('account-statements.show', $this->customer).'?from=1405/07/09&to=1405/07/09';
+        $page = $this->get($url)->assertOk();
+        $this->assertSame(25, $page['ledgers']->count());
+        $this->assertStringContainsString('from=1405', $page['ledgers']->nextPageUrl());
+        $print = $this->get($url.'&print=1&page=2')->assertOk();
+        $this->assertSame(27, $print['ledgers']->count());
+        $this->assertSame(1270, $print['rangeTotals']['closing']);
+        $csv = $this->get($url.'&export=csv&page=2')->assertOk();
+        $content = $csv->streamedContent();
+        $this->assertStringContainsString('1270', $content);
+        $this->assertStringNotContainsString('1770', $content);
+    }
 }
