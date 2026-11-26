@@ -90,14 +90,46 @@ class PriceChangeService
 
     public function storeDraft(array $payload, Collection $previewItems): PriceChangeDocument
     {
+        $token = $payload['submission_token'] ?? null;
+        if ($token && ($existing = PriceChangeDocument::query()->where('uuid', $token)->first())) {
+            return $this->matchingSubmission($existing, $payload);
+        }
+        try {
+            return $this->persistDraft($payload, $previewItems);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $exception) {
+            // The winning concurrent request has committed; its entire document is now visible.
+            $existing = $token ? PriceChangeDocument::query()->where('uuid', $token)->first() : null;
+            if (! $existing) throw $exception;
+            return $this->matchingSubmission($existing, $payload);
+        }
+    }
+
+    private function matchingSubmission(PriceChangeDocument $document, array $payload): PriceChangeDocument
+    {
+        if ($document->created_by != auth()->id()
+            || $document->scope_payload != $this->scopePayload($payload)
+            || $document->change_type !== $payload['change_type']
+            || (float) $document->change_value !== (float) ($payload['change_value'] ?? 0)
+            || $document->rounding_mode !== ($payload['rounding_mode'] ?? PriceChangeDocument::ROUND_NONE)
+            || $document->title != ($payload['title'] ?? null)
+            || $document->note != ($payload['note'] ?? null)) {
+            throw new RuntimeException('این درخواست قبلاً با اطلاعات دیگری ثبت شده است؛ برای سند جدید، فرم جدید باز کنید.');
+        }
+        return $document;
+    }
+
+    private function persistDraft(array $payload, Collection $previewItems): PriceChangeDocument
+    {
         return DB::transaction(function () use ($payload, $previewItems) {
             $document = PriceChangeDocument::query()->create([
-                'uuid' => (string) Str::uuid(), 'code' => $this->nextCode(), 'title' => $payload['title'] ?? null,
+                'uuid' => $payload['submission_token'] ?? (string) Str::uuid(), 'code' => null, 'title' => $payload['title'] ?? null,
                 'scope_type' => $this->scopeType($payload), 'scope_payload' => $this->scopePayload($payload),
                 'change_type' => $payload['change_type'], 'change_value' => $payload['change_value'] ?? null,
                 'rounding_mode' => $payload['rounding_mode'] ?? PriceChangeDocument::ROUND_NONE, 'status' => PriceChangeDocument::STATUS_DRAFT,
                 'items_count' => $previewItems->count(), 'created_by' => auth()->id(), 'note' => $payload['note'] ?? null,
             ]);
+
+            $document->forceFill(['code' => 'PC-' . now()->format('Ymd') . '-' . str_pad((string) $document->id, 4, '0', STR_PAD_LEFT)])->save();
 
             $previewItems->chunk(500)->each(function (Collection $chunk) use ($document, $payload) {
                 $now = now();
@@ -121,6 +153,7 @@ class PriceChangeService
     {
         return DB::transaction(function () use ($document, $user) {
             $lockedDocument = PriceChangeDocument::query()->whereKey($document->id)->lockForUpdate()->firstOrFail();
+            if ($lockedDocument->status === PriceChangeDocument::STATUS_APPLIED) return $lockedDocument;
             if ($lockedDocument->status !== PriceChangeDocument::STATUS_DRAFT) throw new RuntimeException('فقط سند پیش‌نویس قابل اعمال است.');
             $items = $lockedDocument->items()
                 ->where('status', PriceChangeDocumentItem::STATUS_VALID)
@@ -229,8 +262,4 @@ class PriceChangeService
             'include_active_products_only' => (bool) ($payload['include_active_products_only'] ?? true), 'include_active_variants_only' => (bool) ($payload['include_active_variants_only'] ?? true), 'in_stock_only' => (bool) ($payload['in_stock_only'] ?? false)];
     }
 
-    private function nextCode(): string
-    {
-        return 'PC-' . now()->format('Ymd') . '-' . str_pad((string) (((int) PriceChangeDocument::query()->max('id')) + 1), 4, '0', STR_PAD_LEFT);
-    }
 }

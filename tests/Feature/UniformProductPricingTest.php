@@ -118,6 +118,44 @@ class UniformProductPricingTest extends TestCase
         DB::table('product_variants')->insert([['id' => 1, 'product_id' => 1, 'variant_name' => 'A', 'sell_price' => 350, 'is_active' => true], ['id' => 2, 'product_id' => 1, 'variant_name' => 'B', 'sell_price' => 200, 'is_active' => false]]);
     }
 
+    public function test_repeated_submission_returns_the_same_document_and_items(): void
+    {
+        $service = app(PriceChangeService::class);
+        $payload = $this->payload() + ['submission_token' => (string) \Illuminate\Support\Str::uuid()];
+        $first = $service->storeDraft($payload, $service->buildPreview($payload));
+        $second = $service->storeDraft($payload, $service->buildPreview($payload));
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, PriceChangeDocument::count());
+        $this->assertSame(2, $first->items()->count());
+    }
+
+    public function test_submission_token_cannot_be_reused_for_different_prices(): void
+    {
+        $service = app(PriceChangeService::class);
+        $payload = $this->payload() + ['submission_token' => (string) \Illuminate\Support\Str::uuid()];
+        $service->storeDraft($payload, $service->buildPreview($payload));
+        $payload['change_value'] = 999;
+        try {
+            $service->storeDraft($payload, $service->buildPreview($payload));
+            $this->fail('A reused token must not accept a different operation.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('اطلاعات دیگری', $exception->getMessage());
+        }
+        $this->assertSame(1, PriceChangeDocument::count());
+    }
+
+    public function test_repeated_apply_is_successful_without_rewriting_prices(): void
+    {
+        $service = app(PriceChangeService::class);
+        $doc = $this->draft();
+        $service->applyDocument($doc, $this->actor());
+        $appliedAt = $doc->fresh()->applied_at->toISOString();
+        DB::table('product_variants')->where('id', 1)->update(['sell_price' => 900]);
+        $service->applyDocument($doc, $this->actor());
+        $this->assertSame(900, (int) DB::table('product_variants')->where('id', 1)->value('sell_price'));
+        $this->assertSame($appliedAt, $doc->fresh()->applied_at->toISOString());
+    }
+
     private function payload(string $type = 'set_fixed_price'): array
     {
         return ['category_id' => 1, 'subcategory_id' => null, 'product_id' => 1, 'variant_ids' => [], 'uniform_pricing' => true, 'include_active_variants_only' => true, 'in_stock_only' => true, 'change_type' => $type, 'change_value' => $type === 'set_fixed_price' ? 400 : 10, 'rounding_mode' => 'none'];
