@@ -22,9 +22,26 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const root
    await page.locator(`[data-day-create="${id}"]`).click();
    assert.equal(await page.locator('#dayDetails').evaluate(e=>e.open),false);
    assert.equal(await page.locator('#'+id).evaluate(e=>e.open),true);
-   assert.equal(await page.locator('#'+id+' [name="effective_date"]').inputValue(),'1405/09/05');
+   if(id==='depositDialog'){
+    await page.locator('[name="selected_cheque"]').first().check();
+    await page.locator('#depositNext').click();
+    assert.equal(await page.locator('#depositConfirm [name="effective_date"]').inputValue(),'1405/09/10','The cheque due date must win over the clicked day');
+    assert.equal(await page.locator('#depositConfirm [data-cheque-date]').count(),0);
+   }else assert.equal(await page.locator('#'+id+' [name="effective_date"]').inputValue(),'1405/09/05');
    if(id==='issuedDialog'){
-    await page.locator('#issuedDialog [data-cheque-date]').click();
+    const dateInput=page.locator('#issuedDialog [data-cheque-date]');
+    await dateInput.click();
+    await page.locator('#chequeDateTitle').click();
+    assert.equal(await page.locator('#chequeDateDialog').evaluate(e=>e.open),true,'Clicking inside must keep the dialog open');
+    assert(await page.locator('#chequeDateDialog jdp-container').isVisible(),'Calendar must not disappear inside its dialog');
+    await page.mouse.click(3,3);
+    assert.equal(await page.locator('#chequeDateDialog').evaluate(e=>e.open),false,'Backdrop must close the whole calendar dialog');
+    assert.equal(await page.locator('#issuedDialog').evaluate(e=>e.open),true);
+    await dateInput.click();await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#chequeDateDialog').evaluate(e=>e.open),false);
+    await dateInput.click();await page.locator('[data-close="chequeDateDialog"]').click();
+    assert.equal(await page.locator('#chequeDateDialog').evaluate(e=>e.open),false);
+    await dateInput.click();
     assert.equal(await page.locator('#chequeDateDialog jdp-container').count(),1);
     await page.waitForTimeout(300);const box=await page.locator('#chequeDateDialog jdp-container').boundingBox();assert(box.x>=0&&box.x+box.width<=width+1,JSON.stringify({width,box,styles:await page.locator('#chequeDateDialog').evaluate(e=>({rect:e.getBoundingClientRect().toJSON(),css:e.style.cssText,computed:[getComputedStyle(e).position,getComputedStyle(e).left,getComputedStyle(e).right,getComputedStyle(e).margin]})),picker:await page.locator('jdp-container').evaluate(e=>({css:e.style.cssText,computed:[getComputedStyle(e).position,getComputedStyle(e).transform,getComputedStyle(e).marginLeft,getComputedStyle(e).marginRight]}))}));
     await page.locator('jdp-container .jdp-day:not(.not-in-month):not(.disabled-day)').filter({hasText:/^6$/}).first().click();

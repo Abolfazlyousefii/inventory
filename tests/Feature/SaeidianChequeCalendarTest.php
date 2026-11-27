@@ -50,8 +50,27 @@ class SaeidianChequeCalendarTest extends TestCase
         $cheque=Cheque::create(['invoice_payment_id'=>$payment,'amount'=>120,'customer_name'=>'مشتری','cheque_number'=>'SAME-IN','status'=>'registered','due_date'=>'2026-11-26']);
         $this->post('/finance/saeidian-cheques',['kind'=>'deposit','cheque_id'=>$cheque->id,'deposited_confirmation'=>1,'effective_date'=>'1405/09/05'])->assertSessionHasNoErrors();
         $this->assertSame(3,SaeidianChequeEntry::count());
+        $payment2=DB::table('invoice_payments')->insertGetId(['invoice_id'=>$invoice,'method'=>'cheque','amount'=>500]);
+        Cheque::create(['invoice_payment_id'=>$payment2,'amount'=>500,'customer_name'=>'قابل انتخاب','status'=>'registered','due_date'=>'2026-12-01']);
         $response=$this->get('/finance/saeidian-cheques?month=1405/09')->assertOk()->assertSee('data-day-jalali="1405/09/05"',false)->assertSee('data-day-create="depositDialog"',false)->assertDontSee('کسری تجمعی')->assertSee('تأمین‌کننده');
         if(getenv('SAEIDIAN_DAY_PREVIEW'))file_put_contents(base_path('tmp/saeidian-day-preview.html'),$response->getContent());
+    }
+
+    public function test_deposit_date_is_derived_from_due_date_even_without_or_with_a_different_submitted_date(): void
+    {
+        $u=$this->finance();$this->actingAs($u);
+        foreach(['2026-12-01','1405-09-10'] as $i=>$due){
+            $invoice=DB::table('invoices')->insertGetId(['uuid'=>'canonical-deposit-'.$i]);
+            $payment=DB::table('invoice_payments')->insertGetId(['invoice_id'=>$invoice,'method'=>'cheque','amount'=>100]);
+            $cheque=Cheque::create(['invoice_payment_id'=>$payment,'amount'=>100,'customer_name'=>'مشتری','status'=>'registered','due_date'=>$due]);
+            $data=['kind'=>'deposit','cheque_id'=>$cheque->id,'deposited_confirmation'=>1];
+            if($i===1)$data['effective_date']='1405/09/01';
+            $this->post('/finance/saeidian-cheques',$data)->assertSessionHasNoErrors()->assertRedirect(route('finance.saeidian-cheques.index',['month'=>'1405/09']));
+            $entry=SaeidianChequeEntry::where('cheque_id',$cheque->id)->sole();
+            $this->assertSame('2026-12-01',$entry->effective_date->toDateString());
+            $this->assertSame('2026-12-01',$entry->calendarDate());
+            $this->assertSame($due,$cheque->fresh()->due_date->toDateString());
+        }
     }
 
     public function test_access_is_restricted(): void

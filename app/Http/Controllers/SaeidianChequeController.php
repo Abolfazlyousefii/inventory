@@ -57,9 +57,9 @@ return $j->toCarbon()->toDateString();
     public function store(Request $r)
     {
         $this->authorizeFinance($r);
-        $d = $r->validate(['submission_token'=>'nullable|uuid', 'kind' => 'required|in:issued,deposit,promise', 'deposited_confirmation' => 'accepted_if:kind,deposit', 'cheque_id' => 'required_if:kind,deposit|nullable|integer|exists:cheques,id', 'amount' => 'required_unless:kind,deposit|nullable|integer|min:1|max:999999999999999', 'effective_date' => 'required|string|max:10', 'cheque_number' => 'required_if:kind,issued|nullable|string|max:255', 'party' => 'required_unless:kind,deposit|nullable|string|max:255', 'category'=>'required_if:kind,promise|nullable|in:salary,insurance,supplier,customer,other', 'notes' => 'nullable|string|max:2000']);
-        $date = $this->date($d['effective_date']);
-        DB::transaction(function () use ($d, $date, $r) {
+        $d = $r->validate(['submission_token'=>'nullable|uuid', 'kind' => 'required|in:issued,deposit,promise', 'deposited_confirmation' => 'accepted_if:kind,deposit', 'cheque_id' => 'required_if:kind,deposit|nullable|integer|exists:cheques,id', 'amount' => 'required_unless:kind,deposit|nullable|integer|min:1|max:999999999999999', 'effective_date' => 'required_unless:kind,deposit|nullable|string|max:10', 'cheque_number' => 'required_if:kind,issued|nullable|string|max:255', 'party' => 'required_unless:kind,deposit|nullable|string|max:255', 'category'=>'required_if:kind,promise|nullable|in:salary,insurance,supplier,customer,other', 'notes' => 'nullable|string|max:2000']);
+        $date = $d['kind']==='deposit' ? null : $this->date($d['effective_date']);
+        $entry = DB::transaction(function () use ($d, $date, $r) {
             \App\Models\User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();
             if(!empty($d['submission_token']) && SaeidianChequeEntry::where('submission_token',$d['submission_token'])->exists())throw ValidationException::withMessages(['submission_token'=>'این درخواست قبلاً ثبت شده است؛ صفحه را تازه کنید.']);
             if ($d['kind'] === 'deposit') {
@@ -71,6 +71,10 @@ return $j->toCarbon()->toDateString();
                 if ($c->amount <= 0) {
                     throw ValidationException::withMessages(['cheque_id' => 'مبلغ چک معتبر نیست.']);
                 }
+                // The selected cheque is authoritative; never use today or a date sent by the browser.
+                $date = $c->due_date->year < 1700
+                    ? $this->date($c->due_date->format('Y/m/d'))
+                    : $c->due_date->toDateString();
                 $d['amount'] = $c->amount;
                 $d['party'] = $c->customer_name ?: 'مشتری';
                 $d['cheque_number'] = $c->cheque_number;
@@ -82,8 +86,14 @@ return $j->toCarbon()->toDateString();
             $d['status']='active';
             $entry=SaeidianChequeEntry::create(array_merge($d, ['effective_date' => $date, 'created_by' => $r->user()->id]));
             \App\Support\ActivityLogger::log('saeidian_cheque.created',$entry,'ثبت در برنامه تأمین وجه، بدون اثر بر گردش حساب.');
+            return $entry;
         });
 
+        if ($entry->kind === 'deposit') {
+            $due = Jalalian::fromDateTime($entry->effective_date);
+            return redirect()->route('finance.saeidian-cheques.index', ['month'=>$due->format('Y/m')])
+                ->with('success', 'چک در تاریخ سررسید '.$due->format('Y/m/d').' ثبت شد؛ گردش مالی مشتری تغییر نکرد.');
+        }
         return back()->with('success','چک در تقویم سعیدیان ثبت شد؛ گردش مالی مشتری تغییر نکرد.');
     }
 

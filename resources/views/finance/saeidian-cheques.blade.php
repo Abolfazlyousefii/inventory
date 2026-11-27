@@ -135,14 +135,14 @@ html:has(dialog[open]) {overflow:hidden}
         <div class="scq-modal-body">
             <form method="get" class="scq-search"><input type="hidden" name="selected_date" id="depositContextDate" value="{{ request('selected_date') }}"><input type="hidden" name="dialog" value="deposit"><input type="hidden" name="month" value="{{ $month }}"><label>نام مشتری، شماره چک یا مبلغ<input name="q" value="{{ $search }}" placeholder="جستجوی چک…"></label><button class="btn btn-outline-primary">جستجو</button></form>
             @forelse($cheques as $c)
-                <label class="scq-choice"><input class="scq-radio" type="radio" name="selected_cheque" value="{{ $c->id }}" data-caption="{{ $c->customer_name ?: 'مشتری' }} · {{ $money($c->amount) }} · شماره {{ $fa($c->cheque_number ?: '—') }}"><span class="scq-choice-top"><span>{{ $c->customer_name ?: 'مشتری' }}</span><strong>{{ $money($c->amount) }}</strong></span><small>شماره {{ $fa($c->cheque_number ?: '—') }} · سررسید {{ $chequeDate($c->due_date) }}</small></label>
+                <label class="scq-choice"><input class="scq-radio" type="radio" name="selected_cheque" value="{{ $c->id }}" data-due-date="{{ $chequeDate($c->due_date) }}" data-caption="{{ $c->customer_name ?: 'مشتری' }} · {{ $money($c->amount) }} · شماره {{ $fa($c->cheque_number ?: '—') }}"><span class="scq-choice-top"><span>{{ $c->customer_name ?: 'مشتری' }}</span><strong>{{ $money($c->amount) }}</strong></span><small>شماره {{ $fa($c->cheque_number ?: '—') }} · سررسید {{ $chequeDate($c->due_date) }}</small></label>
             @empty<p class="scq-note">چکی یافت نشد؛ نام یا شماره دیگری جستجو کنید.</p>@endforelse
             @if($cheques->count()===40)<p class="scq-note">۴۰ نتیجه؛ برای یافتن سریع‌تر، جستجو کنید.</p>@endif
         </div>
         <footer class="scq-modal-foot"><span class="scq-note">یک چک انتخاب کنید.</span><button type="button" class="btn btn-primary" id="depositNext" disabled>ادامه</button></footer>
     </section>
     <form id="depositConfirm" hidden method="post" action="{{ route('finance.saeidian-cheques.store') }}">@csrf<input type="hidden" name="submission_token" value="{{ old('submission_token',(string)\Illuminate\Support\Str::uuid()) }}"><input type="hidden" name="kind" value="deposit"><input type="hidden" name="cheque_id" id="depositChequeId" value="{{ old('cheque_id') }}">
-        <div class="scq-modal-body"><div class="scq-selected" id="selectedChequeCaption">چک انتخاب‌شده</div><label>تاریخ خواباندن (شمسی)<input name="effective_date" data-cheque-date readonly value="{{ old('kind')==='deposit' ? old('effective_date') : \Morilog\Jalali\Jalalian::now()->format('Y/m/d') }}" required dir="ltr"></label><label>توضیحات (اختیاری)<textarea name="notes" maxlength="2000" rows="2">{{ old('kind')==='deposit' ? old('notes') : '' }}</textarea></label><label><input type="checkbox" name="deposited_confirmation" value="1" class="scq-radio" required> در حساب سعیدیان خوابانده شده است</label></div>
+        <div class="scq-modal-body"><div class="scq-selected" id="selectedChequeCaption">چک انتخاب‌شده</div><label>سررسید چک (شمسی)<input name="effective_date" readonly value="" dir="ltr" placeholder="پس از انتخاب چک نمایش داده می‌شود"></label><p class="scq-note">این تاریخ از سررسید چک خوانده می‌شود؛ ثبت و نمایش در تقویم براساس همین سررسید است.</p><label>توضیحات (اختیاری)<textarea name="notes" maxlength="2000" rows="2">{{ old('kind')==='deposit' ? old('notes') : '' }}</textarea></label><label><input type="checkbox" name="deposited_confirmation" value="1" class="scq-radio" required> در حساب سعیدیان خوابانده شده است</label></div>
         <footer class="scq-modal-foot"><button type="button" class="btn btn-outline-secondary" id="depositBack">تغییر چک</button><button class="btn btn-success">ثبت خواباندن</button></footer>
     </form>
 </dialog>
@@ -174,7 +174,7 @@ html:has(dialog[open]) {overflow:hidden}
 let selectedChequeDay=null;
 function openChequeForm(id,day=null){
  const dialog=document.getElementById(id);
- if(day){document.getElementById('depositContextDate').value=day;const input=dialog.querySelector('[name="effective_date"]');if(input)input.value=day;}
+ if(day){document.getElementById('depositContextDate').value=day;if(id!=='depositDialog'){const input=dialog.querySelector('[name="effective_date"]');if(input)input.value=day;}}
  document.getElementById('dayDetails').close();
  dialog.showModal();
 }
@@ -193,19 +193,33 @@ document.querySelectorAll('[data-cheque-money]').forEach(input=>{
 let chequeDateTarget;
 const chequeDateDialog=document.getElementById('chequeDateDialog');
 const chequeDatePicker=document.getElementById('chequeDatePicker');
-if(window.jalaliDatepicker){window.jalaliDatepicker.startWatch({selector:'#chequeDatePicker',container:'#chequeDateDialog',autoShow:false,time:false,persianDigits:false,hideAfterChange:true});window.jalaliDatepicker.hide();document.querySelectorAll('jdp-container,jdp-overlay').forEach(node=>{if(!chequeDateDialog.contains(node))chequeDateDialog.append(node);});}
+if(window.jalaliDatepicker){window.jalaliDatepicker.startWatch({selector:'#chequeDatePicker',container:'#chequeDateDialog',autoShow:false,autoHide:false,showCloseBtn:false,time:false,persianDigits:false,hideAfterChange:true});window.jalaliDatepicker.hide();document.querySelectorAll('jdp-container,jdp-overlay').forEach(node=>{if(!chequeDateDialog.contains(node))chequeDateDialog.append(node);});}
 document.querySelectorAll('[data-cheque-date]').forEach(input=>{
  const open=()=>{chequeDateTarget=input;chequeDatePicker.value=normalizeChequeDigits(input.value);chequeDateDialog.showModal();if(window.jalaliDatepicker){window.jalaliDatepicker.show(chequeDatePicker);document.querySelectorAll('jdp-container,jdp-overlay').forEach(node=>{if(!chequeDateDialog.contains(node))chequeDateDialog.append(node);});}};
  input.addEventListener('click',open);input.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open();}});
 });
 chequeDatePicker.addEventListener('jdp:change',()=>{if(chequeDateTarget){chequeDateTarget.value=normalizeChequeDigits(chequeDatePicker.value);chequeDateTarget.dispatchEvent(new Event('change',{bubbles:true}));}chequeDateDialog.close();});
 chequeDateDialog.addEventListener('close',()=>{window.jalaliDatepicker?.hide();chequeDateTarget?.focus();});
+// The native dialog owns dismissal; the picker must never hide on its own and leave an empty shell.
+let dateBackdropPointer=false;
+function isDateBackdrop(event){
+ const rect=chequeDateDialog.getBoundingClientRect();
+ return event.target===chequeDateDialog && (event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom);
+}
+chequeDateDialog.addEventListener('pointerdown',event=>{dateBackdropPointer=isDateBackdrop(event);});
+chequeDateDialog.addEventListener('click',event=>{
+ event.stopPropagation(); // Previously registered global datepicker listeners must not hide this nested calendar.
+ if(event.target.closest('[data-close="chequeDateDialog"]'))chequeDateDialog.close();
+ if(dateBackdropPointer&&isDateBackdrop(event))chequeDateDialog.close();
+ dateBackdropPointer=false;
+});
+
 
 // Keep the selected day across the cheque-search GET request.
 const restoredDay=@json(request('selected_date'));
 if(restoredDay && /^1[34][0-9]{2}\/(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])$/.test(restoredDay)){
  selectedChequeDay=restoredDay;
- document.querySelector('#depositConfirm [name="effective_date"]').value=restoredDay;
+ // Deposit date is always populated from the selected cheque, never from this context.
 }
 const chequeRoot=document.querySelector('.scq');
 let monthRequest;
@@ -243,12 +257,12 @@ const depositSelect=document.getElementById('depositSelect');
 const depositConfirm=document.getElementById('depositConfirm');
 const depositNext=document.getElementById('depositNext');
 function depositStage(confirm){depositSelect.hidden=confirm;depositConfirm.hidden=!confirm;document.getElementById('depositStep').textContent=confirm?'۲ از ۲ · ثبت خواباندن':'۱ از ۲ · انتخاب چک';}
-document.querySelectorAll('[name="selected_cheque"]').forEach(radio=>radio.addEventListener('change',()=>{depositNext.disabled=false;document.getElementById('depositChequeId').value=radio.value;document.getElementById('selectedChequeCaption').textContent=radio.dataset.caption;}));
+document.querySelectorAll('[name="selected_cheque"]').forEach(radio=>radio.addEventListener('change',()=>{depositNext.disabled=false;document.getElementById('depositChequeId').value=radio.value;document.getElementById('selectedChequeCaption').textContent=radio.dataset.caption;depositConfirm.querySelector('[name="effective_date"]').value=normalizeChequeDigits(radio.dataset.dueDate||'');}));
 depositNext.addEventListener('click',()=>{depositStage(true);depositConfirm.querySelector('[name="effective_date"]').focus();});
 document.getElementById('depositBack').addEventListener('click',()=>depositStage(false));
 @if(old('kind')==='deposit' && old('cheque_id'))
 const oldSelection=Array.from(document.querySelectorAll('[name="selected_cheque"]')).find(r=>r.value===document.getElementById('depositChequeId').value);
-if(oldSelection){oldSelection.checked=true;depositNext.disabled=false;document.getElementById('selectedChequeCaption').textContent=oldSelection.dataset.caption;depositStage(true);}
+if(oldSelection){oldSelection.checked=true;depositNext.disabled=false;document.getElementById('selectedChequeCaption').textContent=oldSelection.dataset.caption;depositConfirm.querySelector('[name="effective_date"]').value=normalizeChequeDigits(oldSelection.dataset.dueDate||'');depositStage(true);}
 @endif
 
 @if(request('dialog')==='deposit' || old('kind')==='deposit')
