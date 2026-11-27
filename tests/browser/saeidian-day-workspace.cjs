@@ -12,10 +12,28 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const root
   await page.setContent(`<html dir="rtl"><style>*{box-sizing:border-box}body{font:14px Arial;margin:12px}.btn{padding:9px;cursor:pointer;border:1px solid #cbd9e8;background:#eef5ff}.scq{width:100%}${css}${fs.readFileSync(root+'/public/lib/jalalidatepicker.min.css','utf8')}</style><body><input id="earlierDate" data-jdp>${fragment}</body></html>`);
   await page.addScriptTag({path:root+'/public/lib/jalalidatepicker.min.js'});
   await page.evaluate(()=>{jalaliDatepicker.startWatch();jalaliDatepicker.show(document.querySelector('#earlierDate'));jalaliDatepicker.hide();});
-  await page.addScriptTag({content:script});
+  await page.addScriptTag({content:script});await page.addScriptTag({path:root+'/public/js/saeidian-management.js'});
   const day=page.locator('[data-day-jalali="1405/09/05"]');await day.click();
   assert.equal(await page.locator('#dayDetails').evaluate(e=>e.open),true);
   assert.equal(await page.locator('[data-entry-day]:visible').count(),3);
+  await page.locator('.scq-entry-issued [data-entry-action="edit"]').click();
+  assert.equal(await page.locator('#entryManageDialog').evaluate(e=>e.open),true);
+  assert.equal(await page.locator('#entryEditForm [name="amount"]').inputValue(),'200');
+  assert.equal(await page.locator('#entryEditForm [name="expected_version"]').inputValue(),'1');
+  await page.locator('#entryEditForm [data-cheque-date]').click();await page.mouse.click(3,3);
+  assert.equal(await page.locator('#chequeDateDialog').evaluate(e=>e.open),false);
+  assert.equal(await page.locator('#entryManageDialog').evaluate(e=>e.open),true);
+  await page.locator('[data-close="entryManageDialog"]').click();await day.click();
+  await page.locator('.scq-entry-deposit [data-entry-action="edit"]').click();
+  assert.equal(await page.locator('#entryEditForm [name="amount"]').isEnabled(),false);
+  await page.locator('[data-close="entryManageDialog"]').click();await day.click();
+  await page.locator('.scq-entry-promise [data-entry-action="status"]').click();
+  assert.equal(await page.locator('#entryStatusForm [name="status"]').locator('option').count(),2);
+  await page.locator('#entryStatusForm [name="status"]').selectOption('cancelled');
+  assert((await page.locator('#entryStatusSubmit').getAttribute('class')).includes('btn-danger'));
+  await page.waitForTimeout(250);await page.screenshot({path:root+`/tmp/saeidian-management-${width}.png`});
+  await page.locator('[data-close="entryManageDialog"]').click();await day.click();
+
   assert((await page.locator('#dayCoverage').textContent()).includes('کسری: ۱۸۰ ریال'));
   for(const id of ['issuedDialog','promiseDialog','depositDialog']){
    if(!await page.locator('#dayDetails').evaluate(e=>e.open))await day.click();

@@ -122,6 +122,7 @@ html:has(dialog[open]) {overflow:hidden}
 /* Daily workspace: clear borders, distinct operations, compact details. */
 .scq-day-top{display:flex;justify-content:space-between;align-items:center}.scq-day-add{color:#7f9bb2;font-size:14px}.scq-day{border-color:#cedce9;min-height:83px;background:linear-gradient(145deg,var(--scq-surface),var(--scq-soft))}.scq-day:has(.scq-pill){border-top:3px solid #2c75b2}.scq-coverage{margin-top:auto;border-top:1px solid #c9d9e6;padding-top:4px;text-align:right;font-size:10px}.scq-day-tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--scq-line)}.scq-day-tools .btn{font-size:12px;border-radius:10px}.scq-entry{border:1px solid var(--scq-line);border-inline-start:4px solid #2f7db2;border-radius:12px;margin:10px 0;padding:14px;background:var(--scq-surface)}.scq-entry-deposit{border-inline-start-color:#219a77}.scq-entry-issued{border-inline-start-color:#d3657e}.scq-entry-promise{border-inline-start-color:#9063ca}#dayCoverage{padding:12px;border:1px solid var(--scq-line);border-radius:10px;background:var(--scq-soft);line-height:2.1}.scq-modal-head{background:var(--scq-soft)}.scq-modal-body{scrollbar-width:thin;scrollbar-color:#9db8cf transparent}.scq-modal-body::-webkit-scrollbar{width:6px}.scq-modal-body::-webkit-scrollbar-thumb{background:#9db8cf;border-radius:9px}.scq #chequeDateDialog::backdrop{backdrop-filter:none}.scq #chequeDateDialog{filter:none;background:var(--scq-surface)}
 @media(max-width:600px){.scq-day{min-height:76px}.scq-coverage{font-size:9px}.scq-day-tools .btn{flex:1 1 140px}.scq-entry .scq-head{align-items:flex-start}}
+.scq-export{margin-top:14px}.scq-export>summary{cursor:pointer;font-weight:700}.scq-export>summary small{font-weight:400;color:#718698;margin-inline-start:10px}.scq-export form{margin-top:16px}.scq-manage-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.scq-manage-actions .btn{font-size:11px;padding:5px 10px;border-radius:8px}.scq-state{display:inline-block;padding:3px 9px;border-radius:20px;background:#edf3f8;color:#42647e;font-size:11px}.scq-state-settled{background:#dcf4e8;color:#19744e}.scq-state-cancelled{background:#edf0f3;color:#74818e}.scq-state-bounced{background:#fce9eb;color:#a34758}.scq-history-row{padding:12px;border:1px solid var(--scq-line);border-radius:10px;margin:8px 0}.scq-history-row p{margin:6px 0;font-size:12px;line-height:1.8}.scq-history-row small{color:#698195}.scq-entry-cancelled{opacity:.7;border-inline-start-color:#9ba8b3}
 </style>
 <div class="scq" dir="rtl">
 <div class="scq-head"><div><h3>تقویم چک‌های سعیدیان</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
@@ -168,6 +169,7 @@ html:has(dialog[open]) {overflow:hidden}
 <label class="scq-full">موعد پرداخت (شمسی)<input name="effective_date" data-cheque-date readonly required dir="ltr" placeholder="انتخاب از تقویم" value="{{ old('kind')==='promise'?old('effective_date'):'' }}"></label>
 <label class="scq-full">توضیحات اختیاری<textarea name="notes" rows="2" maxlength="2000">{{ old('kind')==='promise'?old('notes'):'' }}</textarea></label>
 </div></div><footer class="scq-modal-foot"><button type="button" class="btn btn-outline-secondary" data-close="promiseDialog">انصراف</button><button class="btn btn-primary">ثبت تعهد</button></footer></form></dialog>
+@include('finance.partials.saeidian-management')
 <dialog id="chequeDateDialog" aria-labelledby="chequeDateTitle"><header class="scq-modal-head"><h5 id="chequeDateTitle">انتخاب تاریخ شمسی</h5><button type="button" class="btn btn-outline-secondary" data-close="chequeDateDialog">بستن تقویم</button></header><input id="chequeDatePicker" data-jdp-only-date readonly aria-label="تاریخ انتخاب‌شده" dir="ltr"></dialog>
 </div>
 <script>
@@ -273,4 +275,5 @@ document.getElementById('promiseDialog').showModal();
 document.getElementById('issuedDialog').showModal();
 @endif
 </script>
+<script src="{{ asset('js/saeidian-management.js') }}?v={{ filemtime(public_path('js/saeidian-management.js')) }}" defer></script>
 @endsection
