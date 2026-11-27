@@ -57,7 +57,7 @@ return $j->toCarbon()->toDateString();
     public function store(Request $r)
     {
         $this->authorizeFinance($r);
-        $d = $r->validate(['submission_token'=>'nullable|uuid', 'kind' => 'required|in:issued,deposit,promise', 'deposited_confirmation' => 'accepted_if:kind,deposit', 'cheque_id' => 'required_if:kind,deposit|nullable|integer|exists:cheques,id', 'amount' => 'required_unless:kind,deposit|nullable|integer|min:1|max:999999999999999', 'effective_date' => 'required|string|max:10', 'cheque_number' => 'required_if:kind,issued|nullable|string|max:255', 'party' => 'required_unless:kind,deposit|nullable|string|max:255', 'category'=>'required_if:kind,promise|nullable|in:salary,insurance,other', 'notes' => 'nullable|string|max:2000']);
+        $d = $r->validate(['submission_token'=>'nullable|uuid', 'kind' => 'required|in:issued,deposit,promise', 'deposited_confirmation' => 'accepted_if:kind,deposit', 'cheque_id' => 'required_if:kind,deposit|nullable|integer|exists:cheques,id', 'amount' => 'required_unless:kind,deposit|nullable|integer|min:1|max:999999999999999', 'effective_date' => 'required|string|max:10', 'cheque_number' => 'required_if:kind,issued|nullable|string|max:255', 'party' => 'required_unless:kind,deposit|nullable|string|max:255', 'category'=>'required_if:kind,promise|nullable|in:salary,insurance,supplier,customer,other', 'notes' => 'nullable|string|max:2000']);
         $date = $this->date($d['effective_date']);
         DB::transaction(function () use ($d, $date, $r) {
             \App\Models\User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();

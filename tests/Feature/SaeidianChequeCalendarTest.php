@@ -24,6 +24,36 @@ class SaeidianChequeCalendarTest extends TestCase
         return $u;
     }
 
+    public function test_daily_coverage_never_carries_another_days_shortfall_or_funding(): void
+    {
+        $rows=collect([
+            new SaeidianChequeEntry(['kind'=>'issued','amount'=>900,'effective_date'=>'2026-11-01']),
+            new SaeidianChequeEntry(['kind'=>'deposit','amount'=>500,'effective_date'=>'2026-11-02']),
+            new SaeidianChequeEntry(['kind'=>'issued','amount'=>200,'effective_date'=>'2026-11-03']),
+            new SaeidianChequeEntry(['kind'=>'promise','amount'=>100,'effective_date'=>'2026-11-03']),
+            new SaeidianChequeEntry(['kind'=>'deposit','amount'=>120,'effective_date'=>'2026-11-03']),
+            new SaeidianChequeEntry(['kind'=>'deposit','status'=>'bounced','amount'=>1000,'effective_date'=>'2026-11-03']),
+        ]);
+        $coverage=new ChequeCoverage;
+        $this->assertSame(['incoming'=>120,'outgoing'=>300,'funded'=>120,'shortfall'=>180,'surplus'=>0],$coverage->day($rows,'2026-11-03'));
+        $this->assertSame(0,$coverage->day($rows,'2026-11-04')['shortfall']);
+        $this->assertSame(500,$coverage->day($rows,'2026-11-02')['surplus']);
+    }
+
+    public function test_same_day_accepts_all_entry_kinds_and_supplier_commitment(): void
+    {
+        $u=$this->finance();$this->actingAs($u);
+        $this->post('/finance/saeidian-cheques',['kind'=>'issued','party'=>'تأمین‌کننده','cheque_number'=>'SAME','amount'=>200,'effective_date'=>'1405/09/05'])->assertSessionHasNoErrors();
+        $this->post('/finance/saeidian-cheques',['kind'=>'promise','category'=>'supplier','party'=>'تأمین‌کننده','amount'=>100,'effective_date'=>'1405/09/05'])->assertSessionHasNoErrors();
+        $invoice=DB::table('invoices')->insertGetId(['uuid'=>'same-day-deposit']);
+        $payment=DB::table('invoice_payments')->insertGetId(['invoice_id'=>$invoice,'method'=>'cheque','amount'=>120]);
+        $cheque=Cheque::create(['invoice_payment_id'=>$payment,'amount'=>120,'customer_name'=>'مشتری','cheque_number'=>'SAME-IN','status'=>'registered','due_date'=>'2026-11-26']);
+        $this->post('/finance/saeidian-cheques',['kind'=>'deposit','cheque_id'=>$cheque->id,'deposited_confirmation'=>1,'effective_date'=>'1405/09/05'])->assertSessionHasNoErrors();
+        $this->assertSame(3,SaeidianChequeEntry::count());
+        $response=$this->get('/finance/saeidian-cheques?month=1405/09')->assertOk()->assertSee('data-day-jalali="1405/09/05"',false)->assertSee('data-day-create="depositDialog"',false)->assertDontSee('کسری تجمعی')->assertSee('تأمین‌کننده');
+        if(getenv('SAEIDIAN_DAY_PREVIEW'))file_put_contents(base_path('tmp/saeidian-day-preview.html'),$response->getContent());
+    }
+
     public function test_access_is_restricted(): void
     {
         $this->get('/finance/saeidian-cheques')->assertRedirect('/login');

@@ -26,5 +26,5 @@ class SaeidianChequeEntry extends Model
         return $due->toDateString();
     }
     public function isBounced(): bool { return $this->status === 'bounced' || ($this->kind === 'deposit' && in_array($this->cheque?->status,['bounced','returned'],true)); }
-    public function categoryLabel(): string {return ['salary'=>'حقوق','insurance'=>'بیمه','other'=>'سایر'][$this->category] ?? 'تعهد';}
+    public function categoryLabel(): string {return ['salary'=>'حقوق','insurance'=>'بیمه','supplier'=>'تأمین‌کننده','customer'=>'مشتری','other'=>'سایر'][$this->category] ?? 'تعهد';}
 }
