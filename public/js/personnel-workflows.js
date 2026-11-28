@@ -48,7 +48,7 @@
  async function loadList(url){
   listRequest?.abort();const request=listRequest=new AbortController(),list=root.querySelector('#hrEntryList');if(!list)return;
   list.setAttribute('aria-busy','true');
-  try{const response=await fetch(url,{headers,signal:request.signal});if(!response.ok||response.redirected){let message='دریافت فهرست انجام نشد؛ بازهٔ تاریخ و فیلترها را بررسی کنید.';if(response.headers.get('content-type')?.includes('json')){const data=await response.json();message=Object.values(data.errors||{}).flat().join('\n')||data.message||message;}throw Error(message);}const html=await response.text();if(request.signal.aborted)return;const replacement=new DOMParser().parseFromString(html,'text/html').querySelector('#hrEntryList');if(!replacement)throw Error('پاسخ فهرست معتبر نیست.');list.replaceWith(replacement);history.replaceState(null,'',url);root.querySelector('[data-hr-feedback]').textContent='';}
+  try{const response=await fetch(url,{headers,signal:request.signal});if(!response.ok||response.redirected){let message='دریافت فهرست انجام نشد؛ بازهٔ تاریخ و فیلترها را بررسی کنید.';if(response.headers.get('content-type')?.includes('json')){const data=await response.json();message=Object.values(data.errors||{}).flat().join('\n')||data.message||message;}throw Error(message);}const html=await response.text();if(request.signal.aborted)return;const document=new DOMParser().parseFromString(html,'text/html'),replacement=document.querySelector('#hrEntryList');if(!replacement)throw Error('پاسخ فهرست معتبر نیست.');list.replaceWith(replacement);const current=root.querySelector('[data-hr-report-missing]'),missing=document.querySelector('[data-hr-report-missing]');if(current&&missing){current.replaceWith(missing);if(filters.elements.report_day)filters.elements.report_day.value=missing.querySelector('[name=report_day]').value;}else if(current)current.remove();history.replaceState(null,'',url);root.querySelector('[data-hr-feedback]').textContent='';}
   catch(error){if(error.name!=='AbortError')root.querySelector('[data-hr-feedback]').textContent=error.message;}
   finally{if(listRequest===request)root.querySelector('#hrEntryList')?.removeAttribute('aria-busy');}
  }
@@ -74,6 +74,7 @@
  });
  dialog?.addEventListener('cancel',e=>{if(submitting)e.preventDefault();else detailRequest?.abort();});
  root.addEventListener('submit',async e=>{
+  if(e.target.matches('[data-hr-missing-form]')){e.preventDefault();const field=filters?.elements.report_day;if(field){field.value=e.target.elements.report_day.value;search();}return;}
   const form=e.target;if(!form.matches('[data-hr-save]'))return;e.preventDefault();if(submitting)return;
   const feedback=notice(form),body=new FormData(form);if(e.submitter?.name)body.set(e.submitter.name,e.submitter.value);
   if(e.submitter?.value==='cancel'&&!confirm('درخواست مرخصی لغو شود؟'))return;

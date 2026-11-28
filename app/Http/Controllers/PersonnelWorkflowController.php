@@ -42,8 +42,17 @@ class PersonnelWorkflowController extends Controller
         $entries = $query->latest('id')->paginate(15)->withQueryString();
         $canUse = $this->access->canUse($user, $kind);
         $canReview = $this->access->canReview($user, $kind);
+        $reportMissing = null;
+        if ($kind === 'report' && $canReview) {
+            $request->validate(['report_day' => 'nullable|string|max:10']);
+            $day = filled($request->input('report_day')) ? PersonnelDates::parse($request->input('report_day'), 'report_day') : today()->subDay();
+            if ($day->gte(today())) {
+                throw ValidationException::withMessages(['report_day' => 'برای بررسی گزارش‌های ارسال‌نشده، روز قبل یا تاریخ قدیمی‌تر را انتخاب کنید.']);
+            }
+            $reportMissing = app(\App\Services\Personnel\MissingWorkReports::class)->forManager($user, $day);
+        }
 
-        return view($request->ajax() ? 'personnel.workflows.list' : 'personnel.workflows.index', compact('kind', 'entries', 'team', 'canUse', 'canReview'));
+        return view($request->ajax() ? 'personnel.workflows.results' : 'personnel.workflows.index', compact('kind', 'entries', 'team', 'canUse', 'canReview', 'reportMissing'));
     }
 
     private function filteredEntries(Request $request): array
