@@ -37,6 +37,9 @@ class PermissionCatalog
     public static function groups(): array
     {
         return [
+            'پیام‌رسان' => [
+                'messenger.use' => 'پیام‌رسان داخلی (دسترسی خودکار کاربران فعال ERP)',
+            ],
             'مرخصی و گزارش کار' => [
                 'personnel.leaves.use'=>'ثبت و مشاهده مرخصی‌های خود و پذیرش جایگزینی',
                 'personnel.leaves.review'=>'بررسی مرخصی‌های ارجاع‌شده در ساختار سازمانی',
@@ -669,6 +672,10 @@ class PermissionCatalog
 
     public static function userHasPermission($user, string $permission): bool
     {
+        if ($permission === MessengerAccess::PERMISSION) {
+            return $user instanceof User && MessengerAccess::allows($user);
+        }
+
         if ($user === null) {
             return false;
         }
@@ -834,6 +841,10 @@ class PermissionCatalog
             'dashboard' => 'dashboard.view',
             'dashboard.monthly-report' => 'dashboard.view',
             'global-search' => 'dashboard.search',
+            'messenger.sync' => 'messenger.use',
+            'messenger.people' => 'messenger.use',
+            'messenger.send' => 'messenger.use',
+            'messenger.read' => 'messenger.use',
             'notifications.index' => 'notifications.view',
             'notifications.latest' => 'notifications.view',
             'notifications.unread-count' => 'notifications.view',

@@ -119,6 +119,10 @@ class User extends Authenticatable
 
     public function hasPermission(string $key): bool
     {
+        if ($key === \App\Support\MessengerAccess::PERMISSION) {
+            return \App\Support\MessengerAccess::allows($this);
+        }
+
         if (\App\Support\AccountStatementAccess::deniesPermission($this, $key)) {
             return false;
         }

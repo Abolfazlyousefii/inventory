@@ -20,7 +20,9 @@
     $financeActive = $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*', 'finance.reports.*');
     $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*', 'correspondence.*');
     $configActive = $isRoute('categories.*', 'model-lists.*', 'shipping-methods.*', 'activity-logs.*', 'inventory-webhooks.*', 'admin.invoice-payment-settings.*');
-    $correspondenceVisible = \App\Services\Correspondence\Eligibility::allows(auth()->user());
+    $correspondenceUser = auth()->user();
+    $correspondenceVisible = $correspondenceUser instanceof \App\Models\User
+        && \App\Services\Correspondence\Eligibility::allows($correspondenceUser);
     $personnelPermissions = ['users.view', 'permissions.view', 'roles.view', 'personnel.leaves.use', 'personnel.leaves.review', 'personnel.reports.use', 'personnel.reports.review'];
     $personnelVisible = $correspondenceVisible || collect($personnelPermissions)->contains(
         fn (string $permission): bool => \App\Support\PermissionCatalog::userHasPermission(auth()->user(), $permission)

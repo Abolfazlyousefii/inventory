@@ -19,6 +19,7 @@ return [
     'enabled' => env('DEBUGBAR_ENABLED'),
     'collect_jobs' => env('DEBUGBAR_COLLECT_JOBS', false),
     'except' => [
+        'messenger/*', // Private message bodies must not enter Debugbar storage.
         'telescope*',
         'horizon*',
         '_boost/browser-logs',

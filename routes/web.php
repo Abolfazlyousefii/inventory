@@ -833,6 +833,20 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::get('/admin/permissions', [UserPermissionController::class, 'index'])->name('admin.permissions.index');
     Route::put('/admin/permissions/{user}', [UserPermissionController::class, 'update'])->name('admin.permissions.update');
     Route::put('/admin/permissions/{user}/organization', [\App\Http\Controllers\Admin\PersonnelOrganizationController::class, 'update'])->name('admin.personnel.organization.update');
+    Route::post('/admin/personnel/accounts', [
+        \App\Http\Controllers\Admin\PersonnelAccountController::class,
+        'store'
+    ])
+        ->middleware(\App\Http\Middleware\ProtectPersonnelCsrf::class)
+        ->name('admin.personnel.accounts.store');
+
+    Route::put('/admin/personnel/accounts/{user}/status', [
+        \App\Http\Controllers\Admin\PersonnelAccountController::class,
+        'status'
+    ])
+        ->middleware(\App\Http\Middleware\ProtectPersonnelCsrf::class)
+        ->name('admin.personnel.accounts.status');
+
     Route::resource('/admin/roles', RoleController::class)->except(['show'])->names('admin.roles');
 });
 // Only holders of the existing settings.edit permission can view/change bank details.
@@ -914,3 +928,5 @@ Route::middleware(['auth'])->group(function () {
 });
 
 require __DIR__."/correspondence.php";
+
+require __DIR__."/messenger.php";

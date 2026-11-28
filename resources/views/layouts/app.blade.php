@@ -23,6 +23,7 @@
     @endif
 
     @php
+        $messengerAllowed = \App\Support\MessengerAccess::allows(auth("web")->user());
         $appName = config('app.name', 'نرم افزار داخلی آریا گستر');
         $sectionDocumentTitle = trim((string) preg_replace('/\s+/u', ' ', strip_tags($__env->yieldContent('title'))));
         $componentDocumentTitle = isset($title)
@@ -59,6 +60,9 @@
     <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261011">
 	@vite(['resources/css/app.css', 'resources/js/app.js'])
     @stack('styles')
+    @if($messengerAllowed)
+        <link rel="stylesheet" href="{{ asset('css/messenger.css') }}?v=4">
+    @endif
     <link rel="stylesheet" href="{{ asset('css/rial-inputs.css') }}?v=20261027a">
     <link id="app-theme-tokens" rel="stylesheet" href="{{ asset('css/app-theme.css') }}?v=20261025d">
     <script src="{{ asset('js/app-theme-compat.js') }}?v=20261025c" defer></script>
@@ -263,5 +267,9 @@
 
 <script src="{{ asset('js/app-shell.js') }}?v=20261125-notif5"></script>
 @stack('scripts')
+@if($messengerAllowed)
+    @include('messenger.widget')
+    <script src="{{ asset('js/messenger.js') }}?v=5" defer></script>
+@endif
 </body>
 </html>
