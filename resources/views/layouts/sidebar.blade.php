@@ -267,8 +267,8 @@
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
                 <div class="sidebar-accordion-panel" data-accordion-panel><div class="sidebar-submenu">
-                    @canAnyPermission(['users.view','permissions.view','roles.view'])<a class="sidebar-sublink {{ $is('users.*','admin.permissions.*','admin.roles.*','admin.personnel.*') }}" href="{{ route('users.index') }}">مدیریت پرسنل</a>@endcanAnyPermission
-                    @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])<a class="sidebar-sublink {{ $is('personnel.leaves.*') }}" href="{{ route('personnel.leaves.index') }}">مرخصی‌ها</a>@endcanAnyPermission
+                    @canAnyPermission(['users.view','permissions.view','roles.view'])<a class="sidebar-sublink {{ $is('users.*','admin.permissions.*','admin.roles.*','admin.personnel.*') }}" href="{{ route('users.index') }}">مدیریت پرسنل و چارت سازمانی</a>@endcanAnyPermission
+                    @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])<a class="sidebar-sublink {{ $is('personnel.leaves.*') }}" href="{{ route('personnel.leaves.index') }}">مرخصی‌های پرسنل</a>@endcanAnyPermission
                     @canAnyPermission(['personnel.reports.use','personnel.reports.review'])<a class="sidebar-sublink {{ $is('personnel.reports.*') }}" href="{{ route('personnel.reports.index') }}">گزارش‌های کار</a>@endcanAnyPermission
                     @if($correspondenceVisible)<a class="sidebar-sublink {{ $is('correspondence.*') }}" href="{{ route('correspondence.index') }}">مکاتبات اداری</a>@endif
                 </div></div>

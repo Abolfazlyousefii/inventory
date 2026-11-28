@@ -20,7 +20,8 @@ class NotificationController extends Controller
         $notifications = $this->listing($user, $filter)->paginate(20)->withQueryString();
         $unreadCount = $this->countFor($user);
 
-        return view('notifications.index', compact('notifications', 'filter', 'unreadCount'));
+        $leaveDecisions = app(\App\Services\Personnel\LeaveDecisionActions::class)->forNotifications($notifications->getCollection(), $user);
+        return view('notifications.index', compact('notifications', 'filter', 'unreadCount', 'leaveDecisions'));
     }
 
     public function latest(Request $request): JsonResponse
@@ -34,6 +35,7 @@ class NotificationController extends Controller
             $notifications = $this->listing($user, $filter)->paginate($perPage, ['*'], 'page', $notifications->lastPage());
         }
 
+        $leaveDecisions = app(\App\Services\Personnel\LeaveDecisionActions::class)->forNotifications($notifications->getCollection(), $user);
         return $this->json([
             'items' => $notifications->getCollection()->map(fn (SystemNotification $notification) => [
                 'id' => $notification->id,
@@ -45,6 +47,7 @@ class NotificationController extends Controller
                 'created_at' => $notification->created_at?->toIso8601String(),
                 'created_at_human' => $notification->created_at?->locale('fa')->diffForHumans(),
                 'category' => $notification->categoryLabel(),
+                'decision' => $leaveDecisions[$notification->id] ?? null,
             ])->values(),
             'count' => $this->countFor($user),
             'total' => $notifications->total(),

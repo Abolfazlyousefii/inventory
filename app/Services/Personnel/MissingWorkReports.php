@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Services\Personnel;
+
+use App\Models\PersonnelEntry;
+use App\Models\User;
+use Carbon\Carbon;
+
+class MissingWorkReports
+{
+    public function __construct(private PersonnelAccess $access) {}
+
+    /** Current-chart attendance summary only; historical report authority stays unchanged. */
+    public function forManager(User $manager, Carbon $day): ?array
+    {
+        if (! $this->access->canReview($manager, 'report')) return null;
+
+        $people = User::with(['permissions', 'roles.permissions'])->get(['id', 'name', 'manager_id', 'department', 'is_active', 'can_access_erp', 'show_in_organization_chart'])->keyBy('id');
+        $children = $people->groupBy('manager_id');
+        $seen = [(int) $manager->id => true];
+        $queue = [(int) $manager->id];
+        $team = collect();
+        // Walk once, including through hidden/inactive intermediate nodes, with cycle protection.
+        for ($i = 0; $i < count($queue); $i++) {
+            foreach ($children->get($queue[$i], collect()) as $person) {
+                if (isset($seen[$person->id])) continue;
+                $seen[$person->id] = true;
+                $queue[] = (int) $person->id;
+                if ($person->show_in_organization_chart && $this->access->canUse($person, 'report')) $team->push($person);
+            }
+        }
+        if ($team->isEmpty()) return null;
+
+        $start = $day->copy()->startOfDay();
+        $end = $start->copy()->addDay();
+        $ids = $team->pluck('id');
+        $submitted = PersonnelEntry::where('kind', 'report')->whereIn('user_id', $ids)
+            ->whereNotIn('status', ['draft', 'cancelled'])->where('submitted_at', '>=', $start)
+            ->where('submitted_at', '<', $end)->distinct()->pluck('user_id');
+        $onLeave = PersonnelEntry::where('kind', 'leave')->where('status', 'approved')->whereIn('user_id', $ids)
+            ->whereDate('start_date', '<=', $start)->whereDate('end_date', '>=', $start)->get(['user_id', 'payload'])
+            ->filter(fn ($entry) => ($entry->payload['leave_unit'] ?? null) === 'روزانه' && ($entry->payload['leave_type'] ?? null) !== 'ماموریت')
+            ->pluck('user_id')->unique()->diff($submitted);
+        $label = fn (User $person) => ['id' => $person->id, 'name' => $person->name, 'manager' => $people->get($person->manager_id)?->name ?? 'بدون مدیر', 'department' => $person->department];
+        $missing = $team->whereNotIn('id', $submitted)->whereNotIn('id', $onLeave)->sortBy('name')->map($label)->values();
+
+        return ['date' => $start, 'missing' => $missing, 'groups' => $missing->groupBy('manager'),
+            'on_leave' => $team->whereIn('id', $onLeave)->sortBy('name')->map($label)->values(),
+            'submitted_count' => $submitted->count(), 'total' => $team->count()];
+    }
+}

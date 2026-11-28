@@ -65,7 +65,7 @@ class PersonnelAccess
         if ((int) $entry->user_id === (int) $user->id || ! self::active($user)) {
             return false;
         }
-        $steps = $entry->steps()->where('status', 'pending');
+        $steps = $entry->relationLoaded('steps') ? $entry->steps->where('status', 'pending') : $entry->steps()->where('status', 'pending');
         // Historical CRM requests used a shared approver pool, not a sequential route.
         // Preserve that explicit source assignment without widening any new request.
         if ($entry->source === PersonnelEntry::SOURCE_CRM && ($entry->payload['crm_approval_route'] ?? null) === 'legacy') {

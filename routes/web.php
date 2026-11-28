@@ -924,6 +924,9 @@ Route::middleware(['auth',\App\Http\Middleware\ProtectPersonnelCsrf::class])->pr
 Route::middleware(['auth'])->group(function () {
  Route::get('/finance/saeidian-cheques', [\App\Http\Controllers\SaeidianChequeController::class,'index'])->name('finance.saeidian-cheques.index');
  Route::post('/finance/saeidian-cheques', [\App\Http\Controllers\SaeidianChequeController::class,'store'])->name('finance.saeidian-cheques.store');
+ Route::get('/finance/saeidian-cheques/export', [\App\Http\Controllers\SaeidianChequeController::class,'export'])->name('finance.saeidian-cheques.export');
+ Route::get('/finance/saeidian-cheques/{entry}/history', [\App\Http\Controllers\SaeidianChequeController::class,'history'])->whereNumber('entry')->name('finance.saeidian-cheques.history');
+ Route::put('/finance/saeidian-cheques/{entry}', [\App\Http\Controllers\SaeidianChequeController::class,'update'])->whereNumber('entry')->name('finance.saeidian-cheques.update');
  Route::patch('/finance/saeidian-cheques/{entry}/status', [\App\Http\Controllers\SaeidianChequeController::class,'updateStatus'])->whereNumber('entry')->name('finance.saeidian-cheques.status');
 });
 

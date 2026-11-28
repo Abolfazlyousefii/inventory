@@ -284,6 +284,14 @@
             try { return localUrl(value); } catch { return null; }
         };
         const inboxUrl = () => panel.querySelector('.notif-panel__foot a')?.getAttribute('href') || '/notifications';
+        const decisionForm = (decision, readUrl) => {
+            const action = safeDestination(decision.url);
+            if (!action || !Number.isSafeInteger(decision.version)) return '';
+            return `<form method="POST" action="${escapeHtml(action)}" data-personnel-decision data-notification-read-url="${escapeHtml(localUrl(readUrl))}" class="leave-quick-actions">
+            <input type="hidden" name="_token" value="${escapeHtml(csrfToken)}"><input type="hidden" name="version" value="${decision.version}">
+            <div class="leave-quick-buttons"><button type="submit" name="action" value="approve" class="leave-approve">✓ تأیید این مرحله</button><button type="button" data-leave-reject class="leave-reject" aria-expanded="false">رد با توضیح</button></div>
+            <div data-leave-reason hidden><label>علت رد درخواست<textarea name="body" rows="2" maxlength="4000" placeholder="دلیل رد را بنویسید…"></textarea></label><button type="submit" name="action" value="reject" class="leave-reject">ثبت رد درخواست</button></div><div data-leave-feedback role="status" aria-live="polite"></div></form>`;
+        };
         const card = notification => {
             const unread = !notification.read_at;
             const openUrl = localUrl(notification.open_url);
@@ -300,7 +308,7 @@
                         <span class="visually-hidden">${unread ? 'خوانده‌نشده' : 'خوانده‌شده'}</span>
                     </span>
                 </button>
-            </form>`;
+            </form>${notification.decision ? decisionForm(notification.decision, readUrl) : ''}`;
         };
         const emptyState = (message, kind = 'empty') => `<div class="notif-empty notif-empty--${kind}"><span class="notif-empty__icon" aria-hidden="true">${kind === 'error' ? '!' : kind === 'loading' ? '…' : '✓'}</span><span>${escapeHtml(message)}</span></div>`;
         const countFrom = async (data, options) => Number.isSafeInteger(data?.count) && data.count >= 0 ? data.count : (await request(countUrl, options)).count;
@@ -475,6 +483,7 @@
                 refresh();
             });
         });
+        document.addEventListener('personnel-decision-recorded', () => { surfaces.forEach(surface => surface.signature = null); refresh(); });
         const schedule = () => {
             window.clearTimeout(state.timer);
             state.timer = window.setTimeout(async () => {

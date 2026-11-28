@@ -126,7 +126,10 @@ class VoucherSalesReturnController extends Controller
 
     public function edit(SalesReturnDocument $document)
     {
-        if (($document->isSimpleWorkflow() && $document->isPendingWarehouse()) || (! $document->isDraft() && ! $document->isPendingWarehouse())) {
+        if ($document->isSimpleWorkflow() && $document->isPendingWarehouse()) {
+            return redirect()->route('vouchers.return-from-sale.show', $document)->with('return_edit_notice', 'این سند در صف دریافت انبار است؛ عملیات مجاز از همین صفحه انجام می‌شود.');
+        }
+        if (! $document->isDraft() && ! $document->isPendingWarehouse()) {
             abort(403);
         } $document->load('items.product', 'items.variant', 'customer', 'invoice');
 
@@ -140,7 +143,11 @@ class VoucherSalesReturnController extends Controller
 
     public function editApplied(SalesReturnDocument $document)
     {
-        abort_if($document->isSimpleWorkflow(), 403, 'سند نهایی جدید فقط با ابطال و ثبت مجدد اصلاح می‌شود.');
+        abort_if(\App\Support\SalesReturnFinalization::isLocked($document), 403, \App\Support\SalesReturnFinalization::MESSAGE);
+        if ($document->isSimpleWorkflow()) {
+            abort_unless(auth()->user() && PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.return-from-sale.applied.edit'), 403);
+            return redirect()->route('vouchers.return-from-sale.show', $document)->with('return_edit_notice', 'عملیات اصلاح مجاز این سند در همین صفحه نمایش داده می‌شود؛ اسناد نهایی جدید با ابطالِ دارای سابقه و ثبت مجدد اصلاح می‌شوند.');
+        }
         abort_unless($document->isApplied(), 403);
         $warehouseMode = $this->appliedAccess($document);
         if (SalesReturnCorrection::where('document_id', $document->id)->whereIn('status', ['pending_warehouse', 'pending_finance'])->exists()) {

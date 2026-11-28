@@ -121,6 +121,16 @@ class PriceChangeDocumentController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $payload = $this->validatedPayload($request, requireChange: true);
+        // A retry must resolve the original submission even if catalog prices changed meanwhile.
+        if (! empty($payload['submission_token']) && PriceChangeDocument::query()->where('uuid', $payload['submission_token'])->exists()) {
+            try {
+                $document = $this->service->storeDraft($payload, collect());
+                return redirect()->route('products.price-changes.show', $document)
+                    ->with('success', 'این درخواست قبلاً ثبت شده است؛ همان سند نمایش داده می‌شود.');
+            } catch (RuntimeException $exception) {
+                return back()->withInput()->withErrors(['submission_token' => $exception->getMessage()]);
+            }
+        }
         $preview = $this->service->buildPreview($payload);
 
         if ($preview->isEmpty()) {
@@ -130,7 +140,11 @@ class PriceChangeDocumentController extends Controller
             return back()->withInput()->withErrors(['change_value' => 'هیچ آیتم معتبری برای ثبت وجود ندارد']);
         }
 
-        $document = $this->service->storeDraft($payload, $preview);
+        try {
+            $document = $this->service->storeDraft($payload, $preview);
+        } catch (RuntimeException $exception) {
+            return back()->withInput()->withErrors(['submission_token' => $exception->getMessage()]);
+        }
 
         return redirect()->route('products.price-changes.show', $document)->with('success', 'پیش‌نویس سند تغییر قیمت با موفقیت ثبت شد. قیمت کالاها هنوز تغییر نکرده است.');
     }
@@ -241,6 +255,7 @@ class PriceChangeDocumentController extends Controller
         $changeTypes = array_keys(PriceChangeDocument::changeTypeLabels());
         $roundingModes = array_keys(PriceChangeDocument::roundingLabels());
         $rules = [
+            'submission_token' => ['nullable', 'uuid'],
             'title' => ['nullable', 'string', 'max:255'],
             'note' => ['nullable', 'string', 'max:5000'],
             'category_id' => [$partial ? 'nullable' : 'required', 'integer', 'exists:categories,id'],

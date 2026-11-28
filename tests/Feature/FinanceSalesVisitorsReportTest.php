@@ -44,9 +44,9 @@ class FinanceSalesVisitorsReportTest extends TestCase
     {
         $owner=User::factory()->create();$owner->assignRole(Role::findOrCreate('Owner','web'));
         $this->actingAs($owner)->get(route('finance.reports.index'))->assertOk()
-            ->assertSee('گزارش‌های مالی')->assertSee('اسناد فروش و پورسانت فروشندگان')
+            ->assertSee('گزارش‌های مالی')->assertDontSee('اسناد فروش و پورسانت فروشندگان')
             ->assertDontSee('داشبورد گزارش مالی')->assertDontSee('جمع پرداخت‌شده')
-            ->assertSee(route('finance.seller-sales.index'),false)
+            ->assertDontSee(route('finance.seller-sales.index'),false)
             ->assertDontSee(route('finance.reports.sales-visitors'),false);
     }
 

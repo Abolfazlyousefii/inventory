@@ -197,3 +197,14 @@ it('renders both per-row destinations on a controlled draft',function(){
  expect($html)->toContain('تفکیک مقصد')->toContain('central');
  if (getenv('RETURN_FORM_PREVIEW')) file_put_contents(base_path('tmp/simple-return-form.html'),$html);
 });
+
+it('opens the safe correction actions instead of a forbidden editor for a finalized simple return', function () {
+ $this->withoutMiddleware();$this->withoutVite();view()->share('errors',new \Illuminate\Support\ViewErrorBag);
+ $this->user->assignRole(\Spatie\Permission\Models\Role::findOrCreate('Admin','web'));
+ $doc=$this->service->apply($this->service->createSimpleDraft($this->data,$this->user->id),$this->user->id);
+ $response=app(\App\Http\Controllers\VoucherSalesReturnController::class)->editApplied($doc);
+ expect($response->getTargetUrl())->toBe(route('vouchers.return-from-sale.show',$doc));
+ $row=app(\App\Services\SalesReturnReportService::class)->normalizeNewRow($doc->load('items.destinationWarehouse'));
+ expect($row['edit_label'])->toBe('اصلاح با ابطال و ثبت مجدد')->and($row['edit_url'])->toContain('/'.$doc->id);
+});
+

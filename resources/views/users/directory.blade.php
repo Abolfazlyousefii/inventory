@@ -1,10 +1,10 @@
 @extends('layouts.app')
-@section('title','مدیریت پرسنل')
+@section('title','مدیریت پرسنل و چارت سازمانی')
 @push('styles')<link rel="stylesheet" href="{{ asset('css/personnel-workspace.css') }}?v={{ filemtime(public_path('css/personnel-workspace.css')) }}">@endpush
 @push('scripts')<script defer src="{{ asset('js/personnel-workspace.js') }}?v={{ filemtime(public_path('js/personnel-workspace.js')) }}"></script>@endpush
 @section('content')
 <div class="pw" data-personnel-workspace>
-<header class="pw-heading"><div><span class="pw-eyebrow">پرسنل و همکاری / مدیریت پرسنل</span><h1>تیم ما، در یک نگاه</h1><p>افراد، جایگاه سازمانی و دسترسی‌ها؛ کنار هم و مرتب</p></div>@if($canManage)<button type="button" class="pw-button" data-create-staff>＋ حساب جدید</button>@endif<span class="pw-count" data-staff-count>{{ $directoryTab === 'accounts' ? $accounts->count().' حساب' : count($rows).' نفر در ساختار' }}</span></header>
+<header class="pw-heading"><div><span class="pw-eyebrow">پرسنل و همکاری / مدیریت پرسنل و چارت سازمانی</span><h1>مدیریت پرسنل و چارت سازمانی</h1><p>افراد، جایگاه سازمانی و دسترسی‌ها؛ کنار هم و مرتب</p></div>@if($canManage)<button type="button" class="pw-button" data-create-staff>＋ حساب جدید</button>@endif<span class="pw-count" data-staff-count>{{ $directoryTab === 'accounts' ? $accounts->count().' حساب' : count($rows).' نفر در ساختار' }}</span></header>
 <nav class="pw-directory-tabs" aria-label="نوع حساب">
 <button type="button" data-directory-tab="organization" aria-pressed="{{ $directoryTab === 'organization' ? 'true' : 'false' }}">چارت سازمانی <span data-chart-count>{{ $chartCount }}</span></button>
 <button type="button" data-directory-tab="accounts" aria-pressed="{{ $directoryTab === 'accounts' ? 'true' : 'false' }}">حساب‌های مدیریتی <span data-account-count>{{ $accountCount }}</span></button>

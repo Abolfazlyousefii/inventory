@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title', 'گردش حساب '.($customer->display_name ?: 'شخص'))
 @push('styles')
-<link rel="stylesheet" href="{{ asset('css/account-statement-document.css') }}?v=20261114-shared-book">
+<link rel="stylesheet" href="{{ asset('css/account-statement-document.css') }}?v=20261126-date-range">
 @endpush
 @section('content')
 @php
@@ -27,12 +27,14 @@
     @if($errors->any())<div class="alert alert-danger" role="alert"><ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     @if(session('success'))<div class="alert alert-success" role="status">{{ session('success') }}</div>@endif
     @include('account-statements.partials.summary', ['openingBalance' => $statementTotals['opening_balance']])
+    @include('account-statements.partials.date-range', ['rangeAction' => route('account-statements.show', $customer)])
+    @include('account-statements.partials.range-summary')
     <section class="asd-book">
         <div class="asd-book-heading"><h2>گردش حساب</h2><span>بر اساس تاریخ سند، جدیدترین ابتدا · مبالغ به ریال</span></div>
         @include('account-statements.partials.ledger-table')
         <footer class="asd-book-footer"><span>{{ number_format($ledgers->total()) }} ثبت</span>{{ $ledgers->links() }}</footer>
     </section>
-    @include('account-statements.partials.balance-adjustment', ['collapseBalanceHistory' => true])
+    @if(!$printStatement)@include('account-statements.partials.balance-adjustment', ['collapseBalanceHistory' => true])@endif
 </div>
 @if($canAddPayment)@include('payments.entry-modal', ['paymentModalId' => 'paymentModal', 'paymentAction' => route('account-statements.payments.store', $customer->id), 'paymentInvoiceOptions' => $paymentInvoiceOptions])@endif
 @if($canAdjustBalance)@include('account-statements.partials.personnel-document')@endif

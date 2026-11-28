@@ -99,6 +99,24 @@ class CommercialCustomerWorkspaceTest extends TestCase
         $this->get('/commercial/my-customers/'.$inactive->id)->assertOk();
     }
 
+    public function test_profile_date_filter_uses_shared_totals_and_keeps_ownership_scope(): void
+    {
+        $seller = $this->seller();
+        $customer = Customer::factory()->create(['opening_balance'=>1000]);
+        $customer->assignment()->create(['seller_id'=>$seller->id]);
+        foreach (['2026-09-30'=>200, '2026-10-01'=>100, '2026-10-03'=>500] as $date=>$amount) {
+            $row = new CustomerLedger(['customer_id'=>$customer->id,'type'=>'debit','amount'=>$amount]);
+            $row->created_at = $row->updated_at = $date.' 12:00:00';
+            $row->save();
+        }
+        $url = '/commercial/my-customers/'.$customer->id.'?tab=ledger&from=1405/07/09&to=1405/07/09';
+        $this->actingAs($seller)->get($url)->assertOk()
+            ->assertViewHas('records', fn ($rows)=>$rows->total()===1)
+            ->assertViewHas('meta', fn ($meta)=>$meta['rangeTotals']===['opening'=>1200,'debit'=>100,'credit'=>0,'closing'=>1300])
+            ->assertSee('مانده ابتدای بازه')->assertSee('اعمال فیلتر');
+        $this->actingAs($this->seller())->get($url)->assertNotFound();
+    }
+
     private function seller(): User
     {
         PermissionCatalog::syncToDatabase();

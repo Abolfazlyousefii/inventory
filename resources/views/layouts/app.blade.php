@@ -59,6 +59,7 @@
     <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261125-notif7">
     <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261011">
 	@vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v=20261126a">
     @stack('styles')
     @if($messengerAllowed)
         <link rel="stylesheet" href="{{ asset('css/messenger.css') }}?v=4">
@@ -265,7 +266,8 @@
 </section>
 
 
-<script src="{{ asset('js/app-shell.js') }}?v=20261125-notif5"></script>
+<script src="{{ asset('js/app-shell.js') }}?v=20261126-leave-actions"></script>
+<script defer src="{{ asset('js/personnel-leave-actions.js') }}?v=20261126a"></script>
 @stack('scripts')
 @if($messengerAllowed)
     @include('messenger.widget')

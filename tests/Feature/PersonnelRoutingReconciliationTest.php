@@ -24,6 +24,20 @@ class PersonnelRoutingReconciliationTest extends TestCase
         foreach([$executive,$internal,$supervisor,$staff,$outside]as$u)$u->assignRole($role);
         return [$staff,$supervisor,$internal,$executive,$outside];
     }
+    public function test_ceo_is_chart_root_but_it_staff_route_stops_at_executive(): void
+    {
+        [$staff,$supervisor,$internal,$executive]=$this->team();
+        $ceo=User::factory()->create(['is_active'=>true,'can_access_erp'=>true,'show_in_organization_chart'=>true,'organization_level'=>'ceo']);
+        $executive->update(['manager_id'=>$ceo->id]);
+        $itManager=User::factory()->create(['is_active'=>true,'can_access_erp'=>true,'show_in_organization_chart'=>true,'organization_level'=>'department_manager','manager_id'=>$internal->id]);
+        $supervisor->update(['manager_id'=>$itManager->id]);
+        $hierarchy=app(\App\Services\Personnel\OrganizationHierarchy::class);
+        $this->assertSame([$supervisor->id,$itManager->id,$internal->id,$executive->id,$ceo->id],$hierarchy->managerChain($staff)->pluck('id')->all());
+        $this->assertSame([$supervisor->id,$internal->id,$executive->id],$hierarchy->workflowChain($staff)->pluck('id')->all());
+        $financeStaff=User::factory()->create(['is_active'=>true,'can_access_erp'=>true,'show_in_organization_chart'=>true,'organization_level'=>'staff','manager_id'=>$internal->id]);
+        $this->assertSame([$internal->id,$executive->id],$hierarchy->workflowChain($financeStaff)->pluck('id')->all());
+    }
+
     public function test_report_receivers_are_rebuilt_without_losing_history_or_granting_visitor_access():void
     {
         [$staff,$supervisor,$internal,$executive,$outside]=$this->team();

@@ -42,8 +42,17 @@ class PersonnelWorkflowController extends Controller
         $entries = $query->latest('id')->paginate(15)->withQueryString();
         $canUse = $this->access->canUse($user, $kind);
         $canReview = $this->access->canReview($user, $kind);
+        $reportMissing = null;
+        if ($kind === 'report' && $canReview) {
+            $request->validate(['report_day' => 'nullable|string|max:10']);
+            $day = filled($request->input('report_day')) ? PersonnelDates::parse($request->input('report_day'), 'report_day') : today()->subDay();
+            if ($day->gte(today())) {
+                throw ValidationException::withMessages(['report_day' => 'برای بررسی گزارش‌های ارسال‌نشده، روز قبل یا تاریخ قدیمی‌تر را انتخاب کنید.']);
+            }
+            $reportMissing = app(\App\Services\Personnel\MissingWorkReports::class)->forManager($user, $day);
+        }
 
-        return view($request->ajax() ? 'personnel.workflows.list' : 'personnel.workflows.index', compact('kind', 'entries', 'team', 'canUse', 'canReview'));
+        return view($request->ajax() ? 'personnel.workflows.results' : 'personnel.workflows.index', compact('kind', 'entries', 'team', 'canUse', 'canReview', 'reportMissing'));
     }
 
     private function filteredEntries(Request $request): array
@@ -56,7 +65,7 @@ class PersonnelWorkflowController extends Controller
         if (! $team && ! $this->access->canUse($user, $kind)) {
             $team = true;
         }
-        $query = $this->access->visible(PersonnelEntry::query(), $user, $kind, $team)->with(['user:id,name,personnel_code', 'steps']);
+        $query = $this->access->visible(PersonnelEntry::query(), $user, $kind, $team)->with(['user:id,name,personnel_code', 'steps', 'events' => fn ($q) => $q->where('action', 'reject')->orderByDesc('id')]);
         if (! empty($filters['status'])) {
             $query->where('status', $filters['status']);
         }
@@ -117,7 +126,7 @@ class PersonnelWorkflowController extends Controller
         $this->authorizeUse($request);
         $kind = $this->kind($request);
         $entry = null;
-        $substitutes = User::activeErpUsers()->where('id', '!=', $request->user()->id)->where('department', $request->user()->department)->orderBy('name')->get(['id', 'name']);
+        $substitutes = User::activeErpUsers()->where('id', '!=', $request->user()->id)->where('department', $request->user()->department)->where('show_in_organization_chart', true)->orderBy('name')->get()->filter(fn (User $user) => $this->access->canUse($user, 'leave'))->values();
 
         return view($request->ajax() ? 'personnel.workflows.entry-form' : 'personnel.workflows.form', compact('kind', 'entry', 'substitutes'));
     }
@@ -127,8 +136,12 @@ class PersonnelWorkflowController extends Controller
         $common = ['submission_key' => $create ? 'required|uuid' : 'nullable|uuid', 'version' => $create ? 'nullable' : 'required|integer|min:1'];
         if ($this->kind($request) === 'leave') {
             return $request->validate($common + [
-                'leave_type' => ['required', Rule::in(['اضطراری', 'استعلاجی', 'استحقاقی', 'ماموریت'])],
+                'leave_type' => ['required', Rule::in($request->input('leave_unit') === 'ساعتی' ? ['اضطراری', 'ماموریت'] : ['اضطراری', 'استعلاجی', 'استحقاقی', 'ماموریت'])],
                 'leave_unit' => ['required', Rule::in(['روزانه', 'ساعتی'])],
+                'mission_destination' => [Rule::requiredIf($request->input('leave_type') === 'ماموریت'), 'nullable', 'string', 'max:255'],
+                'mission_subject' => [Rule::requiredIf($request->input('leave_type') === 'ماموریت'), 'nullable', 'string', 'max:1000'],
+                'attachments' => [Rule::requiredIf($request->input('leave_type') === 'استعلاجی' && $request->input('leave_unit') === 'روزانه'), 'nullable', 'array', 'max:3'],
+                'attachments.*' => 'file|max:10240|mimes:pdf,jpg,jpeg,png,webp|extensions:pdf,jpg,jpeg,png,webp',
                 'start_date' => 'required|string|max:10', 'end_date' => 'required|string|max:10',
                 'start_time' => 'nullable|string|max:5', 'end_time' => 'nullable|string|max:5',
                 'substitute_user_id' => 'nullable|integer|exists:users,id', 'reason' => 'nullable|string|max:4000',
@@ -198,7 +211,7 @@ class PersonnelWorkflowController extends Controller
     private function attachments(Request $request, PersonnelEntry $entry, array &$paths): void
     {
         if ($entry->attachments()->count() + count($request->file('attachments', [])) > 5) {
-            throw ValidationException::withMessages(['attachments' => 'هر گزارش حداکثر پنج فایل پیوست دارد.']);
+            throw ValidationException::withMessages(['attachments' => 'هر درخواست حداکثر پنج فایل پیوست دارد.']);
         }
         foreach ($request->file('attachments', []) as $file) {
             $path = $file->store('personnel/'.$entry->id, 'local');

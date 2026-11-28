@@ -48,6 +48,9 @@
                     </span>
                 </button>
             </form>
+            @if($decision = $leaveDecisions[$notification->id] ?? null)
+                @include('personnel.workflows.decision-actions', ['notificationReadUrl'=>route('notifications.read',$notification,false)])
+            @endif
         @empty
             <div class="notif-empty"><span class="notif-empty__icon" aria-hidden="true">✓</span><span>{{ $filter === 'unread' ? 'همه اعلان‌ها را خوانده‌اید.' : 'اعلانی برای نمایش وجود ندارد.' }}</span></div>
         @endforelse

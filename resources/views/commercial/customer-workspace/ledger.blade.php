@@ -13,5 +13,10 @@
     };
 @endphp
 <div class="as-document ce-finance-ledger">
+    @if($errors->any())<div class="alert alert-danger" role="alert">{{ $errors->first() }}</div>@endif
+    @if(isset($meta['dateRange']))
+        @include('account-statements.partials.date-range', ['rangeAction' => url()->current(), 'rangeTab' => 'ledger'])
+        @include('account-statements.partials.range-summary', ['dateRange' => $meta['dateRange'], 'rangeTotals' => $meta['rangeTotals']])
+    @endif
     @include('account-statements.partials.ledger-table', $meta['references'])
 </div>
