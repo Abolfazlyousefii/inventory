@@ -79,7 +79,12 @@ class PersonnelWorkflow
         }
         $route = [];
         if ($entry->kind === 'leave' && ! empty($entry->payload['substitute_user_id'])) {
-            $route[] = ['substitute', User::find($entry->payload['substitute_user_id'])];
+            $substitute = User::find($entry->payload['substitute_user_id']);
+            // A substitute who is also the first responsible manager approves once,
+            // with manager review permission; never replace that authority with leave-use.
+            if (! $substitute || (int) $chain->first()?->id !== (int) $substitute->id) {
+                $route[] = ['substitute', $substitute];
+            }
         }
         foreach ($chain as $manager) {
             $route[] = [$manager->organization_level ?: 'manager', $manager];

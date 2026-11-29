@@ -45,6 +45,18 @@ class PersonnelWorkflowTest extends TestCase
         return [$staff, $substitute, $supervisor, $internal, $executive];
     }
 
+    public function test_direct_manager_can_be_substitute_with_one_manager_approval(): void
+    {
+        [$staff,,$supervisor,$internal,$executive] = $this->team();
+        $supervisor->permissions()->attach(AccessPermission::where('key', 'personnel.leaves.use')->value('id'));
+        $this->actingAs($staff)->postJson('/personnel/leaves', $this->leave($supervisor))->assertCreated();
+        $entry = PersonnelEntry::firstOrFail();
+        $this->assertSame([$supervisor->id,$internal->id,$executive->id], $entry->steps()->pluck('approver_id')->all());
+        $this->assertSame('supervisor', $entry->steps()->first()->stage);
+        $this->actingAs($supervisor)->postJson('/personnel/leaves/'.$entry->id.'/decision', ['action'=>'approve','version'=>1])->assertOk();
+        $this->assertSame($internal->id, $entry->steps()->where('status','pending')->value('approver_id'));
+    }
+
     private function leave(User $substitute): array
     {
         return ['submission_key' => (string) Str::uuid(), 'leave_type' => 'استحقاقی', 'leave_unit' => 'روزانه', 'start_date' => Jalalian::fromCarbon(now()->addDays(4))->format('Y/m/d'), 'end_date' => Jalalian::fromCarbon(now()->addDays(4))->format('Y/m/d'), 'substitute_user_id' => $substitute->id, 'reason' => 'درخواست آزمایشی'];
