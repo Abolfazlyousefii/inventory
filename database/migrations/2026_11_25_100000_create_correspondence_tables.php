@@ -8,11 +8,39 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration {
     public function up(): void
     {
-        Schema::create('letter_sequences', function (Blueprint $table) {
+        // MySQL DDL can survive a failed migration. Validate existing tables
+        // before creating any missing ones; do not reconstruct official history.
+        $expected = [
+            'letter_sequences' => ['year', 'last_number'],
+            'letters' => ['id', 'sender_id', 'submission_key', 'number', 'subject', 'body', 'priority', 'due_at', 'sent_at', 'closed_at', 'related_letter_id', 'relation_type', 'created_at', 'updated_at'],
+            'letter_recipients' => ['id', 'letter_id', 'user_id', 'kind'],
+            'letter_mailboxes' => ['id', 'letter_id', 'user_id', 'read_at', 'archived_at', 'status'],
+            'letter_referrals' => ['id', 'letter_id', 'parent_referral_id', 'from_user_id', 'to_user_id', 'note', 'result', 'status', 'due_at', 'created_at', 'updated_at'],
+            'letter_attachments' => ['id', 'letter_id', 'path', 'name', 'size', 'removed_at', 'created_at', 'updated_at'],
+            'letter_versions' => ['id', 'letter_id', 'user_id', 'version', 'snapshot', 'created_at'],
+            'letter_events' => ['id', 'letter_id', 'user_id', 'type', 'data', 'created_at'],
+        ];
+        $missing = [];
+        foreach ($expected as $table => $columns) {
+            if (!Schema::hasTable($table)) {
+                $missing[] = $table;
+            } elseif (!Schema::hasColumns($table, $columns)) {
+                throw new RuntimeException('Unexpected correspondence schema in '.$table.'; recovery refused.');
+            }
+        }
+        if ($missing !== []) {
+            foreach (array_keys($expected) as $table) {
+                if ($table !== 'letter_sequences' && Schema::hasTable($table) && DB::table($table)->exists()) {
+                    throw new RuntimeException('Correspondence has existing letters or history; recovery refused because tables are missing: '.implode(', ', $missing).'. Restore or reconcile the missing history before continuing.');
+                }
+            }
+        }
+
+        $this->createMissing('letter_sequences', function (Blueprint $table) {
             $table->unsignedSmallInteger('year')->primary();
             $table->unsignedBigInteger('last_number')->default(0);
         });
-        Schema::create('letters', function (Blueprint $table) {
+        $this->createMissing('letters', function (Blueprint $table) {
             $table->id();
             $table->foreignId('sender_id')->constrained('users')->restrictOnDelete();
             $table->uuid('submission_key');
@@ -29,14 +57,14 @@ return new class extends Migration {
             $table->unique(['sender_id', 'submission_key']);
             $table->index(['sent_at', 'due_at']);
         });
-        Schema::create('letter_recipients', function (Blueprint $table) {
+        $this->createMissing('letter_recipients', function (Blueprint $table) {
             $table->id();
             $table->foreignId('letter_id')->constrained()->cascadeOnDelete();
             $table->foreignId('user_id')->constrained()->restrictOnDelete();
             $table->string('kind', 8);
             $table->unique(['letter_id', 'user_id']);
         });
-        Schema::create('letter_mailboxes', function (Blueprint $table) {
+        $this->createMissing('letter_mailboxes', function (Blueprint $table) {
             $table->id();
             $table->foreignId('letter_id')->constrained()->restrictOnDelete();
             $table->foreignId('user_id')->constrained()->restrictOnDelete();
@@ -46,7 +74,7 @@ return new class extends Migration {
             $table->unique(['letter_id', 'user_id']);
             $table->index(['user_id', 'archived_at', 'read_at']);
         });
-        Schema::create('letter_referrals', function (Blueprint $table) {
+        $this->createMissing('letter_referrals', function (Blueprint $table) {
             $table->id();
             $table->foreignId('letter_id')->constrained()->restrictOnDelete();
             $table->foreignId('parent_referral_id')->nullable()->constrained('letter_referrals')->restrictOnDelete();
@@ -59,7 +87,7 @@ return new class extends Migration {
             $table->timestamps();
             $table->index(['to_user_id', 'status', 'due_at']);
         });
-        Schema::create('letter_attachments', function (Blueprint $table) {
+        $this->createMissing('letter_attachments', function (Blueprint $table) {
             $table->id();
             $table->foreignId('letter_id')->constrained()->cascadeOnDelete();
             $table->string('path')->unique();
@@ -68,7 +96,7 @@ return new class extends Migration {
             $table->timestamp('removed_at')->nullable();
             $table->timestamps();
         });
-        Schema::create('letter_versions', function (Blueprint $table) {
+        $this->createMissing('letter_versions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('letter_id')->constrained()->restrictOnDelete();
             $table->foreignId('user_id')->constrained()->restrictOnDelete();
@@ -77,7 +105,7 @@ return new class extends Migration {
             $table->timestamp('created_at');
             $table->unique(['letter_id', 'version']);
         });
-        Schema::create('letter_events', function (Blueprint $table) {
+        $this->createMissing('letter_events', function (Blueprint $table) {
             $table->id();
             $table->foreignId('letter_id')->constrained()->restrictOnDelete();
             $table->foreignId('user_id')->constrained()->restrictOnDelete();
@@ -86,6 +114,13 @@ return new class extends Migration {
             $table->timestamp('created_at');
             $table->index(['letter_id', 'id']);
         });
+    }
+
+    private function createMissing(string $table, \Closure $definition): void
+    {
+        if (!Schema::hasTable($table)) {
+            Schema::create($table, $definition);
+        }
     }
 
     public function down(): void

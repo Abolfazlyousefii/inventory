@@ -134,13 +134,25 @@ class MessengerTest extends TestCase
     public function test_image_only_messages_use_private_s3_and_are_idempotent_and_authorized(): void
     {
         $this->fakeMessengerStorage();
+        // Local fake disks use OS permissions, not S3 ACLs. Windows cannot
+        // reliably represent private/public POSIX modes. Assert the actual
+        // upload options on every platform while keeping real fake-disk I/O.
+        $fake = Storage::disk('messenger_s3');
+        $disk = \Mockery::mock($fake);
+        $disk->shouldReceive('putFileAs')->once()->withArgs(function ($path, $file, $name, $options) {
+            return $path === 'messenger/images' && ($options['visibility'] ?? null) === 'private'
+                && ($options['ContentType'] ?? null) === 'image/png';
+        })->andReturnUsing(fn ($path, $file, $name, $options) => $fake->putFileAs($path, $file, $name, $options));
+        Storage::set('messenger_s3', $disk);
         $sender = $this->participant(); $recipient = $this->participant(); $other = $this->participant();
         $clientId = (string) Str::uuid();
         $this->actingAs($sender)->post(route('messenger.send', $recipient), ['client_id' => $clientId, 'image' => $this->photo()], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('message.body', '');
         $row = MessengerMessage::sole();
         $this->assertStringStartsWith('messenger/images/', $row->image_key);
         Storage::disk('messenger_s3')->assertExists($row->image_key);
-        $this->assertSame('private', Storage::disk('messenger_s3')->getVisibility($row->image_key));
+        if (PHP_OS_FAMILY !== 'Windows') {
+            $this->assertSame('private', $fake->getVisibility($row->image_key));
+        }
         $this->assertSame([], Storage::disk('arvan')->allFiles());
         $this->assertSame([], Storage::disk('local')->allFiles());
         $this->assertSame([], Storage::disk('public')->allFiles());

@@ -51,7 +51,7 @@ class CorrespondenceTest extends TestCase
 
     public function test_referral_chain_reply_and_closure_preserve_original(): void
     {
-        $a=$this->person(); $b=$this->person(); $c=$this->person('supervisor'); $d=$this->person();
+        $a=$this->person(); $b=$this->person(); $c=$this->person('staff'); $d=$this->person('staff');
         $this->actingAs($a)->post('/correspondence', $this->payload([$b->id]))->assertRedirect();
         $letter=Letter::firstOrFail(); $url='/correspondence/'.$letter->id;
         $this->actingAs($b)->post($url.'/refer', ['targets'=>[$c->id],'note'=>'Review'])->assertRedirect();
@@ -115,9 +115,18 @@ class CorrespondenceTest extends TestCase
     public function test_drafts_eligibility_and_private_files(): void
     {
         Storage::fake('local');
-        $a=$this->person(); $b=$this->person(); $staff=$this->person('staff');
-        $this->actingAs($staff)->get('/correspondence')->assertForbidden();
-        $this->actingAs($a)->post('/correspondence', $this->payload([$staff->id]))->assertSessionHasErrors('to');
+        $a=$this->person(); $b=$this->person('staff'); $staff=$this->person('staff');
+        $site = $this->person('staff'); $site->update(['can_access_erp' => false]);
+        $inactive = $this->person(); $inactive->update(['is_active' => false]);
+        $expected = User::activeErpUsers()->where('id', '!=', $a->id)->orderBy('id')->pluck('id')->all();
+        $this->actingAs($a)->get('/correspondence/create')->assertOk()
+            ->assertViewHas('people', fn ($people) => $people->pluck('id')->sort()->values()->all() === $expected);
+        foreach ([$site, $inactive, $a] as $excluded) {
+            $this->post('/correspondence', $this->payload([$excluded->id]))->assertSessionHasErrors('to');
+        }
+        $this->assertFalse(\App\Services\Correspondence\Eligibility::allows($site));
+        $this->assertFalse(\App\Services\Correspondence\Eligibility::allows($inactive));
+        $this->actingAs($a);
         $this->post('/correspondence', $this->payload([], ['intent'=>'draft']))->assertRedirect();
         $draft=Letter::firstOrFail();
         $this->actingAs($b)->get('/correspondence/'.$draft->id)->assertForbidden();
@@ -129,6 +138,8 @@ class CorrespondenceTest extends TestCase
         Storage::disk('local')->assertExists($file->path);
         $this->actingAs($staff)->get($url)->assertForbidden();
         $this->actingAs($b)->get($url)->assertOk();
+        $this->post('/correspondence', $this->payload([$a->id]))->assertRedirect();
+        $this->assertSame(2, Letter::count());
     }
     public function test_correspondence_is_nested_under_personnel_for_eligible_users_only(): void
     {
@@ -147,13 +158,12 @@ class CorrespondenceTest extends TestCase
 
         $this->actingAs($staff)
             ->view('layouts.sidebar')
-            ->assertDontSee('مکاتبات اداری');
+            ->assertSee('مکاتبات اداری');
     }
 
-    public function test_legacy_manager_role_aliases_are_eligible_without_granting_admin_wildcard_access(): void
+    public function test_active_erp_users_are_eligible_regardless_of_roles_or_organization_level(): void
     {
-        // A recognised legacy manager role remains authoritative even when an
-        // old/stale organization_level value is present on the user record.
+        // Organizational level and legacy roles no longer restrict correspondence.
         $manager = User::factory()->create([
             'organization_level' => 'staff',
             'is_active' => true,
@@ -173,8 +183,8 @@ class CorrespondenceTest extends TestCase
         ]);
         $systemAdmin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
 
-        $this->actingAs($systemAdmin)->get('/correspondence')->assertForbidden();
-        $this->actingAs($systemAdmin)->view('layouts.sidebar')->assertDontSee('مکاتبات اداری');
+        $this->actingAs($systemAdmin)->get('/correspondence')->assertOk();
+        $this->actingAs($systemAdmin)->view('layouts.sidebar')->assertSee('مکاتبات اداری');
     }
 
     public function test_admin_wildcard_cannot_read_letters_or_personal_notifications(): void
@@ -183,7 +193,7 @@ class CorrespondenceTest extends TestCase
         $admin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin','web'));
         $this->actingAs($sender)->post('/correspondence',$this->payload([$target->id],['priority'=>'urgent']))->assertRedirect();
         $letter=Letter::firstOrFail();
-        $this->actingAs($admin)->get('/correspondence')->assertForbidden();
+        $this->actingAs($admin)->get('/correspondence')->assertOk();
         $this->get('/correspondence/'.$letter->id)->assertForbidden();
         $this->assertSame(0,\App\Models\SystemNotification::query()->forUser($admin)->where('type','correspondence')->count());
         $this->assertSame(1,\App\Models\SystemNotification::query()->forUser($target)->where('type','correspondence')->count());
@@ -193,7 +203,7 @@ class CorrespondenceTest extends TestCase
 
     public function test_numbering_cc_and_deadline_reminders(): void
     {
-        $sender=$this->person(); $target=$this->person(); $cc=$this->person('supervisor');
+        $sender=$this->person(); $target=$this->person(); $cc=$this->person('staff');
         $this->actingAs($sender)->post('/correspondence',$this->payload([$target->id],['cc'=>[$cc->id],'due_at'=>now()->addHours(2)->format('Y-m-d H:i:s')]))->assertRedirect();
         $this->post('/correspondence',$this->payload([$target->id]))->assertRedirect();
         $letters=Letter::orderBy('id')->get();

@@ -286,7 +286,7 @@ final class LetterService
     {
         $ids = array_values(array_unique(array_map('intval', $values)));
         if (in_array((int) $actor->id, $ids, true) || Eligibility::users()->whereIn('id', $ids)->count() !== count($ids)) {
-            throw ValidationException::withMessages([$field=>'فقط مدیران و سرپرستان فعال (به‌جز خودتان) قابل انتخاب هستند.']);
+            throw ValidationException::withMessages([$field=>'فقط کاربران فعال دارای دسترسی به نرم‌افزار داخلی (به‌جز خودتان) قابل انتخاب هستند.']);
         }
         return $ids;
     }

@@ -28,10 +28,10 @@ class MessengerImageStorage
         return ['image_mime' => $mime, 'image_size' => $file->getSize(), 'image_width' => $dimensions[0], 'image_height' => $dimensions[1], 'image_hash' => $hash];
     }
 
-    public function store(UploadedFile $file, array $metadata): string
+    public function store(UploadedFile $file, array $metadata, bool $profile = false): string
     {
         $this->ensurePrivateBucket();
-        $key = 'messenger/images/'.Str::uuid().'.'.self::EXTENSIONS[$metadata['image_mime']];
+        $key = ($profile ? 'messenger/profiles/' : 'messenger/images/').Str::uuid().'.'.self::EXTENSIONS[$metadata['image_mime']];
         try {
             $stored = Storage::disk(self::DISK)->putFileAs(dirname($key), $file, basename($key), [
                 'visibility' => 'private', 'ContentType' => $metadata['image_mime'], 'CacheControl' => 'private, no-store',
@@ -44,10 +44,29 @@ class MessengerImageStorage
         return $key;
     }
 
+    /** A forwarded image owns a new private object; deleting either message cannot break the other. */
+    public function duplicate(string $source, string $mime): string
+    {
+        if (!isset(self::EXTENSIONS[$mime])) throw new RuntimeException('Invalid image type.');
+        $stream = $this->stream($source);
+        $key = 'messenger/images/'.Str::uuid().'.'.self::EXTENSIONS[$mime];
+        try {
+            if (!Storage::disk(self::DISK)->put($key, $stream, [
+                'visibility' => 'private', 'ContentType' => $mime, 'CacheControl' => 'private, no-store',
+            ])) throw new RuntimeException('Image copy failed.');
+            return $key;
+        } catch (Throwable $exception) {
+            $this->discard($key);
+            throw new RuntimeException('Image copy failed.', 0, $exception);
+        } finally {
+            if (is_resource($stream)) fclose($stream);
+        }
+    }
+
     public function stream(string $key)
     {
         $this->ensurePrivateBucket();
-        if (!preg_match('#^messenger/images/[a-f0-9-]{36}\.(jpg|png|webp|gif)$#D', $key)) throw new RuntimeException('Invalid image key.');
+        if (!preg_match('#^messenger/(?:images|profiles)/[a-f0-9-]{36}\.(jpg|png|webp|gif)$#D', $key)) throw new RuntimeException('Invalid image key.');
         $stream = Storage::disk(self::DISK)->readStream($key);
         if (!is_resource($stream)) throw new RuntimeException('Image unavailable.');
         return $stream;
@@ -55,7 +74,7 @@ class MessengerImageStorage
 
     public function discard(string $key): void
     {
-        try { Storage::disk(self::DISK)->delete($key); }
+        try { $this->ensurePrivateBucket(); Storage::disk(self::DISK)->delete($key); }
         catch (Throwable) { /* Do not expose storage credentials or private object paths in logs. */ }
     }
 

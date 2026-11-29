@@ -14,10 +14,9 @@
 			<label class="form-label fw-bold" for="name">نام کامل</label>
 			<input class="form-control form-control-lg rounded-3"
 			       id="name"
-			       name="name"
-			       value="{{ old('name',$user->name) }}"
-			       required>
-			<x-input-error :messages="$errors->get('name')"/>
+			       value="{{ $user->name }}"
+			       readonly aria-readonly="true">
+			<div class="form-text">نام رسمی حساب توسط مدیریت سازمان تعیین می‌شود.</div>
 		</div>
 
 		<div class="mb-4">

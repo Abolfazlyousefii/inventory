@@ -24,7 +24,7 @@
         <label>موضوع<input class="co-input" name="subject" maxlength="255" value="{{ old('subject',$letter->subject) }}" placeholder="عنوان رسمی نامه" data-co-required></label>
         <div class="co-grid">
             <label>اولویت<select class="co-input" name="priority">@foreach(\App\Models\Letter::PRIORITIES as $key=>$label)<option value="{{ $key }}" @selected(old('priority',$letter->priority)===$key)>{{ $label }}</option>@endforeach</select></label>
-            <label>مهلت اقدام (اختیاری، میلادی)<input class="co-input" type="datetime-local" name="due_at" value="{{ old('due_at',$letter->due_at?->format('Y-m-d\TH:i')) }}"></label>
+            <label>مهلت اقدام (اختیاری)<input class="co-input" type="datetime-local" name="due_at" value="{{ old('due_at',$letter->due_at?->format('Y-m-d\TH:i')) }}"></label>
         </div>
         <label>متن نامه<textarea class="co-input co-editor" name="body" rows="12" maxlength="50000" placeholder="با سلام و احترام، …" data-co-required>{{ old('body',$letter->body) }}</textarea><small class="co-muted">متن رسمی با حفظ خطوط و پاراگراف‌ها نمایش داده می‌شود.</small></label>
         <div class="co-attachment-editor">

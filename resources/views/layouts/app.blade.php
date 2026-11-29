@@ -24,6 +24,9 @@
 
     @php
         $messengerAllowed = \App\Support\MessengerAccess::allows(auth("web")->user());
+        // A missing or unreadable messenger asset must never break an ERP page.
+        $messengerAssetsReady = is_file(public_path('css/messenger.css'))
+            && is_readable(public_path('css/messenger.css'));
         $appName = config('app.name', 'نرم افزار داخلی آریا گستر');
         $sectionDocumentTitle = trim((string) preg_replace('/\s+/u', ' ', strip_tags($__env->yieldContent('title'))));
         $componentDocumentTitle = isset($title)
@@ -56,13 +59,12 @@
     <link rel="stylesheet" href="{{ asset('css/Vazirmatn.css') }}">
     <link rel="stylesheet" href="{{ asset('css/admin-theme.css') }}">
     <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261125-notif7">
+    <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261129-notif8">
     <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261011">
 	@vite(['resources/css/app.css', 'resources/js/app.js'])
-    <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v=20261126a">
     @stack('styles')
-    @if($messengerAllowed)
-        <link rel="stylesheet" href="{{ asset('css/messenger.css') }}?v=4">
+    @if($messengerAllowed && $messengerAssetsReady)
+        <link rel="stylesheet" href="{{ asset('css/messenger.css') }}?v=22-notifications1">
     @endif
     <link rel="stylesheet" href="{{ asset('css/rial-inputs.css') }}?v=20261027a">
     <link id="app-theme-tokens" rel="stylesheet" href="{{ asset('css/app-theme.css') }}?v=20261025d">
@@ -248,7 +250,7 @@
     <div class="notif-panel__tools">
         <form action="{{ route('notifications.read-all', [], false) }}" method="POST" data-notification-read-all>
             @csrf
-            <button type="submit" class="notif-tool-btn notif-tool-btn--primary" id="notifReadAllBtn" disabled><span aria-hidden="true">✓</span> خواندن همه</button>
+            <button type="submit" class="notif-tool-btn notif-tool-btn--primary" id="notifReadAllBtn" disabled><span aria-hidden="true">✓</span> خواندن همه اعلان‌ها</button>
         </form>
     </div>
     <div class="notif-feedback" data-notification-error hidden><span data-notification-error-text role="alert"></span> <button type="button" class="notif-tool-btn" data-notification-retry>تلاش مجدد</button></div>
@@ -266,12 +268,12 @@
 </section>
 
 
-<script src="{{ asset('js/app-shell.js') }}?v=20261126-leave-actions"></script>
-<script defer src="{{ asset('js/personnel-leave-actions.js') }}?v=20261126a"></script>
+<script src="{{ asset('js/app-shell.js') }}?v=20261129-native-notifications2"></script>
 @stack('scripts')
-@if($messengerAllowed)
+@if($messengerAllowed && $messengerAssetsReady)
     @include('messenger.widget')
-    <script src="{{ asset('js/messenger.js') }}?v=5" defer></script>
+@elseif($messengerAllowed)
+    <div role="status" style="position:fixed;bottom:18px;left:18px;z-index:1000;background:#fff;color:#16354f;border:1px solid #cbd5e1;padding:10px 14px;border-radius:12px;font-size:12px;max-width:calc(100vw - 36px)">پیام‌رسان موقتاً در دسترس نیست؛ فایل‌های پیام‌رسان کامل نصب نشده‌اند.</div>
 @endif
 </body>
 </html>

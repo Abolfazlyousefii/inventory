@@ -9,7 +9,11 @@
 					<div class="d-flex align-items-center gap-4">
 						<div class="rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center"
 						     style="width:90px;height:90px;font-size:38px;font-weight:800">
-							{{ mb_substr($user->name,0,1) }}
+							@if($profilePhoto?->image_key)
+                                <img src="{{ route('messenger.profile.image', ['user' => $user->id, 'v' => hash('sha256', $profilePhoto->image_key)]) }}" alt="تصویر پروفایل" class="rounded-circle w-100 h-100" style="object-fit:cover">
+                            @else
+                                {{ mb_substr($user->name,0,1) }}
+                            @endif
 						</div>
 
 						<div>
@@ -28,6 +32,9 @@
 				<div class="col-lg-7">
 					<div class="card border-0 shadow-sm rounded-4 p-4">
 						@include('profile.partials.update-profile-information-form')
+                        @if($canManageProfilePhoto)
+                            @include('profile.partials.update-profile-photo-form')
+                        @endif
 					</div>
 				</div>
 

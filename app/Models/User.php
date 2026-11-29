@@ -86,6 +86,11 @@ class User extends Authenticatable
         ];
     }
 
+    public function messengerProfile(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(MessengerProfile::class);
+    }
+
     public function manager(): BelongsTo
     {
         return $this->belongsTo(self::class, 'manager_id');
