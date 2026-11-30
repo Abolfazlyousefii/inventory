@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Events\InvoiceChangeAuditRequested;
 use App\Exceptions\PreinvoiceItemStockException;
 use App\Models\Customer;
-use App\Models\CustomerLedger;
+use App\Services\CustomerLedgerService;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\PreinvoiceDraftReservation;
@@ -2188,6 +2188,10 @@ class PreinvoiceController extends Controller
             return;
         }
 
+        if ((int) $invoice->customer_id !== (int) $order->customer_id) {
+            throw ValidationException::withMessages(['customer_id' => 'تغییر مشتری فاکتور صادرشده نیازمند بررسی مالی مستقل است.']);
+        }
+
         $totals = SalesDocumentTotals::fromDocument($order);
         $subtotal = (int) $totals['subtotal_before_discount'];
         $total = (int) $totals['grand_total'];
@@ -2259,21 +2263,6 @@ class PreinvoiceController extends Controller
                 'unique_key' => 'invoice_pending_finance_reapproval:' . $freshInvoice->id . ':' . (string) optional($freshInvoice->items_updated_at)->timestamp,
             ]
         );
-
-        if (!empty($invoice->customer_id)) {
-            CustomerLedger::query()->updateOrCreate(
-                [
-                    'customer_id' => (int) $invoice->customer_id,
-                    'reference_type' => Invoice::class,
-                    'reference_id' => (int) $invoice->id,
-                    'type' => 'debit',
-                ],
-                [
-                    'amount' => (int) $total,
-                    'note' => 'بروزرسانی بدهکاری بابت تغییر اقلام فاکتور ' . $invoice->uuid,
-                ]
-            );
-        }
 
         $afterInvoiceItems = $this->invoiceItemsAuditSnapshot($invoice->fresh());
         $this->dispatchInvoiceAuditAfterCommit('invoice_items_bulk_resynced_from_preinvoice', [
@@ -3323,20 +3312,7 @@ class PreinvoiceController extends Controller
                     InvoiceItem::create($invoiceItemData);
                 }
 
-                if (!empty($invoice->customer_id)) {
-                    CustomerLedger::query()->updateOrCreate(
-                        [
-                            'customer_id' => (int) $invoice->customer_id,
-                            'type' => 'debit',
-                            'reference_type' => Invoice::class,
-                            'reference_id' => $invoice->id,
-                        ],
-                        [
-                            'amount' => (int) $invoice->total,
-                            'note' => 'ثبت/بروزرسانی بدهکاری بابت فاکتور فروش ' . $invoice->uuid,
-                        ]
-                    );
-                }
+                app(CustomerLedgerService::class)->syncInvoiceDebit($invoice);
 
                 foreach (($validated['payments'] ?? []) as $paymentRow) {
                     $payload = $paymentRow;

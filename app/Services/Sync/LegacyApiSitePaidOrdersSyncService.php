@@ -115,6 +115,7 @@ class LegacyApiSitePaidOrdersSyncService {
             ],
             'order'            => [
                 'id'              => (int) $order['id'],
+                'financial'       => $order['financial'] ?? null,
                 'stock_hold_id' => max((int) ($order['stock_hold_id'] ?? 0), 0),
                 'shipping_price'  => max((int) ( $order['shipping_cost'] ?? 0 ), 0) * 10,
                 'discount_amount' => max((int) ( $order['discount_amount'] ?? 0 ), 0) * 10,

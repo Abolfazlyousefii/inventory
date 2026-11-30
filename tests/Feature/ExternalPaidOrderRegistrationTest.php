@@ -65,7 +65,7 @@ function externalPaidOrderPayload(array $overrides = []): array
         'name' => 'تهران',
     ]);
 
-    return array_replace_recursive([
+    $payload = array_replace_recursive([
         'event' => 'order.paid',
         'currency' => 'IRR',
         'crm_order_id' => '4242',
@@ -114,12 +114,26 @@ function externalPaidOrderPayload(array $overrides = []): array
             ],
         ],
     ], $overrides);
+    return externalPaidOrderWithEvidence($payload);
+}
+
+function externalPaidOrderWithEvidence(array $payload): array
+{
+    $total = $payload['order']['total'];
+    $payload['order']['financial'] = [
+        'currency' => $payload['currency'] ?? $payload['order']['currency'] ?? 'IRT',
+        'credit_used' => 0,
+        'receipts' => [['reference' => 'TRACK-501', 'status' => 'success', 'amount' => $total,
+            'allocated_amount' => $total, 'paid_at' => '2026-07-27']],
+    ];
+    return $payload;
 }
 
 it('converts default site toman consistently to rial and does not reconvert duplicate imports', function (): void {
     externalPaidOrderCatalog();
     $payload = externalPaidOrderPayload();
     unset($payload['currency']);
+    $payload = externalPaidOrderWithEvidence($payload);
     $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
     $invoice = Invoice::with(['items', 'payments'])->sole();
     expect($invoice->total)->toBe(2_100_000)
@@ -156,6 +170,7 @@ it('records ten million site tomans as one hundred million rials', function (): 
     $payload['items'][0]['line_total'] = 10_000_000;
     $payload['order']['shipping_price'] = 0;
     $payload['order']['total'] = 10_000_000;
+    $payload = externalPaidOrderWithEvidence($payload);
     $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
     $invoice = Invoice::with('payments')->sole();
     expect($invoice->total)->toBe(100_000_000)
@@ -167,6 +182,7 @@ it('accepts an explicit nested toman currency and keeps invoice-wide discounts a
     externalPaidOrderCatalog();
     $payload = externalPaidOrderPayload(['order' => ['currency' => 'IRT', 'total' => 200_000]]);
     unset($payload['currency']);
+    $payload = externalPaidOrderWithEvidence($payload);
     $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
     $invoice = Invoice::sole();
     expect($invoice->total)->toBe(2_000_000)
@@ -307,4 +323,50 @@ it('rejects paid order requests with an invalid token', function (): void {
         ->assertUnauthorized();
 
     expect(Invoice::query()->count())->toBe(0);
+});
+
+it('rejects ambiguous paid orders without a receipt breakdown before stock and ledger writes', function (): void {
+    [, $variant] = externalPaidOrderCatalog();
+    $payload = externalPaidOrderPayload();
+    unset($payload['order']['financial']);
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)
+        ->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(Invoice::count())->toBe(0)
+        ->and(\App\Models\CustomerLedger::count())->toBe(0)
+        ->and((int) $variant->fresh()->stock)->toBe(10);
+});
+
+it('uses existing credit and records only the new receipt in a mixed order', function (): void {
+    externalPaidOrderCatalog();
+    $customer = Customer::factory()->create(['crm_customer_id' => '81', 'mobile' => '09121234567', 'opening_balance' => 0]);
+    \App\Models\CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'credit', 'amount' => 150_000]);
+    $payload = externalPaidOrderPayload();
+    $payload['order']['financial']['credit_used'] = 150_000;
+    $payload['order']['financial']['receipts'][0]['amount'] = 60_000;
+    $payload['order']['financial']['receipts'][0]['allocated_amount'] = 60_000;
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
+    $invoice = Invoice::sole();
+    expect($invoice->allocatedPaymentTotal())->toBe(210_000)
+        ->and((int) $invoice->payments()->sole()->amount)->toBe(60_000)
+        ->and($customer->fresh()->balance)->toBe(0);
+    $this->postJson('/api/external/orders', $payload)->assertOk();
+    $payload['crm_order_id'] = 4243;
+    $payload['order']['financial']['credit_used'] = 0;
+    $payload['order']['financial']['receipts'][0]['amount'] = 210_000;
+    $payload['order']['financial']['receipts'][0]['allocated_amount'] = 210_000;
+    $this->postJson('/api/external/orders', $payload)->assertUnprocessable();
+    expect(Invoice::count())->toBe(1)->and($customer->fresh()->balance)->toBe(0);
+});
+
+it('imports credit-only purchases without creating an online payment', function (): void {
+    externalPaidOrderCatalog();
+    $customer = Customer::factory()->create(['crm_customer_id' => '81', 'mobile' => '09121234567', 'opening_balance' => 0]);
+    \App\Models\CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'credit', 'amount' => 210_000]);
+    $payload = externalPaidOrderPayload();
+    $payload['order']['financial'] = ['currency' => 'IRR', 'credit_used' => 210_000, 'receipts' => []];
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
+    $invoice = Invoice::sole();
+    expect($invoice->payments()->count())->toBe(0)
+        ->and($invoice->allocatedPaymentTotal())->toBe(210_000)
+        ->and($customer->fresh()->balance)->toBe(0);
 });

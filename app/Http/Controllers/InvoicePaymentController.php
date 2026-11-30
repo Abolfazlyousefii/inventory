@@ -96,7 +96,7 @@ class InvoicePaymentController extends Controller
 
         $ledgers = CustomerLedger::query()->where('reference_type', InvoicePayment::class)->where('reference_id', $payment->id)->get();
         $ledger = $ledgers->first();
-        $managementIssue = $ledgers->count() !== 1 || (int) $ledger->customer_id !== (int) $customer->id
+        $managementIssue = $payment->site_receipt_reference !== null || $ledgers->count() !== 1 || (int) $ledger->customer_id !== (int) $customer->id
             || $ledger->type !== 'credit' || (int) $ledger->amount !== (int) $payment->amount
             || $payment->cheque()->count() > 1;
         return view('payments.edit', [
@@ -197,6 +197,9 @@ class InvoicePaymentController extends Controller
         // Registration also locks the invoice first: use one lock order for all payment writes.
         $invoice = Invoice::query()->whereKey($original->invoice_id)->lockForUpdate()->firstOrFail();
         $payment = InvoicePayment::query()->whereKey($original->id)->lockForUpdate()->firstOrFail();
+        if ($payment->site_receipt_reference !== null) {
+            throw ValidationException::withMessages(['payment' => 'دریافت تاییدشده سایت قابل حذف یا ویرایش مستقیم نیست؛ سند اصلاحی مالی لازم است.']);
+        }
         abort_unless((int) $payment->customer_id === (int) $customer->id
             && (int) $invoice->customer_id === (int) $customer->id
             && (int) $payment->invoice_id === (int) $invoice->id, 404);
@@ -324,7 +327,7 @@ class InvoicePaymentController extends Controller
 
     private function remainingAmount(Invoice $invoice): int
     {
-        $paid = (int) $invoice->payments()->sum('amount');
+        $paid = $invoice->allocatedPaymentTotal();
 
         return max((int) $invoice->total - $paid, 0);
     }

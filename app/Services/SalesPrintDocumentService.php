@@ -14,7 +14,7 @@ class SalesPrintDocumentService
     {
         $invoice->loadMissing(['items.product', 'items.variant.modelList', 'items.variant.color', 'payments', 'seller', 'preinvoiceOrder.seller', 'preinvoiceOrder.creator', 'shippingMethod', 'customer']);
 
-        $paid = $invoice->relationLoaded('payments') ? (int) $invoice->payments->sum('amount') : (int) $invoice->paid_amount;
+        $paid = $invoice->allocatedPaymentTotal();
         $totals = SalesDocumentTotals::fromDocument($invoice);
         $printItems = $this->items($invoice->items);
         $isCustomerCopy = $mode === 'customer';

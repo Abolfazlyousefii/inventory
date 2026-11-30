@@ -19,6 +19,9 @@ class MessengerGroups
         $member = ($lock ? $membership->lockForUpdate() : $membership)->first();
         abort_unless($member, 403);
         $member->name = $row->name;
+        $member->image_key = $row->image_key ?? null;
+        $member->image_mime = $row->image_mime ?? null;
+        $member->image_size = $row->image_size ?? null;
         $member->allow_forward = (bool) $row->allow_forward;
         $member->members_can_pin = (bool) $row->members_can_pin;
         return $member;
@@ -38,7 +41,7 @@ class MessengerGroups
     public static function memberships(int $me)
     {
         return DB::table('messenger_group_members as m')->join('messenger_groups as g', 'g.id', '=', 'm.group_id')
-            ->where('m.user_id', $me)->select('m.*', 'g.name', 'g.allow_forward', 'g.members_can_pin')->get();
+            ->where('m.user_id', $me)->select('m.*', 'g.name', 'g.allow_forward', 'g.members_can_pin', 'g.image_key')->get();
     }
 
     public static function countUnread(int $me): int

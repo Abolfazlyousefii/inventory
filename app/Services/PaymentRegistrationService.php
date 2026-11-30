@@ -37,6 +37,7 @@ class PaymentRegistrationService
                 ? ($payload['cheque_number'] ?? $payload['payment_identifier'] ?? null)
                 : ($payload['payment_identifier'] ?? null),
             'receipt_image' => $receiptImagePath,
+            ...array_intersect_key($payload, array_flip(['site_receipt_reference', 'site_allocated_amount'])),
             'note' => $payload['note'] ?? null,
         ]);
 

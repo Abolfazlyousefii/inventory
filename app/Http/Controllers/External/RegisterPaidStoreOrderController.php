@@ -26,6 +26,7 @@ class RegisterPaidStoreOrderController extends Controller
             'order' => ['required', 'array'],
             'order.stock_hold_id' => ['nullable', 'integer', 'min:0'],
             'order.transactions' => ['nullable', 'array'],
+            'order.financial' => ['nullable', 'array'],
             'order.shipping_address' => ['nullable', 'array'],
             'order.address_details' => ['nullable', 'array'],
             'order.paid_at' => ['nullable', 'date'],

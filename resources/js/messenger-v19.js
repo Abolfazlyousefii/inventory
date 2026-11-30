@@ -654,7 +654,7 @@
                 const toggle = node('input','em-rule-toggle'); toggle.type = 'checkbox'; toggle.checked = checked; toggle.disabled = !isAdmin;
                 label.append(info,toggle); rules.append(label); return toggle;
             }
-            const ban = rule('ممنوعیت ارسال مجدد','جلوگیری از ارسال مجدد پیام به داخل و خارج گروه',data.group.allow_forward === false);
+            const ban = rule('ممنوعیت فوروارد','جلوگیری از فوروارد به داخل و خارج گروه',data.group.allow_forward === false);
             const memberPins = rule('سنجاق کردن توسط اعضا','در حالت خاموش فقط مدیران می‌توانند سنجاق کنند یا بردارند',!!data.group.members_can_pin);
             content.append(rules);
             if (isAdmin) content.append(button('ذخیره مجوزهای گروه',() => {

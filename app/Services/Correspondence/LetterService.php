@@ -10,6 +10,7 @@ use App\Support\ActivityLogger;
 use App\Support\JalaliDate;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Throwable;
@@ -116,11 +117,15 @@ final class LetterService
                     }
                     $this->version($letter, $actor);
                     $this->event($letter, $actor, 'sent');
-                    $this->notify($letter, array_merge($to, $cc), 'sent', 'نامه جدید');
+                    $recipients = array_merge($to, $cc);
+                    $this->notify($letter, $recipients, 'sent', $letter->relation_type === 'reply' ? 'نامه پاسخ جدید' : 'نامه جدید', $actor, $letter->body);
                     if ($letter->related_letter_id) {
                         $original = $letter->related;
                         $this->event($original, $actor, 'related', ['related_letter_id'=>$letter->id, 'relation_type'=>$letter->relation_type]);
-                        $this->notify($original, $this->participantIds($original, $actor), 'related-'.$letter->id, 'نامه مرتبط جدید');
+                        // Direct recipients already received a notification linking to the new letter.
+                        // Other participants may only see the original letter, not the new letter's content.
+                        $this->notify($original, array_diff($this->participantIds($original, $actor), $recipients),
+                            'related-'.$letter->id, 'نامه مرتبط جدید', $actor);
                     }
                 } elseif ($sent) {
                     $version = $this->version($letter, $actor);
@@ -248,7 +253,7 @@ final class LetterService
             if ((int) $letter->sender_id !== (int) $actor->id) {
                 $letter->mailboxes()->where('user_id', $actor->id)->update(['status'=>'answered']);
             }
-            $this->notify($letter, $this->participantIds($letter, $actor), 'reply-'.$event, 'پاسخ جدید');
+            $this->notify($letter, $this->participantIds($letter, $actor), 'reply-'.$event, 'پاسخ جدید', $actor, $body);
         }, 3);
     }
 
@@ -312,12 +317,25 @@ final class LetterService
         return $letter->mailboxes()->where('user_id','!=',$except->id)->pluck('user_id')->all();
     }
 
-    public function notify(Letter $letter, array $ids, string $key, string $title): void
+    public function notify(Letter $letter, array $ids, string $key, string $title, ?User $actor = null, ?string $preview = null): void
     {
-        foreach (Eligibility::users()->whereIn('id', $ids)->pluck('id') as $id) {
+        // Keep one native notification path for letters, replies, referrals and reminders.
+        // Only actual mailbox participants with current ERP access may receive private content.
+        $targets = Eligibility::users()->whereIn('id', $ids)
+            ->whereIn('id', $letter->mailboxes()->select('user_id'));
+        $message = (string) $letter->number;
+        if ($actor !== null) {
+            $targets->where('id', '!=', $actor->id);
+            $title .= ' از '.Str::limit(Str::squish((string) $actor->name), 100, '…');
+            $subject = Str::limit(Str::squish((string) $letter->subject), 75, '…');
+            $excerpt = Str::limit(Str::squish((string) $preview), 50, '…');
+            $message = implode(' | ', array_filter([$message, $subject, $excerpt], fn ($part) => $part !== ''));
+        }
+        // Insert inside the letter transaction: a failed send/reply must not leave an alert.
+        foreach ($targets->pluck('id') as $id) {
             $this->notifications->notifyUser((int) $id, [
-                'type'=>'correspondence','title'=>$title,'message'=>$letter->number,
-                'priority'=>$letter->priority,'url'=>route('correspondence.show', $letter),
+                'type'=>'correspondence','title'=>$title,'message'=>$message,
+                'priority'=>$letter->priority,'url'=>route('correspondence.show', $letter, false),
                 'notifiable_type'=>Letter::class,'notifiable_id'=>$letter->id,
                 'unique_key'=>"letter:{$letter->id}:{$key}:{$id}",
             ]);

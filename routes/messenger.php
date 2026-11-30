@@ -14,6 +14,7 @@ Route::middleware(['auth:web', 'permission:messenger.use', ProtectPersonnelCsrf:
     Route::post('/messages/{message}/pin', 'pinMessage')->whereNumber('message')->name('pin');
     Route::post('/groups', 'createGroup')->name('groups.create');
     Route::get('/groups/{group}', 'groupInfo')->whereNumber('group')->name('groups.info');
+    Route::post('/groups/{group}/image', 'updateGroupImage')->whereNumber('group')->name('groups.image.update');
     Route::post('/groups/{group}', 'manageGroup')->whereNumber('group')->name('groups.manage');
     Route::get('/profile', 'profile')->name('profile');
     Route::post('/profile', 'updateProfile')->name('profile.update');
@@ -27,3 +28,6 @@ Route::middleware(['auth:web', 'permission:messenger.use', 'throttle:240,1,messe
 
 Route::middleware(['auth:web', 'permission:messenger.use', 'throttle:240,1,messenger-profiles'])
     ->get('/messenger/profile/{user}/image', [MessengerController::class, 'profileImage'])->whereNumber('user')->name('messenger.profile.image');
+
+Route::middleware(['auth:web', 'permission:messenger.use', 'throttle:240,1,messenger-group-images'])
+    ->get('/messenger/groups/{group}/image', [MessengerController::class, 'groupImage'])->whereNumber('group')->name('messenger.groups.image');

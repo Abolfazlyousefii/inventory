@@ -387,6 +387,42 @@ class MessengerController extends Controller
         return $this->json(['ok' => true]);
     }
 
+    public function updateGroupImage(Request $request, int $group, MessengerImageStorage $images): JsonResponse
+    {
+        $me = $this->actor($request);
+        abort_unless(Groups::membership($group, $me)->is_admin, 403);
+        $request->validate(['image' => 'required_without:remove_image|nullable|file|image|mimes:jpg,jpeg,png,webp,gif|max:2048', 'remove_image' => 'sometimes|boolean']);
+        $file = $request->file('image'); $remove = $request->boolean('remove_image');
+        abort_if(($file && $remove) || (!$file && !$remove), 422);
+        $metadata = $file ? $images->metadata($file) : [];
+        $key = null;
+        try {
+            // Reuse the private profile-image namespace and its validation/storage service.
+            if ($file) $key = $images->store($file, $metadata, true);
+            $old = DB::transaction(function () use ($group, $me, $key, $metadata) {
+                $member = Groups::membership($group, $me, true);
+                abort_unless($member->is_admin, 403);
+                DB::table('messenger_groups')->where('id', $group)->update([
+                    'image_key' => $key, 'image_mime' => $metadata['image_mime'] ?? null,
+                    'image_size' => $metadata['image_size'] ?? null, 'updated_at' => now(),
+                ]);
+                return $member->image_key;
+            });
+        } catch (Throwable $exception) {
+            if ($key) { try { if (!DB::table('messenger_groups')->where('image_key', $key)->exists()) $images->discard($key); } catch (Throwable) {} }
+            if ($exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) throw $exception;
+            abort(503, 'ذخیره تصویر گروه ناموفق بود.');
+        }
+        if ($old && $old !== $key) $images->discard($old);
+        return $this->json(['group' => $this->groupPerson(Groups::membership($group, $me))]);
+    }
+
+    public function groupImage(Request $request, int $group, MessengerImageStorage $images): StreamedResponse
+    {
+        $member = Groups::membership($group, $this->actor($request));
+        return $this->streamImage($member, $images);
+    }
+
     public function profile(Request $request): JsonResponse
     {
         $this->actor($request); $user = $request->user()->load('messengerProfile');
@@ -534,7 +570,7 @@ class MessengerController extends Controller
         return $result;
     }
     private function lastMessage(?MessengerMessage $m, int $unread, int $me): array { return ['last_message' => !$m ? 'گروه جدید' : Str::limit($m->body !== '' ? $m->body : 'تصویر', 180), 'last_at' => $m?->created_at?->toIso8601String(), 'latest_id' => $m?->id ?? 0, 'unread' => $unread, 'last_mine' => $m && (int) $m->sender_id === $me]; }
-    private function groupPerson(object $member): array { return ['id' => -(int) $member->group_id, 'group_id' => (int) $member->group_id, 'name' => $member->name, 'position' => 'گفتگوی گروهی', 'admin' => (bool) $member->is_admin, 'allow_forward' => (bool) $member->allow_forward, 'members_can_pin' => (bool) $member->members_can_pin, 'can_pin' => (bool) ($member->is_admin || $member->members_can_pin), 'can_send' => true]; }
+    private function groupPerson(object $member): array { return ['id' => -(int) $member->group_id, 'group_id' => (int) $member->group_id, 'name' => $member->name, 'avatar' => !empty($member->image_key) ? route('messenger.groups.image', ['group' => $member->group_id, 'v' => hash('sha256', $member->image_key)], false) : null, 'position' => 'گفتگوی گروهی', 'admin' => (bool) $member->is_admin, 'allow_forward' => (bool) $member->allow_forward, 'members_can_pin' => (bool) $member->members_can_pin, 'can_pin' => (bool) ($member->is_admin || $member->members_can_pin), 'can_send' => true]; }
     private function person(User $user): array { $profile = $user->messengerProfile; return ['id' => (int) $user->id, 'name' => $user->name, 'position' => $user->position, 'official_name' => $user->name, 'avatar' => $profile?->image_key ? route('messenger.profile.image', ['user' => $user->id, 'v' => hash('sha256', $profile->image_key)], false) : null]; }
     // Incoming: this viewer's receipt. Outgoing: all remaining members who had access
     // when the message was sent. Later joiners cannot see historical messages.

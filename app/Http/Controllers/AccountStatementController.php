@@ -112,18 +112,14 @@ class AccountStatementController extends Controller
         return "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE({$column}, ' ', ''), '-', ''), '(', ''), ')', ''), '+', '')";
     }
 
-    public function show(Customer $customer, Request $request)
+    public function show(Customer $customer)
     {
         $presentation = app(\App\Services\AccountStatementPresentationService::class);
-        $dateRange = $presentation->dateRange($request);
-        $rangeTotals = $presentation->rangeTotals($customer, $dateRange);
-        $printStatement = $request->boolean('print');
-        $statementQuery = $presentation->inRange($presentation->entries($customer), $dateRange);
-        $ledgers = $statementQuery
+        $ledgers = $presentation->entries($customer)
             ->orderByDesc('statement_date')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->paginate($printStatement || $request->query('export') === 'csv' ? max(1, (clone $statementQuery)->count()) : 25, ['*'], 'page', $printStatement || $request->query('export') === 'csv' ? 1 : null)->withQueryString();
+            ->paginate(25);
         $effectiveLedgerIds = CustomerLedger::query()
             ->effectiveForBalance()
             ->whereIn('id', $ledgers->getCollection()->pluck('id'))
@@ -156,6 +152,8 @@ class AccountStatementController extends Controller
                 'paid_at',
                 'bank_name',
                 'payment_identifier',
+                'site_receipt_reference',
+                'site_allocated_amount',
                 'note',
             ])
             ->keyBy('id');
@@ -190,6 +188,7 @@ class AccountStatementController extends Controller
                 'invoice_discount_amount',
                 'total',
                 'external_order_id',
+                'site_credit_applied',
                 'status',
             ])
             ->keyBy('id');
@@ -208,20 +207,6 @@ class AccountStatementController extends Controller
 
         $netBalance = (int) $customer->opening_balance + $totalDebit - $totalCredit;
         $ledgerBalances = $presentation->pageBalances($customer, $ledgers->getCollection(), $effectiveLedgerIds, $netBalance);
-        if ($request->query('export') === 'csv') {
-            return response()->streamDownload(function () use ($customer, $ledgers, $ledgerBalances, $rangeTotals, $request, $effectiveLedgerIds) {
-                $out = fopen('php://output', 'w');
-                fwrite($out, "\xEF\xBB\xBF");
-                $safe = static fn ($value) => preg_match('/^[=+@\-\t\r]/u', (string) $value) ? "'".$value : $value;
-                fputcsv($out, array_map($safe, ['گردش حساب', $customer->display_name, $request->query('from', ''), $request->query('to', '')]));
-                fputcsv($out, ['مانده ابتدای بازه', $rangeTotals['opening']]);
-                fputcsv($out, ['تاریخ سند', 'شناسه گردش', 'شرح', 'بدهکار', 'بستانکار', 'مانده پس از سند', 'اثر در مانده']);
-                foreach ($ledgers as $row) fputcsv($out, [\App\Support\JalaliDate::date($row->statement_date), $row->id, $safe($row->note ?? ''), $row->type === 'debit' ? $row->amount : 0, $row->type === 'credit' ? $row->amount : 0, $ledgerBalances[$row->id] ?? '', $effectiveLedgerIds->has($row->id) ? 'مؤثر' : 'غیرمؤثر']);
-                fputcsv($out, ['جمع بدهکار', $rangeTotals['debit'], 'جمع بستانکار', $rangeTotals['credit']]);
-                fputcsv($out, ['مانده پایان بازه', $rangeTotals['closing']]);
-                fclose($out);
-            }, 'customer-'.$customer->id.'-statement.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
-        }
         $adjustments = ActivityLog::query()
             ->with('user:id,name')
             ->where('subject_type', Customer::class)
@@ -250,6 +235,7 @@ class AccountStatementController extends Controller
                 'id',
                 'uuid',
                 'external_order_id',
+                'site_credit_applied',
                 'document_date',
                 'created_at',
                 'subtotal',
@@ -280,6 +266,8 @@ class AccountStatementController extends Controller
                 'paid_at',
                 'bank_name',
                 'payment_identifier',
+                'site_receipt_reference',
+                'site_allocated_amount',
                 'note',
                 'created_at',
             ])
@@ -309,13 +297,19 @@ class AccountStatementController extends Controller
                 ->groupBy('invoice_id');
         }
 
+        $approvedDebits = CustomerLedger::query()->effectiveForBalance()
+            ->where('customer_id', $customer->id)->where('reference_type', Invoice::class)
+            ->where('type', 'debit')->whereIn('reference_id', $customerInvoiceIds)
+            ->selectRaw('reference_id, SUM(amount) AS amount')->groupBy('reference_id')->pluck('amount', 'reference_id');
+
         $invoiceSummaries = $customerInvoices
             ->take(30)
-            ->map(function (Invoice $invoice) use ($allInvoicePayments, $revisionsByInvoice) {
+            ->map(function (Invoice $invoice) use ($allInvoicePayments, $revisionsByInvoice, $approvedDebits) {
                 $invoicePayments = $allInvoicePayments->get($invoice->id, collect());
                 $revisions = $revisionsByInvoice->get($invoice->id, collect());
 
-                $paidTotal = (int) $invoicePayments->sum('amount');
+                $invoice->setRelation('payments', $invoicePayments);
+                $paidTotal = $invoice->allocatedPaymentTotal();
                 $finalTotal = (int) $invoice->total;
                 $remaining = max($finalTotal - $paidTotal, 0);
                 $overpayment = max($paidTotal - $finalTotal, 0);
@@ -340,6 +334,8 @@ class AccountStatementController extends Controller
                     'invoice_discount' => $invoiceDiscount,
                     'total_discount' => $totalDiscount,
                     'final_total' => $finalTotal,
+                    'approved_debit' => $approvedDebits->get($invoice->id),
+                    'actual_receipts' => (int) $invoicePayments->sum('amount'),
                     'paid_total' => $paidTotal,
                     'remaining' => $remaining,
                     'overpayment' => $overpayment,
@@ -360,7 +356,7 @@ class AccountStatementController extends Controller
             ->map(fn (Invoice $invoice) => [
                 'id' => $invoice->id,
                 'uuid' => $invoice->uuid,
-                'remaining' => max((int) $invoice->total - (int) $allInvoicePayments->get($invoice->id, collect())->sum('amount'), 0),
+                'remaining' => max((int) $invoice->total - $invoice->setRelation('payments', $allInvoicePayments->get($invoice->id, collect()))->allocatedPaymentTotal(), 0),
             ]);
 
         $canAdjustBalance = \App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'account_statements.adjust');
@@ -374,7 +370,7 @@ class AccountStatementController extends Controller
             'invoice_payment_total' => (int) $allInvoicePayments->flatten(1)->sum('amount'),
         ];
 
-        return view($printStatement ? 'account-statements.print' : 'account-statements.show', compact(
+        return view('account-statements.show', compact(
             'customer',
             'ledgers',
             'effectiveLedgerIds',
@@ -397,7 +393,7 @@ class AccountStatementController extends Controller
             'customerInvoices',
             'paymentInvoiceOptions',
             'invoiceSummaries',
-            'statementTotals', 'dateRange', 'rangeTotals', 'printStatement'
+            'statementTotals'
         ));
     }
 

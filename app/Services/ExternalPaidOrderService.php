@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Models\City;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\InvoicePayment;
+use App\Support\SiteOrderFinancials;
+use InvalidArgumentException;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Province;
@@ -75,6 +78,12 @@ class ExternalPaidOrderService
                 $shippingAddress = $this->shippingAddress($payload);
                 $customer = $this->resolveCustomer($payload, $shippingAddress);
                 $totals = $this->calculateTotals($payload, $resolvedItems);
+                try {
+                    $financial = SiteOrderFinancials::normalize(data_get($payload, 'order.financial'), $totals['total']);
+                } catch (InvalidArgumentException $exception) {
+                    throw ValidationException::withMessages(['order.financial' => $exception->getMessage()]);
+                }
+                $this->assertFinancialEvidence($customer, $financial);
                 $occurredAt = $this->occurredAt($payload);
                 [$provinceId, $cityId] = $this->resolveLocationIds($shippingAddress);
 
@@ -115,6 +124,7 @@ class ExternalPaidOrderService
                     'discount_allocation_mode' => 'separate',
                     'subtotal' => $totals['subtotal'],
                     'total' => $totals['total'],
+                    'site_credit_applied' => $financial['credit_used'],
                     'status' => $initialStatus,
                     'status_changed_at' => now(),
                     'warehouse_received_at' => $startCollection ? now() : null,
@@ -148,18 +158,16 @@ class ExternalPaidOrderService
                 // deducted above. Persist the verified outcome in this transaction.
                 $invoice->forceFill(['stock_deduction_status' => 'deducted'])->save();
                 $this->customerLedgerService->syncInvoiceDebit($invoice);
-                if ($invoice->total > 0) {
-                    $this->paymentRegistrationService->registerForInvoice(
-                        $invoice,
-                        [
-                            'method' => 'online',
-                            'amount' => (int) $invoice->total,
-                            'paid_at' => $occurredAt->toDateString(),
-                            'payment_identifier' => $this->paymentIdentifier($payload),
-                            'note' => 'پرداخت سفارش سایت #'.$externalOrderId,
-                        ],
-                        (int) $customer->id
-                    );
+                foreach ($financial['receipts'] as $receipt) {
+                    $this->paymentRegistrationService->registerForInvoice($invoice, [
+                        'method' => 'online',
+                        'amount' => $receipt['amount'],
+                        'paid_at' => $receipt['paid_at'],
+                        'payment_identifier' => $receipt['reference'],
+                        'site_receipt_reference' => strtolower($receipt['reference']),
+                        'site_allocated_amount' => $receipt['allocated_amount'],
+                        'note' => 'دریافت واقعی سفارش سایت #'.$externalOrderId,
+                    ], (int) $customer->id);
                 }
 
                 $this->historyService->log(
@@ -389,18 +397,16 @@ class ExternalPaidOrderService
             return $siteCustomer;
         }
 
-        // Leave the legacy CRM-identity import behavior unchanged for callers
-        // that do not explicitly send a Site customer ID.
+        // Use purchaser identity, never the potentially unrelated recipient.
         $mobile = $this->normalizeMobile((string) (
-            Arr::get($shippingAddress, 'mobile')
-            ?: Arr::get($user, 'mobile')
+            Arr::get($user, 'mobile')
             ?: Arr::get($user, 'phone')
             ?: Arr::get($user, 'username')
         ));
 
         if ($mobile === null) {
             throw ValidationException::withMessages([
-                'shipping_address.mobile' => 'شماره موبایل گیرنده معتبر نیست.',
+                'user.mobile' => 'شماره موبایل خریدار معتبر نیست.',
             ]);
         }
 
@@ -421,6 +427,11 @@ class ExternalPaidOrderService
             throw ValidationException::withMessages([
                 'user.crm_user_id' => 'شناسه کاربر و شماره موبایل به دو مشتری متفاوت در انبار متصل هستند.',
             ]);
+        }
+
+        if ($mobileCustomer && $crmUserId !== '' && $mobileCustomer->crm_customer_id
+            && (string) $mobileCustomer->crm_customer_id !== $crmUserId) {
+            throw ValidationException::withMessages(['user.crm_user_id' => 'شماره موبایل به شناسه مشتری دیگری متصل است.']);
         }
 
         $customer ??= $mobileCustomer ?? new Customer;
@@ -472,26 +483,13 @@ class ExternalPaidOrderService
             'postage',
             'carrier.price',
         ]) ?? 0;
-        $declaredDiscount = $this->firstMoney($order, [
-            'discount_amount',
-            'discount_price',
-            'discount.amount',
-        ]);
-        $declaredTotal = $this->firstMoney($order, [
-            'payable_amount',
-            'payable_price',
-            'final_price',
-            'total_price',
-            'total',
-            'amount',
-            'price',
-        ]);
-
-        if ($declaredTotal !== null && $declaredTotal <= $subtotal + $shipping) {
-            $totalDiscount = min($subtotal, max(($subtotal + $shipping) - $declaredTotal, 0));
-        } else {
-            $totalDiscount = min($subtotal, max($declaredDiscount ?? $productDiscount, $productDiscount));
+        // The sale total is distinct from the cash payable at checkout.
+        $declaredTotal = $this->firstMoney($order, ['total']);
+        if ($declaredTotal === null || $declaredTotal < $shipping
+            || $declaredTotal > $subtotal + $shipping - $productDiscount) {
+            throw ValidationException::withMessages(['order.total' => 'مبلغ نهایی فروش با اقلام، تخفیف و حمل سازگار نیست.']);
         }
+        $totalDiscount = $subtotal + $shipping - $declaredTotal;
 
         $invoiceDiscount = max($totalDiscount - $productDiscount, 0);
 
@@ -619,34 +617,20 @@ class ExternalPaidOrderService
         return $value ? Carbon::parse($value) : now();
     }
 
-    private function paymentIdentifier(array $payload): ?string
+    private function assertFinancialEvidence(Customer $customer, array $financial): void
     {
-        $transactions = Arr::get($payload, 'order.transactions', []);
-
-        if (! is_array($transactions)) {
-            return null;
+        // The official invoice sequence lock serializes imports. A receipt already
+        // posted elsewhere must be allocated as existing credit, never recreated.
+        if ($financial['credit_used'] > 0 && $customer->usable_credit < $financial['credit_used']) {
+            throw ValidationException::withMessages(['order.financial' => 'Existing ERP credit is insufficient; reconcile the source receipt first.']);
         }
-
-        foreach ($transactions as $transaction) {
-            if (! is_array($transaction)) {
-                continue;
-            }
-
-            $identifier = $this->firstNonEmptyString($transaction, [
-                'reference_id',
-                'tracking_code',
-                'track_id',
-                'transaction_id',
-                'ref_id',
-                'id',
-            ]);
-
-            if ($identifier !== null) {
-                return $identifier;
+        foreach ($financial['receipts'] as $receipt) {
+            $existing = InvoicePayment::query()->where('method', 'online')
+                ->whereRaw('LOWER(payment_identifier) = ?', [strtolower($receipt['reference'])])->lockForUpdate()->first();
+            if ($existing) {
+                throw ValidationException::withMessages(['order.financial' => 'Receipt already recorded; review customer ownership and allocate existing credit instead.']);
             }
         }
-
-        return null;
     }
 
     private function normalizeMobile(string $value): ?string
@@ -701,23 +685,20 @@ class ExternalPaidOrderService
     {
         $top = $payload['currency'] ?? null;
         $nested = data_get($payload, 'order.currency');
-        $factorFor = static function ($currency): int {
-            return match ($currency) {
-                'IRT', 'toman' => 10,
-                'IRR', 'rial' => 1,
-                default => throw ValidationException::withMessages(['currency' => 'واحد پول سفارش معتبر نیست.']),
-            };
-        };
-        $factor = $factorFor($top ?? $nested ?? 'IRT');
-        if ($top !== null && $nested !== null && $factorFor($top) !== $factorFor($nested)) {
-            throw ValidationException::withMessages(['currency' => 'واحد پول سفارش و درخواست یکسان نیست.']);
+        try {
+            $factor = SiteOrderFinancials::factor($top ?? $nested ?? 'IRT');
+            if ($top !== null && $nested !== null && SiteOrderFinancials::factor($top) !== SiteOrderFinancials::factor($nested)) {
+                throw new InvalidArgumentException('Conflicting order currencies.');
+            }
+        } catch (InvalidArgumentException $exception) {
+            throw ValidationException::withMessages(['currency' => $exception->getMessage()]);
         }
         $convert = static function ($value) use ($factor): int {
-            if (!is_scalar($value) || !preg_match('/^\d+$/', (string) $value)
-                || strlen((string) $value) > 16 || (int) $value > intdiv(1_000_000_000_000_000, $factor)) {
-                throw ValidationException::withMessages(['currency' => 'مبلغ سفارش باید عدد صحیح و در محدوده مجاز باشد.']);
+            try {
+                return SiteOrderFinancials::rial($value, $factor);
+            } catch (InvalidArgumentException $exception) {
+                throw ValidationException::withMessages(['currency' => $exception->getMessage()]);
             }
-            return (int) $value * $factor;
         };
         foreach ($payload['items'] as &$item) {
             foreach (['price', 'discount_amount', 'line_total'] as $key) {

@@ -63,6 +63,39 @@
 
 {{-- Keep markup and runtime in one Blade view so static-cache mismatches cannot break initialization. --}}
 @verbatim
+<style>
+/* Group info only: keep this styling beside the widget so cached messenger.css cannot undo it. */
+#erp-messenger .em-group-summary { display:grid; justify-items:center; gap:8px; padding:20px 12px 16px; text-align:center; border:1px solid var(--app-border); border-radius:16px; background:var(--app-accent-soft); color:var(--app-text); }
+#erp-messenger .em-group-summary > .em-avatar { width:80px; height:80px; border-radius:50%; font-size:1.8rem; background:var(--app-surface); border:3px solid var(--app-surface); box-shadow:0 2px 8px #0001; }
+#erp-messenger .em-group-name { font-size:1.12rem; font-weight:750; max-width:100%; overflow-wrap:anywhere; line-height:1.6; }
+#erp-messenger .em-group-meta { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:7px; font-size:.76rem; color:var(--app-text-soft); }
+#erp-messenger .em-group-role { display:inline-block; border-radius:99px; padding:3px 9px; background:var(--app-surface); color:var(--app-primary); font-weight:650; }
+#erp-messenger .em-group-photo-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; width:100%; padding-top:5px; }
+#erp-messenger .em-group-photo-actions button { min-height:40px; font-size:.76rem; padding:7px 10px; max-width:100%; }
+#erp-messenger .em-group-photo-note { font-size:.74rem; color:var(--app-text-soft); line-height:1.6; }
+#erp-messenger .em-group-info-card { display:grid; gap:10px; min-width:0; border:1px solid var(--app-border); border-radius:14px; padding:12px; background:var(--app-surface); }
+#erp-messenger .em-group-info-card > h4 { margin:0; color:var(--app-text); font-size:.88rem; font-weight:750; line-height:1.6; }
+#erp-messenger .em-group-info-card .em-field { font-size:.76rem; color:var(--app-text-soft); }
+#erp-messenger .em-group-info-card > .em-secondary { justify-self:end; min-height:38px; }
+#erp-messenger .em-group-info-card .em-group-rules { border:0; border-radius:0; }
+#erp-messenger .em-group-info-card .em-group-rule { padding:10px 0; }
+#erp-messenger .em-group-info-card .em-rule-toggle { margin:0; }
+#erp-messenger .em-group-member-list { display:grid; min-width:0; }
+#erp-messenger .em-group-member-list .em-member-row { border:0; border-radius:0; padding:10px 0; gap:9px; flex-wrap:wrap; min-height:54px; }
+#erp-messenger .em-group-member-list .em-member-row + .em-member-row { border-top:1px solid var(--app-border); }
+#erp-messenger .em-group-member-list .em-avatar { width:40px; height:40px; border-radius:50%; flex-shrink:0; }
+#erp-messenger .em-group-member-list .em-member-info { flex:1 1 100px; }
+#erp-messenger .em-group-member-list .em-member-actions { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; max-width:100%; }
+#erp-messenger .em-group-member-list .em-member-actions button { min-height:36px; padding:5px 8px; font-size:.7rem; }
+#erp-messenger .em-group-member-list .em-member-actions .em-danger-text { color:var(--app-danger); }
+#erp-messenger .em-group-member-list .em-member-role { color:var(--app-primary); font-weight:650; }
+#erp-messenger .em-group-info-card .em-sheet-note { padding:0; border:0; background:transparent; font-size:.74rem; }
+#erp-messenger .em-group-photo-actions [hidden], #erp-messenger .em-group-summary [hidden] { display:none!important; }
+#erp-messenger .em-group-info-card button:focus-visible, #erp-messenger .em-group-summary button:focus-visible { outline:2px solid var(--app-primary); outline-offset:2px; }
+@media (pointer:coarse) { #erp-messenger .em-group-member-list .em-member-actions button, #erp-messenger .em-group-photo-actions button { min-height:44px; } }
+</style>
+@endverbatim
+@verbatim
 <script id="erp-messenger-runtime">
 (() => {
     'use strict';
@@ -88,6 +121,7 @@
     const forwardRetries = new Map();
     const hiddenMessages = new Set(), replyDrafts = new Map(), seenUnread = new Map();
     let previewUrl = null, sheetEpoch = 0, sheetReturn = null, sheetBusy = false, knownOffset = 0;
+    let avatarRuns = [], avatarFrame = 0;
     let opened = false, mode = 'list', peer = null, generation = 0, last = null, older = false;
     let count = 0, conversations = [], people = [], peopleLoading = false, peopleError = false, listLoaded = false;
     let peoplePage = 0, peopleMore = false, peopleRequest = 0;
@@ -171,7 +205,7 @@
     }
     function setMode(next, person = null) {
         captureVisible();
-        closeImageViewer(false); hideMessageMenu(false); hideSheet(false); saveDraft(); generation++; knownOffset = 0; mode = next; peer = person; last = null; oldest = null; older = false; messages.clear(); messageList.replaceChildren(); pinned = null; renderPin();
+        closeImageViewer(false); hideMessageMenu(false); hideSheet(false); saveDraft(); generation++; knownOffset = 0; mode = next; peer = person; last = null; oldest = null; older = false; messages.clear(); avatarRuns = []; messageList.replaceChildren(); pinned = null; renderPin();
         el('older').hidden = true; el('unread-jump').hidden = true; el('search').value = ''; resetPeople();
         el('shortcuts').hidden = next !== 'list';
         el('search').placeholder = next === 'people' ? 'جستجوی نام یا سمت کاربران' : 'جستجوی اشخاص و گفتگوها';
@@ -269,6 +303,39 @@
         catch (error) { if (epoch === generation) feedback(sheetFailure(error)); }
         finally { control.disabled = false; refresh(); }
     });
+    // Keep one photo per consecutive sender run without replacing message nodes or changing scroll anchors.
+    function rebuildAvatarRuns() {
+        avatarRuns = []; let run = null;
+        for (const row of messageList.querySelectorAll('[data-message-id]')) {
+            const m = messages.get(Number(row.dataset.messageId));
+            const photo = row.querySelector('.em-sender-avatar');
+            if (!m?.group || m.mine || m.deleted || !photo) { run = null; continue; }
+            const sender = m.sender?.id ?? `message-${m.id}`;
+            if (run?.sender === sender) {
+                run.photo.hidden = true; run.photo.replaceChildren(); delete run.photo.dataset.avatarKey;
+                run.last = row; run.photo = photo; run.person = m.sender;
+            }
+            else { run = {sender,first:row,last:row,photo,person:m.sender}; avatarRuns.push(run); }
+            photo.hidden = false; photo.style.transform = ''; photo.style.pointerEvents = 'none';
+        }
+        for (const run of avatarRuns) avatar(run.photo,run.person);
+    }
+    function positionSenderAvatars() {
+        if (!opened || mode !== 'chat' || !avatarRuns.length) return;
+        const bottom = scroll.getBoundingClientRect().bottom - 6;
+        for (const {first,last,photo} of avatarRuns) {
+            const end = last.getBoundingClientRect().bottom;
+            // Stick to the viewport bottom, but never leave the sender's own run.
+            const start = first.getBoundingClientRect().top;
+            const offset = Math.min(0, Math.max(start + photo.offsetHeight - end, bottom - end));
+            const transform = offset < 0 ? `translateY(${offset}px)` : '';
+            if (photo.style.transform !== transform) photo.style.transform = transform;
+        }
+    }
+    function scheduleSenderAvatars() {
+        if (avatarFrame) return;
+        avatarFrame = requestAnimationFrame(() => { avatarFrame = 0; positionSenderAvatars(); });
+    }
     function renderMessages(items, prepend = false, forceBottom = false, initial = false) {
         captureVisible();
         const atBottom = nearBottom(), oldHeight = scroll.scrollHeight, oldTop = scroll.scrollTop;
@@ -343,7 +410,6 @@
                 const sender = senderHeader.querySelector('.em-sender');
                 const senderName = m.sender?.official_name && m.sender.official_name !== m.sender.name ? `${m.sender.name} (${m.sender.official_name})` : m.sender?.name || 'کاربر';
                 if (sender.textContent !== senderName) sender.textContent = senderName;
-                avatar(senderHeader.querySelector('.em-sender-avatar'),m.sender);
             }
             if (row.querySelector('.em-message-footer small').textContent !== stamp) row.querySelector('.em-message-footer small').textContent = stamp;
             // Keep existing nodes mounted; polls and receipts must not restart their motion.
@@ -351,18 +417,19 @@
             cursor = row.nextElementSibling;
         }
         if (!messages.size) messageList.replaceChildren(node('div','em-empty','هنوز پیامی ارسال نشده است.'));
+        rebuildAvatarRuns();
         el('older').hidden = !older;
         if (forceBottom || (!prepend && atBottom)) scroll.scrollTop = scroll.scrollHeight;
         else if (anchor) scroll.scrollTop = oldTop + layoutTop(anchor) - anchorOffset;
         else if (prepend) scroll.scrollTop = oldTop + scroll.scrollHeight - oldHeight;
         if (!reducedMotion.matches) arrivals.forEach((row,index) => {
             row.style.setProperty('--em-enter-delay', `${Math.min(index,4) * 24}ms`);
-            const cleanup = () => { row.classList.remove('em-arriving'); row.style.removeProperty('--em-enter-delay'); };
+            const cleanup = () => { row.classList.remove('em-arriving'); row.style.removeProperty('--em-enter-delay'); scheduleSenderAvatars(); };
             row.addEventListener('animationend',cleanup,{once:true});
             row.addEventListener('animationcancel',cleanup,{once:true});
             row.classList.add('em-arriving');
         });
-        positionMessageMenu(); queueRead();
+        positionSenderAvatars(); scheduleSenderAvatars(); positionMessageMenu(); queueRead();
     }
     function updateComposer() {
         if (!peer) return;
@@ -804,9 +871,50 @@
         content.append(node('div','em-sheet-note','در حال دریافت اعضا…'));
         sheetWork(epoch,() => request(url),data => {
             content.replaceChildren(); const isAdmin = data.group.admin;
-            const heading = node('div','em-profile-head'), photo = node('span','em-avatar'); avatar(photo,data.group); heading.append(photo,node('strong','',data.group.name)); content.append(heading);
-            if (isAdmin) { const name = textInput(data.group.name); content.append(field('نام گروه',name),button('ذخیره نام گروه',() => act('rename',null,name.value),'em-secondary')); }
-            content.append(node('div','em-section-label','مجوزهای گروه'));
+            const heading = node('div','em-profile-head em-group-summary'), photo = node('span','em-avatar'); avatar(photo,data.group);
+            const groupName = node('strong','em-group-name',data.group.name), meta = node('div','em-group-meta');
+            const memberCount = new Intl.NumberFormat('fa-IR').format(data.members.length);
+            meta.append(node('span','',`${memberCount} عضو`),node('span','em-group-role',isAdmin ? 'مدیر گروه' : 'عضو گروه'));
+            heading.append(photo,groupName,meta); content.append(heading);
+            function section(title) { const card = node('section','em-group-info-card'); card.append(node('h4','',title)); content.append(card); return card; }
+            if (isAdmin) {
+                const picker = node('input'); picker.type = 'file'; picker.accept = 'image/jpeg,image/png,image/webp,image/gif'; picker.hidden = true; picker.dataset.groupPhoto = '1';
+                let selected = null, selection = 0;
+                const photoActions = node('div','em-group-photo-actions'), photoNote = node('small','em-group-photo-note'); photoNote.hidden = true;
+                const choose = button('تغییر تصویر گروه',() => picker.click(),'em-secondary');
+                const save = button('ذخیره تصویر گروه',() => {
+                    if (!selected) return;
+                    const form = new FormData(); form.append('image',selected);
+                    sheetWork(epoch,() => request(`${url}/image`,form),applyPhoto);
+                },'em-primary'); save.hidden = true;
+                const cancel = button('انصراف',resetPhoto,'em-secondary'); cancel.hidden = true;
+                const remove = button('حذف تصویر گروه',() => { remove.hidden = true; confirm.hidden = false; cancel.hidden = false; photoNote.textContent = 'تصویر فعلی گروه حذف شود؟'; photoNote.hidden = false; },'em-danger-button'); remove.hidden = !data.group.avatar;
+                const confirm = button('تأیید حذف تصویر',() => sheetWork(epoch,() => request(`${url}/image`,{remove_image:true}),applyPhoto),'em-danger-button'); confirm.hidden = true;
+                function resetPhoto() { selection++; selected = null; picker.value = ''; avatar(photo,data.group); save.hidden = cancel.hidden = confirm.hidden = true; remove.hidden = !data.group.avatar; photoNote.hidden = true; sheetError(); }
+                function applyPhoto(result) {
+                    data.group = result.group;
+                    if (peer?.group_id === group) { peer = {...peer,...data.group}; avatar(el('avatar'),peer); }
+                    conversations = conversations.map(p => p.id === data.group.id ? {...p,...data.group} : p);
+                    resetPhoto();
+                }
+                picker.addEventListener('change',() => {
+                    const file = picker.files?.[0]; if (!file) return;
+                    resetPhoto(); const token = selection;
+                    if (!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type) || file.size > 2*1024*1024) { sheetError('تصویر معتبر با حجم حداکثر ۲ مگابایت انتخاب کنید.'); return; }
+                    const reader = new FileReader(); reader.onload = () => {
+                        if (epoch !== sheetEpoch || token !== selection) return;
+                        const preview = new Image(); preview.onload = () => {
+                            if (epoch !== sheetEpoch || token !== selection) return;
+                            if (preview.naturalWidth > 6000 || preview.naturalHeight > 6000) { sheetError('ابعاد تصویر معتبر نیست.'); return; }
+                            selected = file; avatar(photo,{...data.group,avatar:reader.result}); save.hidden = cancel.hidden = false; remove.hidden = true; photoNote.textContent = 'پیش‌نمایش تصویر جدید · برای اعمال تغییر، ذخیره کنید.'; photoNote.hidden = false;
+                        }; preview.onerror = () => { if (epoch === sheetEpoch && token === selection) sheetError('تصویر معتبر نیست.'); }; preview.src = reader.result;
+                    }; reader.onerror = () => { if (epoch === sheetEpoch && token === selection) sheetError('خواندن تصویر ناموفق بود.'); }; reader.readAsDataURL(file);
+                });
+                photoActions.append(picker,choose,save,cancel,remove,confirm); heading.append(photoNote,photoActions);
+            }
+            if (isAdmin) { const card = section('مشخصات گروه'), name = textInput(data.group.name); card.append(field('نام گروه',name),button('ذخیره نام گروه',() => act('rename',null,name.value),'em-secondary')); }
+            const memberCard = section(`اعضای گروه · ${memberCount}`), memberList = node('div','em-group-member-list'); memberCard.append(memberList);
+            const permissionCard = section('مجوزهای گروه');
             const rules = node('div','em-group-rules');
             function rule(title,description,checked) {
                 const label = node('label','em-group-rule'), info = node('span'); info.append(node('strong','',title),node('small','',description));
@@ -815,24 +923,24 @@
             }
             const ban = rule('ممنوعیت ارسال مجدد','جلوگیری از ارسال مجدد پیام به داخل و خارج گروه',data.group.allow_forward === false);
             const memberPins = rule('سنجاق کردن توسط اعضا','در حالت خاموش فقط مدیران می‌توانند سنجاق کنند یا بردارند',!!data.group.members_can_pin);
-            content.append(rules);
-            if (isAdmin) content.append(button('ذخیره مجوزهای گروه',() => {
+            permissionCard.append(rules);
+            if (isAdmin) permissionCard.append(button('ذخیره مجوزهای گروه',() => {
                 const settings = {allow_forward:!ban.checked,members_can_pin:memberPins.checked};
                 sheetWork(epoch,() => request(url,{action:'settings',...settings}),() => { peer = {...peer,...settings,can_pin:true}; renderPin(); groupInfo(); });
             },'em-secondary'));
-            content.append(node('div','em-section-label',`اعضای گروه · ${data.members.length}`));
             for (const member of data.members) {
                 const row = node('div','em-member-row'), image = node('span','em-avatar'); avatar(image,member);
                 const info = node('div','em-member-info'); info.append(node('strong','',member.name + (member.self ? ' (شما)' : '')));
                 if (member.official_name && member.official_name !== member.name) info.append(node('small','',member.official_name));
-                info.append(node('small','',`${member.admin ? 'مدیر گروه' : 'عضو'}${member.active === false ? ' · غیرفعال' : ''}`)); row.append(image,info);
+                info.append(node('small',member.admin ? 'em-member-role' : '',`${member.admin ? 'مدیر گروه' : 'عضو'}${member.active === false ? ' · غیرفعال' : ''}`)); row.append(image,info);
                 if (isAdmin) {
                     const actions = node('div','em-member-actions');
                     if (member.admin || member.active !== false) actions.append(button(member.admin ? 'لغو مدیریت' : 'مدیر شود',() => act(member.admin ? 'demote' : 'promote',member.id),'em-secondary'));
                     const remove = button('حذف عضو',() => { if (remove.dataset.confirm !== 'yes') { remove.dataset.confirm = 'yes'; remove.textContent = 'تأیید حذف'; return; } act('remove',member.id); },'em-danger-text'); actions.append(remove); row.append(actions);
-                } content.append(row);
+                } memberList.append(row);
             }
-            if (isAdmin) { content.append(node('div','em-section-label','افزودن عضو'),node('small','em-sheet-note','اعضای جدید فقط پیام‌های بعد از عضویت را می‌بینند.')); directoryPicker(content,new Set(data.members.map(m => m.id)),person => act('add',person.id),epoch); }
+            if (!data.members.length) memberList.append(node('small','em-sheet-note','عضوی یافت نشد.'));
+            if (isAdmin) { const card = section('افزودن عضو'); card.append(node('small','em-sheet-note','اعضای جدید فقط پیام‌های بعد از عضویت را می‌بینند.')); directoryPicker(card,new Set(data.members.map(m => m.id)),person => act('add',person.id),epoch); }
             function act(action,id,name) {
                 if (action === 'rename' && !name.trim()) { sheetError('نام گروه را وارد کنید.'); return; }
                 sheetWork(epoch,() => request(url,{action,...(id === null ? {name} : {user_id:id})}),() => { if (action === 'remove' && data.members.some(m => m.self && m.id === id)) setMode('list'); else groupInfo(); });
@@ -863,7 +971,7 @@
     function viewport() {
         const vv = window.visualViewport; if (!vv) return;
         const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-        root.style.setProperty('--em-viewport',`${vv.height}px`); root.style.setProperty('--em-keyboard',`${inset}px`); panel.classList.toggle('is-keyboard',inset > 80 || vv.height < window.innerHeight - 80); positionMessageMenu();
+        root.style.setProperty('--em-viewport',`${vv.height}px`); root.style.setProperty('--em-keyboard',`${inset}px`); panel.classList.toggle('is-keyboard',inset > 80 || vv.height < window.innerHeight - 80); positionMessageMenu(); scheduleSenderAvatars();
     }
     function position() {
         const base = 18; let bottom = base;
@@ -904,7 +1012,7 @@
     el('close').addEventListener('click',close); el('backdrop').addEventListener('click',close); el('back').addEventListener('click',() => setMode('list')); el('new').addEventListener('click',() => setMode('people'));
     el('retry').addEventListener('click',() => { if (mode === 'people' || (mode === 'list' && el('search').value.trim())) searchPeople(); refresh(); });
     el('search').addEventListener('input',() => { resetPeople(); renderList(); if (mode === 'people' || el('search').value.trim()) searchTimer = setTimeout(() => searchPeople(),300); });
-    el('older').addEventListener('click',loadOlder); scroll.addEventListener('scroll',() => { positionMessageMenu(); queueRead(); },{passive:true}); el('compose').addEventListener('submit',send);
+    el('older').addEventListener('click',loadOlder); scroll.addEventListener('scroll',() => { scheduleSenderAvatars(); positionMessageMenu(); queueRead(); },{passive:true}); el('compose').addEventListener('submit',send);
     el('attach').addEventListener('click',() => el('image-input').click());
     el('image-input').addEventListener('change',() => {
         const input = el('image-input'), file = input.files[0]; input.value = '';
@@ -920,7 +1028,8 @@
     el('body').addEventListener('keydown',event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); el('compose').requestSubmit(); } });
     document.addEventListener('visibilitychange',() => { if (document.hidden) { clearTimeout(timer); clearTimeout(readTimer); readTimer = null; } else { queueRead(); refresh(); } });
     window.addEventListener('online',refresh); window.addEventListener('offline',() => feedback('ارتباط قطع شده است.'));
-    window.addEventListener('resize',() => { viewport(); position(); mobileState(); queueRead(); }); window.visualViewport?.addEventListener('resize',viewport); window.visualViewport?.addEventListener('scroll',viewport);
+    if (window.ResizeObserver) { const observer = new ResizeObserver(scheduleSenderAvatars); observer.observe(scroll); observer.observe(messageList); }
+    window.addEventListener('resize',() => { scheduleSenderAvatars(); viewport(); position(); mobileState(); queueRead(); }); window.visualViewport?.addEventListener('resize',viewport); window.visualViewport?.addEventListener('scroll',viewport);
     document.addEventListener('show.bs.modal',close);
     const notification = document.getElementById('notifPanel');
     if (notification && window.MutationObserver) new MutationObserver(() => { if (notification.getAttribute('aria-hidden') === 'false') { if (opened) { close(); document.getElementById('notifCloseBtn')?.focus({preventScroll:true}); } else refresh(); } }).observe(notification,{attributes:true,attributeFilter:['aria-hidden']});

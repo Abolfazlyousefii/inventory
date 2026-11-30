@@ -13,16 +13,19 @@ class CustomerLedger extends Model
      */
     public function scopeEffectiveForBalance($query)
     {
-        return $query->where(function ($q) {
-            $q->where('reference_type', '!=', \App\Models\Invoice::class)
-                ->orWhereNull('reference_type')
-                ->orWhereExists(function ($sub) {
-                    $sub->selectRaw('1')
-                        ->from('invoices')
-                        ->whereColumn('invoices.id', 'customer_ledgers.reference_id')
-                        ->whereNotIn('invoices.status', \App\Models\Invoice::cancelledStatuses());
-                });
-        });
+        [$sql, $bindings] = self::effectiveCondition();
+        return $query->whereRaw($sql, $bindings);
+    }
+
+    /** Shared by Eloquent balances and the unified person-statement query. */
+    public static function effectiveCondition(string $alias = 'customer_ledgers'): array
+    {
+        $statuses = Invoice::cancelledStatuses();
+        $placeholders = implode(',', array_fill(0, count($statuses), '?'));
+        return [
+            "({$alias}.reference_type IS NULL OR {$alias}.reference_type <> ? OR EXISTS (SELECT 1 FROM invoices WHERE invoices.id = {$alias}.reference_id AND invoices.status NOT IN ({$placeholders})))",
+            [Invoice::class, ...$statuses],
+        ];
     }
 
     protected $fillable = [

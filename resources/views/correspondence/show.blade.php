@@ -42,7 +42,7 @@
                 <section class="co-panel"><h2>ارجاع نامه</h2><p class="co-muted">نامه اصلی حفظ می‌شود و نتیجه به ارجاع‌دهنده بازمی‌گردد.</p><form method="post" action="{{ route('correspondence.refer',$letter) }}" class="co-stack">@csrf
                     @include('correspondence.people-picker',['name'=>'targets','label'=>'ارجاع به','selected'=>old('targets',[])])
                     @if($incoming->isNotEmpty())<label>مرحله مبنا<select name="parent_referral_id" class="co-input">@foreach($incoming as $ref)<option value="{{ $ref->id }}">ارجاع #{{ $ref->id }} از {{ $ref->fromUser->name }}</option>@endforeach</select></label>@endif
-                    <label>توضیحات<textarea class="co-input" name="note" required maxlength="10000" rows="3">{{ old('note') }}</textarea></label><label>مهلت ارجاع (میلادی)<input type="datetime-local" class="co-input" name="due_at"></label><button class="co-button co-primary" type="submit">ثبت ارجاع</button>
+                    <label>توضیحات<textarea class="co-input" name="note" required maxlength="10000" rows="3">{{ old('note') }}</textarea></label><label>مهلت ارجاع <input type="datetime-local" class="co-input" name="due_at"></label><button class="co-button co-primary" type="submit">ثبت ارجاع</button>
                 </form></section>
             @endif
         </div>

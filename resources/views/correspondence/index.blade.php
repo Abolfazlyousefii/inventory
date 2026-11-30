@@ -38,8 +38,8 @@
             <label>اولویت<select class="co-input" name="priority"><option value="">همه اولویت‌ها</option>@foreach($priorities as $key=>$label)<option value="{{ $key }}" @selected(($filters['priority']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
             <label>وضعیت اقدام<select class="co-input" name="status"><option value="">همه وضعیت‌ها</option>@foreach($statuses as $key=>$label)<option value="{{ $key }}" @selected(($filters['status']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
             <label>وضعیت مطالعه<select class="co-input" name="read"><option value="">همه</option><option value="no" @selected(($filters['read']??'')==='no')>خوانده‌نشده</option><option value="yes" @selected(($filters['read']??'')==='yes')>خوانده شده</option></select></label>
-            <label>از تاریخ (میلادی)<input class="co-input" type="date" name="from" value="{{ $filters['from']??'' }}"></label>
-            <label>تا تاریخ (میلادی)<input class="co-input" type="date" name="until" value="{{ $filters['until']??'' }}"></label>
+            <label>از تاریخ<input class="co-input" type="date" name="from" value="{{ $filters['from']??'' }}"></label>
+            <label>تا تاریخ<input class="co-input" type="date" name="until" value="{{ $filters['until']??'' }}"></label>
             <div class="co-actions"><button class="co-button co-primary" type="submit">جست‌وجو</button><a class="co-button" href="{{ route('correspondence.index',['box'=>$box]) }}">پاک کردن</a></div>
         </form>
         @if($letters->isEmpty())

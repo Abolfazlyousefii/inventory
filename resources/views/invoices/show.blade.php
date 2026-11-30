@@ -124,8 +124,9 @@
 						<div class="money-row"><span>تخفیف</span><strong>{{ $rial($invoice->discount_amount ?? 0) }}</strong></div>
 						<div class="money-row"><span>هزینه ارسال</span><strong>{{ $rial($invoice->shipping_cost ?? $invoice->shippingMethod?->price ?? 0) }}</strong></div>
 						<div class="money-row"><span>مبلغ کل</span><strong>{{ $rial($invoice->total) }}</strong></div>
-						<div class="money-row"><span>پرداخت‌شده</span><strong class="text-success">{{ $rial($paidTotal) }}</strong></div>
+						<div class="money-row"><span>تخصیص به فاکتور</span><strong class="text-success">{{ $rial($paidTotal) }}</strong></div>
 						<div class="money-row border-0"><span>مانده</span><strong class="{{ $remainingAmount > 0 ? 'text-danger' : 'text-success' }}">{{ $rial($remainingAmount) }}</strong></div>
+                        @if($invoice->site_credit_applied !== null)<div class="money-row"><span>اعتبار قبلی تخصیص‌یافته</span><strong>{{ $rial($invoice->site_credit_applied) }}</strong></div>@endif
                         @if($paidTotal > $invoice->total)<div class="money-row border-0"><span>مازاد پرداخت فاکتور</span><strong class="text-success">{{ $rial($paidTotal - $invoice->total) }}</strong></div>@endif
 					</div></div></div>
 		</div>

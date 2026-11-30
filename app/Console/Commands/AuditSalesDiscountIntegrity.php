@@ -127,8 +127,9 @@ class AuditSalesDiscountIntegrity extends Command
         }
         $ledger = CustomerLedger::query()->where('reference_type', Invoice::class)->where('reference_id', $invoice->id)->where('type', 'debit')->get();
         if ($ledger->count() > 1) $issues[] = 'duplicate_ledger_debit';
-        if ($ledger->count() === 1 && (int) $ledger->first()->amount !== (int) $invoice->total) $issues[] = 'ledger_total_mismatch';
-        $deterministic = ! in_array('duplicate_ledger_debit', $issues, true) && ! in_array('invalid_line_discount', $issues, true);
+        $pending = $invoice->awaitsFinancialReapproval();
+        if (! $pending && ! $invoice->isCancelled() && $ledger->count() === 1 && (int) $ledger->first()->amount !== (int) $invoice->total) $issues[] = 'ledger_total_mismatch';
+        $deterministic = ! $pending && ! $invoice->isCancelled() && ! in_array('duplicate_ledger_debit', $issues, true) && ! in_array('invalid_line_discount', $issues, true);
 
         return ['issues' => array_values(array_unique($issues)), 'line_discounts' => $lineDiscounts, 'deterministic' => $deterministic];
     }
