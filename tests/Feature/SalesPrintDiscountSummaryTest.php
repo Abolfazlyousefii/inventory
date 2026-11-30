@@ -371,6 +371,25 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame(5000000, $data['totals']['total']);
     }
 
+    public function test_collection_row_order_matches_grouped_print_with_interleaved_products(): void
+    {
+        $invoice = $this->invoice([
+            ['product_id'=>7,'quantity'=>1,'price'=>1000,'line_discount_amount'=>0],
+            ['product_id'=>8,'quantity'=>2,'price'=>1000,'line_discount_amount'=>0],
+            ['product_id'=>7,'quantity'=>3,'price'=>1000,'line_discount_amount'=>0],
+            ['product_id'=>9,'quantity'=>4,'price'=>1000,'line_discount_amount'=>0],
+            ['product_id'=>8,'quantity'=>5,'price'=>1000,'line_discount_amount'=>0],
+        ],0,0);
+        $original = $invoice->items->pluck('quantity')->all();
+        $ordered = $this->printService()->orderedItems($invoice->items);
+        $printed = $this->printService()->invoiceData($invoice,'warehouse')['customerGroups']->flatMap(fn($group)=>$group['items']);
+        $this->assertSame([1,3,2,5,4],$ordered->pluck('quantity')->all());
+        $this->assertSame($printed->pluck('quantity')->all(),$ordered->pluck('quantity')->all());
+        $this->assertSame($original,$invoice->items->pluck('quantity')->all());
+        $edited=$invoice->items->reject(fn($item)=>$item->quantity===3)->values();
+        $this->assertSame([1,2,5,4],$this->printService()->orderedItems($edited)->pluck('quantity')->all());
+    }
+
     private function printService(): SalesPrintDocumentService
     {
         return app(SalesPrintDocumentService::class);

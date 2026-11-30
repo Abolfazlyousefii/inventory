@@ -579,6 +579,8 @@ class InvoiceController extends Controller
             ->where('uuid', $uuid)
             ->firstOrFail();
 
+        $invoice->setRelation('items', app(SalesPrintDocumentService::class)->orderedItems($invoice->items));
+
         $statusLabels = $this->statusService->labels();
         // Warehouse corrections remain available after finance reapproval (READY_TO_SHIP).
         // Saving any real item change will move the invoice back to
