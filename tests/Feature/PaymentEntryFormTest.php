@@ -121,9 +121,10 @@ class PaymentEntryFormTest extends TestCase
 
         $this->get(route('account-statements.show', $this->invoice->customer_id))
             ->assertOk()
-            ->assertSee('۰۹۱۲۱۲۳۴۵۶۷')
-            ->assertSee('name="paid_at"', false)
-            ->assertSee('value="'.now()->toDateString().'"', false)
+            ->assertSee('09121234567')
+            ->assertSee('value="cash" selected', false)
+            ->assertSee('name="payment_date"', false)
+            ->assertSee('value="'.\Morilog\Jalali\Jalalian::fromCarbon(now())->format('Y/m/d').'"', false)
             ->assertDontSee('name="cheque_customer_code"', false)
             ->assertDontSee('name="receipt_image"', false)
             ->assertDontSee('name="cheque_image"', false);

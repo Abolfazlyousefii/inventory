@@ -91,7 +91,7 @@ it('preserves administrator and ordinary finance writer access', function () {
         ->and(PageAccessCatalog::userCanRoute($writer, 'account-statements.payments.store'))->toBeTrue();
 });
 
-it('honors an explicitly assigned inherited permission while keeping read-only account-statement routes protected', function () {
+it('denies an explicitly assigned inherited payment permission for a read-only account statement user', function () {
     $user = statementReader(false);
     expect($user->can('payments.create'))->toBeFalse();
 
@@ -100,8 +100,13 @@ it('honors an explicitly assigned inherited permission while keeping read-only a
     $user->assignRole($role);
 
     $user = $user->fresh();
-    expect($user->can('payments.create'))->toBeTrue()
-        ->and(PageAccessCatalog::userCanRoute($user, 'account-statements.payments.store'))->toBeFalse();
+    // The underlying grant exists, but the read-only policy must override it.
+    expect($user->hasPermissionTo('payments.create', 'web'))->toBeTrue()
+        ->and($user->can('payments.create'))->toBeFalse()
+        ->and($user->hasPermission('payments.create'))->toBeFalse()
+        ->and(PermissionCatalog::userHasPermission($user, 'payments.create'))->toBeFalse()
+        ->and(PageAccessCatalog::userCanRoute($user, 'account-statements.payments.store'))->toBeFalse()
+        ->and(PageAccessCatalog::userCanRoute($user, 'invoices.payments.store'))->toBeFalse();
 });
 
 it('allows an explicit shipping exception without granting other warehouse pages', function () {
