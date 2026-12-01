@@ -8,6 +8,7 @@
 	  'not_shipped' => 'text-bg-secondary', default => 'text-bg-primary'
 	};
 	$paymentText = $paidTotal > $invoice->total ? 'مازاد پرداخت' : ($remainingAmount === 0 ? 'تسویه‌شده' : ($paidTotal > 0 ? 'پرداخت ناقص' : 'پرداخت‌نشده'));
+	if ($invoice->site_account_allocation > 0) $paymentText = 'تخصیص از حساب مشتری';
 	$paymentBadge = $paidTotal > $invoice->total ? 'text-bg-success' : ($remainingAmount === 0 ? 'text-bg-success' : ($paidTotal > 0 ? 'text-bg-warning' : 'text-bg-secondary'));
 	$itemsTotal = (int) $invoice->items->sum(fn($item) => max(((int)$item->quantity * (int)$item->price) - (int)($item->line_discount_amount ?? 0), 0));
 	$hasZeroPrice = $invoice->items->contains(fn($item) => (int)$item->quantity > 0 && (int)$item->price <= 0);
@@ -124,9 +125,10 @@
 						<div class="money-row"><span>تخفیف</span><strong>{{ $rial($invoice->discount_amount ?? 0) }}</strong></div>
 						<div class="money-row"><span>هزینه ارسال</span><strong>{{ $rial($invoice->shipping_cost ?? $invoice->shippingMethod?->price ?? 0) }}</strong></div>
 						<div class="money-row"><span>مبلغ کل</span><strong>{{ $rial($invoice->total) }}</strong></div>
-						<div class="money-row"><span>تخصیص به فاکتور</span><strong class="text-success">{{ $rial($paidTotal) }}</strong></div>
+						@if($invoice->approved_ledger_amount !== null && $invoice->approved_ledger_amount !== (int) $invoice->total)<div class="money-row"><span>مبلغ مصوب قبلی (تغییر در انتظار تأیید)</span><strong>{{ $rial($invoice->approved_ledger_amount) }}</strong></div>@endif
+                        @if($invoice->site_account_allocation > 0)<div class="money-row"><span>تخصیص از حساب مشتری (غیر نقدی)</span><strong>{{ $rial($invoice->site_account_allocation) }}</strong></div>@endif
+                        <div class="money-row"><span>دریافت‌های ثبت‌شده برای فاکتور</span><strong class="text-success">{{ $rial($paidTotal) }}</strong></div>
 						<div class="money-row border-0"><span>مانده</span><strong class="{{ $remainingAmount > 0 ? 'text-danger' : 'text-success' }}">{{ $rial($remainingAmount) }}</strong></div>
-                        @if($invoice->site_credit_applied !== null)<div class="money-row"><span>اعتبار قبلی تخصیص‌یافته</span><strong>{{ $rial($invoice->site_credit_applied) }}</strong></div>@endif
                         @if($paidTotal > $invoice->total)<div class="money-row border-0"><span>مازاد پرداخت فاکتور</span><strong class="text-success">{{ $rial($paidTotal - $invoice->total) }}</strong></div>@endif
 					</div></div></div>
 		</div>

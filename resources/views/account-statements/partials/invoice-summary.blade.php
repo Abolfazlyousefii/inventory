@@ -46,7 +46,7 @@
 					<th>قبل از تخفیف</th>
 					<th>تخفیف</th>
 					<th>مبلغ نهایی</th>
-					<th>تخصیص به فاکتور</th>
+					<th>پرداخت‌شده</th>
 					<th>مانده / اضافه‌پرداخت</th>
 					<th>وضعیت</th>
 					<th>جزئیات</th>
@@ -84,14 +84,8 @@
 								@endif
 							</td>
 
-							<td class="text-nowrap fw-bold">{{ \App\Support\Currency::formatRial($summary['final_total']) }}
-                                @if($invoiceRow->awaitsFinancialReapproval())
-                                    <small class="d-block text-warning">پیشنهادی؛ مصوب: {{ $summary['approved_debit'] === null ? 'نامشخص' : \App\Support\Currency::formatRial($summary['approved_debit']) }}</small>
-                                @endif
-                            </td>
-							<td class="text-nowrap text-success fw-bold">{{ \App\Support\Currency::formatRial($summary['paid_total']) }}
-                                @if($invoiceRow->site_credit_applied !== null)<small class="d-block text-muted">دریافت واقعی: {{ \App\Support\Currency::formatRial($summary['actual_receipts']) }}</small><small class="d-block text-muted">اعتبار قبلی: {{ \App\Support\Currency::formatRial($invoiceRow->site_credit_applied) }}</small>@endif
-                            </td>
+							<td class="text-nowrap fw-bold">{{ \App\Support\Currency::formatRial($summary['final_total']) }} @if($summary['approved_total'] !== null && $summary['approved_total'] !== $summary['final_total'])<div class="small text-muted">مصوب قبلی: {{ \App\Support\Currency::formatRial($summary['approved_total']) }}</div>@endif</td>
+							<td class="text-nowrap text-success fw-bold">{{ \App\Support\Currency::formatRial($summary['paid_total']) }} @if($summary['account_allocation'] > 0)<div class="small text-muted">تخصیص حساب: {{ \App\Support\Currency::formatRial($summary['account_allocation']) }}</div>@endif</td>
 
 							<td class="text-nowrap">
 								@if($isOverpaid)

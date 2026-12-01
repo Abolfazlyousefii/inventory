@@ -189,6 +189,31 @@ class AccountStatementChronologyTest extends TestCase
         $this->assertSame($before, DB::table('customer_ledgers')->get()->toJson());
     }
 
+    public function test_filtered_statement_counts_imported_sale_once_and_preserves_allocation_for_audit(): void
+    {
+        $invoice = Invoice::withoutEvents(fn () => Invoice::create([
+            'uuid' => 'CHRONO-SITE-ALLOCATION', 'customer_id' => $this->customer->id,
+            'external_order_id' => 98765, 'total' => 300, 'status' => Invoice::STATUS_SHIPPED,
+        ]));
+        $this->entry('2026-09-30 12:00:00', 300, 'credit');
+        $allocation = $this->entry('2026-10-01 10:00:00', 300);
+        $allocation->update(['reference_type' => CustomerLedger::SITE_ACCOUNT_ALLOCATION, 'reference_id' => 98765]);
+        $sale = $this->entry('2026-10-01 11:00:00', 300);
+        $sale->update(['reference_type' => Invoice::class, 'reference_id' => $invoice->id]);
+        $before = DB::table('customer_ledgers')->orderBy('id')->get()->toJson();
+
+        $response = $this->get(route('account-statements.show', [
+            'customer' => $this->customer, 'from' => '1405/07/09', 'to' => '1405/07/09',
+        ]))->assertOk();
+        $this->assertSame([$sale->id, $allocation->id], $response['ledgers']->pluck('id')->all());
+        $this->assertTrue($response['effectiveLedgerIds']->has($sale->id));
+        $this->assertFalse($response['effectiveLedgerIds']->has($allocation->id));
+        $this->assertSame(['opening' => 700, 'debit' => 300, 'credit' => 0, 'closing' => 1000], $response['rangeTotals']);
+        $this->assertSame([$sale->id => 1000, $allocation->id => 700], $response['ledgerBalances']);
+        $this->assertSame(1000, $response['netBalance']);
+        $this->assertSame($before, DB::table('customer_ledgers')->orderBy('id')->get()->toJson());
+    }
+
     public function test_invalid_and_reversed_ranges_are_rejected(): void
     {
         foreach ([['from'=>'1405/13/01'], ['from'=>'1405/07/10','to'=>'1405/07/09']] as $range) {

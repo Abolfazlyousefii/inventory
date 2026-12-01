@@ -222,7 +222,7 @@ class SitePaidOrdersSyncService
             'order' => [
                 'id' => (int) $order->id,
                 'stock_hold_id' => max(0, (int) $order->inventory_stock_hold_id),
-                'shipping_price' => max(0, (int) $order->shipping_cost) * 10,
+                'shipping_price' => $order->reserve ? 0 : max(0, (int) $order->shipping_cost) * 10,
                 'discount_amount' => max(0, (int) $order->discount_amount) * 10,
                 'total' => max(0, (int) $order->price) * 10,
             ],
@@ -264,13 +264,21 @@ class SitePaidOrdersSyncService
         }
         return DB::transaction(function () use ($order, $payload, $siteDb) {
             $query = DB::table($siteDb.'.orders')->where('id', $order->id);
-            $current = (clone $query)->lockForUpdate()->first(['status', 'inventory_stock_hold_id']);
+            $current = (clone $query)->lockForUpdate()->first(['status', 'inventory_stock_hold_id', 'price', 'shipping_cost', 'discount_amount', 'reserve', 'user_id']);
             if (! $current || $current->status !== 'paid'
-                || (int) $current->inventory_stock_hold_id !== (int) $order->inventory_stock_hold_id) {
+                || (int) $current->inventory_stock_hold_id !== (int) $order->inventory_stock_hold_id
+                || (int) $current->price !== (int) $order->price
+                || (int) $current->shipping_cost !== (int) $order->shipping_cost
+                || (int) $current->discount_amount !== (int) $order->discount_amount
+                || (bool) $current->reserve !== (bool) $order->reserve
+                || (int) $current->user_id !== (int) $order->user_id) {
                 throw new RuntimeException('Paid Site order changed before import; retry after review.');
             }
             $result = $this->orderService->import($payload, false);
             $invoice = $result['invoice'];
+            if (!\App\Models\Customer::query()->whereKey($invoice->customer_id)->where('site_customer_id', $order->user_id)->exists()) {
+                throw new RuntimeException('Existing invoice has a different Site customer mapping.');
+            }
             $query->update([
                 'inventory_document_type' => 'invoice',
                 'inventory_document_id' => $invoice->id,

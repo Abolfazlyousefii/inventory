@@ -15,8 +15,6 @@ class InvoicePayment extends Model
         'paid_at',
         'bank_name',
         'payment_identifier',
-        'site_receipt_reference',
-        'site_allocated_amount',
         'receipt_image',
         'note',
     ];

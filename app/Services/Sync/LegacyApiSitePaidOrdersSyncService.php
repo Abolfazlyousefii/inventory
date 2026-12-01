@@ -100,7 +100,7 @@ class LegacyApiSitePaidOrdersSyncService {
             'occurred_at'      => $order['created_at'] ?? null,
             'user'             => [
                 'id'          => data_get($order, 'customer.id'),
-                'crm_user_id' => data_get($order, 'customer.id'),
+                'site_user_id' => data_get($order, 'customer.id'),
                 'name'        => data_get($order, 'customer.name'),
                 'mobile'      => data_get($order, 'customer.mobile'),
                 'username'    => data_get($order, 'customer.username'),
@@ -115,9 +115,8 @@ class LegacyApiSitePaidOrdersSyncService {
             ],
             'order'            => [
                 'id'              => (int) $order['id'],
-                'financial'       => $order['financial'] ?? null,
                 'stock_hold_id' => max((int) ($order['stock_hold_id'] ?? 0), 0),
-                'shipping_price'  => max((int) ( $order['shipping_cost'] ?? 0 ), 0) * 10,
+                'shipping_price'  => !empty($order['reserve']) ? 0 : max((int) ($order['shipping_cost'] ?? 0), 0) * 10,
                 'discount_amount' => max((int) ( $order['discount_amount'] ?? 0 ), 0) * 10,
                 'total'           => max((int) ( $order['price'] ?? 0 ), 0) * 10,
             ],

@@ -1,6 +1,6 @@
         <div class="asd-table-wrap">
             <table class="asd-table">
-                <thead><tr><th>تاریخ سند</th><th>شماره سند</th><th>شرح</th><th>بدهکار (ریال)</th><th>بستانکار (ریال)</th><th>مانده پس از سند (ریال)</th>@if($canManageDocuments)<th class="asd-operations-heading"><span class="visually-hidden">عملیات سند</span></th>@endif</tr></thead>
+                <thead><tr><th>تاریخ سند</th><th>شماره سند</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th><th>مانده پس از سند</th>@if($canManageDocuments)<th class="asd-operations-heading"><span class="visually-hidden">عملیات سند</span></th>@endif</tr></thead>
                 <tbody>
                 @forelse($ledgers as $ledger)
                     @php
@@ -78,10 +78,6 @@
                                 <small>ثبت‌کننده: {{ $personnelDocument->creator?->name ?: '—' }}</small>
                             @endif
                             @if($invoice)
-                                @if($invoice->awaitsFinancialReapproval())
-                                    <small class="text-warning">مبلغ مصوب در دفتر: {{ $rial($ledger->amount) }} · مبلغ پیشنهادی: {{ $rial($invoice->total) }} · در انتظار تأیید مالی</small>
-                                @endif
-                                @if($invoice->site_credit_applied > 0)<small>اعتبار تخصیص‌یافته: {{ $rial($invoice->site_credit_applied) }} (بدون ثبت دریافت مجدد)</small>@endif
                                 <small class="asd-invoice-customer">مشتری فاکتور: {{ $invoiceCustomerName !== '' ? $invoiceCustomerName : 'نام مشتری ثبت نشده' }}</small>
                             @endif
                             @if(!$effective)<small class="asd-excluded">بدون اثر در مانده</small>@endif
@@ -91,7 +87,7 @@
                         <td class="asd-row-balance {{ $rowBalance > 0 ? 'asd-debt' : ($rowBalance < 0 ? 'asd-credit' : '') }}" data-label="مانده پس از سند"><strong>{{ $rial($rowBalance) }}</strong><small>{{ $balanceText($rowBalance) }}</small></td>
                         @if($canManageDocuments)<td class="asd-operations" data-label="عملیات">
                             @if($financialDocument && !$financialDocument->cancelled_at && $canAdjustBalance)<a class="asd-payment-action" href="{{ route('financial-documents.edit',$financialDocument) }}">ویرایش / حذف</a>@endif
-                            @if($payment && $canManagePayments && !$payment->site_receipt_reference) @include('payments.manage-link', ['payment' => $payment, 'compactPaymentLink' => true]) @endif
+                            @if($payment && $canManagePayments) @include('payments.manage-link', ['payment' => $payment, 'compactPaymentLink' => true]) @endif
                             @if($adjustmentDocument && $canAdjustBalance && !data_get($adjustmentDocument->properties, 'deleted_at'))<a class="asd-payment-action" href="{{ route('account-statements.adjustments.edit', [$customer, $adjustmentDocument]) }}">ویرایش / حذف</a>@endif
                         </td>@endif
                     </tr>

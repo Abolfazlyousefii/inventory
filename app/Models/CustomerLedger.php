@@ -11,21 +11,32 @@ class CustomerLedger extends Model
      * Debit rows generated from cancelled/not-shipped invoices are kept for audit,
      * but ignored everywhere a balance is calculated.
      */
+    // Persisted cross-application references use Inventory's canonical namespace.
+    public const SITE_ACCOUNT_ALLOCATION = 'site_order_account_allocation';
+    public const INVOICE_REFERENCE = 'App\\Models\\Invoice';
+
     public function scopeEffectiveForBalance($query)
     {
-        [$sql, $bindings] = self::effectiveCondition();
-        return $query->whereRaw($sql, $bindings);
-    }
-
-    /** Shared by Eloquent balances and the unified person-statement query. */
-    public static function effectiveCondition(string $alias = 'customer_ledgers'): array
-    {
-        $statuses = Invoice::cancelledStatuses();
-        $placeholders = implode(',', array_fill(0, count($statuses), '?'));
-        return [
-            "({$alias}.reference_type IS NULL OR {$alias}.reference_type <> ? OR EXISTS (SELECT 1 FROM invoices WHERE invoices.id = {$alias}.reference_id AND invoices.status NOT IN ({$placeholders})))",
-            [Invoice::class, ...$statuses],
-        ];
+        return $query->where(function ($q) {
+            $q->where('reference_type', '!=', self::INVOICE_REFERENCE)
+                ->orWhereNull('reference_type')
+                ->orWhereExists(function ($sub) {
+                    $sub->selectRaw('1')->from('invoices')
+                        ->whereColumn('invoices.id', 'customer_ledgers.reference_id')
+                        ->whereNotIn('invoices.status', Invoice::cancelledStatuses());
+                });
+        })->where(function ($q) {
+            $q->where('reference_type', '!=', self::SITE_ACCOUNT_ALLOCATION)
+                ->orWhereNull('reference_type')
+                ->orWhereNotExists(function ($sub) {
+                    // Once a sale has an invoice, even a cancelled invoice, only
+                    // the invoice can represent its debit. The original reservation
+                    // remains available as audit evidence, not as a second sale.
+                    $sub->selectRaw('1')->from('invoices')
+                        ->whereColumn('invoices.external_order_id', 'customer_ledgers.reference_id')
+                        ->whereColumn('invoices.customer_id', 'customer_ledgers.customer_id');
+                });
+        });
     }
 
     protected $fillable = [
