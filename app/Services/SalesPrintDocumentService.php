@@ -134,9 +134,15 @@ class SalesPrintDocumentService
         ];
     }
 
+    /** Same visible row order for collection and both printed copies; no persisted reorder. */
+    public function orderedItems(Collection $items): Collection
+    {
+        return $items->groupBy('product_id')->flatMap(fn (Collection $group) => $group->all())->values();
+    }
+
     private function items(EloquentCollection|Collection $items): Collection
     {
-        return $items->values()->map(function ($item) {
+        return $this->orderedItems($items)->map(function ($item) {
             $variant = $item->variant;
             $product = $item->product;
             $quantity = max((int) $item->quantity, 0);
