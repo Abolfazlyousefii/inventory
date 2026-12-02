@@ -918,3 +918,5 @@ Route::middleware(['auth'])->group(function () {
  Route::put('/finance/saeidian-cheques/{entry}', [\App\Http\Controllers\SaeidianChequeController::class,'update'])->whereNumber('entry')->name('finance.saeidian-cheques.update');
  Route::patch('/finance/saeidian-cheques/{entry}/status', [\App\Http\Controllers\SaeidianChequeController::class,'updateStatus'])->whereNumber('entry')->name('finance.saeidian-cheques.status');
 });
+
+require __DIR__.'/personnel-attendance-demo.php';
