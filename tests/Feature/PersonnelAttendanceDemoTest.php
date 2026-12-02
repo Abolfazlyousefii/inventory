@@ -12,7 +12,7 @@ class PersonnelAttendanceDemoTest extends TestCase {
         $this->actingAs($u)->get('/personnel/attendance-demo')->assertForbidden();
         $this->getJson('/personnel/attendance-demo/clock')->assertForbidden();
         $u->assignRole(Role::findOrCreate('Admin','web'));
-        $response=$this->get('/personnel/attendance-demo')->assertOk()->assertSee('تطبیق چهره و تشخیص زنده‌بودن فعال نیست');
+        $response=$this->get('/personnel/attendance-demo')->assertOk()->assertSee('نسخهٔ آزمایشی DeepFace');
         if (getenv('ATTENDANCE_DEMO_FIXTURE')) file_put_contents(getenv('ATTENDANCE_DEMO_FIXTURE'), $response->getContent());
         $this->getJson('/personnel/attendance-demo/clock')->assertOk()->assertJsonStructure(['time']);
         $u->update(['is_active'=>false]);
