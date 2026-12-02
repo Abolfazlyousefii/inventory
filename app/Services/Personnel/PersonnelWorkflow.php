@@ -32,8 +32,8 @@ class PersonnelWorkflow
         if ($data['leave_type'] === 'اضطراری' && ! $hourly) {
             $this->invalid('leave_unit', 'مرخصی اضطراری فقط به صورت ساعتی است.');
         }
-        if ($data['leave_type'] === 'استحقاقی' && ! $hourly && $start->lt(now()->addHours(48))) {
-            $this->invalid('start_date', 'مرخصی روزانه باید حداقل ۴۸ ساعت پیش از شروع ثبت شود.');
+        if ($data['leave_type'] === 'استحقاقی' && ! $hourly && $start->lt(now()->startOfDay()->addDays(2))) {
+            $this->invalid('start_date', 'مرخصی استحقاقی روزانه باید حداقل دو روز تقویمی زودتر ثبت شود؛ ساعت ثبت ملاک نیست.');
         }
         $substitute = null;
         if (! empty($data['substitute_user_id'])) {

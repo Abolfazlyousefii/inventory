@@ -18,7 +18,7 @@
 <label class="hr-span hr-upload" data-hr-medical hidden>گواهی پزشک <small>(برای استعلاجی الزامی)</small><input type="file" name="attachments[]" accept=".pdf,.jpg,.jpeg,.png,.webp" multiple><small>حداکثر ۳ فایل، هر فایل ۱۰ مگابایت؛ فایل‌ها خصوصی ذخیره می‌شوند.</small></label>
 <div class="hr-span hr-note" data-hr-duration aria-live="polite">برای محاسبه مدت، تاریخ درخواست را انتخاب کنید.</div>
 <label class="hr-span">توضیح درخواست <small>(اختیاری)</small><textarea name="reason" rows="3" maxlength="4000">{{ old('reason') }}</textarea></label>
-</div><p class="hr-help">استحقاقی روزانه حداقل ۴۸ ساعت زودتر ثبت شود. استعلاجی روزانه نیازمند گواهی پزشک است. اضطراری: فقط ساعتی، حداکثر ۴ ساعت در روز و ۳ درخواست در ماه شمسی.</p>
+</div><p class="hr-help">استحقاقی روزانه حداقل دو روز تقویمی زودتر ثبت شود؛ ساعت ثبت ملاک نیست (مثلاً شنبه برای دوشنبه). استعلاجی روزانه نیازمند گواهی پزشک است. اضطراری: فقط ساعتی، حداکثر ۴ ساعت در روز و ۳ درخواست در ماه شمسی.</p>
 @else
 <div class="hr-form-grid">
 <label class="hr-span">عنوان <small>(اختیاری)</small><input name="title" maxlength="255" value="{{ old('title',$entry?->title) }}" placeholder="مثلاً پیگیری فروش و مشتریان"></label>
