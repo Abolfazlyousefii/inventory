@@ -31,6 +31,8 @@ final class StocktakeCategoryUnifiedLifecycleTest extends TestCase
             $table->timestamps();
             $table->unique(['user_id', 'operation', 'request_id']);
         });
+        Schema::create('warehouse_inbound_receipts', function (Blueprint $t) { $t->id(); $t->string('status'); $t->timestamp('cancelled_at')->nullable(); $t->string('receipt_number'); $t->string('source_number_snapshot')->nullable(); });
+        Schema::create('warehouse_inbound_receipt_items', function (Blueprint $t) { $t->id(); $t->integer('receipt_id'); $t->integer('product_variant_id'); $t->integer('suggested_warehouse_id')->nullable(); $t->integer('expected_quantity'); });
         Schema::create('categories', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -65,7 +67,7 @@ final class StocktakeCategoryUnifiedLifecycleTest extends TestCase
         Schema::create('invoices', function (Blueprint $table) {
             $table->id();
             $table->string('status')->nullable();
-            $table->timestamp('shipped_at')->nullable();
+            $table->timestamp('shipped_at')->nullable(); $table->timestamp('cancelled_at')->nullable();
         });
         Schema::create('site_stock_holds', function (Blueprint $table) {
             $table->id();

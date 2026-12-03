@@ -47,7 +47,7 @@ class StockCountLifecycleSafetyTest extends TestCase
             $table->unsignedBigInteger('component_variant_id'); $table->unsignedInteger('remaining');
         });
         Schema::create('invoices', function (Blueprint $table) {
-            $table->id(); $table->string('status')->nullable(); $table->timestamp('shipped_at')->nullable();
+            $table->id(); $table->string('status')->nullable(); $table->timestamp('shipped_at')->nullable(); $table->timestamp('cancelled_at')->nullable();
         });
         Schema::create('site_stock_holds', function (Blueprint $table) {
             $table->id(); $table->string('status'); $table->unsignedBigInteger('invoice_id')->nullable();

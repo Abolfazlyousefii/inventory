@@ -170,6 +170,14 @@ document.addEventListener('DOMContentLoaded', () => {
             tr.append(cell);
         }
 
+        const inbound = make('td', 'cd-number');
+        inbound.dataset.label = 'صف ورودی موجودی';
+        const incoming = row.incoming_queue || {central:0,other:0,documents:[]};
+        const details = make('details');
+        details.append(make('summary','','مرکزی: '+fa(incoming.central)+' · سایر: '+fa(incoming.other)));
+        details.append(make('small','','تحویل‌نشده؛ به موجودی شمارش اضافه نمی‌شود.'));
+        for (const doc of incoming.documents || []) details.append(make('p','',String(doc.number)+' · سند '+String(doc.source || '—')+' · '+String(doc.warehouse)+' · '+fa(doc.quantity)+' عدد'));
+        inbound.append(details); tr.append(inbound);
         const actual = make('td', 'cd-actual');
         actual.dataset.label = 'شمارش واقعی';
         const input = make('input', 'form-control');

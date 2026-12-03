@@ -177,7 +177,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const table = make('table');
         const head = make('thead');
         const trHead = make('tr');
-        ['تنوع کالا','موجودی انبار مرکزی','رزرو فعال','موجودی در صف جمع‌آوری','موجودی واقعی','اختلاف'].forEach(label =>
+        ['تنوع کالا','موجودی انبار مرکزی','رزرو فعال','موجودی در صف جمع‌آوری','صف ورودی موجودی','موجودی واقعی','اختلاف'].forEach(label =>
             trHead.append(make('th','',label)));
         head.append(trHead);
         const tbody = make('tbody');
@@ -240,6 +240,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 ' · تحویل انبار: '+fa(row.warehouse_received)+' · جمع‌آوری: '+fa(row.collecting)));
         }
         tr.append(queue);
+        const inbound = make('td','sc-number');
+        inbound.dataset.label = 'صف ورودی موجودی';
+        const incoming = row.incoming_queue || {central:0,other:0,documents:[]};
+        const details = make('details');
+        details.append(make('summary','sc-badge','مرکزی: '+fa(incoming.central)+' · سایر: '+fa(incoming.other)));
+        details.append(make('small','sc-flow-details','صرفاً اطلاع‌رسانی؛ تا ثبت دریافت به موجودی شمارش اضافه نمی‌شود.'));
+        for (const doc of incoming.documents || []) {
+            details.append(make('small','sc-flow-details',String(doc.number)+' · سند '+String(doc.source || '—')+' · '+String(doc.warehouse)+' · '+fa(doc.quantity)+' عدد'));
+        }
+        inbound.append(details);
+        tr.append(inbound);
         const actualCell = make('td');
         actualCell.dataset.label = 'موجودی واقعی';
         const input = make('input','sc-actual');

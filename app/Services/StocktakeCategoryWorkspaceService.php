@@ -91,11 +91,12 @@ final class StocktakeCategoryWorkspaceService
         $bundleQuantities = app(BundleComponentStocktakeService::class)->quantitiesByComponent($ids);
         $bundleMemberships = app(StocktakeBundleMembershipService::class)->countsByComponent($ids);
         $queue = app(WarehouseStockFlowReportService::class)->collectionQueueByVariantIds($ids);
+        $incoming = app(WarehouseStockFlowReportService::class)->incomingQueueByVariantIds($ids);
         $savedItems = $document
             ? $document->items()->whereIn('product_variant_id', $ids)->get()->keyBy('product_variant_id')
             : collect();
 
-        $rows = $page->map(static function ($variant) use ($free, $reserved, $bundleQuantities, $bundleMemberships, $queue, $savedItems) {
+        $rows = $page->map(static function ($variant) use ($free, $reserved, $bundleQuantities, $bundleMemberships, $queue, $incoming, $savedItems) {
             $id = (int) $variant->variant_id;
             $saved = $savedItems->get($id);
             $available = $saved ? (int) $saved->system_available_at_start : (int) ($free->get($id) ?? 0);
@@ -107,6 +108,7 @@ final class StocktakeCategoryWorkspaceService
 
             return [
                 'variant_id' => $id,
+                'incoming_queue' => $incoming->get($id, ['central'=>0,'other'=>0,'documents'=>[]]),
                 'product_id' => (int) $variant->product_id,
                 'product_name' => (string) $variant->product_name,
                 'name' => (string) ($variant->variant_name ?: $variant->variety_name ?: "#{$id}"),
