@@ -193,7 +193,7 @@ test('embedded category selector renders editable counts and saves 0 and positiv
 });
 
 
-function zeroCountWorkspace({confirm = () => true, failAfter = null, snapshot = null} = {}) {
+function zeroCountWorkspace({confirm = () => true, failAfter = null, snapshot = null, expected = 9} = {}) {
     const ids = new Map();
     const el = id => {
         if (!ids.has(id)) ids.set(id, new Element());
@@ -213,7 +213,7 @@ function zeroCountWorkspace({confirm = () => true, failAfter = null, snapshot = 
         {product_id:1, product_name:'Cable', variant_id:103, name:'Green'},
         {product_id:2, product_name:'Charger', variant_id:104, name:'USB'},
         {product_id:2, product_name:'Charger', variant_id:105, name:'Type C'},
-    ].map(row => ({...row, system_available:9, active_reserved:0, expected_physical:9, queue_total:0}));
+    ].map(row => ({...row, system_available:9, active_reserved:0, expected_physical:expected, queue_total:0}));
     const storage = new Map();
     const storageKey = 'inventory.stocktake.workspace.v1:7';
     if (snapshot) storage.set(storageKey,JSON.stringify(snapshot(rows)));
@@ -358,4 +358,32 @@ test('double clicks and edits cannot interleave with full-category zeroing', asy
     const count=w.requests.length;
     await w.el('scZeroUncounted').listeners.click();
     assert.equal(w.requests.length,count,'no requests when there are no remaining blanks');
+});
+
+
+test('fill current loads all pages and uses physical stock including protected quantities', async () => {
+    const w = zeroCountWorkspace({expected:12});
+    await w.el('scShow').listeners.click();
+    w.input(101,'2');
+    await w.el('scFillExpected').listeners.click();
+    assert.deepEqual(w.fields().map(field=>field.value),['12','12','12','12','12']);
+    assert.ok(w.requests.every(request=>request.method === 'GET'));
+    await w.el('scSaveAll').listeners.click();
+    assert.deepEqual(w.draft.products.map(product=>product.actual_quantities),[
+        {'101':'12','102':'12','103':'12'},{'104':'12','105':'12'},
+    ]);
+});
+
+test('cancelled current fill preserves entered counts', async () => {
+    const w = zeroCountWorkspace({confirm:()=>false});
+    await w.el('scShow').listeners.click(); w.input(101,'2');
+    await w.el('scFillExpected').listeners.click();
+    assert.deepEqual(w.fields().map(field=>field.value),['2','','','','']);
+});
+
+test('failed full category fetch never partially fills current stock', async () => {
+    const w = zeroCountWorkspace({failAfter:102});
+    await w.el('scShow').listeners.click(); w.input(101,'2');
+    await w.el('scFillExpected').listeners.click();
+    assert.deepEqual(w.fields().map(field=>field.value),['2','']);
 });
