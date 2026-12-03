@@ -9,5 +9,6 @@ Route::middleware(['web', 'auth', ProtectPersonnelCsrf::class])->prefix('commerc
     Route::get('/customers', [CustomerSatisfactionController::class, 'customers'])->name('customers');
     Route::get('/create', [CustomerSatisfactionController::class, 'create'])->name('create');
     Route::post('/', [CustomerSatisfactionController::class, 'store'])->middleware('throttle:30,1')->name('store');
+    Route::post('/{satisfaction}/followup', [CustomerSatisfactionController::class, 'closeFollowup'])->whereNumber('satisfaction')->middleware('throttle:30,1')->name('followup.close');
     Route::get('/{satisfaction}', [CustomerSatisfactionController::class, 'show'])->whereNumber('satisfaction')->name('show');
 });

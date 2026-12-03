@@ -8,6 +8,11 @@ class CustomerSatisfaction extends Model
 {
     protected $guarded = ['id'];
 
+    public function followup()
+    {
+        return $this->belongsTo(CustomerFollowup::class);
+    }
+
     protected function casts(): array
     {
         return ['answers' => 'array', 'legacy_payload' => 'array', 'submitted_at' => 'date'];

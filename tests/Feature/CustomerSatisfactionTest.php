@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AccessPermission;
 use App\Models\Customer;
 use App\Models\CustomerSatisfaction;
+use App\Models\Invoice;
 use App\Models\User;
 use App\Services\CustomerSatisfactionImport;
 use App\Support\PermissionCatalog;
@@ -80,5 +81,44 @@ class CustomerSatisfactionTest extends TestCase
         $this->assertNull($f->customer_id);
         $this->assertSame('Original text', $f->answers['description']);
         $this->assertSame($snapshot['rows'][0], $f->legacy_payload);
+    }
+
+    public function test_customer_context_is_scoped_and_excludes_cancelled_sales(): void
+    {
+        $u = $this->support();
+        $c = Customer::factory()->create();
+        $other = Customer::factory()->create();
+        foreach ([[$c->id, null, 100, 'visible-invoice'], [$c->id, now(), 900, 'cancelled-invoice'], [$other->id, null, 300, 'private-other-invoice']] as [$customer,$cancelled,$amount,$code]) {
+            Invoice::create(['uuid' => $code, 'customer_id' => $customer, 'customer_name' => 'Test', 'cancelled_at' => $cancelled, 'total' => $amount, 'status' => 'shipped']);
+        }
+        $this->actingAs($u)->get('/commercial/satisfaction/create?customer='.$c->id)->assertOk()->assertViewHas('purchaseCount', 1)->assertViewHas('purchaseTotal', 100)->assertSee('visible-invoice')->assertDontSee('cancelled-invoice')->assertDontSee('private-other-invoice');
+    }
+
+    public function test_followup_is_atomic_idempotent_and_only_assignee_can_close(): void
+    {
+        $u = $this->support();
+        $c = Customer::factory()->create();
+        $data = ['request_key' => (string) Str::uuid(), 'customer_id' => $c->id, 'purchase_status' => 'not_purchased', 'no_purchase_reason' => 'price', 'followup_title' => 'Call again', 'due_date' => '1405/09/20', 'due_time' => '11:30'];
+        $this->actingAs($u)->post('/commercial/satisfaction', $data)->assertRedirect();
+        $this->post('/commercial/satisfaction', $data)->assertRedirect();
+        $f = CustomerSatisfaction::sole();
+        $this->assertNotNull($f->followup_id);
+        $this->assertDatabaseCount('customer_followups', 1);
+        $this->assertSame($u->id, $f->followup->assigned_to);
+        $other = $this->support();
+        $this->actingAs($other)->post('/commercial/satisfaction/'.$f->id.'/followup', ['version' => $f->followup->version, 'result' => 'Done'])->assertForbidden();
+        $this->actingAs($u)->from('/commercial/satisfaction/'.$f->id)->post('/commercial/satisfaction/'.$f->id.'/followup', ['version' => $f->followup->version, 'result' => 'Customer contacted'])->assertRedirect();
+        $this->assertSame('done', $f->followup->fresh()->status);
+        $this->post('/commercial/satisfaction/'.$f->id.'/followup', ['version' => $f->followup->version, 'result' => 'Again'])->assertConflict();
+        $this->get('/commercial/satisfaction?followup=done')->assertOk()->assertSee($c->display_name);
+    }
+
+    public function test_invalid_followup_date_does_not_save_form(): void
+    {
+        $u = $this->support();
+        $c = Customer::factory()->create();
+        $this->actingAs($u)->postJson('/commercial/satisfaction', ['request_key' => (string) Str::uuid(), 'customer_id' => $c->id, 'purchase_status' => 'not_purchased', 'no_purchase_reason' => 'price', 'followup_title' => 'Call', 'due_date' => 'bad', 'due_time' => '10:30'])->assertUnprocessable();
+        $this->assertDatabaseCount('customer_satisfactions', 0);
+        $this->assertDatabaseCount('customer_followups',0);
     }
 }
