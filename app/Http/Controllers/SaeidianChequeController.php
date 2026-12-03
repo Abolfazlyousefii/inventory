@@ -47,9 +47,29 @@ class SaeidianChequeController extends Controller
         $monthly = $entries->filter(fn ($e) => $e->calendarDate() >= $from);
         $summary = $coverage->balance($entries, $to);
         $opening = $coverage->balance($entries, $start->toCarbon()->subDay()->toDateString());
-        $search = trim((string) $r->input('q', ''));
-        $cheques = Cheque::query()->where('amount', '>', 0)->whereNotNull('due_date')->whereNotIn('status',['bounced','returned'])->whereNotIn('id', SaeidianChequeEntry::whereNotNull('cheque_id')->select('cheque_id'))
-            ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('customer_name', 'like', '%'.$search.'%')->orWhere('cheque_number', 'like', '%'.$search.'%')->orWhere('amount', $search)))->orderBy('due_date')->limit(40)->get();
+        $filters=$r->validate(['q'=>'nullable|string|max:150','cheque_from'=>'nullable|string|max:10','cheque_to'=>'nullable|string|max:10','filter_amount'=>'nullable|string|max:30','include_deposited'=>'nullable|in:1,0','cheque_page'=>'nullable|integer|min:1']);
+        $search=trim(\App\Services\Personnel\PersonnelDates::digits($filters['q']??''));
+        $amount=trim(\App\Services\Personnel\PersonnelDates::digits($filters['filter_amount']??''));
+        if($amount!==''){$amount=str_replace([',','٬',' '],'',$amount);\Illuminate\Support\Facades\Validator::make(['filter_amount'=>$amount],['filter_amount'=>'integer|min:1|max:999999999999999'],['filter_amount.integer'=>'مبلغ را به ریال و فقط با عدد وارد کنید.'])->validate();}
+        $dateFrom=!empty($filters['cheque_from'])?\App\Services\Personnel\PersonnelDates::parse($filters['cheque_from'],'cheque_from'):null;
+        $dateTo=!empty($filters['cheque_to'])?\App\Services\Personnel\PersonnelDates::parse($filters['cheque_to'],'cheque_to'):null;
+        if($dateFrom&&$dateTo&&$dateFrom->gt($dateTo))throw ValidationException::withMessages(['cheque_to'=>'سررسید پایان باید بعد از سررسید شروع باشد.']);
+        $query=Cheque::query()->select('cheques.*')->where('amount','>',0)->whereNotNull('due_date')->where(fn($q)=>$q->whereNull('status')->orWhereNotIn('status',['bounced','returned']))
+            ->selectSub(SaeidianChequeEntry::select('id')->whereColumn('cheque_id','cheques.id')->orderBy('id')->limit(1),'calendar_entry_id');
+        if(!$r->boolean('include_deposited'))$query->whereNotIn('id',SaeidianChequeEntry::whereNotNull('cheque_id')->select('cheque_id'));
+        if($amount!=='')$query->where('amount',$amount);
+        if($dateFrom||$dateTo)$query->where(function($q)use($dateFrom,$dateTo){
+            $q->where(function($g)use($dateFrom,$dateTo){$g->where('due_date','>=','1700-01-01');if($dateFrom)$g->whereDate('due_date','>=',$dateFrom->toDateString());if($dateTo)$g->whereDate('due_date','<=',$dateTo->toDateString());})
+              ->orWhere(function($j)use($dateFrom,$dateTo){$j->where('due_date','<','1700-01-01');if($dateFrom)$j->whereDate('due_date','>=',Jalalian::fromDateTime($dateFrom)->format('Y-m-d'));if($dateTo)$j->whereDate('due_date','<=',Jalalian::fromDateTime($dateTo)->format('Y-m-d'));});
+        });
+        if($search!==''){
+            $searchDate=preg_match('~^1[34][0-9]{2}/[0-9]{2}/[0-9]{2}$~',$search)?\App\Services\Personnel\PersonnelDates::parse($search,'q'):null;
+            $query->where(function($q)use($search,$searchDate){$q->where('customer_name','like','%'.$search.'%')->orWhere('cheque_number','like','%'.$search.'%')->orWhere('bank_name','like','%'.$search.'%');
+                $numeric=str_replace([',','٬',' '],'',$search);if(ctype_digit($numeric))$q->orWhere('amount',$numeric);
+                if($searchDate)$q->orWhereDate('due_date',$searchDate->toDateString())->orWhereDate('due_date',Jalalian::fromDateTime($searchDate)->format('Y-m-d'));
+            });
+        }
+        $cheques=$query->orderBy('due_date')->orderBy('id')->paginate(25,['*'],'cheque_page')->withQueryString()->appends(['dialog'=>'deposit']);
 
         return view('finance.saeidian-cheques', compact('start', 'end', 'month', 'entries', 'monthly', 'summary', 'opening', 'cheques', 'search', 'coverage'));
     }

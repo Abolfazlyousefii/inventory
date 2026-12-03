@@ -24,6 +24,27 @@ class SaeidianChequeCalendarTest extends TestCase
         return $u;
     }
 
+    public function test_cheque_search_has_all_pages_and_filters_legacy_and_gregorian_dates(): void
+    {
+        $u=$this->finance();$this->actingAs($u);
+        $invoice=DB::table('invoices')->insertGetId(['uuid'=>'search-cheques']);
+        for($i=0;$i<43;$i++){
+            $payment=DB::table('invoice_payments')->insertGetId(['invoice_id'=>$invoice,'method'=>'cheque','amount'=>200000000]);
+            $c=Cheque::create(['invoice_payment_id'=>$payment,'amount'=>200000000,'customer_name'=>'مشتری جستجو','bank_name'=>'ملت','cheque_number'=>'SEARCH-'.$i,'status'=>'registered','due_date'=>$i===0?'1405-09-20':'2026-12-11']);
+            if($i===42)SaeidianChequeEntry::create(['kind'=>'deposit','cheque_id'=>$c->id,'party'=>'مشتری جستجو','amount'=>$c->amount,'effective_date'=>'2026-12-11','created_by'=>$u->id]);
+        }
+        $url='/finance/saeidian-cheques?month=1405/09&dialog=deposit';
+        $this->get($url)->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===42&&$p->count()===25);
+        $this->get($url.'&cheque_page=2')->assertOk()->assertViewHas('cheques',fn($p)=>$p->count()===17)->assertSee('dialog=deposit',false);
+        $this->get($url.'&include_deposited=1')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===43);
+        $this->get($url.'&cheque_from=۱۴۰۵/۰۹/۲۰&cheque_to=۱۴۰۵/۰۹/۲۰&filter_amount=۲۰۰٬۰۰۰٬۰۰۰')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===42);
+        $this->get($url.'&q=۱۴۰۵/۰۹/۲۰')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===42);
+        $this->get($url.'&q=ملت')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===42);
+        $this->get($url.'&cheque_from=1405/09/21')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===0);
+        $this->get($url.'&cheque_from=1405/09/21&cheque_to=1405/09/20')->assertSessionHasErrors('cheque_to');
+        $this->get($url.'&filter_amount=1.5')->assertSessionHasErrors('filter_amount');
+    }
+
     public function test_daily_coverage_never_carries_another_days_shortfall_or_funding(): void
     {
         $rows=collect([
@@ -283,3 +304,4 @@ class SaeidianChequeCalendarTest extends TestCase
         if(getenv('SAEIDIAN_PREVIEW')) file_put_contents(base_path('tmp/saeidian-management-preview.html'),$response->getContent());
     }
 }
+
