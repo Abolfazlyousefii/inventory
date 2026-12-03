@@ -25,6 +25,13 @@ class CustomerSatisfactionController extends Controller
     public function index(Request $r)
     {
         $this->access($r);
+
+        return response()->view('commercial.satisfaction.desk')->header('Cache-Control', 'private, no-store');
+    }
+
+    public function archive(Request $r)
+    {
+        $this->access($r);
         $data = $r->validate(['q' => 'nullable|string|max:100', 'status' => 'nullable|in:purchased,not_purchased,legacy', 'followup' => 'nullable|in:open,overdue,done']);
         $q = CustomerSatisfaction::with('followup');
         if ($scope = $data['followup'] ?? null) {
@@ -70,7 +77,7 @@ class CustomerSatisfactionController extends Controller
     public function store(Request $r)
     {
         $this->access($r);
-        $rules = ['request_key' => 'required|uuid', 'customer_id' => 'required|integer', 'purchase_status' => 'required|in:purchased,not_purchased', 'description' => 'nullable|string|max:5000', 'no_purchase_reason' => ['nullable', 'required_if:purchase_status,not_purchased', Rule::in(array_keys(CustomerSatisfaction::REASONS))], 'support_positive_features' => 'nullable|array|max:3', 'support_positive_features.*' => [Rule::in(array_keys(CustomerSatisfaction::FEATURES))]];
+        $rules = ['request_key' => 'required|uuid', 'customer_id' => 'required|integer', 'purchase_status' => 'required|in:purchased,not_purchased', 'description' => 'nullable|string|max:5000', 'purchase_timing' => 'nullable|in:week,month,later,seller_call', 'purchase_needs' => 'nullable|string|max:2000', 'no_purchase_reason' => ['nullable', 'required_if:purchase_status,not_purchased', Rule::in(array_keys(CustomerSatisfaction::REASONS))], 'support_positive_features' => 'nullable|array|max:3', 'support_positive_features.*' => [Rule::in(array_keys(CustomerSatisfaction::FEATURES))]];
         foreach (CustomerSatisfaction::QUESTIONS as $key => $label) {
             $rules[$key] = str_ends_with($key, '_score') ? 'nullable|required_if:purchase_status,purchased|integer|between:1,5' : 'nullable|required_if:purchase_status,purchased|in:yes,no';
         }
@@ -87,7 +94,7 @@ class CustomerSatisfactionController extends Controller
             }
             $answers = collect($data)->except(['customer_id', 'request_key', 'purchase_status', 'followup_title', 'due_date', 'due_time'])->all();
             if ($data['purchase_status'] === 'not_purchased') {
-                $answers = collect($answers)->only(['description', 'no_purchase_reason'])->all();
+                $answers = collect($answers)->only(['description', 'no_purchase_reason', 'purchase_timing', 'purchase_needs'])->all();
             } else {
                 unset($answers['no_purchase_reason']);
             }
@@ -140,6 +147,6 @@ class CustomerSatisfactionController extends Controller
             ActivityLog::create(['user_id' => $r->user()->id, 'action' => 'customer_satisfaction_followup_closed', 'subject_type' => CustomerFollowup::class, 'subject_id' => $task->id, 'description' => 'ثبت نتیجه پیگیری رضایت مشتری', 'properties' => ['satisfaction_id' => $satisfaction->id], 'occurred_at' => now()]);
         });
 
-        return back()->with('success','نتیجه پیگیری ثبت شد.');
+        return back()->with('success', 'نتیجه پیگیری ثبت شد.');
     }
 }

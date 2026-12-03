@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AccessPermission;
 use App\Models\Customer;
+use App\Models\CustomerFollowup;
 use App\Models\CustomerSatisfaction;
 use App\Models\Invoice;
 use App\Models\User;
@@ -110,7 +111,7 @@ class CustomerSatisfactionTest extends TestCase
         $this->actingAs($u)->from('/commercial/satisfaction/'.$f->id)->post('/commercial/satisfaction/'.$f->id.'/followup', ['version' => $f->followup->version, 'result' => 'Customer contacted'])->assertRedirect();
         $this->assertSame('done', $f->followup->fresh()->status);
         $this->post('/commercial/satisfaction/'.$f->id.'/followup', ['version' => $f->followup->version, 'result' => 'Again'])->assertConflict();
-        $this->get('/commercial/satisfaction?followup=done')->assertOk()->assertSee($c->display_name);
+        $this->get('/commercial/satisfaction/archive?followup=done')->assertOk()->assertSee($c->display_name);
     }
 
     public function test_invalid_followup_date_does_not_save_form(): void
@@ -119,6 +120,81 @@ class CustomerSatisfactionTest extends TestCase
         $c = Customer::factory()->create();
         $this->actingAs($u)->postJson('/commercial/satisfaction', ['request_key' => (string) Str::uuid(), 'customer_id' => $c->id, 'purchase_status' => 'not_purchased', 'no_purchase_reason' => 'price', 'followup_title' => 'Call', 'due_date' => 'bad', 'due_time' => '10:30'])->assertUnprocessable();
         $this->assertDatabaseCount('customer_satisfactions', 0);
-        $this->assertDatabaseCount('customer_followups',0);
+        $this->assertDatabaseCount('customer_followups', 0);
+    }
+
+    public function test_live_desk_refuses_unauthorized_data_and_writes(): void
+    {
+        $u = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        foreach (['/queue', '/reports', '/records', '/context/1'] as $path) {
+            $this->actingAs($u)->getJson('/commercial/satisfaction/desk'.$path)->assertForbidden();
+        }
+        $this->postJson('/commercial/satisfaction/desk/calls', [])->assertForbidden();
+    }
+
+    public function test_unanswered_is_a_call_and_not_a_survey_and_is_idempotent(): void
+    {
+        $u = $this->support();
+        $c = Customer::factory()->create();
+        $payload = ['request_key' => (string) Str::uuid(), 'customer_id' => $c->id, 'result' => 'no_answer', 'description' => 'No answer'];
+        $this->actingAs($u)->postJson('/commercial/satisfaction/desk/calls', $payload)->assertOk();
+        $this->postJson('/commercial/satisfaction/desk/calls', $payload)->assertOk();
+        $this->assertDatabaseCount('customer_survey_calls', 1);
+        $this->assertDatabaseCount('customer_satisfactions', 0);
+        $this->assertDatabaseCount('customer_interactions', 1);
+        $this->postJson('/commercial/satisfaction/desk/calls', array_replace($payload, ['description' => 'changed']))->assertConflict();
+        $this->getJson('/commercial/satisfaction/desk/queue')->assertOk()->assertJsonPath('stats.calls', 1)->assertJsonPath('stats.completed', 0)->assertJsonPath('stats.unique', 1);
+        $this->getJson('/commercial/satisfaction/desk/reports')->assertOk()->assertJsonPath('surveys', 0)->assertJsonPath('calls.no_answer', 1);
+    }
+
+    public function test_answered_call_creates_survey_atomically_and_real_report(): void
+    {
+        $u = $this->support();
+        $c = Customer::factory()->create();
+        $payload = ['request_key' => (string) Str::uuid(), 'customer_id' => $c->id, 'result' => 'answered', 'purchase_status' => 'not_purchased', 'no_purchase_reason' => 'price', 'purchase_timing' => 'week', 'purchase_needs' => 'Price list'];
+        $this->actingAs($u)->postJson('/commercial/satisfaction/desk/calls', $payload)->assertOk();
+        $this->postJson('/commercial/satisfaction/desk/calls', $payload)->assertOk();
+        $this->assertDatabaseCount('customer_survey_calls', 1);
+        $this->assertDatabaseCount('customer_satisfactions', 1);
+        $this->assertSame('Price list', CustomerSatisfaction::sole()->answers['purchase_needs']);
+        $this->getJson('/commercial/satisfaction/desk/reports')->assertOk()->assertJsonPath('surveys', 1)->assertJsonPath('non_buyers', 1)->assertJsonPath('reasons.price', 1);
+        $this->getJson('/commercial/satisfaction/desk/records')->assertOk()->assertJsonCount(1, 'surveys');
+    }
+
+    public function test_invalid_buyer_answers_roll_back_call(): void
+    {
+        $u = $this->support();
+        $c = Customer::factory()->create();
+        $this->actingAs($u)->postJson('/commercial/satisfaction/desk/calls', ['request_key' => (string) Str::uuid(), 'customer_id' => $c->id, 'result' => 'answered', 'purchase_status' => 'purchased'])->assertUnprocessable();
+        $this->assertDatabaseCount('customer_survey_calls', 0);
+        $this->assertDatabaseCount('customer_satisfactions', 0);
+    }
+
+    public function test_scheduled_retry_requires_jalali_date_and_can_be_closed_only_by_assignee(): void
+    {
+        $u = $this->support();
+        $c = Customer::factory()->create();
+        $payload = ['request_key' => (string) Str::uuid(), 'customer_id' => $c->id, 'result' => 'retry'];
+        $this->actingAs($u)->postJson('/commercial/satisfaction/desk/calls', $payload)->assertUnprocessable();
+        $payload += ['due_date' => '1405/09/20', 'due_time' => '12:40'];
+        $id = $this->postJson('/commercial/satisfaction/desk/calls', $payload)->assertOk()->json('id');
+        $task = CustomerFollowup::sole();
+        $this->assertSame($u->id, $task->assigned_to);
+        $other = $this->support();
+        $this->actingAs($other)->postJson('/commercial/satisfaction/desk/calls/'.$id.'/close', ['result' => 'Called', 'version' => $task->version])->assertForbidden();
+        $this->actingAs($u)->postJson('/commercial/satisfaction/desk/calls/'.$id.'/close', ['result' => 'Called', 'version' => $task->version])->assertOk();
+        $this->assertSame('done', $task->fresh()->status);
+    }
+
+    public function test_context_does_not_mix_customer_purchases_and_excludes_cancelled(): void
+    {
+        $u = $this->support();
+        $a = Customer::factory()->create();
+        $b = Customer::factory()->create();
+        foreach ([[$a->id, 100, null], [$a->id, 500, now()], [$b->id, 300, null]] as [$id,$total,$cancelled]) {
+            Invoice::create(['uuid' => (string) Str::uuid(), 'customer_id' => $id, 'total' => $total, 'cancelled_at' => $cancelled, 'status' => 'shipped']);
+        }
+        $this->actingAs($u)->getJson('/commercial/satisfaction/desk/context/'.$a->id)->assertOk()->assertJsonPath('count',1)->assertJsonPath('total','100');
+        $this->getJson('/commercial/satisfaction/desk/reports?from=1405/09/30&to=1405/09/01')->assertUnprocessable();
     }
 }
