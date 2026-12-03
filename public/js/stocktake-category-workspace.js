@@ -522,6 +522,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function validationMessage(errors) {
+        return Object.entries(errors).map(([key, messages]) => {
+            const match = key.match(/^products\.\d+\.actual_quantities\.(\d+)$/);
+            const row = match ? loadedRows.get(Number(match[1])) : null;
+            const label = row ? row.product_name + ' / ' + row.name + ': ' : '';
+            return label + [messages].flat().join('، ');
+        }).join('، ');
+    }
+
     async function saveAllDrafts() {
         if (!saveAll || saveAll.disabled || bulkSaving || bulkFinalizing || bulkZeroing) return;
         if (pendingOperation && pendingOperation.operation !== 'drafts') return;
@@ -550,7 +559,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const result = await response.json().catch(() => ({}));
             if (!response.ok) {
                 if (response.status >= 400 && response.status < 500) pendingOperation = null;
-                throw new Error(result.errors && Object.values(result.errors).flat().join('، ') ||
+                throw new Error(result.errors && validationMessage(result.errors) ||
                     result.message || 'ذخیره یکجای پیش‌نویس‌ها ناموفق بود. مقادیر واردشده حفظ شده‌اند.');
             }
             acceptDraftResult(result,ids);
@@ -594,7 +603,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok) {
                 if (response.status >= 400 && response.status < 500) pendingOperation = null;
                 const conflicts = Array.isArray(result.conflicts) ? result.conflicts.map(item => item.reason || item.message || '').filter(Boolean).join('، ') : '';
-                throw new Error([result.message, result.errors && Object.values(result.errors).flat().join('، '), conflicts]
+                throw new Error([result.message, result.errors && validationMessage(result.errors), conflicts]
                     .filter(Boolean).join(' · ') || 'ثبت نهایی انجام نشد؛ پیش‌نویس‌ها حفظ شده‌اند.');
             }
             acceptFinalResult(result);
@@ -802,7 +811,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const group = groups.get(Number(field.dataset.product));
         if (!group || finalized.has(group.id) || bulkSaving || bulkFinalizing || bulkZeroing || pendingOperation) return;
         const normalized = field.value.replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-            .replace(/[٠-٩]/g,d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim();
+            .replace(/[٠-٩]/g,d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim().replace(/^0+(?=\d)/,'');
         const valid = normalized === '' || (/^\d+$/.test(normalized) &&
             Number.isSafeInteger(Number(normalized)) && Number(normalized) <= 2147483647);
         field.setCustomValidity(valid?'':'فقط عدد صحیح نامنفی مجاز است.');

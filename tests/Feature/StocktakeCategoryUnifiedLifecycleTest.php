@@ -642,4 +642,29 @@ final class StocktakeCategoryUnifiedLifecycleTest extends TestCase
         $this->assertSame(9, (int) DB::table('warehouse_stocks')->where('product_variant_id', 101)->value('quantity'));
         $this->assertSame(0, StockMovement::count());
     }
+    public function test_bulk_draft_accepts_leading_zero_and_localized_integer_counts_without_stock_write():void {
+        $user=new User();$user->forceFill(['id'=>1]);$this->actingAs($user)->withoutMiddleware();
+        $before=DB::table('warehouse_stocks')->orderBy('id')->get()->toJson();
+        $this->postJson('/stock-count-documents/category-drafts',['category_id'=>10,'products'=>[['product_id'=>1,'actual_quantities'=>[101=>'۰۰۸',102=>'00']]]])->assertOk();
+        $this->assertSame([8,0],StockCountDocumentItem::orderBy('product_variant_id')->pluck('actual_quantity')->map(fn($v)=>(int)$v)->all());
+        $this->assertSame($before,DB::table('warehouse_stocks')->orderBy('id')->get()->toJson());$this->assertSame(0,StockMovement::count());
+    }
+    public function test_unified_draft_accepts_arabic_digits_and_leading_zeroes():void {
+        $user=new User();$user->forceFill(['id'=>1]);$this->actingAs($user)->withoutMiddleware();
+        $this->postJson('/stock-count-documents/category-document',['category_id'=>10,'actual_quantities'=>[101=>'٠٠٨',102=>'00']])->assertOk();
+        $this->assertSame([8,0],StockCountDocumentItem::orderBy('product_variant_id')->pluck('actual_quantity')->map(fn($v)=>(int)$v)->all());
+    }
+    public function test_invalid_bulk_quantity_returns_farsi_error_and_saves_nothing():void {
+        $user=new User();$user->forceFill(['id'=>1]);$this->actingAs($user)->withoutMiddleware();
+        $response=$this->postJson('/stock-count-documents/category-drafts',['category_id'=>10,'products'=>[['product_id'=>1,'actual_quantities'=>[101=>'2.5']]]])->assertUnprocessable()->assertJsonValidationErrors('products.0.actual_quantities.101');
+        $this->assertStringContainsString('عدد صحیح',$response->json('errors')['products.0.actual_quantities.101'][0]);
+        $this->assertSame(0,StockCountDocument::count());$this->assertSame(0,StockMovement::count());
+    }
+
+    public function test_product_draft_accepts_localized_leading_zero_count():void {
+        $user=new User();$user->forceFill(['id'=>1]);$this->actingAs($user)->withoutMiddleware();
+        $this->postJson('/stock-count-documents',['product_id'=>1,'actual_quantities'=>[101=>'۰۰۸']])->assertCreated();
+        $this->assertSame(8,(int)StockCountDocumentItem::where('product_variant_id',101)->sole()->actual_quantity);$this->assertSame(0,StockMovement::count());
+    }
+
 }

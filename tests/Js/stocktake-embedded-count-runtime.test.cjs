@@ -387,3 +387,11 @@ test('failed full category fetch never partially fills current stock', async () 
     await w.el('scFillExpected').listeners.click();
     assert.deepEqual(w.fields().map(field=>field.value),['2','']);
 });
+
+
+test('localized leading-zero counts are canonicalized and saved without losing other entries',async()=>{
+ const w=zeroCountWorkspace();await w.el('scShow').listeners.click();w.input(101,'۰۰۸');w.input(102,'00');
+ assert.deepEqual(w.fields().map(field=>field.value),['8','0']);
+ await w.el('scZeroUncounted').listeners.click();await w.el('scSaveAll').listeners.click();
+ assert.deepEqual(w.draft.products[0].actual_quantities,{'101':'8','102':'0','103':'0'});
+});
