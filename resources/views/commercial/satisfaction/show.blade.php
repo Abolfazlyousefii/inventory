@@ -1,0 +1,6 @@
+@extends('layouts.app')
+@section('title','ثبت رضایت مشتریان')
+@include('commercial.satisfaction.assets')
+@section('content')
+<div class="sat"><header><div><h1>{{ $form->customer_name }}</h1><p dir="ltr">{{ $form->customer_phone }}</p><small>{{ \App\Services\Personnel\PersonnelDates::display($form->submitted_at) }} · ثبت‌کننده: {{ $form->creator_name ?: 'نامشخص' }} · مسئول مشتری: {{ $form->seller_name ?: 'نامشخص' }}</small></div><a class="btn btn-outline-primary" href="{{ route('commercial.satisfaction.index') }}">بازگشت به سوابق</a></header><article><h2>{{ ['purchased'=>'خریدار','not_purchased'=>'خرید نکرده'][$form->purchase_status] ?? 'فرم قدیمی CRM' }}</h2><div class="grid">@foreach(array_merge(App\Models\CustomerSatisfaction::QUESTIONS,App\Models\CustomerSatisfaction::LEGACY_LABELS) as $key=>$label)@if(isset($form->answers[$key]) && $form->answers[$key] !== '')<div><small>{{ $label }}</small><div class="answer">{{ App\Models\CustomerSatisfaction::labelValue($form->answers[$key]) }}</div></div>@endif @endforeach</div>@if(!$form->customer_id)<p>سابقه قدیمی حفظ شده؛ اتصال پرونده مشتری نیازمند تطبیق است.</p>@endif</article></div>
+@endsection
