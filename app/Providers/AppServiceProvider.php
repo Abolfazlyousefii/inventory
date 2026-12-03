@@ -71,6 +71,7 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(\App\Events\SiteStockHoldChangeRequested::class, \App\StockListeners\ApplySiteStockHoldChange::class);
 
         $this->loadRoutesFrom(base_path('routes/inventory-count-freeze.php'));
+        $this->loadRoutesFrom(base_path('routes/customer-satisfaction.php'));
         $router->aliasMiddleware('route.permission', RoutePermissionMiddleware::class);
 
         if (! $this->app->runningInConsole() && (bool) config('slowdiag.enabled')) {

@@ -235,6 +235,7 @@ class PermissionCatalog
                 'finance.reports.view' => 'مشاهده گزارش مالی',
             ],
             'مشتریان' => [
+                'commercial.satisfaction.manage' => 'مشاهده همه مشتریان و ثبت رضایت مشتریان',
                 'commercial.customers.transfer' => 'انتقال مسئول مشتری بدون انتقال فاکتور',
                 'commercial.customers.sell_any' => 'ثبت فروش برای مشتریان همه فروشندگان',
                 'customers.view' => 'مشاهده مشتریان',

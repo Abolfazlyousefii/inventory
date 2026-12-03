@@ -14,6 +14,26 @@ use Illuminate\Support\Facades\DB;
  */
 final class WarehouseStockFlowReportService
 {
+    /** Informational only: pending receipts have not entered physical stock. */
+    public function incomingQueueByVariantIds(array $variantIds): \Illuminate\Support\Collection
+    {
+        $ids = array_values(array_filter(array_unique(array_map('intval', $variantIds))));
+        if (!$ids) return collect();
+        $rows = DB::table('warehouse_inbound_receipt_items as item')
+            ->join('warehouse_inbound_receipts as receipt', 'receipt.id', '=', 'item.receipt_id')
+            ->leftJoin('warehouses as warehouse', 'warehouse.id', '=', 'item.suggested_warehouse_id')
+            ->whereIn('item.product_variant_id', $ids)->where('receipt.status', 'pending')
+            ->whereNull('receipt.cancelled_at')->where('item.expected_quantity', '>', 0)
+            ->get(['item.product_variant_id', 'item.expected_quantity', 'warehouse.type', 'warehouse.name',
+                'receipt.id', 'receipt.receipt_number', 'receipt.source_number_snapshot']);
+        return $rows->groupBy('product_variant_id')->map(function ($items) {
+            return ['central' => (int)$items->where('type', 'central')->sum('expected_quantity'),
+                'other' => (int)$items->where('type', '!=', 'central')->sum('expected_quantity'),
+                'documents' => $items->map(fn($r) => ['number'=>$r->receipt_number,
+                    'source'=>$r->source_number_snapshot, 'warehouse'=>$r->name ?: 'مقصد تعیین نشده',
+                    'quantity'=>(int)$r->expected_quantity])->values()->all()];
+        });
+    }
     public const BATCH_SIZE = 100;
     private const COLLECTION_STATUSES = [
         Invoice::STATUS_PENDING_COLLECTION,

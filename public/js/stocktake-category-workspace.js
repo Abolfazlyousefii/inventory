@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const show = document.getElementById('scShow');
     const date = embedded ? document.querySelector('[name="document_date"]') : document.getElementById('scDate');
     const more = document.getElementById('scMore');
+    const fillExpected = document.getElementById('scFillExpected');
     const zeroUncounted = document.getElementById('scZeroUncounted');
     const statusNode = document.getElementById('scStatus');
     const productsNode = document.getElementById('scProducts');
@@ -177,7 +178,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const table = make('table');
         const head = make('thead');
         const trHead = make('tr');
-        ['تنوع کالا','موجودی انبار مرکزی','رزرو فعال','موجودی در صف جمع‌آوری','موجودی واقعی','اختلاف'].forEach(label =>
+        ['تنوع کالا','موجودی انبار مرکزی','رزرو فعال','موجودی در صف جمع‌آوری','صف ورودی موجودی','موجودی واقعی','اختلاف'].forEach(label =>
             trHead.append(make('th','',label)));
         head.append(trHead);
         const tbody = make('tbody');
@@ -240,6 +241,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 ' · تحویل انبار: '+fa(row.warehouse_received)+' · جمع‌آوری: '+fa(row.collecting)));
         }
         tr.append(queue);
+        const inbound = make('td','sc-number');
+        inbound.dataset.label = 'صف ورودی موجودی';
+        const incoming = row.incoming_queue || {central:0,other:0,documents:[]};
+        const details = make('details');
+        details.append(make('summary','sc-badge','مرکزی: '+fa(incoming.central)+' · سایر: '+fa(incoming.other)));
+        details.append(make('small','sc-flow-details','صرفاً اطلاع‌رسانی؛ تا ثبت دریافت به موجودی شمارش اضافه نمی‌شود.'));
+        for (const doc of incoming.documents || []) {
+            details.append(make('small','sc-flow-details',String(doc.number)+' · سند '+String(doc.source || '—')+' · '+String(doc.warehouse)+' · '+fa(doc.quantity)+' عدد'));
+        }
+        inbound.append(details);
+        tr.append(inbound);
         const actualCell = make('td');
         actualCell.dataset.label = 'موجودی واقعی';
         const input = make('input','sc-actual');
@@ -293,6 +305,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 + ' تنوع شمارش شده · ' + (hasMore || loading ? 'ابتدا همه ردیف‌های دسته را دریافت کنید.' :
                 'شمارش‌ها را با دکمه ذخیره یکجا ثبت کنید. مقدار خالی یعنی شمارش‌نشده.');
         }
+        if (fillExpected) fillExpected.disabled = !selectionId || loading || bulkSaving || bulkFinalizing || bulkZeroing || Boolean(pendingOperation);
         if (zeroUncounted) {
             zeroUncounted.disabled = !selectionId || loading || bulkSaving || bulkFinalizing || bulkZeroing || Boolean(pendingOperation) ||
                 (allCategoryLoaded && !activeQuery && uncountedRows().length === 0);
@@ -509,6 +522,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function validationMessage(errors) {
+        return Object.entries(errors).map(([key, messages]) => {
+            const match = key.match(/^products\.\d+\.actual_quantities\.(\d+)$/);
+            const row = match ? loadedRows.get(Number(match[1])) : null;
+            const label = row ? row.product_name + ' / ' + row.name + ': ' : '';
+            return label + [messages].flat().join('، ');
+        }).join('، ');
+    }
+
     async function saveAllDrafts() {
         if (!saveAll || saveAll.disabled || bulkSaving || bulkFinalizing || bulkZeroing) return;
         if (pendingOperation && pendingOperation.operation !== 'drafts') return;
@@ -537,7 +559,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const result = await response.json().catch(() => ({}));
             if (!response.ok) {
                 if (response.status >= 400 && response.status < 500) pendingOperation = null;
-                throw new Error(result.errors && Object.values(result.errors).flat().join('، ') ||
+                throw new Error(result.errors && validationMessage(result.errors) ||
                     result.message || 'ذخیره یکجای پیش‌نویس‌ها ناموفق بود. مقادیر واردشده حفظ شده‌اند.');
             }
             acceptDraftResult(result,ids);
@@ -581,7 +603,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok) {
                 if (response.status >= 400 && response.status < 500) pendingOperation = null;
                 const conflicts = Array.isArray(result.conflicts) ? result.conflicts.map(item => item.reason || item.message || '').filter(Boolean).join('، ') : '';
-                throw new Error([result.message, result.errors && Object.values(result.errors).flat().join('، '), conflicts]
+                throw new Error([result.message, result.errors && validationMessage(result.errors), conflicts]
                     .filter(Boolean).join(' · ') || 'ثبت نهایی انجام نشد؛ پیش‌نویس‌ها حفظ شده‌اند.');
             }
             acceptFinalResult(result);
@@ -667,8 +689,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    async function fillUncountedWithZero() {
-        if (!zeroUncounted || zeroUncounted.disabled || !selectionId || loading ||
+    async function fillUncountedWithZero(useExpected = false) {
+        const trigger = useExpected ? fillExpected : zeroUncounted;
+        if (!trigger || trigger.disabled || !selectionId || loading ||
             bulkSaving || bulkFinalizing || bulkZeroing || pendingOperation) return;
         bulkZeroing = true;
         clearTimeout(searchTimer);
@@ -687,12 +710,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
             if (!allCategoryLoaded) throw new Error('ابتدا باید دریافت کل دسته کامل شود؛ هیچ مقدار خالی صفر نشد.');
-            const rows = uncountedRows();
+            const rows = useExpected ? [...loadedRows.values()].filter(row => !finalized.has(Number(row.product_id))) : uncountedRows();
             if (!rows.length) {
                 notice('همهٔ تنوع‌های این دسته مقدار دارند؛ مورد شمارش‌نشده‌ای برای صفرکردن نیست.');
                 return;
             }
-            if (!window.confirm('موجودی واقعیِ ' + fa(rows.length) + ' تنوع شمارش‌نشده در کل دستهٔ انتخاب‌شده صفر شود؟ ' +
+            if (!window.confirm(useExpected ? 'موجودی فعلی همهٔ ' + fa(rows.length) + ' تنوع جایگزین شمارش شود؟ مقدارهای واردشده بازنویسی می‌شوند؛ موجودی انبار فقط پس از ثبت نهایی تغییر می‌کند.' : 'موجودی واقعیِ ' + fa(rows.length) + ' تنوع شمارش‌نشده در کل دستهٔ انتخاب‌شده صفر شود؟ ' +
                 'عددهای واردشده حفظ می‌شوند. این کار فقط فرم را تکمیل می‌کند؛ موجودی انبار تنها پس از ذخیره، بررسی جمع‌بندی و ثبت نهایی تغییر می‌کند.')) {
                 notice('صفرکردن انجام نشد؛ شمارش‌های واردشده حفظ شدند.');
                 return;
@@ -702,7 +725,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const productId = Number(row.product_id);
                 const variantId = Number(row.variant_id);
                 const values = entered.get(productId) || new Map();
-                values.set(variantId, '0');
+                const value = useExpected ? String(row.expected_physical) : '0';
+                values.set(variantId, value);
+                invalidCounts.delete(variantId);
                 entered.set(productId, values);
                 dirtyProducts.add(productId);
                 const group = groups.get(productId);
@@ -710,12 +735,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     group.quantities = values;
                     group.flag.textContent = 'تغییرات ذخیره‌نشده';
                     group.tbody.querySelectorAll('.sc-actual').forEach(input => {
-                        if (input.dataset.variant === String(variantId)) input.value = '0';
+                        if (input.dataset.variant === String(variantId)) input.value = value;
                     });
                     updateDifference(group, variantId);
                 }
             }
-            notice(fa(rows.length) + ' تنوع شمارش‌نشده صفر شد؛ عددهای قبلی حفظ شدند. اکنون پیش‌نویس‌ها را ذخیره و جمع‌بندی را بررسی کنید.');
+            notice(useExpected ? fa(rows.length) + ' تنوع با موجودی فعلی تکمیل شد؛ پیش‌نویس‌ها را ذخیره و جمع‌بندی را بررسی کنید.' : fa(rows.length) + ' تنوع شمارش‌نشده صفر شد؛ عددهای قبلی حفظ شدند. اکنون پیش‌نویس‌ها را ذخیره و جمع‌بندی را بررسی کنید.');
             checkpointWorkspace();
         } catch (error) {
             notice(error.message || 'صفرکردن انجام نشد؛ دوباره تلاش کنید.', true);
@@ -786,7 +811,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const group = groups.get(Number(field.dataset.product));
         if (!group || finalized.has(group.id) || bulkSaving || bulkFinalizing || bulkZeroing || pendingOperation) return;
         const normalized = field.value.replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-            .replace(/[٠-٩]/g,d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim();
+            .replace(/[٠-٩]/g,d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim().replace(/^0+(?=\d)/,'');
         const valid = normalized === '' || (/^\d+$/.test(normalized) &&
             Number.isSafeInteger(Number(normalized)) && Number(normalized) <= 2147483647);
         field.setCustomValidity(valid?'':'فقط عدد صحیح نامنفی مجاز است.');
@@ -822,7 +847,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         await requestPage();
     });
-    zeroUncounted?.addEventListener('click',fillUncountedWithZero);
+    zeroUncounted?.addEventListener('click', () => fillUncountedWithZero(false));
+    fillExpected?.addEventListener('click', () => fillUncountedWithZero(true));
     saveAll?.addEventListener('click',saveAllDrafts);
     date.addEventListener('change',() => {
         if (bulkSaving || bulkFinalizing || bulkZeroing || pendingOperation) return;

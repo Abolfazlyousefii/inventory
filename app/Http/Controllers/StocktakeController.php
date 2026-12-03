@@ -201,6 +201,7 @@ class StocktakeController extends Controller
 
     private function performStoreCategoryDrafts(Request $request)
     {
+        \App\Support\StocktakeCountInput::request($request);
         $request->merge(['document_date' => now('Asia/Tehran')->toDateString()]);
         $data = $request->validate([
             'category_id' => ['required', 'integer', 'exists:categories,id'],
@@ -213,7 +214,7 @@ class StocktakeController extends Controller
             'products.*.actual_quantities.*' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
             'products.*.notes' => ['nullable', 'array', 'max:5000'],
             'products.*.notes.*' => ['nullable', 'string', 'max:1000'],
-        ]);
+        ], \App\Support\StocktakeCountInput::messages());
 
         $modern = $request->filled('request_id') || $request->hasHeader('Idempotency-Key');
         $documents = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $modern) {
@@ -463,6 +464,7 @@ class StocktakeController extends Controller
 
     private function validatedPayload(Request $request, bool $editing): array
     {
+        \App\Support\StocktakeCountInput::request($request);
         if (! $editing) $request->merge(['document_date' => now('Asia/Tehran')->toDateString()]);
         return $request->validate([
             'product_id' => [$editing ? 'nullable' : 'required', 'integer', 'exists:products,id'],
@@ -470,6 +472,6 @@ class StocktakeController extends Controller
             'expected_review_token' => ['sometimes', 'required', 'string', 'size:64'],
             'actual_quantities' => ['nullable','array'], 'actual_quantities.*' => ['nullable','integer','min:0','max:2147483647'],
             'notes' => ['nullable','array'], 'notes.*' => ['nullable','string','max:1000'],
-        ]);
+        ], \App\Support\StocktakeCountInput::messages());
     }
 }

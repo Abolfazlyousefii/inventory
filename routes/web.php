@@ -933,3 +933,6 @@ Route::middleware(['auth'])->group(function () {
 require __DIR__."/correspondence.php";
 
 require __DIR__."/messenger.php";
+
+require __DIR__.'/personnel-attendance-demo.php';
+

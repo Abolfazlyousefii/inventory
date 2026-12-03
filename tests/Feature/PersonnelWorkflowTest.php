@@ -62,6 +62,29 @@ class PersonnelWorkflowTest extends TestCase
         return ['submission_key' => (string) Str::uuid(), 'leave_type' => 'استحقاقی', 'leave_unit' => 'روزانه', 'start_date' => Jalalian::fromCarbon(now()->addDays(4))->format('Y/m/d'), 'end_date' => Jalalian::fromCarbon(now()->addDays(4))->format('Y/m/d'), 'substitute_user_id' => $substitute->id, 'reason' => 'درخواست آزمایشی'];
     }
 
+    public function test_daily_entitlement_notice_uses_two_calendar_days_not_48_hours(): void
+    {
+        [$staff, $substitute] = $this->team();
+        $this->travelTo(\Carbon\Carbon::parse('2026-11-30 23:59:00', config('app.timezone')));
+        $data = $this->leave($substitute);
+        $date = Jalalian::fromCarbon(now()->addDays(2))->format('Y/m/d');
+        $data['start_date'] = $data['end_date'] = $date;
+        $this->actingAs($staff)->postJson('/personnel/leaves', $data)->assertCreated();
+        $this->assertSame('2026-12-02', PersonnelEntry::firstOrFail()->start_date->toDateString());
+
+        foreach ([0, 1] as $days) {
+            $date = Jalalian::fromCarbon(now()->addDays($days))->format('Y/m/d');
+            $data['submission_key'] = (string) Str::uuid();
+            $data['start_date'] = $data['end_date'] = $date;
+            $this->postJson('/personnel/leaves', $data)->assertUnprocessable()->assertJsonValidationErrors('start_date');
+        }
+        // After midnight the minimum date advances, even though only one minute passed.
+        $this->travelTo(now()->addMinute());
+        $data['submission_key'] = (string) Str::uuid();
+        $data['start_date'] = $data['end_date'] = '1405/09/11';
+        $this->postJson('/personnel/leaves', $data)->assertUnprocessable()->assertJsonValidationErrors('start_date');
+    }
+
     public function test_leave_snapshots_route_and_only_current_approver_can_decide_once(): void
     {
         [$staff,$substitute,$supervisor,$internal,$executive] = $this->team();

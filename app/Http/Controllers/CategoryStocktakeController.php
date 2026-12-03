@@ -60,6 +60,7 @@ final class CategoryStocktakeController extends Controller
     public function store(Request $request)
     {
         return app(StocktakeRequestService::class)->run($request, 'unified_save', function () use ($request) {
+            \App\Support\StocktakeCountInput::request($request);
             $data = $request->validate([
                 'category_id'=>['required','integer','exists:categories,id'],
                 'document_id'=>['nullable','integer','exists:stock_count_documents,id'],
@@ -71,7 +72,7 @@ final class CategoryStocktakeController extends Controller
                 'removed_variant_ids.*'=>['required','integer','distinct','min:1'],
                 'notes'=>['nullable','array','max:50000'],
                 'notes.*'=>['nullable','string','max:1000'],
-            ]);
+            ], \App\Support\StocktakeCountInput::messages());
             $document = $this->service->saveCategoryDraft($data, (int) $request->user()->id);
             return response()->json($this->responsePayload($document))->header('Cache-Control','private, no-store');
         });

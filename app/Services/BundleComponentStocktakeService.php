@@ -82,6 +82,7 @@ final class BundleComponentStocktakeService
                 $query->whereIn('hold.status', ['held', 'payment_confirmed'])
                     ->orWhere(function ($consumed) {
                         $consumed->where('hold.status', 'consumed')
+                            ->whereNull('invoice.cancelled_at')
                             ->whereNull('invoice.shipped_at')
                             ->where(function ($notShipped) {
                                 $notShipped->where('invoice.status', '!=', 'shipped')
