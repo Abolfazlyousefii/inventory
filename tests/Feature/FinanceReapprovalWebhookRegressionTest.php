@@ -146,9 +146,9 @@ it('sends the invoice.collection.completed webhook with the documented payload',
         ->assertRedirect();
 
     Http::assertSent(function ($request) use ($invoice): bool {
-        $body = $request->data();
+        $body = json_decode($request->body(), true, 512, JSON_THROW_ON_ERROR);
 
-        if (($body['event'] ?? null) !== 'invoice.collection.completed') {
+        if (($body['event_type'] ?? null) !== 'invoice.collection.completed') {
             return false;
         }
 

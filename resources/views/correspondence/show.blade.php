@@ -11,7 +11,7 @@
     $names=$letter->mailboxes->mapWithKeys(fn($m)=>[$m->user_id=>$m->user->name]);
 @endphp
 <div class="co co-detail" dir="rtl">
-    <header class="co-heading co-no-print"><div><span class="co-eyebrow">دبیرخانه سازمانی · پرونده مکاتبه</span><h1>جزئیات نامه</h1><p>اطلاعات رسمی و سوابق گردش کار</p></div><div class="co-actions"><a class="co-button" href="{{ route('correspondence.index') }}">بازگشت به صندوق</a><button class="co-button" type="button" data-co-print>چاپ نامه</button></div></header>
+    <header class="co-heading co-no-print"><div><span class="co-eyebrow">دبیرخانه / پرونده نامه</span><h1>جزئیات نامه</h1></div><div class="co-actions"><a class="co-button" href="{{ route('correspondence.index') }}">بازگشت به صندوق</a><button class="co-button" type="button" data-co-print>چاپ نامه</button></div></header>
     <article class="co-panel co-document">
         <div class="co-document-top"><div><span class="co-eyebrow">نامه رسمی آریا گستر</span><h2>{{ $letter->subject }}</h2><span class="co-number" dir="ltr">{{ $letter->number }}</span></div><div class="co-actions"><span class="co-pill co-{{ $letter->priority }}">{{ $priorities[$letter->priority] }}</span><span class="co-pill">{{ $letter->closed_at?'مختومه':($statuses[$mailbox?->status ?? 'sent']) }}</span></div></div>
         <dl class="co-meta">
@@ -29,26 +29,26 @@
             @empty<p class="co-muted">پیوستی ثبت نشده است.</p>@endforelse
         </section>
         <div class="co-actions co-document-actions co-no-print">
-            @if($letter->editableBy($actor))<a class="co-button co-primary" href="{{ route('correspondence.edit',$letter) }}">ویرایش (تا {{ \App\Support\JalaliDate::dateTime($letter->sent_at->copy()->addMinutes(15)) }})</a>@elseif($isSender)<a class="co-button" href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'correction']) }}">نامه تکمیلی / اصلاحیه</a>@endif
-            <a class="co-button" href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'reply']) }}">پاسخ رسمی جدید</a>
+            @if($letter->editableBy($actor))<a class="co-button" href="{{ route('correspondence.edit',$letter) }}">ویرایش (تا {{ \App\Support\JalaliDate::dateTime($letter->sent_at->copy()->addMinutes(15)) }})</a>@elseif($isSender)<a class="co-button" href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'correction']) }}">نامه تکمیلی / اصلاحیه</a>@endif
+            <a class="co-button co-primary" href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'reply']) }}">پاسخ رسمی جدید</a>
             <form method="post" action="{{ route($mailbox?->archived_at?'correspondence.restore':'correspondence.archive',$letter) }}">@csrf<button class="co-button" type="submit">{{ $mailbox?->archived_at?'خروج از بایگانی':'بایگانی شخصی' }}</button></form>
             @if($isSender && $open)<form method="post" action="{{ route('correspondence.close',$letter) }}" data-co-confirm="نامه مختومه شود؟ تمام سوابق حفظ خواهند شد.">@csrf<button class="co-button co-danger" type="submit">مختومه کردن</button></form>@endif
         </div>
     </article>
     @if($open)
-        <div class="co-grid co-no-print">
-            <section class="co-panel"><h2>پاسخ متنی</h2><p class="co-muted">پاسخ در همین پرونده و تاریخچه ثبت می‌شود.</p><form method="post" action="{{ route('correspondence.reply',$letter) }}" class="co-stack">@csrf<label>متن پاسخ<textarea class="co-input" name="body" required maxlength="50000" rows="5" placeholder="متن پاسخ…"></textarea></label><button class="co-button co-primary" type="submit">ثبت پاسخ</button></form></section>
+        <div class="co-action-grid co-no-print">
+            <details class="co-panel co-fold" @if($errors->has('body')) open @endif><summary>پاسخ متنی</summary><div class="co-fold-body"><form method="post" action="{{ route('correspondence.reply',$letter) }}" class="co-stack">@csrf<label>متن پاسخ<textarea class="co-input" name="body" required maxlength="50000" rows="5" placeholder="متن پاسخ…"></textarea></label><button class="co-button co-primary" type="submit">ثبت پاسخ</button></form></div></details>
             @if(!$isSender || $letter->referrals->where('to_user_id',$actor->id)->isNotEmpty())
-                <section class="co-panel"><h2>ارجاع نامه</h2><p class="co-muted">نامه اصلی حفظ می‌شود و نتیجه به ارجاع‌دهنده بازمی‌گردد.</p><form method="post" action="{{ route('correspondence.refer',$letter) }}" class="co-stack">@csrf
+                <details class="co-panel co-fold" @if($errors->any()) open @endif><summary>ارجاع نامه</summary><div class="co-fold-body"><form method="post" action="{{ route('correspondence.refer',$letter) }}" class="co-stack">@csrf
                     @include('correspondence.people-picker',['name'=>'targets','label'=>'ارجاع به','selected'=>old('targets',[])])
                     @if($incoming->isNotEmpty())<label>مرحله مبنا<select name="parent_referral_id" class="co-input">@foreach($incoming as $ref)<option value="{{ $ref->id }}">ارجاع #{{ $ref->id }} از {{ $ref->fromUser->name }}</option>@endforeach</select></label>@endif
                     <label>توضیحات<textarea class="co-input" name="note" required maxlength="10000" rows="3">{{ old('note') }}</textarea></label><label>مهلت ارجاع <input type="datetime-local" class="co-input" name="due_at"></label><button class="co-button co-primary" type="submit">ثبت ارجاع</button>
-                </form></section>
+                </form></div></details>
             @endif
         </div>
         @if(!$isSender)<section class="co-panel co-no-print"><h2>وضعیت اقدام من</h2><p class="co-muted">مطالعه نامه به معنای انجام اقدام نیست.</p><form class="co-actions" method="post" action="{{ route('correspondence.status',$letter) }}">@csrf<label class="co-grow">وضعیت<select name="status" class="co-input">@foreach(['pending','reviewing','answered','completed'] as $key)<option value="{{ $key }}" @selected($mailbox?->status===$key)>{{ $statuses[$key] }}</option>@endforeach</select></label><button class="co-button co-primary" type="submit">ثبت وضعیت</button></form></section>@endif
     @endif
-    <section class="co-panel"><div class="co-section-heading"><h2>گردش ارجاع‌ها</h2><span class="co-muted">{{ $letter->referrals->count() }} ارجاع</span></div>
+    <details class="co-panel co-fold" @if($incoming->isNotEmpty() || $errors->any() || $letter->referrals->contains(fn($ref)=> (int)$ref->from_user_id===(int)$actor->id && $ref->status==='answered')) open @endif><summary>گردش ارجاع‌ها <span class="co-muted">{{ $letter->referrals->count() }} ارجاع</span></summary><div class="co-fold-body">
         @forelse($letter->referrals->sortBy('id') as $ref)
             <div class="co-referral" id="referral-{{ $ref->id }}"><div class="co-section-heading"><strong>#{{ $ref->id }} · {{ $ref->fromUser->name }} ← {{ $ref->toUser->name }}</strong><span class="co-pill">{{ $statuses[$ref->status] }}</span></div>
                 <small class="co-muted">{{ \App\Support\JalaliDate::dateTime($ref->created_at) }} · مهلت: {{ \App\Support\JalaliDate::dateTime($ref->due_at) }} @if($ref->parent_referral_id) · <a href="#referral-{{ $ref->parent_referral_id }}">زیرمجموعه ارجاع #{{ $ref->parent_referral_id }}</a>@endif</small>
@@ -63,15 +63,15 @@
                 @endif
             </div>
         @empty<p class="co-muted">هنوز ارجاعی ثبت نشده است.</p>@endforelse
-    </section>
-    <section class="co-panel"><h2>وضعیت مطالعه و اقدام افراد</h2><div class="co-table-wrap"><table class="co-table"><thead><tr><th>شخص</th><th>زمان مطالعه</th><th>وضعیت اقدام</th></tr></thead><tbody>@foreach($letter->mailboxes as $box)<tr><td data-label="شخص">{{ $box->user->name }}</td><td data-label="زمان مطالعه">{{ $box->read_at?\App\Support\JalaliDate::dateTime($box->read_at):'خوانده‌نشده' }}</td><td data-label="وضعیت اقدام">{{ $statuses[$box->status] }}</td></tr>@endforeach</tbody></table></div></section>
-    <section class="co-panel"><h2>نامه‌های مرتبط</h2>@forelse($relatedLetters as $related)<a class="co-file" href="{{ route('correspondence.show',$related) }}"><span dir="ltr">{{ $related->number }}</span><strong>{{ $related->subject }}</strong></a>@empty<p class="co-muted">نامه مرتبط قابل مشاهده‌ای وجود ندارد.</p>@endforelse</section>
-    <section class="co-panel"><h2>تاریخچه نسخه‌ها</h2><p class="co-muted">هر نسخه همراه با زمان، ویرایش‌کننده و پیوست‌های همان نسخه محفوظ است.</p>
+    </div></details>
+    <details class="co-panel co-fold"><summary>وضعیت مطالعه و اقدام افراد</summary><div class="co-fold-body"><div class="co-table-wrap"><table class="co-table"><thead><tr><th>شخص</th><th>زمان مطالعه</th><th>وضعیت اقدام</th></tr></thead><tbody>@foreach($letter->mailboxes as $box)<tr><td data-label="شخص">{{ $box->user->name }}</td><td data-label="زمان مطالعه">{{ $box->read_at?\App\Support\JalaliDate::dateTime($box->read_at):'خوانده‌نشده' }}</td><td data-label="وضعیت اقدام">{{ $statuses[$box->status] }}</td></tr>@endforeach</tbody></table></div></div></details>
+    <details class="co-panel co-fold"><summary>نامه‌های مرتبط <span class="co-muted">{{ $relatedLetters->count() }}</span></summary><div class="co-fold-body">@forelse($relatedLetters as $related)<a class="co-file" href="{{ route('correspondence.show',$related) }}"><span dir="ltr">{{ $related->number }}</span><strong>{{ $related->subject }}</strong></a>@empty<p class="co-muted">نامه مرتبط قابل مشاهده‌ای وجود ندارد.</p>@endforelse</div></details>
+    <details class="co-panel co-fold"><summary>تاریخچه نسخه‌ها <span class="co-muted">{{ $letter->versions->count() }}</span></summary><div class="co-fold-body"><p class="co-muted">هر نسخه همراه با زمان، ویرایش‌کننده و پیوست‌های همان نسخه محفوظ است.</p>
         @foreach($letter->versions->sortByDesc('version') as $version)
             <details class="co-version"><summary>نسخه {{ $version->version }} · {{ $version->user->name }} · {{ \App\Support\JalaliDate::dateTime($version->created_at) }}</summary><div class="co-version-content"><strong>{{ $version->snapshot['subject'] }}</strong><p>اولویت: {{ $priorities[$version->snapshot['priority']] }} · مهلت: {{ \App\Support\JalaliDate::dateTime($version->snapshot['due_at'] ?? null) }}</p><p class="co-pre">{{ $version->snapshot['body'] }}</p>@foreach($version->snapshot['attachments'] ?? [] as $file)<a class="co-file" href="{{ route('correspondence.download',[$letter,$file['id']]) }}">{{ $file['name'] }} · دریافت</a>@endforeach</div></details>
         @endforeach
-    </section>
-    <section class="co-panel"><h2>تاریخچه مکاتبه</h2><ol class="co-timeline">
+    </div></details>
+    <details class="co-panel co-fold"><summary>تاریخچه مکاتبه <span class="co-muted">{{ $letter->events->count() }}</span></summary><div class="co-fold-body"><ol class="co-timeline">
         @foreach($letter->events->sortBy('id') as $event)
             <li><div class="co-timeline-dot"></div><div><strong>{{ \App\Models\Letter::EVENTS[$event->type] ?? $event->type }}</strong><small>{{ $event->user->name }} · {{ \App\Support\JalaliDate::dateTime($event->created_at) }}</small>
                 @if(isset($event->data['version']))<p>نسخه {{ $event->data['version'] }}</p>@endif
@@ -82,6 +82,6 @@
                 @if(isset($event->data['related_letter_id']) && ($linked=$relatedLetters->firstWhere('id',$event->data['related_letter_id'])))<p><a href="{{ route('correspondence.show',$linked) }}">{{ $linked->number }}</a></p>@endif
             </div></li>
         @endforeach
-    </ol></section>
+    </ol></div></details>
 </div>
 @endsection

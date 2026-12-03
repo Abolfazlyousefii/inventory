@@ -9,7 +9,6 @@ use App\Services\NotificationService;
 use App\Support\ActivityLogger;
 use App\Support\JalaliDate;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -24,10 +23,7 @@ final class LetterService
         $files = [];
         try {
             foreach ($data['attachments'] ?? [] as $file) {
-                $path = $file->store('correspondence', 'local');
-                if (!$path) {
-                    throw new RuntimeException('Unable to store correspondence attachment.');
-                }
+                $path = AttachmentStorage::store($file);
                 $files[] = ['path'=>$path, 'name'=>mb_substr(preg_replace('/[\x00-\x1F\x7F]/u', '', basename(str_replace('\\', '/', $file->getClientOriginalName()))) ?: 'attachment', 0, 255), 'size'=>$file->getSize()];
             }
             $letter = DB::transaction(function () use ($actor, $data, $existing, $files) {
@@ -99,7 +95,7 @@ final class LetterService
                     // Draft removals do not need historical retention.
                     $discarded = $letter->attachments()->whereIn('id', $remove)->pluck('path')->all();
                     $letter->attachments()->whereIn('id', $remove)->delete();
-                    DB::afterCommit(fn () => Storage::disk('local')->delete($discarded));
+                    DB::afterCommit(fn () => AttachmentStorage::discard($discarded));
                 }
                 foreach ($files as $file) {
                     $letter->attachments()->create($file);
@@ -135,13 +131,13 @@ final class LetterService
                 return $letter;
             }, 3);
         } catch (Throwable $error) {
-            Storage::disk('local')->delete(array_column($files, 'path'));
+            AttachmentStorage::discard(array_column($files, 'path'));
             throw $error;
         }
         // Duplicate submissions may have uploaded a second copy; only keep committed files.
         foreach ($files as $file) {
             if (!$letter->attachments()->where('path', $file['path'])->exists()) {
-                Storage::disk('local')->delete($file['path']);
+                AttachmentStorage::discard([$file['path']]);
             }
         }
         return $letter;
@@ -166,7 +162,7 @@ final class LetterService
             Access::authorize($actor, 'delete', $letter);
             $paths = $letter->attachments()->pluck('path')->all();
             $letter->delete();
-            DB::afterCommit(fn () => Storage::disk('local')->delete($paths));
+            DB::afterCommit(fn () => AttachmentStorage::discard($paths));
         });
     }
 

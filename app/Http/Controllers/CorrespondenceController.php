@@ -4,12 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Letter;
 use App\Services\Correspondence\Access;
+use App\Services\Correspondence\AttachmentStorage;
 use App\Services\Correspondence\Eligibility;
 use App\Services\Correspondence\LetterService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class CorrespondenceController extends Controller
@@ -210,7 +210,8 @@ class CorrespondenceController extends Controller
     {
         Access::authorize($request->user(),'view',$letter);
         $file=$letter->attachments()->whereKey($attachment)->firstOrFail();
-        abort_unless(Storage::disk('local')->exists($file->path),404);
-        return Storage::disk('local')->download($file->path,$file->name,['Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff','Content-Type'=>'application/octet-stream']);
+        $disk=AttachmentStorage::diskFor($file->path);
+        abort_unless($disk->exists($file->path),404);
+        return $disk->download($file->path,$file->name,['Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff','Content-Type'=>'application/octet-stream']);
     }
 }

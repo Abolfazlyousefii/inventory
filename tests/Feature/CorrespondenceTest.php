@@ -115,6 +115,8 @@ class CorrespondenceTest extends TestCase
     public function test_drafts_eligibility_and_private_files(): void
     {
         Storage::fake('local');
+        config(['filesystems.disks.messenger_s3.bucket' => 'private-correspondence-test', 'filesystems.disks.arvan.bucket' => 'public-test']);
+        Storage::fake('messenger_s3');
         $a=$this->person(); $b=$this->person('staff'); $staff=$this->person('staff');
         $site = $this->person('staff'); $site->update(['can_access_erp' => false]);
         $inactive = $this->person(); $inactive->update(['is_active' => false]);
@@ -135,9 +137,17 @@ class CorrespondenceTest extends TestCase
         $this->post('/correspondence', $this->payload([$b->id], ['attachments'=>[UploadedFile::fake()->create('note.pdf', 10, 'application/pdf')]]))->assertRedirect();
         $letter=Letter::firstOrFail(); $file=$letter->attachments()->firstOrFail();
         $url='/correspondence/'.$letter->id.'/attachments/'.$file->id;
-        Storage::disk('local')->assertExists($file->path);
+        $this->assertStringStartsWith('correspondence/s3/', $file->path);
+        Storage::disk('messenger_s3')->assertExists($file->path);
+        Storage::disk('local')->assertMissing($file->path);
         $this->actingAs($staff)->get($url)->assertForbidden();
         $this->actingAs($b)->get($url)->assertOk();
+        Storage::disk('local')->put('correspondence/legacy.pdf', 'legacy content');
+        $legacy = $letter->attachments()->create(['path'=>'correspondence/legacy.pdf','name'=>'legacy.pdf','size'=>14]);
+        $legacyUrl = '/correspondence/'.$letter->id.'/attachments/'.$legacy->id;
+        $this->get($legacyUrl)->assertOk();
+        $this->actingAs($staff)->get($legacyUrl)->assertForbidden();
+        $this->actingAs($b);
         $this->post('/correspondence', $this->payload([$a->id]))->assertRedirect();
         $this->assertSame(2, Letter::count());
     }
@@ -210,10 +220,20 @@ class CorrespondenceTest extends TestCase
         $this->assertNotSame($letters[0]->number,$letters[1]->number);
         $this->assertMatchesRegularExpression('/^\d{4}-M-\d{6,}$/',$letters[0]->number);
         $this->assertSame('cc',$letters[0]->recipients()->where('user_id',$cc->id)->value('kind'));
+        // NotificationService hashes event keys. Identify reminders by their actual
+        // notification type, related letter and title rather than the legacy key format.
+        $reminders = \App\Models\SystemNotification::query()
+            ->where('type', 'correspondence')
+            ->where('notifiable_type', Letter::class)
+            ->where('notifiable_id', $letters[0]->id)
+            ->where('title', 'نزدیک شدن مهلت اقدام نامه');
+        $this->assertSame(0, (clone $reminders)->count());
         $this->artisan('correspondence:remind')->assertSuccessful();
+        $this->assertSame(1, (clone $reminders)->where('user_id', $target->id)->count());
         $this->artisan('correspondence:remind')->assertSuccessful();
-        $this->assertSame(1,\App\Models\SystemNotification::where('user_id',$target->id)->where('unique_key','like','letter:%:due-%')->count());
-        $this->assertSame(0,\App\Models\SystemNotification::where('user_id',$cc->id)->where('unique_key','like','letter:%:due-%')->count());
+        $this->assertSame(1, (clone $reminders)->where('user_id', $target->id)->count());
+        $this->assertSame(0, (clone $reminders)->where('user_id', $cc->id)->count());
+        $this->assertSame(1, (clone $reminders)->count());
         $this->actingAs($cc)->get('/correspondence/'.$letters[0]->id)->assertOk();
     }
 

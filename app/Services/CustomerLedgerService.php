@@ -24,6 +24,31 @@ class CustomerLedgerService
             return;
         }
 
+        if ((int) $invoice->external_order_id <= 0) {
+            $this->writeInvoiceDebit($invoice);
+            return;
+        }
+
+        // A separate Site shipping charge remains effective until the same charge
+        // is actually absorbed by an approved invoice. Never use an unapproved
+        // invoice header to infer the handoff. Keep the original amount, ID and
+        // note for audit; the reference type records the approved transition.
+        DB::transaction(function () use ($invoice): void {
+            $current = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            if (empty($current->customer_id) || in_array((string) $current->status, [...Invoice::cancelledStatuses(),
+                Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, Invoice::STATUS_RETURNED_TO_SALES_AFTER_COLLECTION], true)) {
+                return;
+            }
+            $shipping = $this->shippingHandoff($current);
+            $this->writeInvoiceDebit($current);
+            if ($shipping !== null) {
+                $shipping->update(['reference_type' => CustomerLedger::SITE_SHIPPING_INVOICED]);
+            }
+        }, 3);
+    }
+
+    private function writeInvoiceDebit(Invoice $invoice): void
+    {
         CustomerLedger::query()->updateOrCreate(
             [
                 'customer_id' => (int) $invoice->customer_id,
@@ -36,6 +61,42 @@ class CustomerLedgerService
                 'note' => 'ثبت/بروزرسانی بدهکاری بابت حواله فروش ' . $invoice->uuid,
             ]
         );
+    }
+
+    private function shippingHandoff(Invoice $invoice): ?CustomerLedger
+    {
+        if ((int) $invoice->external_order_id <= 0) {
+            return null;
+        }
+        $rows = CustomerLedger::query()->where('reference_id', (int) $invoice->external_order_id)
+            ->whereIn('reference_type', [CustomerLedger::SITE_SHIPPING_CHARGE, CustomerLedger::SITE_SHIPPING_INVOICED])
+            ->lockForUpdate()->get();
+        if ($rows->isEmpty()) {
+            return null;
+        }
+        $row = $rows->first();
+        if ($rows->count() !== 1 || (int) $row->customer_id !== (int) $invoice->customer_id
+            || $row->type !== 'debit' || (int) $row->amount <= 0) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'سند هزینه ارسال سایت نیاز به بررسی مالی دارد.']);
+        }
+        if ($row->reference_type === CustomerLedger::SITE_SHIPPING_INVOICED || (int) $invoice->shipping_price === 0) {
+            // Once absorbed, the invoice remains authoritative through later
+            // repricing/cancellation/restoration. Unabsorbed shipping stays separate.
+            return null;
+        }
+        // The shipping event must have exactly one authoritative invoice and
+        // one prior invoice debit. Do not repair ambiguous historical links.
+        $invoiceDebits = CustomerLedger::query()->where('reference_type', Invoice::class)
+            ->where('reference_id', $invoice->id)->lockForUpdate()->get();
+        if (Invoice::query()->where('external_order_id', $invoice->external_order_id)->count() !== 1
+            || $invoiceDebits->count() !== 1 || (int) $invoiceDebits->first()->customer_id !== (int) $invoice->customer_id
+            || $invoiceDebits->first()->type !== 'debit') {
+            throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'ارتباط فاکتور و سند هزینه ارسال سایت نیاز به بررسی مالی دارد.']);
+        }
+        if ((int) $invoice->shipping_price !== (int) $row->amount) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['invoice' => 'مبلغ هزینه ارسال فاکتور با سند هزینه ارسال سایت مغایرت دارد؛ بررسی مالی لازم است.']);
+        }
+        return $row;
     }
 
     public function voidInvoiceDebit(Invoice $invoice, ?string $note = null): void

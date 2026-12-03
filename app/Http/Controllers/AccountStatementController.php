@@ -324,7 +324,7 @@ class AccountStatementController extends Controller
         }
 
         $allocationRows = CustomerLedger::query()->where('customer_id', $customer->id)->where('type', 'debit')
-            ->where('reference_type', CustomerLedger::SITE_ACCOUNT_ALLOCATION)->whereIn('reference_id', $customerInvoices->pluck('external_order_id')->filter())
+            ->whereIn('reference_type', [CustomerLedger::SITE_ACCOUNT_ALLOCATION, CustomerLedger::SITE_SHIPPING_INVOICED])->whereIn('reference_id', $customerInvoices->pluck('external_order_id')->filter())
             ->get()->groupBy('reference_id');
         $approvedRows = CustomerLedger::query()->where('customer_id', $customer->id)->where('type', 'debit')
             ->where('reference_type', Invoice::class)->whereIn('reference_id', $customerInvoices->pluck('id'))

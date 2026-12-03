@@ -57,7 +57,10 @@
             if (event.submitter.value === 'send' && (!selected.length || cc.some(input => selected.some(to => to.value === input.value)))) {
                 event.preventDefault();
                 window.alert(!selected.length ? 'حداقل یک گیرنده اصلی انتخاب کنید.' : 'یک شخص نمی‌تواند هم گیرنده اصلی و هم رونوشت باشد.');
-                recipients[0]?.focus();
+                const target = !selected.length ? recipients[0] : cc.find(input => selected.some(to => to.value === input.value));
+                const picker = target?.closest('details');
+                if (picker) picker.open = true;
+                target?.focus();
             }
         });
     });
@@ -66,5 +69,17 @@
             if (!window.confirm(form.dataset.coConfirm)) event.preventDefault();
         });
     });
+    const revealHash = () => {
+        const id = window.location.hash.slice(1);
+        if (!id.startsWith('referral-')) return;
+        const target = document.getElementById(id);
+        if (!target || !target.closest('.co-detail')) return;
+        for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+            if (parent.tagName === 'DETAILS') parent.open = true;
+        }
+        target.scrollIntoView({block: 'start'});
+    };
+    window.addEventListener('hashchange', revealHash);
+    revealHash();
     document.querySelectorAll('[data-co-print]').forEach(button => button.addEventListener('click', () => window.print()));
 })();

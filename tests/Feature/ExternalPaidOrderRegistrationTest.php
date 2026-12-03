@@ -395,3 +395,25 @@ it('rejects a mismatched or duplicate account allocation without creating an inv
         ->and(CustomerLedger::orderBy('id')->get()->toJson())->toBe($before)
         ->and((int) $variant->fresh()->stock)->toBe(10);
 });
+
+it('rejects legacy order debit alongside a new allocation and leaves historical evidence untouched', function (): void {
+    externalPaidOrderCatalog();
+    $customer = externalPaidOrderAccount(210_000, 210_000);
+    CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'debit', 'amount' => 210_000,
+        'reference_type' => 'App\\Models\\Order', 'reference_id' => 4242]);
+    $before = CustomerLedger::orderBy('id')->get()->toJson();
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', externalPaidOrderPayload())
+        ->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(Invoice::count())->toBe(0)->and(CustomerLedger::orderBy('id')->get()->toJson())->toBe($before);
+});
+
+it('rejects an account allocation belonging to another customer', function (): void {
+    externalPaidOrderCatalog();
+    externalPaidOrderAccount(210_000, 210_000);
+    $other = Customer::create(['first_name' => 'Other', 'mobile' => '09120000028']);
+    CustomerLedger::where('reference_type', CustomerLedger::SITE_ACCOUNT_ALLOCATION)->update(['customer_id' => $other->id]);
+    $before = CustomerLedger::orderBy('id')->get()->toJson();
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', externalPaidOrderPayload())
+        ->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(Invoice::count())->toBe(0)->and(CustomerLedger::orderBy('id')->get()->toJson())->toBe($before);
+});

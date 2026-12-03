@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\City;
 use App\Models\Customer;
 use App\Models\Invoice;
-use App\Models\InvoicePayment;
+use App\Models\CustomerLedger;
 use App\Support\SiteOrderFinancials;
 use InvalidArgumentException;
 use App\Models\Product;
@@ -78,12 +78,7 @@ class ExternalPaidOrderService
                 $shippingAddress = $this->shippingAddress($payload);
                 $customer = $this->resolveCustomer($payload, $shippingAddress);
                 $totals = $this->calculateTotals($payload, $resolvedItems);
-                try {
-                    $financial = SiteOrderFinancials::normalize(data_get($payload, 'order.financial'), $totals['total']);
-                } catch (InvalidArgumentException $exception) {
-                    throw ValidationException::withMessages(['order.financial' => $exception->getMessage()]);
-                }
-                $this->assertFinancialEvidence($customer, $financial);
+                $this->assertAccountAllocation($customer, $externalOrderId, $totals['total']);
                 $occurredAt = $this->occurredAt($payload);
                 [$provinceId, $cityId] = $this->resolveLocationIds($shippingAddress);
 
@@ -124,7 +119,6 @@ class ExternalPaidOrderService
                     'discount_allocation_mode' => 'separate',
                     'subtotal' => $totals['subtotal'],
                     'total' => $totals['total'],
-                    'site_credit_applied' => $financial['credit_used'],
                     'status' => $initialStatus,
                     'status_changed_at' => now(),
                     'warehouse_received_at' => $startCollection ? now() : null,
@@ -158,18 +152,6 @@ class ExternalPaidOrderService
                 // deducted above. Persist the verified outcome in this transaction.
                 $invoice->forceFill(['stock_deduction_status' => 'deducted'])->save();
                 $this->customerLedgerService->syncInvoiceDebit($invoice);
-                foreach ($financial['receipts'] as $receipt) {
-                    $this->paymentRegistrationService->registerForInvoice($invoice, [
-                        'method' => 'online',
-                        'amount' => $receipt['amount'],
-                        'paid_at' => $receipt['paid_at'],
-                        'payment_identifier' => $receipt['reference'],
-                        'site_receipt_reference' => strtolower($receipt['reference']),
-                        'site_allocated_amount' => $receipt['allocated_amount'],
-                        'note' => 'دریافت واقعی سفارش سایت #'.$externalOrderId,
-                    ], (int) $customer->id);
-                }
-
                 $this->historyService->log(
                     $invoice,
                     'external_paid_order_imported',
@@ -384,17 +366,17 @@ class ExternalPaidOrderService
         // merge customers or rewrite CRM/customer contact data from shipping.
         $siteUserId = $this->firstPositiveInteger($user, ['site_user_id']);
         if ($siteUserId !== null) {
-            $siteCustomer = Customer::query()
+            $siteCustomers = Customer::query()
                 ->where('site_customer_id', $siteUserId)
                 ->lockForUpdate()
-                ->first();
-            if (! $siteCustomer) {
+                ->get();
+            if ($siteCustomers->count() !== 1) {
                 throw ValidationException::withMessages([
                     'user.site_user_id' => 'حساب مشتری سایت در انبار یافت نشد؛ همگام‌سازی مشتری باید بررسی شود.',
                 ]);
             }
 
-            return $siteCustomer;
+            return $siteCustomers->sole();
         }
 
         // Use purchaser identity, never the potentially unrelated recipient.
@@ -617,19 +599,20 @@ class ExternalPaidOrderService
         return $value ? Carbon::parse($value) : now();
     }
 
-    private function assertFinancialEvidence(Customer $customer, array $financial): void
+    /** SITE has already posted actual receipts and reserved the full sale amount. */
+    private function assertAccountAllocation(Customer $customer, int $orderId, int $total): void
     {
-        // The official invoice sequence lock serializes imports. A receipt already
-        // posted elsewhere must be allocated as existing credit, never recreated.
-        if ($financial['credit_used'] > 0 && $customer->usable_credit < $financial['credit_used']) {
-            throw ValidationException::withMessages(['order.financial' => 'Existing ERP credit is insufficient; reconcile the source receipt first.']);
+        if ((int) $customer->site_customer_id <= 0) {
+            throw ValidationException::withMessages(['order.financial' => 'Site customer mapping is required.']);
         }
-        foreach ($financial['receipts'] as $receipt) {
-            $existing = InvoicePayment::query()->where('method', 'online')
-                ->whereRaw('LOWER(payment_identifier) = ?', [strtolower($receipt['reference'])])->lockForUpdate()->first();
-            if ($existing) {
-                throw ValidationException::withMessages(['order.financial' => 'Receipt already recorded; review customer ownership and allocate existing credit instead.']);
-            }
+        $rows = CustomerLedger::query()
+            ->where('reference_type', CustomerLedger::SITE_ACCOUNT_ALLOCATION)
+            ->where('reference_id', $orderId)->lockForUpdate()->get();
+        $legacy = CustomerLedger::query()->where('reference_type', 'App\\Models\\Order')
+            ->where('reference_id', $orderId)->exists();
+        if ($legacy || $rows->count() !== 1 || (int) $rows->first()->customer_id !== (int) $customer->id
+            || $rows->first()->type !== 'debit' || (int) $rows->first()->amount !== $total) {
+            throw ValidationException::withMessages(['order.financial' => 'Missing or conflicting Site account allocation; financial review required.']);
         }
     }
 

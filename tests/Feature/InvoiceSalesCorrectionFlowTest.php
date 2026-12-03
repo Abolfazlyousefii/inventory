@@ -141,7 +141,12 @@ it('accepts a reviewed invoice without item changes and blocks non owners', func
 it('keeps the customer ledger unchanged until finance reviews a discount-only correction', function () {
     $this->withoutMiddleware(RoutePermissionMiddleware::class);
     $f = sellerCorrectionFixture();
+    // Establish the original approved debit before the invoice is returned to sales.
+    $f['invoice']->update(['status' => Invoice::STATUS_COLLECTING]);
     app(CustomerLedgerService::class)->syncInvoiceDebit($f['invoice']);
+    $f['invoice']->update(['status' => Invoice::STATUS_RETURNED_TO_SALES_AFTER_COLLECTION]);
+    expect((int) DB::table('customer_ledgers')->where('reference_type', Invoice::class)
+        ->where('reference_id', $f['invoice']->id)->value('amount'))->toBe(10000);
 
     $this->actingAs($f['seller'])->post(
         route('preinvoice.my.invoice-correction.submit', $f['invoice']->uuid),

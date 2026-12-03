@@ -96,7 +96,7 @@ class InvoicePaymentController extends Controller
 
         $ledgers = CustomerLedger::query()->where('reference_type', InvoicePayment::class)->where('reference_id', $payment->id)->get();
         $ledger = $ledgers->first();
-        $managementIssue = $payment->site_receipt_reference !== null || $ledgers->count() !== 1 || (int) $ledger->customer_id !== (int) $customer->id
+        $managementIssue = $this->isSiteOnlinePayment($payment, $payment->invoice) || $ledgers->count() !== 1 || (int) $ledger->customer_id !== (int) $customer->id
             || $ledger->type !== 'credit' || (int) $ledger->amount !== (int) $payment->amount
             || $payment->cheque()->count() > 1;
         return view('payments.edit', [
@@ -187,6 +187,12 @@ class InvoicePaymentController extends Controller
         return $this->paymentReturn($customer, $uuid)->with('success', 'پرداخت حذف شد و مانده حساب به‌روزرسانی شد.');
     }
 
+    private function isSiteOnlinePayment(InvoicePayment $payment, Invoice $invoice): bool
+    {
+        // Historical Site online entries need receipt reconciliation, not direct edits.
+        return $payment->method === 'online' && (int) $invoice->external_order_id > 0;
+    }
+
     private function paymentVersion(InvoicePayment $payment): string
     {
         return hash('sha256', json_encode($this->paymentSnapshot($payment, $payment->cheque), JSON_THROW_ON_ERROR));
@@ -197,7 +203,7 @@ class InvoicePaymentController extends Controller
         // Registration also locks the invoice first: use one lock order for all payment writes.
         $invoice = Invoice::query()->whereKey($original->invoice_id)->lockForUpdate()->firstOrFail();
         $payment = InvoicePayment::query()->whereKey($original->id)->lockForUpdate()->firstOrFail();
-        if ($payment->site_receipt_reference !== null) {
+        if ($this->isSiteOnlinePayment($payment, $invoice)) {
             throw ValidationException::withMessages(['payment' => 'دریافت تاییدشده سایت قابل حذف یا ویرایش مستقیم نیست؛ سند اصلاحی مالی لازم است.']);
         }
         abort_unless((int) $payment->customer_id === (int) $customer->id

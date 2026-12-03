@@ -6,6 +6,7 @@ use App\Models\Invoice;
 use App\Models\PreinvoiceOrder;
 use App\Models\SalesReturnDocument;
 use App\Models\User;
+use App\Services\AccountStatementPresentationService;
 use App\Services\CustomerOwnership;
 use App\Services\CustomerWorkspace;
 use Illuminate\Http\Request;
@@ -50,9 +51,16 @@ class CommercialCustomerWorkspaceController extends Controller
             $query = match ($tab) {
                 'invoices' => $this->workspace->invoices($customer),'preinvoices' => PreinvoiceOrder::where('customer_id', $customer->id)->withoutTemporaryAutosaves()->latest('created_at')->orderByDesc('id'),'returns' => $this->workspace->returns($customer),'ledger' => $this->workspace->ledger($customer)
             };
+            if ($tab === 'ledger') {
+                $presentation = app(AccountStatementPresentationService::class);
+                $dateRange = $presentation->dateRange($request);
+                $query = $presentation->inRange($query, $dateRange);
+            }
             $records = $query->paginate(15)->withQueryString();
             if ($tab === 'ledger') {
                 $meta = $this->workspace->ledgerMeta($customer, $records->getCollection());
+                $meta['dateRange'] = $dateRange;
+                $meta['rangeTotals'] = $presentation->rangeTotals($customer, $dateRange);
             }
         }
 
