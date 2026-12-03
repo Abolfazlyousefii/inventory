@@ -197,4 +197,8 @@ class CustomerSatisfactionTest extends TestCase
         $this->actingAs($u)->getJson('/commercial/satisfaction/desk/context/'.$a->id)->assertOk()->assertJsonPath('count',1)->assertJsonPath('total','100');
         $this->getJson('/commercial/satisfaction/desk/reports?from=1405/09/30&to=1405/09/01')->assertUnprocessable();
     }
+    public function test_live_desk_uses_main_shell_and_sales_sidebar():void {
+        $u=$this->support();$this->actingAs($u)->get('/commercial/satisfaction')->assertOk()->assertSee('id="sidebarCloseBtn"',false)->assertSee('data-accordion-section="sales"',false)->assertSee('ثبت رضایت مشتریان')->assertSee('customer-survey-desk.css')->assertDontSee('بازگشت به نرم‌افزار ←');
+    }
+
 }
