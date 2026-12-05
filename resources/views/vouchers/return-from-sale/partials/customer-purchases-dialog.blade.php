@@ -5,5 +5,5 @@
  <div class="cpr-filters" id="cprFilters"><label>جستجوی زنده<input type="search" id="cprSearch" placeholder="نام، مدل، کد یا بارکد"></label><label>دسته‌بندی<select id="cprCategory"><option value="">همهٔ دسته‌ها</option></select></label><label>زیر‌دسته‌بندی<select id="cprSubcategory"><option value="">همهٔ زیر‌دسته‌ها</option></select></label></div>
  <div id="cprMessage" class="cpr-message" role="status" aria-live="polite"></div><div class="cpr-scroll" id="cprResults"></div>
  <footer class="cpr-foot"><div><strong id="cprCount">۰ قلم</strong><small id="cprAmount"></small></div><div class="cpr-actions"><button type="button" id="cprBack" hidden>بازگشت به انتخاب</button><button type="button" id="cprPreview" class="cpr-primary" disabled>بررسی اقلام انتخاب‌شده</button><button type="button" id="cprDraft" hidden>ذخیره پیش‌نویس</button><button type="button" id="cprSave" class="cpr-primary" hidden>ثبت نهایی برگشت</button></div></footer></div>
-</dialog><script src="{{ asset('js/customer-purchase-return.js') }}?v=1" defer></script>
+</dialog><script src="{{ asset('js/customer-purchase-return.js') }}?v=20261205b" defer></script>
 @endunless
