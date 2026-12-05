@@ -24,6 +24,26 @@ class SaeidianChequeCalendarTest extends TestCase
         return $u;
     }
 
+    public function test_cancelled_entries_only_appear_in_archive(): void
+    {
+        $u=$this->finance();
+        foreach (['active','settled','cancelled'] as $status) {
+            SaeidianChequeEntry::create(['kind'=>'promise','category'=>'salary','party'=>'archive-test-'.$status,'amount'=>1000,'status'=>$status,'effective_date'=>'2026-11-25','created_by'=>$u->id]);
+        }
+        $html=$this->actingAs($u)->get('/finance/saeidian-cheques?month=1405/09')->assertOk()->getContent();
+        $day=explode('<dialog id="dayDetails"',$html)[1];
+        $day=explode('</dialog>',$day)[0];
+        $this->assertStringContainsString('archive-test-active',$day);
+        $this->assertStringContainsString('archive-test-settled',$day);
+        $this->assertStringNotContainsString('archive-test-cancelled',$day);
+        $archive=explode('<dialog id="archiveDetails"',$html)[1];
+        $archive=explode('</dialog>',$archive)[0];
+        $this->assertStringContainsString('archive-test-cancelled',$archive);
+        $this->assertStringNotContainsString('data-entry-day=',$archive);
+        $this->assertStringNotContainsString('archive-test-active',$archive);
+        $this->assertSame(3,SaeidianChequeEntry::count());
+    }
+
     public function test_investor_commitment_can_be_created_edited_and_displayed_without_accounting_entries(): void
     {
         $this->actingAs($this->finance());
@@ -220,7 +240,7 @@ class SaeidianChequeCalendarTest extends TestCase
         $this->actingAs($this->finance())->post('/finance/saeidian-cheques', ['kind' => 'issued', 'party' => 'گیرنده', 'cheque_number' => '123', 'amount' => '1,000', 'effective_date' => '1405/08/24'])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('saeidian_cheque_entries', ['kind' => 'issued', 'amount' => 1000, 'effective_date' => '2026-11-15 00:00:00']);
         $this->post('/finance/saeidian-cheques', ['kind' => 'issued', 'party' => 'x', 'cheque_number' => '2', 'amount' => 100, 'effective_date' => '1405/13/44'])->assertSessionHasErrors('effective_date');
-        $this->get('/finance/saeidian-cheques?month=1405/08')->assertOk()->assertSee('تقویم چک‌های سعیدیان');
+        $this->get('/finance/saeidian-cheques?month=1405/08')->assertOk()->assertSee('تقویم چک‌های آریا');
     }
 
     public function test_deposit_uses_original_amount_and_cannot_repeat_or_touch_customer_ledger(): void

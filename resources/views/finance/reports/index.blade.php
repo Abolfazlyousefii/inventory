@@ -39,7 +39,7 @@
                     </span>
                     <span class="finance-directory-tag">ابزار محاسبات مالی</span>
                 </div>
-                <div><h2>ماشین‌حساب نقد و چک</h2><p>محاسبه پیش‌پرداخت، سررسید و مبلغ چک‌های مشتری، سود روزانه و ماهانه و جمع پرداخت‌ها.</p></div>
+                <div><h2>ماشین حساب فروش شرایطی</h2><p>محاسبه پیش‌پرداخت، سررسید و مبلغ چک‌های مشتری، سود روزانه و ماهانه و جمع پرداخت‌ها.</p></div>
                 <span class="finance-directory-card-link">شروع محاسبه <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10H5m5-5-5 5 5 5"/></svg></span>
             </a>
             @if(auth()->user()?->hasAnyRole(['admin','finance']) || auth()->user()?->can('finance.approve'))

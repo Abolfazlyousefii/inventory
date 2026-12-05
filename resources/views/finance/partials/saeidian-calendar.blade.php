@@ -1,5 +1,7 @@
 @php
-$included=$monthly->where('status','!=','cancelled');
+$archived=$monthly->where('status','cancelled');
+$monthly=$monthly->where('status','!=','cancelled');
+$included=$monthly;
 $byDate=$monthly->groupBy(fn($entry)=>$entry->calendarDate());
 $issued=(int)$included->where('kind','issued')->sum('amount');
 $promised=(int)$included->where('kind','promise')->sum('amount');
@@ -35,7 +37,6 @@ $compact=fn($v)=>$v>=1000000?$fa(number_format($v/1000000,($v%1000000===0?0:2)))
      @if($active($rows,'deposit')->count())<span class="scq-pill scq-in">خوابانده <b>{{ $compact($active($rows,'deposit')->sum('amount')) }}</b></span>@endif
      @foreach($rows->where('status','!=','cancelled')->where('kind','promise')->groupBy('category') as $group)<span class="scq-pill scq-promise">{{ $group->first()->categoryLabel() }} <b>{{ $compact($group->sum('amount')) }}</b></span>@endforeach
      @if($rows->where('status','settled')->count())<small class="scq-coverage scq-funded">انجام‌شده {{ $compact($rows->where('status','settled')->sum('amount')) }}</small>@endif
-     @if($rows->where('status','cancelled')->count())<small class="scq-coverage scq-note">{{ $fa($rows->where('status','cancelled')->count()) }} لغوشده</small>@endif
      @if($bounced->count())<span class="scq-pill scq-bounced">برگشتی <b>{{ $compact($bounced->sum('amount')) }}</b></span>@endif
      @if($rows->where('status','!=','cancelled')->whereIn('kind',['issued','promise'])->count())<small class="scq-coverage {{ $balance['shortfall']>0?'scq-unfunded':'scq-funded' }}">تأمین {{ $compact($balance['funded']) }}<br>کسری {{ $compact($balance['shortfall']) }}</small>@endif
     </button>
@@ -43,6 +44,7 @@ $compact=fn($v)=>$v>=1000000?$fa(number_format($v/1000000,($v%1000000===0?0:2)))
   </div>
   <p class="scq-note mt-3 mb-1">روی هر روز کلیک کنید؛ تمام موارد همان تاریخ و سه گزینهٔ ثبت در دسترس است. کسری هر روز مستقل محاسبه می‌شود. چک مشتری در سررسید نمایش داده می‌شود؛ ثبت چک مشتری براساس سررسید خودش است.</p>
   <button type="button" class="btn btn-sm btn-outline-secondary" id="showMonth">جزئیات همه ماه</button>
+  <button type="button" class="btn btn-sm btn-outline-secondary" data-open="archiveDetails">بایگانی لغوشده‌های این ماه ({{ $fa($archived->count()) }})</button>
  </section>
 </div>
 <dialog id="dayDetails" aria-labelledby="dayTitle">
@@ -73,5 +75,21 @@ $compact=fn($v)=>$v>=1000000?$fa(number_format($v/1000000,($v%1000000===0?0:2)))
    </article>
   @empty<p class="scq-note">برای این ماه موردی ثبت نشده است.</p>@endforelse
   <p class="scq-note" id="emptyDay" hidden>در این روز موردی ثبت نشده است.</p>
+ </div>
+</dialog>
+
+<dialog id="archiveDetails" aria-labelledby="archiveTitle">
+ <header class="scq-modal-head"><h5 id="archiveTitle">بایگانی لغوشده‌های {{ $fa($start->format('F Y')) }}</h5><button type="button" class="btn btn-outline-secondary btn-sm" data-close="archiveDetails">بستن</button></header>
+ <div class="scq-modal-body">
+ @forelse($archived as $e)
+  <article class="scq-entry scq-entry-cancelled" data-archived-entry="{{ $e->id }}">
+   <div class="scq-head"><strong>{{ $e->party }}</strong><strong>{{ $money($e->amount) }}</strong></div>
+   <p class="scq-note">{{ $e->kind==='issued'?'چک صادره':($e->kind==='promise'?'تعهد • '.$e->categoryLabel():'چک مشتری') }} • موعد: {{ $fa(\Morilog\Jalali\Jalalian::fromDateTime($e->calendarDate())->format('Y/m/d')) }} @if($e->cheque_number) • شماره: {{ $fa($e->cheque_number) }} @endif</p>
+   @if($e->notes)<p class="scq-note">{{ $e->notes }}</p>@endif
+   @if($e->status_reason)<p class="scq-note">دلیل لغو: {{ $e->status_reason }}</p>@endif
+   <span class="scq-state scq-state-cancelled">لغوشده</span>
+   <div class="scq-manage-actions" data-manage-entry="{{ json_encode(['id'=>$e->id,'party'=>$e->party],JSON_UNESCAPED_UNICODE) }}"><button type="button" class="btn btn-outline-secondary" data-entry-action="history">سابقه</button></div>
+  </article>
+ @empty<p class="scq-note">در این ماه مورد لغوشده‌ای وجود ندارد.</p>@endforelse
  </div>
 </dialog>
