@@ -63,7 +63,7 @@ class SalesReturnIndexStabilizationTest extends TestCase
         $this->assertTrue($row['can_cancel']);
         $this->assertSame(route('vouchers.return-from-sale.edit', 42), $row['edit_url']);
         $this->assertStringContainsString('ویرایش', $partial);
-        $this->assertStringContainsString('حذف پیش‌نویس', $partial);
+        $this->assertStringContainsString('>حذف</button>', $partial);
     }
 
     public function test_applied_row_does_not_have_draft_actions(): void

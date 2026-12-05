@@ -127,7 +127,7 @@ class VoucherSalesReturnController extends Controller
     public function edit(SalesReturnDocument $document)
     {
         if ($document->isSimpleWorkflow() && $document->isPendingWarehouse()) {
-            return redirect()->route('vouchers.return-from-sale.show', $document)->with('return_edit_notice', 'این سند در صف دریافت انبار است؛ عملیات مجاز از همین صفحه انجام می‌شود.');
+            abort_unless(PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.return-from-sale.cancel') && PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.return-from-sale.create'), 403);
         }
         if (! $document->isDraft() && ! $document->isPendingWarehouse()) {
             abort(403);
@@ -145,11 +145,18 @@ class VoucherSalesReturnController extends Controller
     {
         abort_if(\App\Support\SalesReturnFinalization::isLocked($document), 403, \App\Support\SalesReturnFinalization::MESSAGE);
         if ($document->isSimpleWorkflow()) {
-            abort_unless(auth()->user() && PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.return-from-sale.applied.edit'), 403);
-            return redirect()->route('vouchers.return-from-sale.show', $document)->with('return_edit_notice', 'عملیات اصلاح مجاز این سند در همین صفحه نمایش داده می‌شود؛ اسناد نهایی جدید با ابطالِ دارای سابقه و ثبت مجدد اصلاح می‌شوند.');
+            abort_unless(auth()->user() && PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.return-from-sale.applied.edit') && \App\Support\SalesReturnVoidAccess::allowed(auth()->user(), false) && PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.return-from-sale.create'), 403);
+            abort_unless($document->isApplied(), 403);
+            $document->load('items.product', 'items.variant', 'customer', 'invoice');
+            return view('vouchers.return-from-sale.create', $this->formData() + ['document'=>$document, 'isAppliedEdit'=>true, 'warehouseMode'=>false]);
         }
         abort_unless($document->isApplied(), 403);
         $warehouseMode = $this->appliedAccess($document);
+        if ($document->isSimpleWorkflow()) {
+            abort_unless(\App\Support\SalesReturnVoidAccess::allowed($request->user(), false) && PageAccessCatalog::userCanRoute($request->user(), 'vouchers.return-from-sale.create'), 403);
+            $doc = app(\App\Services\SimpleSalesReturnEditService::class)->replace($document, $this->enrich($request) + $data, (int) auth()->id(), $data['adjustment_reason'], $data['document_version']);
+            return $this->savedResponse($request, $doc, 'ویرایش ذخیره شد؛ سند قبلی با حفظ سابقه جایگزین شد.');
+        }
         if (SalesReturnCorrection::where('document_id', $document->id)->whereIn('status', ['pending_warehouse', 'pending_finance'])->exists()) {
             return redirect()->route('sales-return-corrections.index', ['document_id' => $document->id, 'status' => 'all'])->with('error', 'این سند یک درخواست اصلاح در انتظار بررسی دارد؛ ابتدا همان درخواست تعیین تکلیف شود.');
         }
@@ -218,6 +225,11 @@ class VoucherSalesReturnController extends Controller
 
     public function update(UpdateSalesReturnRequest $request, SalesReturnDocument $document)
     {
+        if ($document->isSimpleWorkflow() && $document->isPendingWarehouse()) {
+            abort_unless(PageAccessCatalog::userCanRoute($request->user(), 'vouchers.return-from-sale.cancel') && PageAccessCatalog::userCanRoute($request->user(), 'vouchers.return-from-sale.create'), 403);
+            $doc = app(\App\Services\SimpleSalesReturnEditService::class)->replace($document, $this->enrich($request) + $request->validated(), (int) auth()->id(), $request->validated('adjustment_reason'), $request->validated('document_version'));
+            return $this->savedResponse($request, $doc, 'ویرایش ذخیره شد؛ سند جایگزین برای بررسی انبار ثبت شد.');
+        }
         $doc = $document->isPendingWarehouse()
             ? $this->service->updatePending($document, $this->enrich($request) + $request->validated(), (int) auth()->id())
             : $this->service->updateDraft($document, $this->enrich($request), auth()->id());

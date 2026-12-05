@@ -130,14 +130,17 @@
 
 		.sr-row-actions {
 			display: inline-flex;
-			gap: 4px;
+			gap: 6px;
 			white-space: nowrap;
 		}
 
 		.sr-row-actions .btn {
-			font-size: 11px;
-			padding: .22rem .45rem;
+			font-size: 12px;
+			padding: .45rem .7rem;
+            min-height: 36px;
+            border-radius: 9px;
 		}
+        @media(max-width:576px){.sr-row-actions .btn{min-height:44px;min-width:60px}}
 
 		.sr-toolbar-actions .btn {
 			height: 32px;

@@ -19,6 +19,33 @@ beforeEach(function(){
  $this->data=['submission_token'=>(string)Str::uuid(),'source_type'=>'internal_invoice','customer_id'=>$this->customer->id,'invoice_id'=>$this->invoice->id,'return_reason'=>'warranty','commission_effect_type'=>'commercial','return_flow'=>'financial_only','default_destination_warehouse_id'=>$this->returns->id,'items'=>[['item_source'=>'invoice_item','invoice_item_id'=>$this->line->id,'return_quantity'=>2,'destination_warehouse_id'=>$this->returns->id]]];
  $this->service=app(SalesReturnService::class);
 });
+it('replaces an applied simple return atomically and ignores an identical retry',function(){
+ $doc=$this->service->apply($this->service->createSimpleDraft($this->data,$this->user->id),$this->user->id);
+ $version=App\Support\InboundReviewVersion::token($doc);
+ $data=$this->data;$data['items'][0]['return_quantity']=1;
+ $edit=app(App\Services\SimpleSalesReturnEditService::class);
+ $new=$edit->replace($doc,$data,$this->user->id,'اصلاح تعداد',$version);
+ $retry=$edit->replace($doc,$data,$this->user->id,'اصلاح تعداد',$version);
+ expect($retry->id)->toBe($new->id)->and($doc->fresh()->isCancelled())->toBeTrue()
+ ->and($new->isApplied())->toBeTrue()->and($new->total_refund_amount)->toBe(800)
+ ->and(WarehouseStockService::available($this->returns->id,$this->product->id,$this->variant->id))->toBe(1)
+ ->and((int)CustomerLedger::where('type','credit')->sum('amount')-(int)CustomerLedger::where('type','debit')->sum('amount'))->toBe(800);
+});
+it('rolls back the original return when replacement validation fails',function(){
+ $doc=$this->service->apply($this->service->createSimpleDraft($this->data,$this->user->id),$this->user->id);
+ $data=$this->data;$data['items'][0]['return_quantity']=50;
+ expect(fn()=>app(App\Services\SimpleSalesReturnEditService::class)->replace($doc,$data,$this->user->id,'تعداد نامعتبر',App\Support\InboundReviewVersion::token($doc)))->toThrow(ValidationException::class);
+ expect($doc->fresh()->isApplied())->toBeTrue()->and(SalesReturnDocument::count())->toBe(1)
+ ->and(CustomerLedger::count())->toBe(1)->and(WarehouseStockService::available($this->returns->id,$this->product->id,$this->variant->id))->toBe(2);
+});
+it('replaces a pending simple return without posting stock or customer credit',function(){
+ $data=controlledReturnFixture($this);
+ $doc=$this->service->apply($this->service->createSimpleDraft($data,$this->user->id),$this->user->id);
+ $oldReceipt=WarehouseInboundReceipt::where('source_id',$doc->id)->first();
+ $new=app(App\Services\SimpleSalesReturnEditService::class)->replace($doc,$data,$this->user->id,'ویرایش سند منتظر',App\Support\InboundReviewVersion::token($doc));
+ expect($doc->fresh()->isCancelled())->toBeTrue()->and($new->isPendingWarehouse())->toBeTrue()
+ ->and($oldReceipt->fresh()->status)->toBe('cancelled')->and(CustomerLedger::count())->toBe(0);
+});
 it('keeps drafts inert and finalizes only once into returns with the final invoice net price',function(){
  $doc=$this->service->createSimpleDraft($this->data,$this->user->id);
  expect($doc->return_flow)->toBe('return_only')->and($doc->commission_effect_type)->toBeNull()->and($doc->total_refund_amount)->toBe(1600);
@@ -198,13 +225,17 @@ it('renders both per-row destinations on a controlled draft',function(){
  if (getenv('RETURN_FORM_PREVIEW')) file_put_contents(base_path('tmp/simple-return-form.html'),$html);
 });
 
-it('opens the safe correction actions instead of a forbidden editor for a finalized simple return', function () {
+it('opens an editor for a finalized simple return without mutating its stock', function () {
  $this->withoutMiddleware();$this->withoutVite();view()->share('errors',new \Illuminate\Support\ViewErrorBag);
  $this->user->assignRole(\Spatie\Permission\Models\Role::findOrCreate('Admin','web'));
  $doc=$this->service->apply($this->service->createSimpleDraft($this->data,$this->user->id),$this->user->id);
  $response=app(\App\Http\Controllers\VoucherSalesReturnController::class)->editApplied($doc);
- expect($response->getTargetUrl())->toBe(route('vouchers.return-from-sale.show',$doc));
+ expect($response->name())->toBe('vouchers.return-from-sale.create');
+ $html=$response->render();expect($html)->toContain('salesReturnForm')->toContain('adjustment_reason');
+ $show=app(App\Http\Controllers\VoucherSalesReturnController::class)->show($doc,app(App\Services\SalesDocumentAccessService::class),app(App\Services\ReceivedSalesReturnPriceCorrectionService::class))->render();
+ expect($show)->not->toContain('return-void-correction')->toContain('return-detail-header');
+ if(getenv('RETURN_DETAIL_PREVIEW'))file_put_contents(base_path('tmp/return-detail-preview.html'),$show);
  $row=app(\App\Services\SalesReturnReportService::class)->normalizeNewRow($doc->load('items.destinationWarehouse'));
- expect($row['edit_label'])->toBe('اصلاح با ابطال و ثبت مجدد')->and($row['edit_url'])->toContain('/'.$doc->id);
+ expect($row['edit_label'])->toBe('ویرایش')->and($row['edit_url'])->toBe(route('vouchers.return-from-sale.applied.edit',$doc));
 });
 
