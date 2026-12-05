@@ -32,7 +32,7 @@ $compact=fn($v)=>$fa(number_format($v));
      @foreach($rows->where('status','!=','cancelled')->where('kind','promise')->groupBy('category') as $group)<span class="scq-pill scq-promise" title="{{ $group->first()->categoryLabel() }}" aria-label="{{ $group->first()->categoryLabel() }} {{ $money($group->sum('amount')) }}"><b>{{ $compact($group->sum('amount')) }}</b></span>@endforeach
      @if($rows->where('status','settled')->count())<small class="scq-coverage scq-settled" title="انجام‌شده" aria-label="انجام‌شده {{ $money($rows->where('status','settled')->sum('amount')) }}">{{ $compact($rows->where('status','settled')->sum('amount')) }}</small>@endif
      @if($bounced->count())<span class="scq-pill scq-bounced" title="برگشتی" aria-label="برگشتی {{ $money($bounced->sum('amount')) }}"><b>{{ $compact($bounced->sum('amount')) }}</b></span>@endif
-     @if($rows->where('status','!=','cancelled')->whereIn('kind',['issued','promise'])->count())<span class="scq-day-balance"><small class="scq-funded" title="تأمین" aria-label="تأمین {{ $money($balance['funded']) }}">{{ $compact($balance['funded']) }}</small><small class="scq-unfunded" title="کسری" aria-label="کسری {{ $money($balance['shortfall']) }}">{{ $compact($balance['shortfall']) }}</small></span>@endif
+     @if($rows->where('status','!=','cancelled')->whereIn('kind',['issued','promise'])->count())<span class="scq-day-balance"><small class="scq-funded" title="تأمین" aria-label="تأمین {{ $money($balance['funded']) }}">ت {{ $compact($balance['funded']) }}</small><small class="scq-unfunded" title="کسری" aria-label="کسری {{ $money($balance['shortfall']) }}">ک {{ $compact($balance['shortfall']) }}</small></span>@endif
     </button>
    @endfor
   </div>

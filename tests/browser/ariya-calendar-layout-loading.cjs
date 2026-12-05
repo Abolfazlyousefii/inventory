@@ -7,7 +7,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const page=await browser.newPage({viewport:{width,height:1000}});await page.setContent(`<html dir="rtl"><style>*{box-sizing:border-box}body{margin:12px;font:14px Arial}${css}</style><body>${fragment}</body></html>`);
   const layout=await page.locator('#chequeCalendar').boundingBox(),cal=await page.locator('.scq-calendar-panel').boundingBox(),summary=await page.locator('.scq-summary').boundingBox();assert(Math.abs(layout.width-cal.width)<2);assert(summary.y>=cal.y+cal.height);
   assert(await page.locator('.scq-grid').evaluate(e=>e.scrollWidth>=840));
-  const amounts=await page.locator('.scq-day .scq-pill,.scq-day-balance small,.scq-day .scq-coverage').allTextContents();assert(amounts.every(s=>/^[۰-۹,\s]+$/.test(s)),JSON.stringify(amounts));
+  const amounts=await page.locator('.scq-day .scq-pill,.scq-day .scq-coverage').allTextContents();assert(amounts.every(s=>/^[۰-۹,\s]+$/.test(s)),JSON.stringify(amounts));
+  for(const [selector,label] of [['.scq-day-balance .scq-funded','ت'],['.scq-day-balance .scq-unfunded','ک']]){const rows=await page.locator(selector).allTextContents();assert(rows.length>0);assert(rows.every(s=>s.trim().startsWith(label+' ')));}
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:`tmp/ariya-calendar-wide-${width}.png`,fullPage:true});await page.close();
  }
  const page=await browser.newPage();await page.setContent('<style>'+fs.readFileSync('public/css/page-loading.css','utf8')+'</style><button>test</button>');
