@@ -35,5 +35,5 @@ class SaeidianChequeEntry extends Model
         return $this->status==='settled'?$this->settlementLabel():'باز';
     }
     public function kindLabel(): string { return ['issued'=>'چک صادره','deposit'=>'چک مشتری','promise'=>'تعهد • '.$this->categoryLabel()][$this->kind]; }
-    public function categoryLabel(): string {return ['salary'=>'حقوق','insurance'=>'بیمه','supplier'=>'تأمین‌کننده','customer'=>'مشتری','other'=>'سایر'][$this->category] ?? 'تعهد';}
+    public function categoryLabel(): string {return ['salary'=>'حقوق','insurance'=>'بیمه','supplier'=>'تأمین‌کننده','customer'=>'مشتری','investor'=>'سرمایه‌گذار','other'=>'سایر'][$this->category] ?? 'تعهد';}
 }
