@@ -124,6 +124,24 @@ html:has(dialog[open]) {overflow:hidden}
 @media(max-width:600px){.scq-day{min-height:76px}.scq-coverage{font-size:9px}.scq-day-tools .btn{flex:1 1 140px}.scq-entry .scq-head{align-items:flex-start}}
 .scq-export{margin-top:14px}.scq-export>summary{cursor:pointer;font-weight:700}.scq-export>summary small{font-weight:400;color:#718698;margin-inline-start:10px}.scq-export form{margin-top:16px}.scq-manage-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.scq-manage-actions .btn{font-size:11px;padding:5px 10px;border-radius:8px}.scq-state{display:inline-block;padding:3px 9px;border-radius:20px;background:#edf3f8;color:#42647e;font-size:11px}.scq-state-settled{background:#dcf4e8;color:#19744e}.scq-state-cancelled{background:#edf0f3;color:#74818e}.scq-state-bounced{background:#fce9eb;color:#a34758}.scq-history-row{padding:12px;border:1px solid var(--scq-line);border-radius:10px;margin:8px 0}.scq-history-row p{margin:6px 0;font-size:12px;line-height:1.8}.scq-history-row small{color:#698195}.scq-entry-cancelled{opacity:.7;border-inline-start-color:#9ba8b3}
 .scq-search.scq-cheque-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;position:static;padding:0 0 12px}.scq-cheque-filters .scq-wide{grid-column:1/-1}.scq-filter-actions{display:flex;gap:8px;align-items:end}.scq-cheque-filters label{min-width:0}.scq-choice:has(input:disabled){opacity:.65;cursor:default}.scq-cheque-pagination{margin-top:14px}.scq-cheque-pagination nav{overflow:auto}@media(max-width:480px){.scq-search.scq-cheque-filters{grid-template-columns:1fr}.scq-cheque-filters .scq-wide{grid-column:auto}}
+
+/* Full-width calendar with readable, unabridged daily amounts. */
+.scq{max-width:none}.scq-layout{grid-template-columns:minmax(0,1fr)}
+.scq-layout>.scq-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.scq-summary>.scq-head,.scq-summary>.scq-summary-help{grid-column:1/-1}
+.scq-summary .scq-stat,.scq-summary .scq-shortfall{margin:0;min-width:0}
+.scq-summary .scq-stat strong,.scq-summary .scq-shortfall strong{font-size:clamp(15px,1.3vw,20px);overflow-wrap:anywhere}
+.scq-calendar-panel{min-width:0}.scq-calendar-scroll{overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;padding-bottom:6px}
+.scq-calendar-scroll .scq-grid{min-width:840px}.scq-calendar-scroll .scq-day{min-height:110px}
+.scq-calendar-scroll .scq-pill{justify-content:center;text-align:center;white-space:nowrap;font-size:12px;padding:4px 2px;font-variant-numeric:tabular-nums}
+.scq-legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:11px}
+.scq-legend .scq-pill{display:inline-flex;padding:3px 8px}
+.scq-calendar-scroll .scq-coverage{margin-top:0;text-align:center;font-size:11px}
+.scq-settled{color:var(--bs-success-text-emphasis,#12674f);border:1px dashed currentColor;border-radius:4px;padding:2px 5px}
+.scq-day-balance{display:grid;gap:2px;border-top:1px solid var(--scq-line);padding-top:4px;margin-top:auto;text-align:center;font-variant-numeric:tabular-nums}
+.scq-day-balance small{font-size:11px;white-space:nowrap}
+@media(max-width:800px){.scq-layout>.scq-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.scq-summary>.scq-shortfall{grid-column:auto}}
+@media(max-width:450px){.scq-layout>.scq-panel{padding:10px}.scq-summary .scq-stat small{display:block}}
 </style>
 <div class="scq" dir="rtl">
 <div class="scq-head"><div><h3>تقویم چک‌های آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
