@@ -175,7 +175,7 @@
 							<div><label class="sr-choice w-100" data-source-choice="sazeh_hesab"><input class="form-check-input ms-2" type="radio" name="source_choice" value="sazeh_hesab"> <strong>فاکتور سازه‌حساب</strong><div class="sr-muted small mt-1">فاکتور فروش در نرم‌افزار مالی قبلی ثبت شده است.</div></label></div>
 						</div></div>
                     <div class="sr-customer-grid"><div class="col-lg-4 sr-customer-select"><label class="form-label">مشتری</label><div class="input-group input-group-sm sr-search-box"><input class="form-control" id="customerSearch" placeholder="نام، موبایل یا کد مشتری" autocomplete="off" role="combobox" aria-expanded="false"><div class="sr-results d-none" id="customerResults" role="listbox"></div></div><div class="sr-selected-customer small" id="selectedCustomerLabel">{{ $document?->customer?->display_name ?? 'نام، موبایل یا کد مشتری را جستجو کنید.' }}</div><div class="sr-customer-actions small">@canPermission('customers.view')<a target="_blank" href="{{ $customerCreateUrl ?? route('customers.index') }}">مدیریت مشتریان</a>@endcanPermission<button class="btn btn-link btn-sm p-0" type="button" id="refreshCustomers">بروزرسانی فهرست</button></div></div>
-							<div class="col-lg-4 internal-only" data-source-panel="internal_invoice"><label class="form-label">فاکتور مشتری</label><select class="form-select form-select-sm" id="invoiceSelect"><option value="">ابتدا مشتری را انتخاب کنید</option></select><div class="small sr-muted mt-1" id="invoiceSummary"></div></div>
+							<div class="col-lg-4 internal-only" data-source-panel="internal_invoice"><label class="form-label">فاکتور مشتری</label><select class="form-select form-select-sm" id="invoiceSelect"><option value="">ابتدا مشتری را انتخاب کنید</option></select><div class="small sr-muted mt-1" id="invoiceSummary"></div>@include('vouchers.return-from-sale.partials.customer-purchases')</div>
 							<div class="col-lg-4 sazeh-only d-none" data-source-panel="sazeh_hesab"><label class="form-label">شماره فاکتور سازه‌حساب</label><input class="form-control form-control-sm" name="external_invoice_number" value="{{ old('external_invoice_number', $document?->external_invoice_number) }}"></div>
 							<div class="col-lg-4 sazeh-only d-none" data-source-panel="sazeh_hesab"><label class="form-label">تاریخ فاکتور</label><input type="text" inputmode="numeric" class="form-control form-control-sm sr-jalali-date" id="externalInvoiceDateFa" name="external_invoice_date_fa" data-jdp data-jdp-only-date autocomplete="off" placeholder="۱۴۰۵/۰۵/۰۴" value=""><input type="hidden" name="external_invoice_date" id="externalInvoiceDate" value="{{ old('external_invoice_date', $document?->external_invoice_date?->format('Y-m-d')) }}"><div class="np-field-error" id="externalInvoiceDateError"></div></div>
 						</div>
@@ -441,4 +441,5 @@
 				}
 			});
 		</script>
+@include('vouchers.return-from-sale.partials.customer-purchases-dialog')
 @endsection
