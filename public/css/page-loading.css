@@ -2,7 +2,9 @@
 .app-page-loading__card{display:flex;flex-direction:column;align-items:center;gap:12px;padding:24px}
 .app-page-loading__card strong{font-size:21px;font-weight:700;letter-spacing:0}
 .app-page-loading__card>span:last-child{font-size:12px;color:var(--bs-secondary-color,#6b8192)}
-.app-page-loading__ring{width:34px;height:34px;border:3px solid #dfeaf2;border-top-color:#24678f;border-radius:50%;animation:app-page-loading-spin .8s linear infinite}
+.app-page-loading__brand{position:relative;width:82px;height:82px;display:grid;place-items:center}
+.app-page-loading__logo{width:58px;height:58px;object-fit:contain;background:#fff;border-radius:50%;padding:3px}
+.app-page-loading__ring{position:absolute;inset:0;width:82px;height:82px;border:3px solid #dfeaf2;border-top-color:#24678f;border-radius:50%;animation:app-page-loading-spin .8s linear infinite}
 @keyframes app-page-loading-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.app-page-loading__ring{animation:none;border-color:#24678f #dfeaf2 #dfeaf2}}
 @media print{.app-page-loading{display:none!important}}

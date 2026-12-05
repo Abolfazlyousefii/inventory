@@ -1,10 +1,10 @@
-<details class="scq-panel scq-export"><summary>چاپ و خروجی بازه‌ای <small>CSV قابل بازکردن در اکسل</small></summary>
+<details class="scq-panel scq-export"><summary>خروجی اکسل بازه‌ای <small>CSV قابل بازکردن در اکسل</small></summary>
 <form method="get" action="{{ route('finance.saeidian-cheques.export') }}" class="scq-form-grid">
 <label>از تاریخ شمسی<input name="from" data-cheque-date readonly required dir="ltr" value="{{ $start->format('Y/m/d') }}"></label>
 <label>تا تاریخ شمسی<input name="to" data-cheque-date readonly required dir="ltr" value="{{ $end->subDays(1)->format('Y/m/d') }}"></label>
 <label>نوع<select name="kind"><option value="">همه موارد</option><option value="issued">چک صادره</option><option value="deposit">چک مشتری</option><option value="promise">تعهد</option></select></label>
 <label>وضعیت<select name="status"><option value="">همه وضعیت‌ها</option><option value="active">باز</option><option value="settled">پرداخت / وصول / انجام‌شده</option><option value="bounced">برگشتی</option><option value="cancelled">لغوشده</option></select></label>
-<div class="scq-full scq-actions"><button class="btn btn-primary" name="format" value="print" formtarget="_blank">چاپ / PDF</button><button class="btn btn-outline-primary" name="format" value="csv">خروجی اکسل (CSV)</button></div>
+<div class="scq-full scq-actions"><button class="btn btn-outline-primary" name="format" value="csv">خروجی اکسل (CSV)</button></div>
 </form></details>
 <dialog id="entryManageDialog" data-manage-base="{{ url('/finance/saeidian-cheques') }}" aria-labelledby="entryManageTitle">
 <header class="scq-modal-head"><h5 id="entryManageTitle">مدیریت مورد</h5><button type="button" class="btn btn-outline-secondary" data-close="entryManageDialog">بستن</button></header>

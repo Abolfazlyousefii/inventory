@@ -142,9 +142,28 @@ html:has(dialog[open]) {overflow:hidden}
 .scq-day-balance small{font-size:11px;white-space:nowrap}
 @media(max-width:800px){.scq-layout>.scq-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.scq-summary>.scq-shortfall{grid-column:auto}}
 @media(max-width:450px){.scq-layout>.scq-panel{padding:10px}.scq-summary .scq-stat small{display:block}}
+
+@media print{
+ @page{size:A4 landscape;margin:8mm}
+ html,body,.app-layout,.app-main-shell,.app-content{width:100%!important;min-height:0!important;height:auto!important;margin:0!important;padding:0!important;overflow:visible!important;display:block!important;background:#fff!important}
+ .app-sidebar,.sidebar-backdrop,.app-topbar,.sidebar-symbols,body>section,body>.app-page-loading,.app-content>.alert,.app-content>[class*="freeze"],.scq>.alert{display:none!important}
+ .scq{width:100%;margin:0;color:#17384d!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .scq dialog,.scq-export,.scq-actions,.scq-nav .btn,.scq-day-add,.scq-calendar-panel>.btn,.scq-calendar-panel>p,.scq-summary-help,.scq>.scq-head p{display:none!important}
+ .scq>.scq-head{margin-bottom:3mm}.scq>.scq-head h3{font-size:17px}
+ .scq-layout{display:grid!important;grid-template-columns:1fr!important;gap:3mm;animation:none}
+ .scq-layout>.scq-panel{padding:3mm!important;box-shadow:none;border-radius:3mm;break-inside:avoid}
+ .scq-calendar-scroll{overflow:visible;padding:0}.scq-calendar-scroll .scq-grid{min-width:0!important;gap:1mm;margin-top:2mm}
+ .scq-calendar-scroll .scq-day{min-height:21mm;padding:1mm;transform:none;box-shadow:none}
+ .scq-calendar-scroll .scq-pill{font-size:10px;padding:1px;line-height:1.3}
+ .scq-day-balance small,.scq-calendar-scroll .scq-coverage{font-size:9px;line-height:1.3}
+ .scq-week{font-size:10px;padding:1mm}.scq-legend{margin-top:1mm;gap:2mm;font-size:9px}
+ .scq-layout>.scq-summary{grid-template-columns:repeat(4,minmax(0,1fr));gap:2mm}
+ .scq-summary>.scq-head{margin:0}.scq-summary h5{font-size:12px}.scq-summary .scq-stat,.scq-summary .scq-shortfall{padding:2mm}
+ .scq-summary .scq-stat strong,.scq-summary .scq-shortfall strong{font-size:13px}.scq-summary .scq-stat span,.scq-summary .scq-shortfall span{font-size:10px}.scq-summary .scq-stat small,.scq-summary .scq-shortfall small{font-size:8px;display:block}
+}
 </style>
 <div class="scq" dir="rtl">
-<div class="scq-head"><div><h3>تقویم چک‌های آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
+<div class="scq-head"><div><h3>تقویم چک‌های آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button type="button" class="btn btn-outline-primary" onclick="window.print()">چاپ تقویم / PDF</button><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
 @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
 @if($errors->any())<div class="alert alert-danger">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif
 <div id="calendarFeedback" class="scq-feedback" role="status" aria-live="polite"></div>
