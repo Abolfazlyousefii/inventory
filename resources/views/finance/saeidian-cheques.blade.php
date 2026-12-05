@@ -161,6 +161,29 @@ html:has(dialog[open]) {overflow:hidden}
  .scq-summary>.scq-head{margin:0}.scq-summary h5{font-size:12px}.scq-summary .scq-stat,.scq-summary .scq-shortfall{padding:2mm}
  .scq-summary .scq-stat strong,.scq-summary .scq-shortfall strong{font-size:13px}.scq-summary .scq-stat span,.scq-summary .scq-shortfall span{font-size:10px}.scq-summary .scq-stat small,.scq-summary .scq-shortfall small{font-size:8px;display:block}
 }
+
+/* Keep the selected month and its summary on one sheet, including A5. */
+@media print{
+ @page{size:A4 landscape;margin:6mm}
+ .scq{zoom:.95}
+ .scq>.scq-head{margin-bottom:2mm}.scq>.scq-head h3{font-size:15px}
+ .scq-layout{gap:2mm;break-inside:avoid}
+ .scq-layout>.scq-panel{padding:2mm!important;border-radius:2mm}
+ .scq-calendar-scroll .scq-day{min-height:14mm;padding:.6mm;border-radius:1.5mm}
+ .scq-calendar-scroll .scq-grid{gap:.7mm;margin-top:1mm}
+ .scq-calendar-scroll .scq-pill{font-size:9px;line-height:1.15;padding:1px;margin:0}
+ .scq-day-number{font-size:10px;line-height:1.1}.scq-day-top{line-height:1}
+ .scq-day-balance{padding-top:1px;gap:0}.scq-day-balance small,.scq-calendar-scroll .scq-coverage{font-size:8px;line-height:1.2;padding:0}
+ .scq-week{font-size:9px;padding:.7mm}.scq-nav h5{font-size:13px}
+ .scq-legend{font-size:8px;gap:1mm}.scq-legend .scq-pill{font-size:8px;padding:1px 4px}
+ .scq-summary .scq-stat,.scq-summary .scq-shortfall{padding:1.5mm;border-radius:1.5mm}
+ .scq-summary .scq-stat strong,.scq-summary .scq-shortfall strong{font-size:11px;margin-top:1mm}
+ .scq-summary .scq-stat span,.scq-summary .scq-shortfall span{font-size:9px}
+ .scq-summary .scq-stat small,.scq-summary .scq-shortfall small{font-size:7px;line-height:1.2}
+ .scq-summary>.scq-head{margin-bottom:0}.scq-summary h5{font-size:10px}
+ .scq .scq-day.selected{box-shadow:none;background:inherit;outline:0}
+ body #erp-messenger,body>[class*="chat"],body>[id*="chat"],body>[class*="support"],body>[id*="support"]{display:none!important}
+}
 </style>
 <div class="scq" dir="rtl">
 <div class="scq-head"><div><h3>تقویم چک‌های آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button type="button" class="btn btn-outline-primary" onclick="window.print()">چاپ تقویم / PDF</button><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
