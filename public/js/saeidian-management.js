@@ -9,7 +9,7 @@
     const fieldLabels = {party:'طرف حساب', amount:'مبلغ', effective_date:'موعد', cheque_number:'شماره چک', category:'دسته تعهد', notes:'توضیحات'};
     const describe = value => {
         if (value == null) return '—';
-        const labels = {active:'باز', bounced:'برگشتی', settled:'انجام‌شده', cancelled:'لغوشده', salary:'حقوق', insurance:'بیمه', supplier:'تأمین‌کننده', customer:'مشتری', investor:'سرمایه‌گذار', other:'سایر'};
+        const labels = {active:'باز', bounced:'برگشتی', settled:'انجام‌شده', cancelled:'لغوشده', salary:'حقوق', insurance:'بیمه', supplier:'تأمین‌کننده', customer:'مشتری', investor:'سرمایه‌گذار', construction:'ساخت و ساز', other:'سایر'};
         if (typeof value !== 'object') return labels[value] || String(value);
         return Object.entries(value).map(([key, val]) => (fieldLabels[key] || key) + ': ' + (val ?? '—')).join(' • ');
     };

@@ -37,6 +37,19 @@ class SaeidianChequeCalendarTest extends TestCase
         $this->assertSame($before,DB::table('customer_ledgers')->count());
     }
 
+    public function test_construction_commitment_can_be_created_edited_and_displayed_without_accounting_entries(): void
+    {
+        $this->actingAs($this->finance());
+        $before=DB::table('customer_ledgers')->count();
+        $this->post('/finance/saeidian-cheques',['kind'=>'promise','party'=>'تعهد ساخت و ساز','category'=>'construction','amount'=>700000,'effective_date'=>'1405/09/28'])->assertSessionHasNoErrors();
+        $entry=SaeidianChequeEntry::where('category','construction')->firstOrFail();
+        $this->assertSame('ساخت و ساز',$entry->categoryLabel());
+        $this->put('/finance/saeidian-cheques/'.$entry->id,['party'=>'تعهد ساخت و ساز اصلاحی','category'=>'construction','amount'=>800000,'effective_date'=>'1405/09/28','reason'=>'اصلاح مبلغ تعهد','expected_version'=>1])->assertSessionHasNoErrors();
+        $this->assertSame(800000,$entry->fresh()->amount);
+        $this->get('/finance/saeidian-cheques?month=1405/09')->assertOk()->assertSee('ساخت و ساز')->assertSee('value="construction"',false);
+        $this->assertSame($before,DB::table('customer_ledgers')->count());
+    }
+
     public function test_cheque_search_has_all_pages_and_filters_legacy_and_gregorian_dates(): void
     {
         $u=$this->finance();$this->actingAs($u);

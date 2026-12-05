@@ -77,7 +77,7 @@ class SaeidianChequeController extends Controller
     public function store(Request $r)
     {
         $this->authorizeFinance($r);
-        $d = $r->validate(['submission_token'=>'nullable|uuid', 'kind' => 'required|in:issued,deposit,promise', 'deposited_confirmation' => 'accepted_if:kind,deposit', 'cheque_id' => 'required_if:kind,deposit|nullable|integer|exists:cheques,id', 'amount' => 'required_unless:kind,deposit|nullable|integer|min:1|max:999999999999999', 'effective_date' => 'required_unless:kind,deposit|nullable|string|max:10', 'cheque_number' => 'required_if:kind,issued|nullable|string|max:255', 'party' => 'required_unless:kind,deposit|nullable|string|max:255', 'category'=>'required_if:kind,promise|nullable|in:salary,insurance,supplier,customer,investor,other', 'notes' => 'nullable|string|max:2000']);
+        $d = $r->validate(['submission_token'=>'nullable|uuid', 'kind' => 'required|in:issued,deposit,promise', 'deposited_confirmation' => 'accepted_if:kind,deposit', 'cheque_id' => 'required_if:kind,deposit|nullable|integer|exists:cheques,id', 'amount' => 'required_unless:kind,deposit|nullable|integer|min:1|max:999999999999999', 'effective_date' => 'required_unless:kind,deposit|nullable|string|max:10', 'cheque_number' => 'required_if:kind,issued|nullable|string|max:255', 'party' => 'required_unless:kind,deposit|nullable|string|max:255', 'category'=>'required_if:kind,promise|nullable|in:salary,insurance,supplier,customer,investor,construction,other', 'notes' => 'nullable|string|max:2000']);
         $date = $d['kind']==='deposit' ? null : $this->date($d['effective_date']);
         $entry = DB::transaction(function () use ($d, $date, $r) {
             \App\Models\User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();
@@ -141,7 +141,7 @@ class SaeidianChequeController extends Controller
         $data=$r->validate(['expected_version'=>'required|integer|min:1','reason'=>'required|string|min:3|max:2000',
             'party'=>'sometimes|required|string|max:255','amount'=>'sometimes|required|integer|min:1|max:999999999999999',
             'effective_date'=>'sometimes|required|string|max:10','cheque_number'=>'sometimes|nullable|string|max:255',
-            'category'=>'sometimes|required|in:salary,insurance,supplier,customer,investor,other','notes'=>'nullable|string|max:2000']);
+            'category'=>'sometimes|required|in:salary,insurance,supplier,customer,investor,construction,other','notes'=>'nullable|string|max:2000']);
         DB::transaction(function()use($entry,$data){
             $locked=SaeidianChequeEntry::whereKey($entry->id)->lockForUpdate()->firstOrFail();
             if($locked->isClosed())throw ValidationException::withMessages(['entry'=>'مورد تعیین تکلیف‌شده قابل ویرایش نیست.']);

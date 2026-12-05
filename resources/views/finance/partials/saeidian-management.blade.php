@@ -14,7 +14,7 @@
 <label data-edit-core>طرف حساب<input name="party" maxlength="255" required></label><label data-edit-core>مبلغ (ریال)<input name="amount" type="text" inputmode="numeric" dir="ltr" data-cheque-money required></label>
 <label data-edit-core>موعد شمسی<input name="effective_date" data-cheque-date readonly required dir="ltr"></label>
 <label data-edit-number>شماره چک<input name="cheque_number" maxlength="255" required></label>
-<label data-edit-category>دسته تعهد<select name="category"><option value="supplier">تأمین‌کننده</option><option value="customer">مشتری</option><option value="salary">حقوق</option><option value="insurance">بیمه</option><option value="investor">سرمایه‌گذار</option><option value="other">سایر</option></select></label>
+<label data-edit-category>دسته تعهد<select name="category"><option value="supplier">تأمین‌کننده</option><option value="customer">مشتری</option><option value="salary">حقوق</option><option value="insurance">بیمه</option><option value="investor">سرمایه‌گذار</option><option value="construction">ساخت و ساز</option><option value="other">سایر</option></select></label>
 <label class="scq-full">توضیحات<textarea name="notes" rows="2" maxlength="2000"></textarea></label>
 <label class="scq-full">دلیل اصلاح<input name="reason" required minlength="3" maxlength="2000" placeholder="مثلاً اصلاح مبلغ ثبت‌شده"></label>
 </div><p class="scq-note">اصلاح با نام شما و مقدار قبل و بعد در سابقه ثبت می‌شود.</p><button class="btn btn-primary">ذخیره اصلاح</button></form>
