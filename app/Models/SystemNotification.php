@@ -105,15 +105,22 @@ class SystemNotification extends Model
         }
     }
 
-    public static function markAllAsReadFor(User $user): void
+    public static function markAllAsReadFor(User $user, ?Letter $letter = null): void
     {
         $at = now();
+        $query = static::query()->forUser($user);
+        if ($letter !== null) {
+            $query->where('notifications.user_id', $user->id)
+                ->where('notifications.type', 'correspondence')
+                ->where('notifications.notifiable_type', Letter::class)
+                ->where('notifications.notifiable_id', $letter->id);
+        }
         // Snapshot the upper ID so notifications arriving during this operation stay unread.
-        $lastId = static::query()->forUser($user)->max('notifications.id');
+        $lastId = (clone $query)->max('notifications.id');
         if ($lastId === null) {
             return;
         }
-        static::query()->forUser($user)->unreadFor($user)->where('notifications.id', '<=', $lastId)
+        $query->unreadFor($user)->where('notifications.id', '<=', $lastId)
             ->select('notifications.id')->chunkById(500, function ($rows) use ($user, $at) {
                 DB::table('notification_reads')->insertOrIgnore($rows->map(fn ($row) => [
                     'notification_id' => $row->id, 'user_id' => $user->id, 'read_at' => $at,

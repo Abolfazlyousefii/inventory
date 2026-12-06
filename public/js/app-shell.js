@@ -248,6 +248,17 @@
                 button.disabled = state.busy || state.count === null || state.count === 0;
             });
         };
+        const updateCorrespondenceCount = count => {
+            if (!Number.isSafeInteger(count) || count < 0) return;
+            document.querySelectorAll('[data-correspondence-badge]').forEach(badge => {
+                badge.dataset.count = String(count);
+                badge.textContent = count > 99 ? `${faNumber(99)}+` : faNumber(count);
+                const label = `${faNumber(count)} نامه نیازمند مشاهده`;
+                badge.title = label;
+                badge.setAttribute('aria-label', label);
+                badge.hidden = count === 0;
+            });
+        };
         const updateNotificationCount = count => {
             if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid unread count');
             state.count = count;
@@ -373,7 +384,7 @@
                 const visible = activeSurfaces();
                 if (!visible.length) {
                     const data = await request(countUrl, { signal: controller.signal });
-                    if (current()) updateNotificationCount(data.count);
+                    if (current()) { updateNotificationCount(data.count); updateCorrespondenceCount(data.correspondence_count); }
                     return;
                 }
                 for (const surface of visible) {
@@ -386,6 +397,7 @@
                     if (!current()) return;
                     // Preserve the server-rendered full page when a legacy API cannot paginate it.
                     updateNotificationCount(data.count);
+                    updateCorrespondenceCount(data.correspondence_count);
                     if (!data.legacy || surface.element === panel) render(surface, data);
                     showError(surface);
                 }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\SystemNotification;
 use App\Models\User;
 use App\Services\MessengerNotificationService;
+use App\Services\Correspondence\UnreadCorrespondence;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -54,6 +55,7 @@ class NotificationController extends Controller
                 ];
             })->values(),
             'count' => $this->countFor($user),
+            'correspondence_count' => app(UnreadCorrespondence::class)->count($user),
             'total' => $notifications->total(),
             'page' => $notifications->currentPage(),
             'last_page' => $notifications->lastPage(),
@@ -62,7 +64,10 @@ class NotificationController extends Controller
 
     public function unreadCount(Request $request): JsonResponse
     {
-        return $this->json(['count' => $this->countFor($request->user())]);
+        return $this->json([
+            'count' => $this->countFor($request->user()),
+            'correspondence_count' => app(UnreadCorrespondence::class)->count($request->user()),
+        ]);
     }
 
     public function read(Request $request, SystemNotification $notification): JsonResponse

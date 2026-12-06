@@ -138,4 +138,18 @@ html[data-app-theme="dark"] .co {
 @media print{
     .co.co-detail{display:block;color:#000!important;container-type:normal;max-width:none}.co .co-no-print{display:none!important}.co .co-detail-grid{display:block!important}.co .co-document{padding:0!important;box-shadow:none!important;border:0!important;background:white!important;color:black!important}.co .co-document *{color:black!important;background:transparent!important}.co .co-document .co-meta{border:1px solid #ddd}.co .co-letter-body{min-height:0;padding:0!important}.co .co-file{break-inside:avoid}.co .co-meta{break-inside:avoid}.co .co-files{break-inside:auto}
 }
+/* Sender-only first-opening receipts; use existing light/dark tokens. */
+.co .co-receipt-inline{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:.72rem;font-weight:550;line-height:1.7;min-width:0;justify-self:start}
+.co .co-receipt-inline .co-icon,.co .co-receipt-person-status .co-icon{width:16px;height:16px}
+.co .co-receipt-all{color:var(--co-success)}.co .co-receipt-some{color:var(--co-ink)}.co .co-receipt-none,.co .co-receipt-empty{color:var(--co-muted)}
+.co .co-receipt-panel{display:grid;gap:12px;border:1px solid var(--co-line);border-radius:12px;padding:16px;min-width:0;background:var(--co-surface)}
+.co .co-receipt-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}.co .co-receipt-heading>div{min-width:0}.co .co-receipt-heading h3{font-size:.92rem}.co .co-receipt-heading p{font-size:.75rem;color:var(--co-muted);margin-top:3px}
+.co .co-receipt-symbol{display:grid;place-items:center;width:35px;height:35px;border-radius:10px;background:var(--co-soft);flex:none}.co .co-receipt-symbol.co-receipt-all{background:var(--co-success-bg)}.co .co-receipt-symbol.co-receipt-some{background:var(--co-tint)}
+.co .co-receipt-progress{display:block;width:100%;height:5px;border:0;border-radius:10px;overflow:hidden;background:var(--co-line);color:var(--co-success);appearance:none;-webkit-appearance:none}.co .co-receipt-progress::-webkit-progress-bar{background:var(--co-line)}.co .co-receipt-progress::-webkit-progress-value{background:var(--co-success);border-radius:10px}.co .co-receipt-progress::-moz-progress-bar{background:var(--co-success);border-radius:10px}
+.co .co-receipt-list{list-style:none;padding:0;margin:0;max-height:232px;overflow:auto;min-width:0;scrollbar-width:thin;scrollbar-color:var(--co-line) transparent}
+.co .co-receipt-person{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--co-line);min-width:0}.co .co-receipt-person:last-child{border-bottom:0;padding-bottom:2px}
+.co .co-receipt-avatar{display:grid;place-items:center;flex:none;width:31px;height:31px;background:var(--co-soft);border-radius:50%;color:var(--co-muted)}.co .co-receipt-avatar .co-icon{width:17px;height:17px}
+.co .co-receipt-name{flex:1;min-width:0;overflow-wrap:anywhere}.co .co-receipt-name strong{display:block;font-size:.8rem;font-weight:650}.co .co-receipt-name small,.co .co-receipt-person-status small{display:block;color:var(--co-muted);font-size:.7rem;font-weight:400}
+.co .co-receipt-person-status{font-size:.73rem;font-weight:550;text-align:end;flex:none;max-width:50%;overflow-wrap:anywhere}.co .co-receipt-person-status>span{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap}.co .co-receipt-note{font-size:.72rem;color:var(--co-muted);border-top:1px solid var(--co-line);padding-top:9px}
+@container co (max-width:420px){.co .co-receipt-panel{padding:12px}.co .co-receipt-person{gap:7px}.co .co-receipt-avatar{display:none}.co .co-receipt-person-status{font-size:.69rem;max-width:48%}}
 </style>

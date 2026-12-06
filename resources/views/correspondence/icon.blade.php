@@ -11,6 +11,8 @@
         @case('plus') <path d="M12 5v14M5 12h14"/> @break
         @case('urgent') <circle cx="12" cy="12" r="9"/><path d="M12 7v5m0 4h.01"/> @break
         @case('pending') <rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8m-8 4h5m-5 4h3"/> @break
+        @case('check') <path d="m5 12 4 4L19 6"/> @break
+        @case('check-double') <path d="m3 12 4 4L17 6m-5 9 1 1L23 6"/> @break
         @case('near') <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/> @break
         @case('arrow') <path d="M15 6l-6 6 6 6"/> @break
         @case('back') <path d="M5 12h14m-6-6 6 6-6 6"/> @break

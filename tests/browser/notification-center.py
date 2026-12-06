@@ -32,8 +32,8 @@ def html(history=False):
     page = panel.replace('id="notifPanel"', '').replace('class="notif-panel"', 'class="notif-center"').replace('role="dialog" aria-modal="true" aria-hidden="true"', '').replace('data-filter="unread"', 'data-filter="read"').replace('data-per-page="6"', 'data-per-page="20"')
     page = re.sub(r'\s+id="[^"]+"', '', page) if history else ''
     return f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="mock">
-    <link rel="stylesheet" href="/lib/bootstrap.rtl.min.css"><link rel="stylesheet" href="/css/Vazirmatn.css"><link rel="stylesheet" href="/css/admin-theme.css"><link rel="stylesheet" href="/css/app-shell.css"><link rel="stylesheet" href="/css/app-theme.css"></head>
-    <body data-notifications-count-url="/notifications/unread-count" data-notifications-latest-url="/notifications/latest"><div class="app-layout"><header style="height:62px;display:flex;justify-content:flex-end;align-items:center;padding:12px">{bell}</header>{page}</div><div id="notificationBackdrop" class="notification-backdrop" aria-hidden="true" hidden></div>{panel}<script src="/js/app-shell.js"></script></body></html>'''
+    <link rel="stylesheet" href="/lib/bootstrap.rtl.min.css"><link rel="stylesheet" href="/css/Vazirmatn.css"><link rel="stylesheet" href="/css/admin-theme.css"><link rel="stylesheet" href="/css/app-shell.css"><link rel="stylesheet" href="/css/sidebar.css"><link rel="stylesheet" href="/css/app-theme.css"></head>
+    <body data-notifications-count-url="/notifications/unread-count" data-notifications-latest-url="/notifications/latest"><div class="app-layout"><aside class="app-sidebar"><div class="sidebar-scroll"><div class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" viewBox="0 0 24 24"></svg><span class="sidebar-correspondence-badge sidebar-correspondence-badge--parent" data-correspondence-badge hidden></span></span><span class="sidebar-label">پرسنل و همکاری</span></div><a class="sidebar-sublink sidebar-correspondence-link">مکاتبات اداری<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-correspondence-badge hidden></span></a></div></aside><header style="height:62px;display:flex;justify-content:flex-end;align-items:center;padding:12px">{bell}</header>{page}</div><div id="notificationBackdrop" class="notification-backdrop" aria-hidden="true" hidden></div>{panel}<script src="/js/app-shell.js"></script></body></html>'''
 
 
 with sync_playwright() as playwright:
@@ -41,6 +41,7 @@ with sync_playwright() as playwright:
     page = browser.new_page(viewport={'width': 1366, 'height': 768})
     items = [item(i) for i in range(120, 0, -1)]
     fail = {'read_all': False, 'list': False}
+    correspondence = {'count': 2}
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
 
@@ -50,7 +51,7 @@ with sync_playwright() as playwright:
         query = parse_qs(url.query)
         count = lambda: sum(not i['read_at'] for i in items)
         if path == '/notifications/unread-count':
-            route.fulfill(json={'count': count()})
+            route.fulfill(json={'count': count(), 'correspondence_count': correspondence['count']})
         elif path == '/notifications/latest':
             if fail['list']:
                 route.fulfill(status=500, json={'message': 'failed'})
@@ -60,7 +61,7 @@ with sync_playwright() as playwright:
             limit = int(query.get('per_page', ['6'])[0])
             last = max(1, math.ceil(len(rows) / limit))
             number = min(last, int(query.get('page', ['1'])[0]))
-            route.fulfill(json={'items': rows[(number-1)*limit:number*limit], 'count': count(), 'total': len(rows), 'page': number, 'last_page': last})
+            route.fulfill(json={'items': rows[(number-1)*limit:number*limit], 'count': count(), 'correspondence_count': correspondence['count'], 'total': len(rows), 'page': number, 'last_page': last})
         elif path == '/notifications/read-all':
             assert route.request.method == 'POST'
             assert route.request.headers['x-csrf-token'] == 'mock'
@@ -84,6 +85,9 @@ with sync_playwright() as playwright:
     page.route('**/*', route_request)
     page.goto('http://127.0.0.1:8765/')
     expect(page.locator('#notifBadge')).to_have_text('۱۲۰')
+    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۲')
+    expect(page.locator('[data-correspondence-badge]').last).to_have_text('۲')
+    expect(page.locator('[data-correspondence-badge]').first).to_be_visible()
     page.locator('#notifBell').click()
     expect(page.locator('#notifList .notif-card')).to_have_count(6)
     expect(page.locator('#notificationBackdrop')).to_be_visible()
@@ -116,6 +120,14 @@ with sync_playwright() as playwright:
     expect(page.locator('.notif-center .notif-card')).to_have_count(20)
     expect(page.locator('#notifUnreadText')).to_have_text('۰ خوانده‌نشده')
     assert len(items) == 120 and all(i['read_at'] for i in items)
+    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۲')
+    correspondence['count'] = 105
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۹۹+')
+    correspondence['count'] = 0
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(page.locator('[data-correspondence-badge]').first).to_have_attribute('hidden', '')
+    expect(page.locator('[data-correspondence-badge]').last).to_have_attribute('hidden', '')
     items.insert(0, item(121))
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator('#notifBadge')).to_have_text('۱')

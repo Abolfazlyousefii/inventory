@@ -6,6 +6,7 @@ use App\Models\Letter;
 use App\Services\Correspondence\Access;
 use App\Services\Correspondence\AttachmentStorage;
 use App\Services\Correspondence\Eligibility;
+use App\Services\Correspondence\UnreadCorrespondence;
 use App\Services\Correspondence\LetterService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -25,7 +26,7 @@ class CorrespondenceController extends Controller
         $filters = $request->validate([
             'box'=>['nullable', Rule::in(array_keys(self::BOXES))], 'number'=>'nullable|string|max:40', 'subject'=>'nullable|string|max:255', 'sender'=>'nullable|string|max:255',
             'priority'=>['nullable', Rule::in(array_keys(Letter::PRIORITIES))], 'status'=>['nullable', Rule::in(array_keys(Letter::STATUSES))],
-            'read'=>['nullable', Rule::in(['yes','no'])], 'from'=>'nullable|date_format:Y-m-d', 'until'=>'nullable|date_format:Y-m-d', 'near'=>'nullable|in:1',
+            'read'=>['nullable', Rule::in(['yes','no'])], 'from'=>'nullable|date_format:Y-m-d', 'until'=>'nullable|date_format:Y-m-d', 'near'=>'nullable|in:1', 'attention'=>'nullable|in:1',
         ]);
         $box = $filters['box'] ?? 'inbox';
         $base = Letter::visibleTo($actor);
@@ -73,6 +74,12 @@ class CorrespondenceController extends Controller
         if (!empty($filters['from'])) $query->whereDate('sent_at','>=',$filters['from']);
         if (!empty($filters['until'])) $query->whereDate('sent_at','<=',$filters['until']);
         if (!empty($filters['near'])) $nearLetters($query);
+        if (!empty($filters['attention'])) $query->whereIn('letters.id', app(UnreadCorrespondence::class)->letters($actor)->select('letters.id'));
+        // Only the sent mailbox needs other users' receipt data. Eager load
+        // once for the page without broadening the actor's mailbox relation.
+        if ($box === 'sent') {
+            $query->with('readReceipts');
+        }
         $letters=$query->with(['sender:id,name','mailboxes'=>$mail,'referrals'=>fn ($r)=>$r->where(fn ($q)=>$q->where('to_user_id',$actor->id)->orWhere('from_user_id',$actor->id))->latest('id')])->latest('updated_at')->latest('id')->paginate(20)->withQueryString();
         return view('correspondence.index',compact('letters','box','counts','filters'));
     }
@@ -144,6 +151,9 @@ class CorrespondenceController extends Controller
         if (!$letter->sent_at) return redirect()->route('correspondence.edit',$letter);
         $this->service->read($actor,$letter);
         $letter->refresh()->load(['sender:id,name','recipients.user:id,name','mailboxes.user:id,name','referrals.fromUser:id,name','referrals.toUser:id,name','attachments','versions.user:id,name','events.user:id,name']);
+        if ((int) $letter->sender_id === (int) $actor->id) {
+            $letter->load('readReceipts.user:id,name');
+        }
         $mailbox=$letter->mailboxes->firstWhere('user_id',$actor->id);
         $people=Eligibility::users()->where('id','!=',$actor->id)->orderBy('name')->get(['id','name','department','position']);
         $relatedLetters=Letter::visibleTo($actor)->whereNotNull('sent_at')->where(fn ($q)=>$q->where('related_letter_id',$letter->id)->orWhere('id',$letter->related_letter_id))->get(['id','number','subject','relation_type']);

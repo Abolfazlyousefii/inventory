@@ -68,14 +68,14 @@ class CorrespondenceNotificationTest extends TestCase
             ->assertJsonPath('url', route('correspondence.show', $letter, false));
         $this->assertNull($letter->mailboxes()->where('user_id', $recipient->id)->value('read_at'));
         $this->actingAs($cc)->get(route('correspondence.show', $letter))->assertOk();
-        $this->getJson(route('notifications.unread-count'))->assertJsonPath('count', 1);
+        $this->getJson(route('notifications.unread-count'))->assertJsonPath('count', 0)->assertJsonPath('correspondence_count', 0);
         $this->get(route('notifications.open', $copy))->assertRedirect(route('correspondence.show', $letter));
         $this->getJson(route('notifications.unread-count'))->assertJsonPath('count', 0);
         $this->actingAs($outsider)->postJson(route('notifications.read', $notice))->assertForbidden();
         $this->get(route('notifications.open', $notice))->assertForbidden();
     }
 
-    public function test_dashboard_popup_uses_native_unread_state_and_only_auto_opens_for_new_events_per_login(): void
+    public function test_dashboard_popup_reminds_daily_and_auto_opens_for_new_events_or_login(): void
     {
         $sender = $this->person('Alice');
         $recipient = $this->person('Bob');
@@ -93,11 +93,17 @@ class CorrespondenceNotificationTest extends TestCase
 
         $this->actingAs($recipient)->get(route('dashboard'))->assertOk()
             ->assertSee('data-correspondence-auto-open="1"', false)
-            ->assertSee('Warehouse report')->assertSee(route('notifications.open', $notice, false), false)
+            ->assertSee('Warehouse report')->assertSee(route('correspondence.show', $letter, false), false)
+            ->assertSee('sidebar-correspondence-badge--parent" data-correspondence-badge data-count="1"', false)
+            ->assertSee('sidebar-correspondence-badge--child" data-correspondence-badge data-count="1"', false)
             ->assertDontSee('Unrelated stock alert');
         $this->get(route('dashboard'))->assertOk()->assertSee('data-correspondence-auto-open="0"', false);
         $this->assertSame(1, SystemNotification::query()->forUser($recipient)->unreadFor($recipient)->whereKey($notice->id)->count());
         $this->assertNull($letter->mailboxes()->where('user_id', $recipient->id)->value('read_at'));
+
+        $this->travel(1)->days();
+        $this->get(route('dashboard'))->assertOk()->assertSee('data-correspondence-auto-open="1"', false);
+        $this->get(route('dashboard'))->assertOk()->assertSee('data-correspondence-auto-open="0"', false);
 
         // A fresh login rotates the session CSRF token, even if other session data survives.
         $this->withSession(['_token' => Str::random(40)])->get(route('dashboard'))->assertOk()
@@ -123,8 +129,44 @@ class CorrespondenceNotificationTest extends TestCase
         }
         $this->actingAs($recipient)->get(route('dashboard'))->assertOk()
             ->assertSeeInOrder(['Popup subject 7', 'Popup subject 6', 'Popup subject 5', 'Popup subject 4', 'Popup subject 3'])
-            ->assertDontSee('Popup subject 2')->assertDontSee('Popup subject 1')->assertSee('همه اعلان‌ها');
+            ->assertDontSee('Popup subject 2')->assertDontSee('Popup subject 1')->assertSee('همه نامه‌های نیازمند مشاهده');
         $this->assertSame(7, SystemNotification::query()->forUser($recipient)->unreadFor($recipient)->where('type', 'correspondence')->count());
+    }
+
+    public function test_sidebar_and_popup_count_distinct_letters_even_after_bell_is_cleared(): void
+    {
+        $sender = $this->person('Alice');
+        $recipient = $this->person('Bob');
+        $outsider = $this->person('Other');
+        $role = \Spatie\Permission\Models\Role::findOrCreate('Owner', 'web');
+        $recipient->assignRole($role);
+        $outsider->assignRole($role);
+        $this->actingAs($sender)->post('/correspondence', $this->payload($recipient, ['subject' => 'First private letter']))->assertRedirect();
+        $first = Letter::sole();
+        $this->post('/correspondence', $this->payload($recipient, ['subject' => 'Second private letter']))->assertRedirect();
+        $second = Letter::where('id', '!=', $first->id)->sole();
+        $this->post(route('correspondence.reply', $first), ['body' => 'Follow up'])->assertRedirect();
+        $this->post(route('correspondence.reply', $first), ['body' => 'Another follow up'])->assertRedirect();
+        $this->actingAs($recipient)->getJson(route('notifications.unread-count'))->assertOk()
+            ->assertJsonPath('count', 4)->assertJsonPath('correspondence_count', 2);
+        $this->getJson(route('notifications.latest'))->assertOk()->assertJsonPath('correspondence_count', 2);
+        $this->postJson(route('notifications.read-all'))->assertOk()->assertJsonPath('count', 0);
+        $this->getJson(route('notifications.unread-count'))->assertJsonPath('correspondence_count', 2);
+        $this->get(route('dashboard'))->assertOk()->assertSee('data-correspondence-auto-open="1"', false)
+            ->assertSee('First private letter')->assertSee('Second private letter');
+        $this->get(route('correspondence.index', ['box'=>'search', 'attention'=>1]))->assertOk()
+            ->assertSee('First private letter')->assertSee('Second private letter');
+        $this->get(route('correspondence.show', $first))->assertOk();
+        $this->getJson(route('notifications.unread-count'))->assertJsonPath('correspondence_count', 1);
+        $this->get(route('correspondence.index', ['box'=>'search', 'attention'=>1]))->assertOk()
+            ->assertDontSee('First private letter')->assertSee('Second private letter');
+        $this->get(route('correspondence.show', $second))->assertOk();
+        $this->getJson(route('notifications.unread-count'))->assertJsonPath('correspondence_count', 0);
+        $this->travel(1)->days();
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('id="dashboardCorrespondencePopup"', false);
+        $this->actingAs($outsider)->getJson(route('notifications.unread-count'))->assertJsonPath('correspondence_count', 0);
+        $this->get(route('correspondence.index', ['box'=>'search', 'attention'=>1]))->assertOk()
+            ->assertDontSee('First private letter')->assertDontSee('Second private letter');
     }
 
     public function test_each_reply_notifies_only_other_active_participants_with_a_short_preview(): void

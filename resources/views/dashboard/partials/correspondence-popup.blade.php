@@ -1,9 +1,9 @@
 @if($popup['items']->isNotEmpty())
-    <a class="correspondence-entry" id="dashboardCorrespondenceTrigger" href="{{ route('notifications.index', ['filter' => 'unread']) }}">
+    <a class="correspondence-entry" id="dashboardCorrespondenceTrigger" href="{{ route('correspondence.index', ['box' => 'search', 'attention' => 1]) }}">
         <span class="correspondence-entry__icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" width="22" height="22"><rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="m4 7 8 6 8-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
-        <span class="correspondence-entry__text"><strong>مکاتبات خوانده‌نشده</strong><small>نامه‌ها و پیگیری‌های جدید شما</small></span>
+        <span class="correspondence-entry__text"><strong>مکاتبات خوانده‌نشده</strong><small>{{ number_format($popup['count']) }} نامه نیازمند مشاهده</small></span>
         <span class="correspondence-entry__action">مشاهده <span aria-hidden="true">←</span></span>
     </a>
 
@@ -20,19 +20,19 @@
         </header>
         <div class="correspondence-popup__intro">
             <span>مکاتبات اداری</span>
-            <h2 id="dashboardCorrespondenceTitle">{{ $popup['items']->count() === 1 ? 'یک اعلان جدید دارید' : 'اعلان‌های جدید شما' }}</h2>
-            <p>برای مشاهده جزئیات، مکاتبه مورد نظر را انتخاب کنید.</p>
+            <h2 id="dashboardCorrespondenceTitle">{{ $popup['count'] === 1 ? 'یک نامه نیازمند مشاهده دارید' : number_format($popup['count']).' نامه نیازمند مشاهده دارید' }}</h2>
+            <p>برای مشاهده جزئیات، نامه مورد نظر را انتخاب کنید. تا زمان مشاهده، یادآوری روزانه ادامه دارد.</p>
         </div>
         <div class="correspondence-popup__list">
             @foreach($popup['items'] as $notice)
-                <a class="correspondence-popup__item" href="{{ route('notifications.open', $notice, false) }}">
+                <a class="correspondence-popup__item" href="{{ route('correspondence.show', $notice, false) }}">
                     <span class="correspondence-popup__item-main">
                         <span class="correspondence-popup__meta">
-                            <span class="correspondence-popup__event">{{ $notice->title }}</span>
-                            <time datetime="{{ $notice->created_at?->toIso8601String() }}">{{ $notice->created_at?->locale('fa')->diffForHumans() }}</time>
+                            <span class="correspondence-popup__event">{{ $notice->notice_title ?: 'نامه خوانده‌نشده' }}</span>
+                            <time datetime="{{ ($notice->notice_created_at ?? $notice->sent_at)?->toIso8601String() }}">{{ ($notice->notice_created_at ?? $notice->sent_at)?->locale('fa')->diffForHumans() }}</time>
                         </span>
-                        <strong>{{ $notice->letter_subject }}</strong>
-                        <span class="correspondence-popup__number">شماره نامه: <bdi>{{ $notice->letter_number }}</bdi></span>
+                        <strong>{{ $notice->subject }}</strong>
+                        <span class="correspondence-popup__number">شماره نامه: <bdi>{{ $notice->number }}</bdi></span>
                     </span>
                     <span class="correspondence-popup__open">مشاهده نامه <span aria-hidden="true">←</span></span>
                 </a>
@@ -41,7 +41,7 @@
         <footer class="correspondence-popup__footer">
             <button type="button" class="correspondence-popup__later" data-correspondence-dismiss>بعداً بررسی می‌کنم</button>
             @if($popup['hasMore'] || $popup['items']->count() > 1)
-                <a class="correspondence-popup__all" href="{{ route('notifications.index', ['filter' => 'unread']) }}">همه اعلان‌ها <span aria-hidden="true">←</span></a>
+                <a class="correspondence-popup__all" href="{{ route('correspondence.index', ['box' => 'search', 'attention' => 1]) }}">همه نامه‌های نیازمند مشاهده <span aria-hidden="true">←</span></a>
             @endif
         </footer>
     </dialog>

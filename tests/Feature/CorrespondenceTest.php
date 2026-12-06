@@ -162,7 +162,7 @@ class CorrespondenceTest extends TestCase
                 '<div class="sidebar-accordion-panel" data-accordion-panel><div class="sidebar-submenu">',
                 '<a class="sidebar-sublink',
                 'href="'.route('correspondence.index').'">',
-                'مکاتبات اداری</a>',
+                'مکاتبات اداری<span class="sidebar-correspondence-badge',
             ], false)
             ->assertDontSee('href="'.route('correspondence.index').'" title="مکاتبات اداری"', false);
 

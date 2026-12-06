@@ -24,6 +24,25 @@ class Letter extends Model
     public function sender() { return $this->belongsTo(User::class, 'sender_id'); }
     public function recipients() { return $this->hasMany(LetterRecipient::class); }
     public function mailboxes() { return $this->hasMany(LetterMailbox::class); }
+
+    // Read-only projection of original recipients (To and CC). A referral may
+    // reset the mailbox read flag, but it must not erase an earlier opening.
+    // Keep the historic read event as the source of the first opening, with
+    // the mailbox timestamp as a fallback for older records without an event.
+    public function readReceipts()
+    {
+        return $this->hasMany(LetterRecipient::class)
+            ->select('letter_recipients.*')
+            ->selectRaw('COALESCE(
+                (SELECT MIN(le.created_at) FROM letter_events le
+                    WHERE le.letter_id = letter_recipients.letter_id
+                    AND le.user_id = letter_recipients.user_id AND le.type = ?),
+                (SELECT lm.read_at FROM letter_mailboxes lm
+                    WHERE lm.letter_id = letter_recipients.letter_id
+                    AND lm.user_id = letter_recipients.user_id)
+            ) AS opened_at', ['read'])
+            ->withCasts(['opened_at' => 'datetime']);
+    }
     public function referrals() { return $this->hasMany(LetterReferral::class); }
     public function attachments() { return $this->hasMany(LetterAttachment::class); }
     public function versions() { return $this->hasMany(LetterVersion::class); }

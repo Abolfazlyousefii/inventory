@@ -29,9 +29,10 @@
         @endforeach
     </nav>
     <section class="co-panel co-inbox-panel">
-        <div class="co-section-heading"><div><h2>{{ $boxes[$box] }}</h2><p>{{ number_format($letters->total()) }} نامه</p></div></div>
+        <div class="co-section-heading"><div><h2>{{ !empty($filters['attention']) ? 'نامه‌های نیازمند مشاهده' : $boxes[$box] }}</h2><p>{{ number_format($letters->total()) }} نامه</p></div></div>
         <form method="get" action="{{ route('correspondence.index') }}" class="co-filters">
             <input type="hidden" name="box" value="{{ $box }}">
+            @if(!empty($filters['attention']))<input type="hidden" name="attention" value="1">@endif
             @if(!empty($filters['near']))<input type="hidden" name="near" value="1">@endif
             <div class="co-searchbar">
             <label><span class="co-sr-only">موضوع</span><span class="co-search-field">@include('correspondence.icon',['icon'=>'search'])<input class="co-input" type="search" name="subject" maxlength="255" value="{{ $filters['subject'] ?? '' }}" placeholder="جست‌وجو در موضوع نامه‌ها"></span></label>
@@ -46,7 +47,7 @@
             <label>نام فرستنده<input class="co-input" name="sender" maxlength="255" value="{{ $filters['sender'] ?? '' }}" placeholder="نام و نام خانوادگی"></label>
             <label>اولویت<select class="co-input" name="priority"><option value="">همه اولویت‌ها</option>@foreach($priorities as $key=>$label)<option value="{{ $key }}" @selected(($filters['priority']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
             <label>وضعیت اقدام<select class="co-input" name="status"><option value="">همه وضعیت‌ها</option>@foreach($statuses as $key=>$label)<option value="{{ $key }}" @selected(($filters['status']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
-            <label>وضعیت مطالعه<select class="co-input" name="read"><option value="">همه</option><option value="no" @selected(($filters['read']??'')==='no')>خوانده‌نشده</option><option value="yes" @selected(($filters['read']??'')==='yes')>خوانده شده</option></select></label>
+            <label>{{ $box === 'sent' ? 'وضعیت مطالعه من' : 'وضعیت مطالعه' }}<select class="co-input" name="read"><option value="">همه</option><option value="no" @selected(($filters['read']??'')==='no')>خوانده‌نشده</option><option value="yes" @selected(($filters['read']??'')==='yes')>خوانده شده</option></select></label>
             <label>از تاریخ<input class="co-input" type="date" name="from" value="{{ $filters['from']??'' }}"></label>
             <label>تا تاریخ<input class="co-input" type="date" name="until" value="{{ $filters['until']??'' }}"></label>
                 </div>
@@ -72,7 +73,10 @@
                                 <span class="co-mail-icon">@include('correspondence.icon',['icon'=>$letter->sent_at?'mail':'drafts'])</span>
                                 <div class="co-mail-text">
                                     <strong class="co-letter-link">{{ $letter->subject ?: 'بدون موضوع' }}</strong>
-                                    <span class="co-mail-sub"><bdi>{{ $letter->number ?: 'پیش‌نویس' }}</bdi>@if($unread)<span class="co-unread-label"><span class="co-dot"></span>خوانده‌نشده</span>@elseif($letter->sent_at)<span class="co-sr-only">خوانده شده</span>@endif</span>
+                                    <span class="co-mail-sub"><bdi>{{ $letter->number ?: 'پیش‌نویس' }}</bdi>@if($unread)<span class="co-unread-label"><span class="co-dot"></span>{{ $box === 'sent' ? 'خوانده‌نشده توسط شما' : 'خوانده‌نشده' }}</span>@elseif($letter->sent_at && $box !== 'sent')<span class="co-sr-only">خوانده شده</span>@endif</span>
+                                    @if($box === 'sent' && $letter->relationLoaded('readReceipts'))
+                                        @include('correspondence.read-receipts',['letter'=>$letter,'expanded'=>false])
+                                    @endif
                                 </div>
                             </div>
                             <div class="co-mail-sender"><span class="co-mobile-label">فرستنده</span>{{ $letter->sender->name }}</div>

@@ -60,7 +60,7 @@
     <link rel="stylesheet" href="{{ asset('css/admin-theme.css') }}">
     <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
     <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261129-notif8">
-    <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261011">
+    <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261206-correspondence">
 	@vite(['resources/css/app.css', 'resources/js/app.js'])
     @stack('styles')
     @if($messengerAllowed && $messengerAssetsReady)
@@ -268,7 +268,7 @@
 </section>
 
 
-<script src="{{ asset('js/app-shell.js') }}?v=20261129-native-notifications2"></script>
+<script src="{{ asset('js/app-shell.js') }}?v=20261206-correspondence"></script>
 @stack('scripts')
 @if($messengerAllowed && $messengerAssetsReady)
     @include('messenger.widget')

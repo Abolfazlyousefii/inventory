@@ -23,6 +23,9 @@
             <div><dt>مهلت اقدام</dt><dd>{{ \App\Support\JalaliDate::dateTime($letter->due_at) }}</dd></div>
             <div><dt>وضعیت نامه</dt><dd>{{ $letter->closed_at?'مختومه در '.\App\Support\JalaliDate::dateTime($letter->closed_at):'در جریان' }}</dd></div>
         </dl>
+        @if($isSender && $letter->relationLoaded('readReceipts'))
+            @include('correspondence.read-receipts',['letter'=>$letter,'expanded'=>true])
+        @endif
         <div class="co-body-area"><h3>متن نامه</h3><div class="co-letter-body">{{ $letter->body }}</div></div>
         <section class="co-files"><h3>@include('correspondence.icon',['icon'=>'clip']) پیوست‌ها <span class="co-muted">{{ $letter->attachments->whereNull('removed_at')->count() }}</span></h3>
             @forelse($letter->attachments->whereNull('removed_at') as $file)
@@ -69,7 +72,7 @@
             </div>
         @empty<p class="co-muted">هنوز ارجاعی ثبت نشده است.</p>@endforelse
     </div></details>
-    <details class="co-panel co-fold"><summary>وضعیت مطالعه و اقدام افراد</summary><div class="co-fold-body"><div class="co-table-wrap"><table class="co-table"><thead><tr><th>شخص</th><th>زمان مطالعه</th><th>وضعیت اقدام</th></tr></thead><tbody>@foreach($letter->mailboxes as $box)<tr><td data-label="شخص">{{ $box->user->name }}</td><td data-label="زمان مطالعه">{{ $box->read_at?\App\Support\JalaliDate::dateTime($box->read_at):'خوانده‌نشده' }}</td><td data-label="وضعیت اقدام">{{ $statuses[$box->status] }}</td></tr>@endforeach</tbody></table></div></div></details>
+    <details class="co-panel co-fold"><summary>وضعیت فعلی مطالعه و اقدام افراد</summary><div class="co-fold-body"><div class="co-table-wrap"><table class="co-table"><thead><tr><th>شخص</th><th>زمان مطالعه</th><th>وضعیت اقدام</th></tr></thead><tbody>@foreach($letter->mailboxes as $box)<tr><td data-label="شخص">{{ $box->user->name }}</td><td data-label="زمان مطالعه">{{ $box->read_at?\App\Support\JalaliDate::dateTime($box->read_at):'خوانده‌نشده' }}</td><td data-label="وضعیت اقدام">{{ $statuses[$box->status] }}</td></tr>@endforeach</tbody></table></div></div></details>
     <details class="co-panel co-fold"><summary>نامه‌های مرتبط <span class="co-muted">{{ $relatedLetters->count() }}</span></summary><div class="co-fold-body">@forelse($relatedLetters as $related)<a class="co-file" href="{{ route('correspondence.show',$related) }}"><span dir="ltr">{{ $related->number }}</span><strong>{{ $related->subject }}</strong></a>@empty<p class="co-muted">نامه مرتبط قابل مشاهده‌ای وجود ندارد.</p>@endforelse</div></details>
     <details class="co-panel co-fold"><summary>تاریخچه نسخه‌ها <span class="co-muted">{{ $letter->versions->count() }}</span></summary><div class="co-fold-body"><p class="co-muted">هر نسخه همراه با زمان، ویرایش‌کننده و پیوست‌های همان نسخه محفوظ است.</p>
         @foreach($letter->versions->sortByDesc('version') as $version)
