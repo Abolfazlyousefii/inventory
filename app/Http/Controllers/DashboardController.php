@@ -8,13 +8,16 @@ use App\Models\Cheque;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
+use App\Models\Letter;
 use App\Models\PreinvoiceOrder;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SalesHavalehHistory;
 use App\Models\StockCountDocument;
 use App\Models\StockMovement;
+use App\Models\SystemNotification;
 use App\Models\User;
+use App\Services\Correspondence\Eligibility;
 use App\Support\Currency;
 use App\Support\PageAccessCatalog;
 use App\Support\PermissionCatalog;
@@ -31,16 +34,50 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $workspace = app(\App\Services\DashboardWorkspaceService::class);
+        $correspondence = $this->correspondencePopup($request, $user);
 
         return view('dashboard.index', [
             'userName' => $user->name,
             'todayDateLabel' => Jalalian::fromDateTime(now())->format('Y/m/d'),
             'workspaceCards' => $workspace->cards($user),
             'workspaceAttention' => $workspace->attention($user),
+            'correspondencePopup' => $correspondence,
             'sellerMonthSummary' => $user->is_seller
                 ? app(\App\Services\SellerMonthlySalesService::class)->summary($user)
                 : null,
         ]);
+    }
+
+    /** Dashboard presentation only; the native notification system owns read state. */
+    private function correspondencePopup(Request $request, User $user): array
+    {
+        $items = collect();
+        if (Eligibility::allows($user)) {
+            $items = SystemNotification::query()->forUser($user)->unreadFor($user)
+                ->where('notifications.type', 'correspondence')
+                ->where('notifications.notifiable_type', Letter::class)
+                ->whereIn('notifications.notifiable_id', Letter::visibleTo($user)->whereNotNull('sent_at')->select('id'))
+                ->join('letters', 'letters.id', '=', 'notifications.notifiable_id')
+                ->select('notifications.*', 'letters.subject as letter_subject', 'letters.number as letter_number')
+                ->newestFirst()->limit(6)->get();
+        }
+
+        $autoOpen = false;
+        if ($items->isNotEmpty()) {
+            // Session/login scoped presentation watermark, not a notification read receipt.
+            // Login and logout rotate the CSRF token even when session data is retained.
+            $session = $request->session();
+            $scope = hash('sha256', $user->id.'|'.$session->token());
+            $previous = $session->get('dashboard.correspondence_popup', []);
+            $lastId = ($previous['scope'] ?? null) === $scope ? (int) ($previous['last_id'] ?? 0) : 0;
+            $latestId = (int) $items->max('id');
+            $autoOpen = $latestId > $lastId;
+            if ($autoOpen) {
+                $session->put('dashboard.correspondence_popup', ['scope' => $scope, 'last_id' => $latestId]);
+            }
+        }
+
+        return ['items' => $items->take(5), 'hasMore' => $items->count() > 5, 'autoOpen' => $autoOpen];
     }
 
     public function globalSearch(Request $request)

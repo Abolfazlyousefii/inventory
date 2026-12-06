@@ -75,6 +75,58 @@ class CorrespondenceNotificationTest extends TestCase
         $this->get(route('notifications.open', $notice))->assertForbidden();
     }
 
+    public function test_dashboard_popup_uses_native_unread_state_and_only_auto_opens_for_new_events_per_login(): void
+    {
+        $sender = $this->person('Alice');
+        $recipient = $this->person('Bob');
+        $outsider = $this->person('Other');
+        $role = \Spatie\Permission\Models\Role::findOrCreate('Owner', 'web');
+        $recipient->assignRole($role);
+        $outsider->assignRole($role);
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload($recipient))->assertRedirect();
+        $letter = Letter::sole();
+        $notice = $this->notices($recipient)->sole();
+        app(NotificationService::class)->notifyUser($recipient, ['title' => 'Unrelated stock alert']);
+        $this->actingAs($outsider)->get(route('dashboard'))->assertOk()
+            ->assertDontSee('id="dashboardCorrespondencePopup"', false)->assertDontSee('Warehouse report');
+
+        $this->actingAs($recipient)->get(route('dashboard'))->assertOk()
+            ->assertSee('data-correspondence-auto-open="1"', false)
+            ->assertSee('Warehouse report')->assertSee(route('notifications.open', $notice, false), false)
+            ->assertDontSee('Unrelated stock alert');
+        $this->get(route('dashboard'))->assertOk()->assertSee('data-correspondence-auto-open="0"', false);
+        $this->assertSame(1, SystemNotification::query()->forUser($recipient)->unreadFor($recipient)->whereKey($notice->id)->count());
+        $this->assertNull($letter->mailboxes()->where('user_id', $recipient->id)->value('read_at'));
+
+        // A fresh login rotates the session CSRF token, even if other session data survives.
+        $this->withSession(['_token' => Str::random(40)])->get(route('dashboard'))->assertOk()
+            ->assertSee('data-correspondence-auto-open="1"', false);
+        $this->get(route('notifications.open', $notice))->assertRedirect(route('correspondence.show', $letter));
+        $this->get(route('correspondence.show', $letter))->assertOk();
+        $this->assertNotNull($letter->mailboxes()->where('user_id', $recipient->id)->value('read_at'));
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('id="dashboardCorrespondencePopup"', false);
+
+        $this->actingAs($sender)->post(route('correspondence.reply', $letter), ['body' => 'A new reply'])->assertRedirect();
+        $this->actingAs($recipient)->get(route('dashboard'))->assertOk()
+            ->assertSee('data-correspondence-auto-open="1"', false)->assertSee('پاسخ جدید از Alice');
+    }
+
+    public function test_dashboard_popup_is_bounded_and_newest_first_without_marking_other_alerts_read(): void
+    {
+        $sender = $this->person('Alice');
+        $recipient = $this->person('Bob');
+        $recipient->assignRole(\Spatie\Permission\Models\Role::findOrCreate('Owner', 'web'));
+        $this->actingAs($sender);
+        for ($i = 1; $i <= 7; $i++) {
+            $this->post('/correspondence', $this->payload($recipient, ['subject' => 'Popup subject '.$i]))->assertRedirect();
+        }
+        $this->actingAs($recipient)->get(route('dashboard'))->assertOk()
+            ->assertSeeInOrder(['Popup subject 7', 'Popup subject 6', 'Popup subject 5', 'Popup subject 4', 'Popup subject 3'])
+            ->assertDontSee('Popup subject 2')->assertDontSee('Popup subject 1')->assertSee('همه اعلان‌ها');
+        $this->assertSame(7, SystemNotification::query()->forUser($recipient)->unreadFor($recipient)->where('type', 'correspondence')->count());
+    }
+
     public function test_each_reply_notifies_only_other_active_participants_with_a_short_preview(): void
     {
         $sender = $this->person('Alice');

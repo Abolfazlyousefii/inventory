@@ -5,7 +5,7 @@
     <div class="co-picker-tools">
         <input type="search" class="co-input" data-co-person-search aria-label="جست‌وجو در {{ $label }}" placeholder="نام، واحد یا سمت…">
         <button type="button" class="co-button co-small" data-co-select-all>انتخاب نتایج</button>
-        <button type="button" class="co-button co-small" data-co-clear>پاک کردن انتخاب</button>
+        <button type="button" class="co-button co-small" data-co-clear>لغو انتخاب</button>
     </div>
     <div class="co-people" data-co-people>
         @forelse($people as $person)

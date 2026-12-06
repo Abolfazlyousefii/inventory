@@ -11,8 +11,8 @@
                         $salesReturn = $ledger->reference_type === \App\Models\SalesReturnDocument::class ? ($salesReturnDocuments[$ledger->reference_id] ?? null) : null;
                         $effective = $effectiveLedgerIds->has($ledger->id);
                         $rowBalance = $ledgerBalances[$ledger->id] ?? $netBalance;
-                        $reference = 'GL-'.$ledger->id;
-                        $description = $ledger->note ?: ($ledger->type === 'debit' ? 'ثبت بدهکار' : 'ثبت بستانکار');
+						$reference = (string) $ledger->id;
+						$description = $ledger->note ?: ($ledger->type === 'debit' ? 'ثبت بدهکار' : 'ثبت بستانکار');
                         $url = null;
                         if ($invoice) {
                             $reference = $invoice->uuid;
@@ -24,7 +24,7 @@
                                 $invoiceCustomerName = trim((string) ($invoice->customer?->display_name ?? ''));
                             }
                         } elseif ($payment) {
-                            $reference = 'PAY-'.$payment->id;
+                            $reference = (string)$payment->id;
                             $description = match($payment->method) {'cash'=>'دریافت نقدی', 'cheque'=>'دریافت چک', 'online'=>'دریافت آنلاین', 'card'=>'دریافت کارت', 'bank_transfer'=>'دریافت حواله', default=>'دریافت وجه'};
                             $invoiceUuid = $payment->invoice?->uuid ?: ($invoices[$payment->invoice_id]->uuid ?? null);
                             if ($invoiceUuid) $description .= ' · فاکتور '.$invoiceUuid;

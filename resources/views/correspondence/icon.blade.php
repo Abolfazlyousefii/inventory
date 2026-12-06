@@ -1,0 +1,25 @@
+<svg class="co-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    @switch($icon)
+        @case('mail') <rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/> @break
+        @case('inbox') <path d="M4 13 7 5h10l3 8v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 13h5l1 3h4l1-3h5"/> @break
+        @case('send') <path d="m3 11 18-8-8 18-3-7-7-3Z M10 14 21 3"/> @break
+        @case('received') <path d="M19 5 5 19M5 9v10h10"/> @break
+        @case('referred') <path d="M4 5v5a5 5 0 0 0 5 5h11m-5-5 5 5-5 5"/> @break
+        @case('drafts') <path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M15 4l5 5M10 14l-1 4 4-1 8-8-4-4z"/> @break
+        @case('archive') <rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9m-9 4h4"/> @break
+        @case('search') <circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/> @break
+        @case('plus') <path d="M12 5v14M5 12h14"/> @break
+        @case('urgent') <circle cx="12" cy="12" r="9"/><path d="M12 7v5m0 4h.01"/> @break
+        @case('pending') <rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8m-8 4h5m-5 4h3"/> @break
+        @case('near') <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/> @break
+        @case('arrow') <path d="M15 6l-6 6 6 6"/> @break
+        @case('back') <path d="M5 12h14m-6-6 6 6-6 6"/> @break
+        @case('filter') <path d="M4 7h16M7 12h10m-7 5h4"/> @break
+        @case('print') <path d="M7 8V3h10v5M7 16H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2"/><rect x="7" y="13" width="10" height="8" rx="1"/> @break
+        @case('download') <path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/> @break
+        @case('file') <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7M8 14h8m-8 3h6"/> @break
+        @case('person') <circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/> @break
+        @case('clip') <path d="m9 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9m-7 11 8-8"/> @break
+        @default <circle cx="12" cy="12" r="3"/>
+    @endswitch
+</svg>
