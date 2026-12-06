@@ -18,7 +18,22 @@ class CustomerPurchaseReturnService
         $query=InvoiceItem::whereIn('invoice_id',$this->invoices($customer)->select('id'));
         if(!empty($filters['category_id']))$query->whereHas('product',fn($p)=>$p->whereIn('category_id',\App\Models\Category::selfAndDescendantIds((int)$filters['category_id'])));
         $q=trim((string)($filters['q']??''));
-        if($q!=='')$query->where(fn($s)=>$s->whereHas('product',fn($p)=>$p->where('name','like','%'.$q.'%')->orWhere('sku','like','%'.$q.'%')->orWhere('barcode','like','%'.$q.'%'))->orWhereHas('variant',fn($v)=>$v->where('variant_name','like','%'.$q.'%')->orWhere('variant_code','like','%'.$q.'%')->orWhere('barcode','like','%'.$q.'%')));
+        if ($q !== '') {
+            // Legacy databases do not all have optional barcode columns.
+            $productColumns = array_intersect(['name', 'code', 'sku', 'barcode', 'short_barcode'], \Illuminate\Support\Facades\Schema::getColumnListing('products'));
+            $variantColumns = array_intersect(['variant_name', 'variant_code', 'barcode', 'short_barcode'], \Illuminate\Support\Facades\Schema::getColumnListing('product_variants'));
+            $query->where(function ($search) use ($q, $productColumns, $variantColumns) {
+                $search->whereHas('product', function ($product) use ($q, $productColumns) {
+                    $product->where(function ($fields) use ($q, $productColumns) {
+                        foreach ($productColumns as $column) $fields->orWhere('products.'.$column, 'like', '%'.$q.'%');
+                    });
+                })->orWhereHas('variant', function ($variant) use ($q, $variantColumns) {
+                    $variant->where(function ($fields) use ($q, $variantColumns) {
+                        foreach ($variantColumns as $column) $fields->orWhere('product_variants.'.$column, 'like', '%'.$q.'%');
+                    });
+                });
+            });
+        }
         $page=$query->select('product_id','variant_id')->groupBy('product_id','variant_id')->orderBy('product_id')->orderBy('variant_id')->paginate(20);
         $rows=[];
         foreach($page as $key){$items=InvoiceItem::with('product','variant','invoice')->whereIn('invoice_id',$this->invoices($customer)->select('id'))->where('product_id',$key->product_id)->where('variant_id',$key->variant_id)->orderByDesc('invoice_id')->orderByDesc('id')->get();$first=$items->first();$prev=app(SalesReturnCalculationService::class)->previouslyReturnedQuantities($items->pluck('id')->all());$sold=(int)$items->sum('quantity');$remaining=$items->sum(fn($i)=>max((int)$i->quantity-(int)($prev[$i->id]??0),0));$rows[]=['key'=>$key->product_id.':'.($key->variant_id??0),'product_id'=>$key->product_id,'variant_id'=>$key->variant_id,'name'=>$first->product?->name??'کالای حذف‌شده','variant'=>$first->variant?->variant_name??'—','sku'=>$first->variant?->variant_code??$first->product?->sku,'sold'=>$sold,'returned'=>$sold-$remaining,'available'=>$remaining];}

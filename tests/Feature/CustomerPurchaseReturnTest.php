@@ -51,3 +51,25 @@ it('serves the live catalogue and preview over authenticated ajax',function(){
  expect($html)->toContain('openCustomerPurchases')->toContain('customerPurchasesDialog');
  if(getenv('PURCHASE_RETURN_PREVIEW'))file_put_contents(base_path('tmp/customer-purchase-return-live.html'),$html);
 });
+
+it('searches purchased products without optional barcode columns or false matches',function(){
+ foreach(['products','product_variants'] as $table){
+  foreach(['barcode','short_barcode'] as $column){
+   foreach(Illuminate\Support\Facades\Schema::getIndexes($table) as $index){
+    if(in_array($column,$index['columns'],true)&&!$index['primary'])Illuminate\Support\Facades\Schema::table($table,fn($t)=>$t->dropIndex($index['name']));
+   }
+   if(Illuminate\Support\Facades\Schema::hasColumn($table,$column))Illuminate\Support\Facades\Schema::table($table,fn($t)=>$t->dropColumn($column));
+  }
+ }
+ $url='/sales-return-purchases/'.$this->customer->id;
+ foreach(['کابل','BUY-1','سفید','BUY-V1'] as $term)$this->getJson($url.'?'.http_build_query(['q'=>$term]))->assertOk()->assertJsonPath('total',1);
+ foreach(['barcode','short_barcode','NOT-A-PURCHASE'] as $term)$this->getJson($url.'?'.http_build_query(['q'=>$term]))->assertOk()->assertJsonPath('total',0);
+});
+it('searches optional barcodes when those columns exist',function(){
+ foreach(['products','product_variants'] as $table){
+  if(!Illuminate\Support\Facades\Schema::hasColumn($table,'barcode'))Illuminate\Support\Facades\Schema::table($table,fn($t)=>$t->string('barcode')->nullable());
+ }
+ Illuminate\Support\Facades\DB::table('products')->where('id',$this->product->id)->update(['barcode'=>'PRODUCT-SCAN-7788']);
+ Illuminate\Support\Facades\DB::table('product_variants')->where('id',$this->variant->id)->update(['barcode'=>'VARIANT-SCAN-3344']);
+ foreach(['PRODUCT-SCAN-7788','VARIANT-SCAN-3344'] as $term)$this->getJson('/sales-return-purchases/'.$this->customer->id.'?'.http_build_query(['q'=>$term]))->assertOk()->assertJsonPath('total',1);
+});
