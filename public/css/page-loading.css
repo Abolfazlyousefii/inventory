@@ -1,10 +1,9 @@
-.app-page-loading{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;background:var(--bs-body-bg,#f5f8fc);color:var(--bs-body-color,#193e58);pointer-events:none;direction:rtl;font-family:Vazirmatn,Tahoma,sans-serif}
-.app-page-loading__card{display:flex;flex-direction:column;align-items:center;gap:12px;padding:24px}
-.app-page-loading__card strong{font-size:21px;font-weight:700;letter-spacing:0}
-.app-page-loading__card>span:last-child{font-size:12px;color:var(--bs-secondary-color,#6b8192)}
-.app-page-loading__brand{position:relative;width:82px;height:82px;display:grid;place-items:center}
-.app-page-loading__logo{width:58px;height:58px;object-fit:contain;background:#fff;border-radius:50%;padding:3px}
-.app-page-loading__ring{position:absolute;inset:0;width:82px;height:82px;border:3px solid #dfeaf2;border-top-color:#24678f;border-radius:50%;animation:app-page-loading-spin .8s linear infinite}
+.app-page-loading{position:fixed;inset-block-start:18px;inset-inline:16px;z-index:2000;display:flex;justify-content:center;pointer-events:none;direction:rtl;font-family:Vazirmatn,Tahoma,sans-serif;color:var(--bs-body-color,#193e58)}
+.app-page-loading__card{display:flex;flex-direction:row;align-items:center;gap:12px;padding:10px 18px;background:var(--bs-body-bg,#fff);border:1px solid var(--bs-border-color,#e1e9f0);border-radius:18px;box-shadow:0 6px 24px #173b5814;max-width:100%}
+.app-page-loading__card>span:last-child{font-size:12px;font-weight:500;color:var(--bs-secondary-color,#597184)}
+.app-page-loading__brand{position:relative;width:44px;height:44px;display:grid;place-items:center;flex:none}
+.app-page-loading__logo{width:32px;height:32px;object-fit:contain;background:#fff;border-radius:50%;padding:2px}
+.app-page-loading__ring{position:absolute;inset:0;border:2px solid #e5eef5;border-top-color:#24678f;border-inline-end-color:#72a2c2;border-radius:50%;animation:app-page-loading-spin 1s linear infinite}
 @keyframes app-page-loading-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.app-page-loading__ring{animation:none;border-color:#24678f #dfeaf2 #dfeaf2}}
+@media(prefers-reduced-motion:reduce){.app-page-loading__ring{animation:none}}
 @media print{.app-page-loading{display:none!important}}

@@ -4,8 +4,8 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
-        <link rel="stylesheet" href="{{ asset('css/page-loading.css') }}?v=20261205c">
-        <script src="{{ asset('js/page-loading.js') }}?v=20261205c"></script>
+        <link rel="stylesheet" href="{{ asset('css/page-loading.css') }}?v=20261206a">
+        <script src="{{ asset('js/page-loading.js') }}?v=20261206a"></script>
         <script src="{{ asset('js/app-theme.js') }}?v=20261025d"></script>
 
         @php

@@ -1,12 +1,16 @@
 (() => {
     'use strict';
+    if (window.ariyaPageLoadingInstalled) return;
+    window.ariyaPageLoadingInstalled = true;
     const scriptUrl = document.currentScript?.src;
     const logoUrl = new URL('../logo.png', scriptUrl || document.baseURI).href;
-    let indicator, fallback;
+    let indicator, fallback, pending;
     const finish = () => {
         window.clearTimeout(fallback);
+        window.clearTimeout(pending);
         indicator?.remove();
         indicator = null;
+        pending = null;
     };
     const show = () => {
         if (!indicator) {
@@ -19,7 +23,11 @@
             document.documentElement.append(indicator);
         }
         window.clearTimeout(fallback);
-        fallback = window.setTimeout(finish, 15000);
+        fallback = window.setTimeout(finish, 8000);
+    };
+    const schedule = () => {
+        if (pending || indicator) return;
+        pending = window.setTimeout(() => { pending = null; show(); }, 650);
     };
     const isPageUrl = value => {
         const url = new URL(value, document.baseURI);
@@ -34,17 +42,19 @@
             || link.getAttribute('href').startsWith('#') || link.hasAttribute('download') || (link.target && link.target !== '_self')
             || !isPageUrl(link.href)) return;
         // Let delegated AJAX handlers cancel the normal navigation first.
-        window.setTimeout(() => { if (!event.defaultPrevented) show(); }, 0);
+        window.setTimeout(() => { if (!event.defaultPrevented) schedule(); }, 0);
     });
     document.addEventListener('submit', event => {
         const form = event.target;
+        if (!form.hasAttribute('data-page-loading')) return;
         const target = event.submitter?.formTarget || form.target;
         if (target && target !== '_self') return;
         const format = event.submitter?.name === 'format' ? event.submitter.value : new FormData(form).get('format');
         if (['csv','print','pdf','xlsx'].includes(format) || !isPageUrl(form.action)) return;
-        window.setTimeout(() => { if (!event.defaultPrevented) show(); }, 0);
+        window.setTimeout(() => { if (!event.defaultPrevented) schedule(); }, 0);
     });
-    if (document.readyState !== 'complete') show();
+    if (document.readyState === 'loading') schedule();
+    document.addEventListener('DOMContentLoaded', finish, {once:true});
     window.addEventListener('load', finish, {once:true});
     window.addEventListener('pageshow', finish);
     window.addEventListener('pagehide', finish);

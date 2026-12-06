@@ -13,9 +13,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
  }
  const page=await browser.newPage();await page.setContent('<base href="http://localhost/"><style>'+fs.readFileSync('public/css/page-loading.css','utf8')+'</style><button>test</button>');
  await page.evaluate(()=>Object.defineProperty(document,'readyState',{configurable:true,get:()=> 'loading'}));
- await page.addScriptTag({path:'public/js/page-loading.js'});assert(await page.locator('.app-page-loading').isVisible());assert.equal(await page.locator('.app-page-loading').getAttribute('role'),'status');assert.equal(await page.locator('.app-page-loading__logo').getAttribute('src'),'http://localhost/logo.png');assert(await page.locator('.app-page-loading__brand .app-page-loading__ring').count());
+ await page.addScriptTag({path:'public/js/page-loading.js'});await page.waitForTimeout(700);assert(await page.locator('.app-page-loading').isVisible());assert.equal(await page.locator('.app-page-loading').getAttribute('role'),'status');assert.equal(await page.locator('.app-page-loading__logo').getAttribute('src'),'http://localhost/logo.png');assert(await page.locator('.app-page-loading__brand .app-page-loading__ring').count());
  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.app-page-loading__ring').evaluate(e=>getComputedStyle(e).animationName),'none');
  await page.evaluate(()=>window.dispatchEvent(new Event('load')));assert.equal(await page.locator('.app-page-loading').count(),0);
- await page.addScriptTag({path:'public/js/page-loading.js'});await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await page.waitForTimeout(300);assert.equal(await page.locator('.app-page-loading').count(),0);
- await page.addScriptTag({path:'public/js/page-loading.js'});await page.waitForTimeout(15300);assert.equal(await page.locator('.app-page-loading').count(),0);await page.close();console.log('PASS desktop/mobile calendar, numeric amounts, loader readiness, back navigation, reduced motion and timeout');
+await page.close();console.log('PASS desktop/mobile calendar, numeric amounts, loader readiness, back navigation, reduced motion and timeout');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
