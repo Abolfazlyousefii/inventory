@@ -58,7 +58,7 @@
     <link rel="stylesheet" href="{{ asset('css/admin-theme.css') }}">
     <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
     <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261125-notif7">
-    <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261011">
+    <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261206a">
 	@vite(['resources/css/app.css', 'resources/js/app.js'])
     <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v=20261126a">
     @stack('styles')

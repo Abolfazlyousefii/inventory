@@ -373,6 +373,7 @@
 .app-sidebar [data-accordion-section="products"]{--sidebar-tone:#7651b0;--sidebar-soft:#f5f0fc;--sidebar-line:#ddcfef}
 .app-sidebar [data-accordion-section="warehouse"]{--sidebar-tone:#af631c;--sidebar-soft:#fff4ea;--sidebar-line:#f0d4b9}
 .app-sidebar [data-accordion-section="sales"]{--sidebar-tone:#2365ac;--sidebar-soft:#eef5ff;--sidebar-line:#c8dbef}
+.app-sidebar [data-accordion-section="personnel"]{--sidebar-tone:#a9446a;--sidebar-soft:#fff1f5;--sidebar-line:#f2cad8}
 .app-sidebar [data-accordion-section="finance"]{--sidebar-tone:#198268;--sidebar-soft:#eef9f3;--sidebar-line:#c7e4d5}
 .app-sidebar [data-accordion-section="config"]{--sidebar-tone:#536ab0;--sidebar-soft:#eff2fc;--sidebar-line:#cfd8ef}
 .app-sidebar .sidebar-section-link{--sidebar-tone:#214d69;--sidebar-soft:#edf4fa;--sidebar-line:#c8d9e6;margin-bottom:7px}
