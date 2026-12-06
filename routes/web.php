@@ -545,8 +545,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unread-count');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
-    Route::get('/notifications/{notification}/open', [NotificationController::class, 'open'])->name('notifications.open');
-
+    Route::match(['get', 'post'], '/notifications/{notification}/open', [NotificationController::class, 'open'])->name('notifications.open');
     Route::get('/vouchers/{voucher}', [VoucherController::class, 'show'])->name('vouchers.show');
     Route::get('/vouchers/{voucher}/edit', [VoucherController::class, 'edit'])->name('vouchers.edit');
     Route::put('/vouchers/{voucher}', [VoucherController::class, 'update'])->name('vouchers.update');

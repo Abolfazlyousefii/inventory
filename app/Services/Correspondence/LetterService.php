@@ -4,6 +4,7 @@ namespace App\Services\Correspondence;
 
 use App\Models\Letter;
 use App\Models\LetterReferral;
+use App\Models\SystemNotification;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\Support\ActivityLogger;
@@ -174,6 +175,8 @@ final class LetterService
             if ($letter->mailboxes()->where('user_id', $actor->id)->whereNull('read_at')->update(['read_at'=>now()])) {
                 $this->event($letter, $actor, 'read');
             }
+            // Opening the letter acknowledges its existing personal alerts as well.
+            SystemNotification::markAllAsReadFor($actor, $letter);
         }, 3);
     }
 
