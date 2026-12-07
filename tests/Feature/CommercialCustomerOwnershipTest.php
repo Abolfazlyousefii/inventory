@@ -7,6 +7,7 @@ use App\Models\AccessPermission;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\PreinvoiceOrder;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\CustomerOwnership;
 use App\Services\SalesDocumentSellerReassignmentService;
@@ -55,7 +56,7 @@ class CommercialCustomerOwnershipTest extends TestCase
         $this->actingAs($a)->get('/commercial/my-customers')->assertDontSee($customer->mobile);
     }
 
-    public function test_customer_search_and_direct_lookup_only_expose_assigned_customers(): void
+    public function test_customer_search_exposes_limited_other_owner_details_and_direct_lookup_requires_approval(): void
     {
         $a = $this->actor(['preinvoices.create', 'customers.view']);
         $b = $this->actor();
@@ -63,7 +64,19 @@ class CommercialCustomerOwnershipTest extends TestCase
         $other = Customer::factory()->create(['first_name' => 'آزمایش دیگر']);
         $own->assignment()->create(['seller_id' => $a->id]);
         $other->assignment()->create(['seller_id' => $b->id]);
-        $this->actingAs($a)->getJson(route('api.customers.search', ['q' => 'آزمایش']))->assertOk()->assertSee($own->mobile)->assertDontSee($other->mobile);
+        $response = $this->actingAs($a)->getJson(route('api.customers.search', ['q' => 'آزمایش']))->assertOk();
+        $results = collect($response->json('data.customers'))->keyBy('id');
+        $this->assertCount(2, $results);
+        $this->assertSame($own->mobile, $results[$own->id]['mobile']);
+        $this->assertFalse($results[$own->id]['requires_approval']);
+        $this->assertSame($other->mobile, $results[$other->id]['mobile']);
+        $this->assertTrue($results[$other->id]['requires_approval']);
+        $this->assertTrue($results[$other->id]['can_request']);
+        $this->assertSame($b->name, $results[$other->id]['owner_name']);
+        foreach (['address', 'postal_code', 'extra_description', 'balance', 'debt', 'credit', 'balance_amount'] as $field) {
+            $this->assertArrayNotHasKey($field, $results[$other->id]);
+        }
+        $this->getJson(route('api.customers.show', $own))->assertOk();
         $this->getJson(route('api.customers.show', $other))->assertUnprocessable();
     }
 
@@ -131,6 +144,55 @@ class CommercialCustomerOwnershipTest extends TestCase
         $this->withoutMiddleware(RoutePermissionMiddleware::class);
         $this->actingAs($a)->postJson(route('preinvoice.draft.save'), largePayloadPost($rows))->assertUnprocessable()->assertJsonValidationErrors('customer_id');
         $this->assertDatabaseCount('preinvoice_orders', 0);
+    }
+
+    public function test_customer_list_creation_assigns_the_logged_in_erp_user(): void
+    {
+        $creator = $this->actor(['customers.create', 'customers.view', 'preinvoices.create']);
+        $other = $this->actor(['customers.view', 'preinvoices.create']);
+
+        $this->actingAs($creator)->post(route('customers.store'), [
+            'customer_name' => 'New customer from list',
+            'mobile' => '09123456789',
+            'is_active' => '1',
+            'seller_id' => $other->id,
+        ])->assertSessionDoesntHaveErrors()->assertRedirect();
+
+        $customer = Customer::where('mobile', '09123456789')->firstOrFail();
+        $this->assertDatabaseHas('customer_assignments', [
+            'customer_id' => $customer->id, 'seller_id' => $creator->id, 'version' => 1,
+        ]);
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $creator->id, 'subject_type' => Customer::class,
+            'subject_id' => $customer->id, 'action' => 'customer_seller_assigned',
+        ]);
+        $this->get('/commercial/my-customers')->assertOk()->assertSee($customer->mobile);
+        $this->actingAs($other)->get('/commercial/my-customers')->assertOk()->assertDontSee($customer->mobile);
+
+        // Use an authorized editor distinct from the creator; ownership must remain unchanged.
+        $editor = $this->actor();
+        $editor->assignRole(Role::findOrCreate('super-admin', 'web'));
+        $this->actingAs($editor)->put(route('customers.update', $customer), [
+            'name' => 'Edited customer', 'phones' => [['phone' => $customer->mobile]],
+            'primary_phone' => 0, 'is_active' => '1',
+        ])->assertSessionDoesntHaveErrors()->assertRedirect(route('customers.show', $customer));
+        $this->assertSame('Edited customer', $customer->fresh()->name);
+        $this->assertDatabaseHas('customer_assignments', [
+            'customer_id' => $customer->id, 'seller_id' => $creator->id, 'version' => 1,
+        ]);
+        $this->assertDatabaseCount('customer_assignments', 1);
+    }
+
+    public function test_broad_sales_permission_does_not_skip_new_customer_assignment(): void
+    {
+        $creator = $this->actor(['customers.create', 'customers.view', 'preinvoices.create', 'commercial.customers.sell_any']);
+        $this->actingAs($creator)->postJson(route('api.customers.store'), [
+            'customer_name' => 'New API customer', 'mobile' => '09123456789',
+        ])->assertCreated();
+        $customer = Customer::where('mobile', '09123456789')->firstOrFail();
+        $this->assertDatabaseHas('customer_assignments', [
+            'customer_id' => $customer->id, 'seller_id' => $creator->id, 'version' => 1,
+        ]);
     }
 
     public function test_new_customer_is_assigned_to_creator_and_broad_sales_requires_explicit_permission(): void

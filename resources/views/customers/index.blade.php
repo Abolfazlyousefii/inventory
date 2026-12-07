@@ -328,6 +328,7 @@
 		<div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
 			<form class="modal-content" method="POST" action="{{ route('customers.store') }}">
 				@csrf
+				<input type="hidden" name="is_active" value="1">
 
 				<div class="modal-header">
 					<div class="fw-bold">+ مشتری جدید</div>

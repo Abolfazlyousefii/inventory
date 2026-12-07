@@ -234,10 +234,8 @@ class CustomerApiController extends Controller
                 'city_id' => $cityId,
             ]);
 
-            if (! app(\App\Services\CustomerOwnership::class)->canSellAny($request->user())) {
-                $customer->assignment()->create(['seller_id' => $request->user()->id, 'version' => 1]);
-                \App\Support\ActivityLogger::logForActor($request->user()->id, 'customer_seller_assigned', $customer, 'تخصیص مشتری جدید به ثبت‌کننده.', ['new_seller_id' => $request->user()->id]);
-            }
+            app(\App\Services\CustomerOwnership::class)->assignNewCustomer($customer, $request->user());
+
             return $customer;
         });
 

@@ -37,6 +37,12 @@ class CustomerOwnership
         }
     }
 
+    public function assignNewCustomer(Customer $customer, User $creator): void
+    {
+        $customer->assignment()->create(['seller_id' => $creator->id, 'version' => 1]);
+        ActivityLogger::logForActor($creator->id, 'customer_seller_assigned', $customer, 'تخصیص مشتری جدید به ثبت‌کننده.', ['new_seller_id' => $creator->id]);
+    }
+
     public function transfer(Customer $customer, User $seller, User $actor, int $version, string $reason): CustomerAssignment
     {
         abort_unless($this->canManage($actor), 403);
