@@ -28,13 +28,13 @@
                 <a class="correspondence-popup__item" href="{{ route('correspondence.show', $notice, false) }}">
                     <span class="correspondence-popup__item-main">
                         <span class="correspondence-popup__meta">
-                            <span class="correspondence-popup__event">{{ $notice->notice_title ?: 'نامه خوانده‌نشده' }}</span>
+                            <span class="correspondence-popup__event">{{ $notice->notice_title ?: ($notice->relation_type === 'reply' ? 'پاسخ خوانده‌نشده' : 'نامه خوانده‌نشده') }}</span>
                             <time datetime="{{ ($notice->notice_created_at ?? $notice->sent_at)?->toIso8601String() }}">{{ ($notice->notice_created_at ?? $notice->sent_at)?->locale('fa')->diffForHumans() }}</time>
                         </span>
                         <strong>{{ $notice->subject }}</strong>
                         <span class="correspondence-popup__number">شماره نامه: <bdi>{{ $notice->number }}</bdi></span>
                     </span>
-                    <span class="correspondence-popup__open">مشاهده نامه <span aria-hidden="true">←</span></span>
+                    <span class="correspondence-popup__open">{{ $notice->relation_type === 'reply' ? 'مشاهده پاسخ' : 'مشاهده نامه' }} <span aria-hidden="true">←</span></span>
                 </a>
             @endforeach
         </div>

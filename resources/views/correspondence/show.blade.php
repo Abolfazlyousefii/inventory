@@ -1,6 +1,9 @@
 @extends('layouts.app')
 @section('title','جزئیات نامه')
 @include('correspondence.assets')
+@push('styles')
+    @include('correspondence.detail-styles')
+@endpush
 @section('content')
 @php
     $priorities=\App\Models\Letter::PRIORITIES;
@@ -8,56 +11,122 @@
     $isSender=(int)$letter->sender_id===(int)$actor->id;
     $open=!$letter->closed_at;
     $incoming=$letter->referrals->where('to_user_id',$actor->id)->whereIn('status',['pending','reviewing']);
+    $fa = fn ($value) => strtr((string) $value, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $names=$letter->mailboxes->mapWithKeys(fn($m)=>[$m->user_id=>$m->user->name]);
+    $parentLetter=$relatedLetters->firstWhere('id',$letter->related_letter_id);
+    $children=$relatedLetters->where('related_letter_id',$letter->id);
+    $legacyReplies=$letter->events->where('type','reply')->sortBy('id');
 @endphp
-<div class="co co-detail" dir="rtl">
-    <header class="co-heading co-no-print"><div><span class="co-eyebrow">دبیرخانه / پرونده نامه</span><h1>جزئیات نامه</h1></div><div class="co-actions"><a class="co-button" href="{{ route('correspondence.index') }}">@include('correspondence.icon',['icon'=>'back']) بازگشت به صندوق</a><button class="co-button" type="button" data-co-print>@include('correspondence.icon',['icon'=>'print']) چاپ نامه</button></div></header>
-    <div class="co-detail-grid">
-    <article class="co-panel co-document">
-        <div class="co-document-top"><div><span class="co-eyebrow">نامه رسمی آریا گستر</span><h2>{{ $letter->subject }}</h2><span class="co-number" dir="ltr">{{ $letter->number }}</span></div><div class="co-actions"><span class="co-pill co-{{ $letter->priority }}">{{ $priorities[$letter->priority] }}</span><span class="co-pill">{{ $letter->closed_at?'مختومه':($statuses[$mailbox?->status ?? 'sent']) }}</span></div></div>
-        <dl class="co-meta">
-            <div><dt>فرستنده</dt><dd>{{ $letter->sender->name }}</dd></div>
-            <div><dt>تاریخ و ساعت ارسال</dt><dd>{{ \App\Support\JalaliDate::dateTime($letter->sent_at) }}</dd></div>
+<div class="co co-detail cw" dir="rtl">
+    <header class="cw-top co-no-print">
+        <a class="cw-back" href="{{ route('correspondence.index') }}">@include('correspondence.icon',['icon'=>'back']) مکاتبات اداری</a>
+        <span class="cw-breadcrumb">/</span><span class="cw-kicker">{{ $letter->relation_type === 'reply' ? 'پاسخ نامه' : 'پرونده نامه' }}</span>
+        <button class="co-button cw-print" type="button" data-co-print>@include('correspondence.icon',['icon'=>'print']) چاپ</button>
+            <a class="co-button co-primary" data-co-reply-action href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'reply']) }}">@include('correspondence.icon',['icon'=>'referred']) پاسخ به نامه</a>
+    </header>
+    <div class="cw-workspace">
+        <article class="co-document cw-paper">
+            <header class="cw-letter-head">
+                <div class="cw-letter-tag"><span class="cw-letter-icon">@include('correspondence.icon',['icon'=>'file'])</span><div><span class="cw-kicker">{{ $letter->relation_type === 'reply' ? 'پاسخ نامه' : ($letter->relation_type==='correction' ? 'اصلاحیه نامه' : 'نامه رسمی آریا گستر') }}</span><bdi class="cw-number">{{ $letter->number }}</bdi></div><div class="cw-tags"><span class="co-pill co-{{ $letter->priority }}">{{ $priorities[$letter->priority] }}</span><span class="co-pill">{{ $letter->closed_at?'مختومه':($statuses[$mailbox?->status ?? 'sent']) }}</span></div></div>
+                <h1>{{ $letter->subject }}</h1>
+                @if($parentLetter)
+                    <a class="cw-parent-link co-no-print" href="{{ route('correspondence.show',$parentLetter) }}">@include('correspondence.icon',['icon'=>'referred'])<span><small>نامه مبنا · <bdi>{{ $parentLetter->number }}</bdi></small><strong>{{ $parentLetter->subject }}</strong></span>@include('correspondence.icon',['icon'=>'arrow'])</a>
+                @endif
+                <div class="cw-author"><span class="cw-avatar">@include('correspondence.icon',['icon'=>'person'])</span><div><span class="cw-kicker">فرستنده</span><strong>{{ $letter->sender->name }}</strong></div><time>{{ \App\Support\JalaliDate::dateTime($letter->sent_at) }}</time></div>
+            </header>
+<dl class="co-meta">
             <div><dt>گیرندگان اصلی</dt><dd>{{ $letter->recipients->where('kind','to')->pluck('user.name')->implode('، ') }}</dd></div>
             <div><dt>رونوشت</dt><dd>{{ $letter->recipients->where('kind','cc')->pluck('user.name')->implode('، ') ?: '—' }}</dd></div>
             <div><dt>مهلت اقدام</dt><dd>{{ \App\Support\JalaliDate::dateTime($letter->due_at) }}</dd></div>
             <div><dt>وضعیت نامه</dt><dd>{{ $letter->closed_at?'مختومه در '.\App\Support\JalaliDate::dateTime($letter->closed_at):'در جریان' }}</dd></div>
         </dl>
-        @if($isSender && $letter->relationLoaded('readReceipts'))
-            @include('correspondence.read-receipts',['letter'=>$letter,'expanded'=>true])
-        @endif
-        <div class="co-body-area"><h3>متن نامه</h3><div class="co-letter-body">{{ $letter->body }}</div></div>
-        <section class="co-files"><h3>@include('correspondence.icon',['icon'=>'clip']) پیوست‌ها <span class="co-muted">{{ $letter->attachments->whereNull('removed_at')->count() }}</span></h3>
+<div class="co-body-area"><h3 class="cw-kicker">متن نامه</h3><div class="co-letter-body">{{ $letter->body }}</div></div>
+        <section class="co-files"><h3>@include('correspondence.icon',['icon'=>'clip']) پیوست‌ها <span class="co-detail-count">{{ $fa($letter->attachments->whereNull('removed_at')->count()) }}</span></h3>
             @forelse($letter->attachments->whereNull('removed_at') as $file)
                 <a class="co-file" href="{{ route('correspondence.download',[$letter,$file->id]) }}">@include('correspondence.icon',['icon'=>'download'])<strong>{{ $file->name }}</strong><small>{{ number_format($file->size/1024,1) }} KB</small><span>دریافت</span></a>
-            @empty<p class="co-muted">پیوستی ثبت نشده است.</p>@endforelse
+            @empty<p class="co-muted">پیوستی ندارد</p>@endforelse
         </section>
-        <div class="co-actions co-document-actions co-no-print">
+        </article>
+        <aside class="cw-side co-no-print" aria-label="اقدامات نامه">
+            <div class="cw-side-top"><h2>اقدامات</h2><span class="cw-kicker">{{ $open ? 'در جریان' : 'مختومه' }}</span></div>
+            <div class="cw-tools co-actions">
             @if($letter->editableBy($actor))<a class="co-button" href="{{ route('correspondence.edit',$letter) }}">ویرایش (تا {{ \App\Support\JalaliDate::dateTime($letter->sent_at->copy()->addMinutes(15)) }})</a>@elseif($isSender)<a class="co-button" href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'correction']) }}">نامه تکمیلی / اصلاحیه</a>@endif
-            <a class="co-button co-primary" href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'reply']) }}">@include('correspondence.icon',['icon'=>'send']) پاسخ رسمی جدید</a>
-            <form method="post" action="{{ route($mailbox?->archived_at?'correspondence.restore':'correspondence.archive',$letter) }}">@csrf<button class="co-button" type="submit">{{ $mailbox?->archived_at?'خروج از بایگانی':'بایگانی شخصی' }}</button></form>
+            <form method="post" action="{{ route($mailbox?->archived_at?'correspondence.restore':'correspondence.archive',$letter) }}">@csrf<button class="co-button" type="submit">@include('correspondence.icon',['icon'=>'archive']) {{ $mailbox?->archived_at?'خروج از بایگانی':'بایگانی شخصی' }}</button></form>
             @if($isSender && $open)<form method="post" action="{{ route('correspondence.close',$letter) }}" data-co-confirm="نامه مختومه شود؟ تمام سوابق حفظ خواهند شد.">@csrf<button class="co-button co-danger" type="submit">مختومه کردن</button></form>@endif
-        </div>
-    </article>
-    @if($open)
-        <aside class="co-detail-aside co-no-print"><div class="co-aside-title"><h2>اقدامات نامه</h2><p>پاسخ، ارجاع و پیگیری</p></div>
-        <div class="co-action-grid co-no-print">
-            <details class="co-panel co-fold" @if($errors->has('body')) open @endif><summary>@include('correspondence.icon',['icon'=>'mail']) پاسخ متنی</summary><div class="co-fold-body"><form method="post" action="{{ route('correspondence.reply',$letter) }}" class="co-stack">@csrf<label>متن پاسخ<textarea class="co-input" name="body" required maxlength="50000" rows="5" placeholder="متن پاسخ…"></textarea></label><button class="co-button co-primary" type="submit">ثبت پاسخ</button></form></div></details>
-            @if(!$isSender || $letter->referrals->where('to_user_id',$actor->id)->isNotEmpty())
-                <details class="co-panel co-fold" @if($errors->any()) open @endif><summary>@include('correspondence.icon',['icon'=>'referred']) ارجاع نامه</summary><div class="co-fold-body"><form method="post" action="{{ route('correspondence.refer',$letter) }}" class="co-stack">@csrf
+            </div>
+            @if($isSender && $letter->relationLoaded('readReceipts'))
+                @include('correspondence.read-receipts',['letter'=>$letter,'expanded'=>true])
+            @endif
+            @if($open)
+                @if(!$isSender)
+                    <section class="cw-side-section"><div class="cw-section-title"><h3>وضعیت اقدام من</h3><span class="co-detail-state co-detail-state-{{ $mailbox?->status ?? 'pending' }}">{{ $statuses[$mailbox?->status ?? 'pending'] }}</span></div>
+                        <form class="co-detail-status-form" method="post" action="{{ route('correspondence.status',$letter) }}">@csrf
+                    <label class="cw-sr" for="co-personal-status">وضعیت فعلی</label>
+                    <select id="co-personal-status" name="status" class="co-input">@foreach(['pending','reviewing','answered','completed'] as $key)<option value="{{ $key }}" @selected($mailbox?->status===$key)>{{ $statuses[$key] }}</option>@endforeach</select>
+                    <button class="co-button co-primary" type="submit">@include('correspondence.icon',['icon'=>'check']) ثبت وضعیت</button>
+                </form>
+                        <p class="cw-help">مطالعه نامه به معنای انجام اقدام نیست.</p>
+                    </section>
+                @endif
+                @if(!$isSender || $letter->referrals->where('to_user_id',$actor->id)->isNotEmpty())
+                    <details class="cw-side-section cw-referral-form" @if($errors->has('targets') || $errors->has('targets.*') || $errors->has('note') || $errors->has('due_at') || $errors->has('parent_referral_id')) open @endif>
+                        <summary>@include('correspondence.icon',['icon'=>'referred']) ارجاع نامه</summary>
+                        <p class="cw-help">نامه را برای پیگیری به همکار ارجاع دهید.</p>
+                        <form method="post" action="{{ route('correspondence.refer',$letter) }}" class="co-stack">@csrf
                     @include('correspondence.people-picker',['name'=>'targets','label'=>'ارجاع به','selected'=>old('targets',[])])
                     @if($incoming->isNotEmpty())<label>مرحله مبنا<select name="parent_referral_id" class="co-input">@foreach($incoming as $ref)<option value="{{ $ref->id }}">ارجاع #{{ $ref->id }} از {{ $ref->fromUser->name }}</option>@endforeach</select></label>@endif
-                    <label>توضیحات<textarea class="co-input" name="note" required maxlength="10000" rows="3">{{ old('note') }}</textarea></label><label>مهلت ارجاع <input type="datetime-local" class="co-input" name="due_at"></label><button class="co-button co-primary" type="submit">ثبت ارجاع</button>
-                </form></div></details>
+                    <label>توضیحات<textarea class="co-input" name="note" required maxlength="10000" rows="3">{{ old('note') }}</textarea></label><label>مهلت ارجاع <input type="datetime-local" class="co-input" name="due_at" value="{{ old('due_at') }}"></label><button class="co-button co-primary" type="submit">ثبت ارجاع</button>
+                        </form>
+                    </details>
+                @endif
             @endif
-        </div>
-        @if(!$isSender)<section class="co-panel co-no-print"><h2>وضعیت اقدام من</h2><p class="co-muted">مطالعه نامه به معنای انجام اقدام نیست.</p><form class="co-actions" method="post" action="{{ route('correspondence.status',$letter) }}">@csrf<label class="co-grow">وضعیت<select name="status" class="co-input">@foreach(['pending','reviewing','answered','completed'] as $key)<option value="{{ $key }}" @selected($mailbox?->status===$key)>{{ $statuses[$key] }}</option>@endforeach</select></label><button class="co-button co-primary" type="submit">ثبت وضعیت</button></form></section>@endif
         </aside>
-    @endif
     </div>
-    <section class="co-history co-no-print" aria-label="سوابق نامه"><div class="co-aside-title"><h2>سوابق و پیگیری</h2><p>گردش نامه، نسخه‌ها و تاریخچه اقدامات</p></div>
-    <details class="co-panel co-fold" @if($incoming->isNotEmpty() || $errors->any() || $letter->referrals->contains(fn($ref)=> (int)$ref->from_user_id===(int)$actor->id && $ref->status==='answered')) open @endif><summary>گردش ارجاع‌ها <span class="co-muted">{{ $letter->referrals->count() }} ارجاع</span></summary><div class="co-fold-body">
-        @forelse($letter->referrals->sortBy('id') as $ref)
+    <section class="cw-thread co-no-print" id="co-replies" aria-label="پاسخ‌ها و نامه‌های مرتبط">
+        <header class="cw-thread-head"><div><h2>پاسخ‌ها و نامه‌های مرتبط</h2><p class="cw-help">هر پاسخ، نامه‌ای مستقل با گیرندگان و وضعیت مطالعه جداگانه است.</p></div><span class="cw-thread-count">{{ $fa($children->count()) }} نامه</span></header>
+        @if($children->isEmpty() && $legacyReplies->isEmpty())
+            <p class="cw-thread-empty">هنوز پاسخ یا نامه مرتبط قابل مشاهده‌ای ثبت نشده است.</p>
+        @endif
+        <div class="cw-thread-list">
+            @foreach($children as $child)
+                @php($childUnread = $relatedUnreadIds->has($child->id))
+                <a @class(['cw-thread-row','is-unread'=>$childUnread]) href="{{ route('correspondence.show',$child) }}" @if($child->relation_type==='reply') data-co-linked-reply="{{ $child->id }}" @endif>
+                    <span class="cw-thread-icon">@include('correspondence.icon',['icon'=>$child->relation_type==='reply'?'referred':'file'])</span>
+                    <span class="cw-thread-main"><span class="cw-thread-meta"><span class="cw-thread-type">{{ $child->relation_type==='reply'?'پاسخ':'اصلاحیه' }}</span>@if($childUnread)<span class="co-unread-label"><span class="co-dot"></span>نیازمند مشاهده</span>@endif <bdi>{{ $child->number }}</bdi></span><strong>{{ $child->subject }}</strong><small>از {{ $child->sender->name }} · به {{ $child->recipients->where('kind','to')->pluck('user.name')->implode('، ') }}@if($child->recipients->where('kind','cc')->isNotEmpty()) · رونوشت: {{ $child->recipients->where('kind','cc')->pluck('user.name')->implode('، ') }}@endif</small></span>
+                    <span class="cw-thread-end"><time>{{ \App\Support\JalaliDate::dateTime($child->sent_at) }}</time>@include('correspondence.icon',['icon'=>'arrow'])</span>
+                </a>
+            @endforeach
+        </div>
+        @if($legacyReplies->isNotEmpty())
+            <div class="cw-legacy" id="co-legacy-replies"><h3>پاسخ‌های متنی پیشین</h3><p class="cw-help">سوابق قدیمی این نامه بدون تغییر حفظ شده‌اند.</p>
+                @foreach($legacyReplies as $reply)<div class="cw-legacy-row"><strong>{{ $reply->user->name }}</strong><time>{{ \App\Support\JalaliDate::dateTime($reply->created_at) }}</time><p class="co-pre">{{ $reply->data['body'] ?? '' }}</p></div>@endforeach
+            </div>
+        @endif
+    </section>
+    <section class="cw-tracking co-no-print" aria-label="پیگیری نامه" data-cw-tabs data-default="{{ ($incoming->isNotEmpty() || $errors->has('result') || $letter->referrals->contains(fn($ref)=> (int)$ref->from_user_id===(int)$actor->id && $ref->status==='answered')) ? 'referrals' : 'events' }}">
+        <header class="cw-tracking-head"><div><h2>پیگیری نامه</h2><p class="cw-help">گردش کار و سوابق این پرونده</p></div></header>
+        <div class="cw-tabbar cw-track-tabs" data-cw-tablist aria-label="سوابق نامه">
+            <button type="button" data-cw-tab="events">@include('correspondence.icon',['icon'=>'near']) تاریخچه مکاتبه <span>{{ $fa($letter->events->count()) }}</span></button>
+            <button type="button" data-cw-tab="people">@include('correspondence.icon',['icon'=>'person']) مطالعه و اقدام <span>{{ $fa($letter->mailboxes->count()) }}</span></button>
+            <button type="button" data-cw-tab="referrals">@include('correspondence.icon',['icon'=>'referred']) ارجاع‌ها <span>{{ $fa($letter->referrals->count()) }}</span></button>
+            <button type="button" data-cw-tab="versions">@include('correspondence.icon',['icon'=>'drafts']) نسخه‌ها <span>{{ $fa($letter->versions->count()) }}</span></button>
+        </div>
+        <div class="cw-track-content">
+            <section id="cw-events" data-cw-panel="events"><h3 class="cw-fallback-title">تاریخچه مکاتبه</h3><ol class="co-timeline">
+        @foreach($letter->events->sortBy('id') as $event)
+            <li><div class="co-timeline-dot"></div><div><strong>{{ \App\Models\Letter::EVENTS[$event->type] ?? $event->type }}</strong><small>{{ $event->user->name }} · {{ \App\Support\JalaliDate::dateTime($event->created_at) }}</small>
+                @if(isset($event->data['version']))<p>نسخه {{ $event->data['version'] }}</p>@endif
+                @if(isset($event->data['target_id']))<p>گیرنده: {{ $names[$event->data['target_id']] ?? '—' }}</p>@endif
+                @if(isset($event->data['referral_id']))<p><a href="#referral-{{ $event->data['referral_id'] }}">ارجاع #{{ $event->data['referral_id'] }}</a></p>@endif
+                @if(isset($event->data['status']))<p>{{ $statuses[$event->data['status']] ?? '' }}</p>@endif
+                @if($event->type==='reply')<p><a href="#co-legacy-replies">مشاهده پاسخ متنی پیشین</a></p>@endif
+                @foreach($event->type==='reply'?['note','result']:['body','note','result'] as $field)@if(!empty($event->data[$field]))<p class="co-pre">{{ $event->data[$field] }}</p>@endif @endforeach
+                @if(isset($event->data['related_letter_id']) && ($linked=$relatedLetters->firstWhere('id',$event->data['related_letter_id'])))<p><a href="{{ route('correspondence.show',$linked) }}">{{ $linked->number }}</a></p>@endif
+            </div></li>
+        @endforeach
+    </ol></section>
+            <section id="cw-people" data-cw-panel="people"><h3 class="cw-fallback-title">وضعیت مطالعه و اقدام افراد</h3><div class="co-table-wrap"><table class="co-table"><thead><tr><th>شخص</th><th>زمان مطالعه</th><th>وضعیت اقدام</th></tr></thead><tbody>@foreach($letter->mailboxes as $box)<tr><td data-label="شخص">{{ $box->user->name }}</td><td data-label="زمان مطالعه"><span @class(['co-detail-read', 'is-read'=>(bool)$box->read_at])>@include('correspondence.icon',['icon'=>$box->read_at?'check-double':'near']) {{ $box->read_at?\App\Support\JalaliDate::dateTime($box->read_at):'خوانده‌نشده' }}</span></td><td data-label="وضعیت اقدام"><span class="co-detail-state co-detail-state-{{ $box->status }}">{{ $statuses[$box->status] }}</span></td></tr>@endforeach</tbody></table></div></section>
+            <section id="cw-referrals" data-cw-panel="referrals"><h3 class="cw-fallback-title">گردش ارجاع‌ها</h3>@forelse($letter->referrals->sortBy('id') as $ref)
             <div class="co-referral" id="referral-{{ $ref->id }}"><div class="co-section-heading"><strong>#{{ $ref->id }} · {{ $ref->fromUser->name }} ← {{ $ref->toUser->name }}</strong><span class="co-pill">{{ $statuses[$ref->status] }}</span></div>
                 <small class="co-muted">{{ \App\Support\JalaliDate::dateTime($ref->created_at) }} · مهلت: {{ \App\Support\JalaliDate::dateTime($ref->due_at) }} @if($ref->parent_referral_id) · <a href="#referral-{{ $ref->parent_referral_id }}">زیرمجموعه ارجاع #{{ $ref->parent_referral_id }}</a>@endif</small>
                 <p class="co-pre">{{ $ref->note }}</p>@if($ref->result)<div class="co-notice"><strong>نتیجه:</strong> <span class="co-pre">{{ $ref->result }}</span></div>@endif
@@ -71,26 +140,64 @@
                 @endif
             </div>
         @empty<p class="co-muted">هنوز ارجاعی ثبت نشده است.</p>@endforelse
-    </div></details>
-    <details class="co-panel co-fold"><summary>وضعیت فعلی مطالعه و اقدام افراد</summary><div class="co-fold-body"><div class="co-table-wrap"><table class="co-table"><thead><tr><th>شخص</th><th>زمان مطالعه</th><th>وضعیت اقدام</th></tr></thead><tbody>@foreach($letter->mailboxes as $box)<tr><td data-label="شخص">{{ $box->user->name }}</td><td data-label="زمان مطالعه">{{ $box->read_at?\App\Support\JalaliDate::dateTime($box->read_at):'خوانده‌نشده' }}</td><td data-label="وضعیت اقدام">{{ $statuses[$box->status] }}</td></tr>@endforeach</tbody></table></div></div></details>
-    <details class="co-panel co-fold"><summary>نامه‌های مرتبط <span class="co-muted">{{ $relatedLetters->count() }}</span></summary><div class="co-fold-body">@forelse($relatedLetters as $related)<a class="co-file" href="{{ route('correspondence.show',$related) }}"><span dir="ltr">{{ $related->number }}</span><strong>{{ $related->subject }}</strong></a>@empty<p class="co-muted">نامه مرتبط قابل مشاهده‌ای وجود ندارد.</p>@endforelse</div></details>
-    <details class="co-panel co-fold"><summary>تاریخچه نسخه‌ها <span class="co-muted">{{ $letter->versions->count() }}</span></summary><div class="co-fold-body"><p class="co-muted">هر نسخه همراه با زمان، ویرایش‌کننده و پیوست‌های همان نسخه محفوظ است.</p>
+</section>
+            <section id="cw-versions" data-cw-panel="versions"><h3 class="cw-fallback-title">تاریخچه نسخه‌ها</h3><p class="co-muted">هر نسخه همراه با زمان، ویرایش‌کننده و پیوست‌های همان نسخه محفوظ است.</p>
         @foreach($letter->versions->sortByDesc('version') as $version)
             <details class="co-version"><summary>نسخه {{ $version->version }} · {{ $version->user->name }} · {{ \App\Support\JalaliDate::dateTime($version->created_at) }}</summary><div class="co-version-content"><strong>{{ $version->snapshot['subject'] }}</strong><p>اولویت: {{ $priorities[$version->snapshot['priority']] }} · مهلت: {{ \App\Support\JalaliDate::dateTime($version->snapshot['due_at'] ?? null) }}</p><p class="co-pre">{{ $version->snapshot['body'] }}</p>@foreach($version->snapshot['attachments'] ?? [] as $file)<a class="co-file" href="{{ route('correspondence.download',[$letter,$file['id']]) }}">{{ $file['name'] }} · دریافت</a>@endforeach</div></details>
         @endforeach
-    </div></details>
-    <details class="co-panel co-fold"><summary>تاریخچه مکاتبه <span class="co-muted">{{ $letter->events->count() }}</span></summary><div class="co-fold-body"><ol class="co-timeline">
-        @foreach($letter->events->sortBy('id') as $event)
-            <li><div class="co-timeline-dot"></div><div><strong>{{ \App\Models\Letter::EVENTS[$event->type] ?? $event->type }}</strong><small>{{ $event->user->name }} · {{ \App\Support\JalaliDate::dateTime($event->created_at) }}</small>
-                @if(isset($event->data['version']))<p>نسخه {{ $event->data['version'] }}</p>@endif
-                @if(isset($event->data['target_id']))<p>گیرنده: {{ $names[$event->data['target_id']] ?? '—' }}</p>@endif
-                @if(isset($event->data['referral_id']))<p><a href="#referral-{{ $event->data['referral_id'] }}">ارجاع #{{ $event->data['referral_id'] }}</a></p>@endif
-                @if(isset($event->data['status']))<p>{{ $statuses[$event->data['status']] ?? '' }}</p>@endif
-                @foreach(['body','note','result'] as $field)@if(!empty($event->data[$field]))<p class="co-pre">{{ $event->data[$field] }}</p>@endif @endforeach
-                @if(isset($event->data['related_letter_id']) && ($linked=$relatedLetters->firstWhere('id',$event->data['related_letter_id'])))<p><a href="{{ route('correspondence.show',$linked) }}">{{ $linked->number }}</a></p>@endif
-            </div></li>
-        @endforeach
-    </ol></div></details>
+</section>
+        </div>
     </section>
 </div>
 @endsection
+@push('scripts')
+<script>
+(() => {
+    const init = () => {
+        document.querySelectorAll('.cw [data-cw-tabs]').forEach(group => {
+            const list = group.querySelector('[data-cw-tablist]');
+            const tabs = [...list.querySelectorAll('[data-cw-tab]')];
+            const panels = [...group.querySelectorAll('[data-cw-panel]')];
+            const activate = (key, focus = false) => {
+                const selected = tabs.find(tab => tab.dataset.cwTab === key) || tabs[0];
+                tabs.forEach(tab => {const active = tab === selected; tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;});
+                panels.forEach(panel => { panel.hidden = panel.dataset.cwPanel !== selected.dataset.cwTab; });
+                if (focus) selected.focus();
+            };
+            list.setAttribute('role','tablist');
+            tabs.forEach(tab => {
+                const panel = panels.find(p => p.dataset.cwPanel === tab.dataset.cwTab);
+                tab.id = panel.id + '-tab'; tab.setAttribute('role','tab'); tab.setAttribute('aria-controls',panel.id);
+                panel.setAttribute('role','tabpanel'); panel.setAttribute('aria-labelledby',tab.id);
+                tab.addEventListener('click', () => activate(tab.dataset.cwTab));
+                tab.addEventListener('keydown', event => {
+                    const index = tabs.indexOf(tab); let next;
+                    if (event.key === 'ArrowLeft') next = (index + 1) % tabs.length;
+                    else if (event.key === 'ArrowRight') next = (index + tabs.length - 1) % tabs.length;
+                    else if (event.key === 'Home') next = 0;
+                    else if (event.key === 'End') next = tabs.length - 1;
+                    else return;
+                    event.preventDefault(); activate(tabs[next].dataset.cwTab,true);
+                });
+            });
+            group.classList.add('cw-enhanced'); activate(group.dataset.default);
+            const reveal = (hash = location.hash) => {
+                const target = document.getElementById(hash.slice(1));
+                if (!target || !group.contains(target)) return;
+                const panel = target.closest('[data-cw-panel]');
+                if (!panel) return;
+                activate(panel.dataset.cwPanel);
+                target.scrollIntoView({block:'start'});
+            };
+            window.addEventListener('hashchange', () => reveal());
+            group.addEventListener('click', event => {
+                const link = event.target.closest('a[href^="#referral-"]');
+                if (link) reveal(link.hash);
+            });
+            reveal();
+        });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',init,{once:true}); else init();
+})();
+</script>
+@endpush

@@ -37,8 +37,10 @@ class CorrespondenceController extends Controller
         $pending = fn (Builder $q) => $q->where('to_user_id', $actor->id)->whereIn('status', ['pending','reviewing']);
         $near = fn (Builder $q) => $q->whereBetween('due_at', [now(), now()->addDay()]);
         $nearLetters = fn (Builder $q) => $q->whereNull('closed_at')->where(fn ($d) => $d->where(fn ($l) => $near($l)->whereHas('mailboxes', fn ($m) => $active($m)->whereIn('status',['pending','reviewing'])))->orWhereHas('referrals', fn ($r) => $near($pending($r))));
+        // Use the same attention projection as the sidebar and daily reminder.
+        $attention = app(UnreadCorrespondence::class)->letters($actor);
         $counts = [
-            'unread'=>(clone $base)->whereNotNull('sent_at')->whereHas('mailboxes', fn ($m) => $active($m)->whereNull('read_at'))->count(),
+            'unread'=>(clone $attention)->count(),
             'urgent'=>(clone $base)->whereNotNull('sent_at')->whereNull('closed_at')->where('priority','urgent')->whereHas('mailboxes',$active)->count(),
             'pending'=>(clone $base)->whereNull('closed_at')->whereHas('referrals',$pending)->count(),
             'near'=>$nearLetters(clone $base)->count(),
@@ -74,14 +76,15 @@ class CorrespondenceController extends Controller
         if (!empty($filters['from'])) $query->whereDate('sent_at','>=',$filters['from']);
         if (!empty($filters['until'])) $query->whereDate('sent_at','<=',$filters['until']);
         if (!empty($filters['near'])) $nearLetters($query);
-        if (!empty($filters['attention'])) $query->whereIn('letters.id', app(UnreadCorrespondence::class)->letters($actor)->select('letters.id'));
+        if (!empty($filters['attention'])) $query->whereIn('letters.id', (clone $attention)->select('letters.id'));
         // Only the sent mailbox needs other users' receipt data. Eager load
         // once for the page without broadening the actor's mailbox relation.
         if ($box === 'sent') {
             $query->with('readReceipts');
         }
         $letters=$query->with(['sender:id,name','mailboxes'=>$mail,'referrals'=>fn ($r)=>$r->where(fn ($q)=>$q->where('to_user_id',$actor->id)->orWhere('from_user_id',$actor->id))->latest('id')])->latest('updated_at')->latest('id')->paginate(20)->withQueryString();
-        return view('correspondence.index',compact('letters','box','counts','filters'));
+        $unreadIds = (clone $attention)->whereKey($letters->getCollection()->modelKeys())->pluck('letters.id')->flip();
+        return view('correspondence.index',compact('letters','box','counts','filters','unreadIds'));
     }
 
     public function create(Request $request)
@@ -156,8 +159,13 @@ class CorrespondenceController extends Controller
         }
         $mailbox=$letter->mailboxes->firstWhere('user_id',$actor->id);
         $people=Eligibility::users()->where('id','!=',$actor->id)->orderBy('name')->get(['id','name','department','position']);
-        $relatedLetters=Letter::visibleTo($actor)->whereNotNull('sent_at')->where(fn ($q)=>$q->where('related_letter_id',$letter->id)->orWhere('id',$letter->related_letter_id))->get(['id','number','subject','relation_type']);
-        return view('correspondence.show',compact('letter','mailbox','people','relatedLetters','actor'));
+        $relatedLetters=Letter::visibleTo($actor)->whereNotNull('sent_at')
+            ->where(fn ($q)=>$q->where('related_letter_id',$letter->id)->orWhere('id',$letter->related_letter_id))
+            ->with(['sender:id,name','recipients.user:id,name'])
+            ->latest('sent_at')->latest('id')->get(['id','number','subject','relation_type','related_letter_id','sender_id','sent_at']);
+        $relatedUnreadIds = app(UnreadCorrespondence::class)->letters($actor)
+            ->whereKey($relatedLetters->modelKeys())->pluck('letters.id')->flip();
+        return view('correspondence.show',compact('letter','mailbox','people','relatedLetters','relatedUnreadIds','actor'));
     }
 
     public function destroy(Request $request, Letter $letter)

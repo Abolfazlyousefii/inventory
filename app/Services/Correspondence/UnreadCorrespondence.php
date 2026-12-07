@@ -50,7 +50,7 @@ final class UnreadCorrespondence
         $summary = (clone $letters)->selectRaw('COUNT(*) AS total, MAX(letters.id) AS latest_letter_id')->first();
         $latestNotice = $this->notices($user)->whereColumn('notifications.notifiable_id', 'letters.id')
             ->orderByDesc('notifications.id');
-        $items = $letters->select('letters.id', 'letters.subject', 'letters.number', 'letters.sent_at', 'letters.updated_at')
+        $items = $letters->select('letters.id', 'letters.subject', 'letters.number', 'letters.sent_at', 'letters.updated_at', 'letters.relation_type')
             ->selectSub((clone $latestNotice)->select('notifications.id')->limit(1), 'latest_notice_id')
             ->selectSub((clone $latestNotice)->select('notifications.title')->limit(1), 'notice_title')
             ->selectSub((clone $latestNotice)->select('notifications.created_at')->limit(1), 'notice_created_at')
