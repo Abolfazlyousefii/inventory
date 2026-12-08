@@ -17,8 +17,9 @@ it('presents supplier and customer books with the same document layout and compa
     $customerPage = $this->get(route('account-statements.show', Customer::factory()->create()));
     foreach ([$supplierPage, $customerPage] as $page) {
         $page->assertOk()->assertSee('css/account-statement-document.css', false)
-            ->assertSee('class="as-document"', false)->assertSee('class="asd-toolbar"', false)
+            ->assertSee('class="asd-toolbar"', false)
             ->assertSee('class="asd-summary"', false)->assertSee('class="asd-table"', false);
+        $this->assertMatchesRegularExpression('/class="(?:[^"]*\s)?as-document(?:\s[^"]*)?"/', $page->getContent());
     }
     $supplierPage->assertSee('data-bs-target="#supplierPaymentModal"', false)
         ->assertSee('type="date" name="transaction_date"', false)

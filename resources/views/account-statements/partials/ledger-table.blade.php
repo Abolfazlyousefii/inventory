@@ -4,50 +4,22 @@
                 <tbody>
                 @forelse($ledgers as $ledger)
                     @php
-                        $invoice = $ledger->reference_type === \App\Models\Invoice::class ? ($invoices[$ledger->reference_id] ?? null) : null;
-                        $payment = $ledger->reference_type === \App\Models\InvoicePayment::class ? ($payments[$ledger->reference_id] ?? null) : null;
-                        $adjustmentDocument = $ledger->reference_type === \App\Models\ActivityLog::class ? ($adjustmentDocuments[$ledger->reference_id] ?? null) : null;
-                        $transfer = $ledger->reference_type === \App\Models\WarehouseTransfer::class ? ($transfers[$ledger->reference_id] ?? null) : null;
-                        $salesReturn = $ledger->reference_type === \App\Models\SalesReturnDocument::class ? ($salesReturnDocuments[$ledger->reference_id] ?? null) : null;
+                        ['invoice' => $invoice, 'payment' => $payment, 'adjustmentDocument' => $adjustmentDocument,
+                            'transfer' => $transfer, 'salesReturn' => $salesReturn, 'financialDocument' => $financialDocument,
+                            'reference' => $reference, 'description' => $description, 'details' => $details] =
+                            \App\Support\AccountStatementRow::describe($ledger, compact('invoices', 'payments', 'adjustmentDocuments', 'transfers', 'salesReturnDocuments', 'personnelDocuments', 'financialDocuments'));
                         $effective = $effectiveLedgerIds->has($ledger->id);
                         $rowBalance = $ledgerBalances[$ledger->id] ?? $netBalance;
-						$reference = (string) $ledger->id;
-						$description = $ledger->note ?: ($ledger->type === 'debit' ? 'ثبت بدهکار' : 'ثبت بستانکار');
                         $url = null;
                         if ($invoice) {
-                            $reference = $invoice->uuid;
-                            $description = 'فاکتور فروش';
                             $url = route(\App\Support\AccountStatementAccess::readOnly(auth()->user())
                                 ? 'account-statements.documents.invoices.show' : 'vouchers.sales.show', $invoice->uuid);
-                            $invoiceCustomerName = trim((string) ($invoice->customer_name ?? ''));
-                            if ($invoiceCustomerName === '') {
-                                $invoiceCustomerName = trim((string) ($invoice->customer?->display_name ?? ''));
-                            }
                         } elseif ($payment) {
-                            $reference = (string)$payment->id;
-                            $description = match($payment->method) {'cash'=>'دریافت نقدی', 'cheque'=>'دریافت چک', 'online'=>'دریافت آنلاین', 'card'=>'دریافت کارت', 'bank_transfer'=>'دریافت حواله', default=>'دریافت وجه'};
-                            $invoiceUuid = $payment->invoice?->uuid ?: ($invoices[$payment->invoice_id]->uuid ?? null);
-                            if ($invoiceUuid) $description .= ' · فاکتور '.$invoiceUuid;
-                            if ($payment->method === 'cheque' && $payment->cheque?->cheque_number) $description .= ' · چک '.$payment->cheque->cheque_number;
                             $url = route('account-statements.documents.payments.show', $payment->id);
                         } elseif ($salesReturn) {
-                            $reference = $salesReturn->document_number;
-                            $description = 'برگشت از فروش';
                             $url = route('sales-returns.show', $salesReturn->id);
-                        } elseif ($transfer) {
-                            $reference = $transfer->reference ?: 'TR-'.$transfer->id;
-                            $description = \App\Models\WarehouseTransfer::typeOptions()[$transfer->voucher_type] ?? 'سند انتقال';
-                            if ($transfer->voucher_type === \App\Models\WarehouseTransfer::TYPE_CUSTOMER_RETURN) $url = route('account-statements.documents.returns.show', $transfer->id);
-                        }
-                        $personnelDocument = $ledger->reference_type === \App\Models\PersonnelAccountDocument::class ? ($personnelDocuments[$ledger->reference_id] ?? null) : null;
-                        if ($personnelDocument) {
-                            $reference = 'PER-'.$personnelDocument->id;
-                            $description = 'سند پرسنلی · '.$personnelDocument->description;
-                        }
-                        $financialDocument = $ledger->reference_type === \App\Models\FinancialAccountDocument::class ? ($financialDocuments[$ledger->reference_id] ?? null) : null;
-                        if ($financialDocument) {
-                            $reference = 'FIN-'.$financialDocument->id;
-                            $description = $financialDocument->title;
+                        } elseif ($transfer && $transfer->voucher_type === \App\Models\WarehouseTransfer::TYPE_CUSTOMER_RETURN) {
+                            $url = route('account-statements.documents.returns.show', $transfer->id);
                         }
                         if (isset($statementDocumentUrl)) $url = $statementDocumentUrl($ledger, $invoice, $salesReturn);
                     @endphp
@@ -72,14 +44,9 @@
                         </td>
                         <td class="asd-description" data-label="شرح">
                             <span>{{ $description }}</span>
-                            @if($financialDocument)<small>{{ $financialDocument->description }}</small><small>ثبت‌کننده: {{ $financialDocument->creator?->name ?: '—' }}</small>@if($financialDocument->cancelled_at)<small class="text-danger">سند حذف شده — بدون اثر در مانده</small>@endif @endif
-                            @if($personnelDocument)
-                                @if($personnelDocument->reference)<small>ارجاع سازه‌حساب: {{ $personnelDocument->reference }}</small>@endif
-                                <small>ثبت‌کننده: {{ $personnelDocument->creator?->name ?: '—' }}</small>
-                            @endif
-                            @if($invoice)
-                                <small class="asd-invoice-customer">مشتری فاکتور: {{ $invoiceCustomerName !== '' ? $invoiceCustomerName : 'نام مشتری ثبت نشده' }}</small>
-                            @endif
+                            @foreach($details as $detail)
+                                <small @if(isset($detail['class']))class="{{ $detail['class'] }}"@endif>{{ $detail['text'] }}</small>
+                            @endforeach
                             @if(!$effective)<small class="asd-excluded">بدون اثر در مانده</small>@endif
                         </td>
                         <td class="asd-money" data-label="بدهکار">{{ $ledger->type === 'debit' ? $rial($ledger->amount) : '—' }}</td>
@@ -92,7 +59,7 @@
                         </td>@endif
                     </tr>
                 @empty
-                    <tr><td colspan="{{ $canManageDocuments ? 7 : 6 }}" class="asd-empty">گردشی برای این شخص ثبت نشده است.</td></tr>
+                    <tr><td colspan="{{ $canManageDocuments ? 7 : 6 }}" class="asd-empty">{{ !empty($dateRange['from']) || !empty($dateRange['to']) ? 'در بازه انتخاب‌شده سندی ثبت نشده است.' : 'گردشی برای این شخص ثبت نشده است.' }}</td></tr>
                 @endforelse
                 </tbody>
             </table>

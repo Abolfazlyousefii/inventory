@@ -250,4 +250,28 @@ class AccountStatementChronologyTest extends TestCase
         $this->assertStringContainsString('1270', $content);
         $this->assertStringNotContainsString('1770', $content);
     }
+
+    public function test_toolbar_uses_only_the_applied_range_and_restores_invalid_draft(): void
+    {
+        $this->withoutVite();
+        $url = route('account-statements.show', $this->customer);
+        $this->get($url)->assertOk()
+            ->assertSee('بازه زمانی: تمام دوره')->assertSee('export=xlsx')
+            ->assertDontSee('حذف فیلتر')->assertDontSee('خروجی CSV')
+            ->assertDontSee('aria-label="خلاصه بازه گردش حساب"', false)
+            ->assertSee('aria-expanded="false"', false)
+            ->assertSee('id="statement-range-panel" hidden', false);
+        $rangeUrl = $url.'?from=1405/07/09';
+        $this->get($rangeUrl)->assertOk()->assertSee('از 1405/07/09')
+            ->assertSee('حذف فیلتر')->assertSee('aria-label="خلاصه بازه گردش حساب"', false);
+        $this->from($rangeUrl)->get($url.'?from=1405/13/01')->assertRedirect(route('account-statements.show', ['customer' => $this->customer, 'from' => '1405/07/09']))
+            ->assertSessionHasErrors('from');
+        $restored = $this->get($rangeUrl)->assertOk()->assertSee('aria-expanded="true"', false)
+            ->assertSee('value="1405/13/01"', false)
+            ->assertDontSee('id="statement-range-panel" hidden', false);
+        $this->assertSame(['from' => '1405/07/09'], $restored['appliedRange']);
+        $this->assertSame('2026-10-01', $restored['dateRange']['from']);
+        $this->get($url)->assertOk()->assertDontSee('حذف فیلتر');
+    }
+
 }

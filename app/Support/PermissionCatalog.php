@@ -1107,7 +1107,6 @@ class PermissionCatalog
             'payments.view' => 'payments.view',
             'account-statements.index' => 'account_statements.view',
             'account-statements.adjustments.store' => 'account_statements.view',
-            'account-statements.personnel.store' => 'account_statements.view',
             'account-statements.adjustments.edit' => 'account_statements.view',
             'account-statements.adjustments.update' => 'account_statements.view',
             'account-statements.adjustments.destroy' => 'account_statements.view',

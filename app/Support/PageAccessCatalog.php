@@ -516,7 +516,6 @@ class PageAccessCatalog
         'persons.supplier-transactions.store' => ['finance.accounts'],
         'account-statements.index' => ['finance.accounts'],
         'account-statements.adjustments.store' => ['finance.accounts'],
-        'account-statements.personnel.store' => ['finance.accounts'],
         'account-statements.financial-documents.store' => ['finance.accounts'],
         'persons.financial-documents.store' => ['finance.accounts'],
         'financial-documents.edit' => ['finance.accounts'],

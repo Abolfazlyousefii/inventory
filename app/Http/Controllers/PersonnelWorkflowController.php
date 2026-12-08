@@ -39,17 +39,15 @@ class PersonnelWorkflowController extends Controller
         $kind = $this->kind($request);
         $user = $request->user();
         [$query,$team] = $this->filteredEntries($request);
-        $entries = $query->latest('id')->paginate(15)->withQueryString();
+        $entries = $query->latest('id')->paginate(15)->appends(
+            $kind === 'report' ? array_diff_key($request->query(), ['report_day' => true]) : $request->query()
+        );
         $canUse = $this->access->canUse($user, $kind);
         $canReview = $this->access->canReview($user, $kind);
         $reportMissing = null;
         if ($kind === 'report' && $canReview) {
-            $request->validate(['report_day' => 'nullable|string|max:10']);
-            $day = filled($request->input('report_day')) ? PersonnelDates::parse($request->input('report_day'), 'report_day') : today()->subDay();
-            if ($day->gte(today())) {
-                throw ValidationException::withMessages(['report_day' => 'برای بررسی گزارش‌های ارسال‌نشده، روز قبل یا تاریخ قدیمی‌تر را انتخاب کنید.']);
-            }
-            $reportMissing = app(\App\Services\Personnel\MissingWorkReports::class)->forManager($user, $day);
+            // This summary always covers the previous calendar day, regardless of old date links.
+            $reportMissing = app(\App\Services\Personnel\MissingWorkReports::class)->forManager($user, today()->subDay());
         }
 
         return view($request->ajax() ? 'personnel.workflows.results' : 'personnel.workflows.index', compact('kind', 'entries', 'team', 'canUse', 'canReview', 'reportMissing'));

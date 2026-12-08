@@ -115,11 +115,42 @@ class AccountStatementController extends Controller
     public function show(Customer $customer, Request $request)
     {
         $presentation = app(\App\Services\AccountStatementPresentationService::class);
-        $dateRange = $presentation->dateRange($request);
+        try {
+            $dateRange = $presentation->dateRange($request);
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) throw $exception;
+
+            // Recover only the last applied range on this statement, never the invalid query.
+            $previous = parse_url(url()->previous());
+            $applied = [];
+            if (($previous['path'] ?? null) === $request->getPathInfo()) {
+                parse_str($previous['query'] ?? '', $query);
+                $candidate = array_intersect_key($query, array_flip(['from', 'to']));
+                try {
+                    $presentation->dateRange(Request::create('/', 'GET', $candidate));
+                    $applied = $candidate;
+                } catch (ValidationException $ignored) {
+                    // A direct invalid link has no previously applied range.
+                }
+            }
+            return redirect()->route('account-statements.show', ['customer' => $customer] + $applied)
+                ->withErrors($exception->errors())->withInput($request->only('from', 'to'));
+        }
+        $appliedRange = array_filter([
+            'from' => $dateRange['from'] ? \App\Support\JalaliDate::date($dateRange['from']) : null,
+            'to' => $dateRange['to'] ? \App\Support\JalaliDate::date($dateRange['to']) : null,
+        ]);
+        $rangeLabel = match (true) {
+            isset($appliedRange['from'], $appliedRange['to']) => $appliedRange['from'].' تا '.$appliedRange['to'],
+            isset($appliedRange['from']) => 'از '.$appliedRange['from'],
+            isset($appliedRange['to']) => 'تا '.$appliedRange['to'],
+            default => 'تمام دوره',
+        };
         $rangeTotals = $presentation->rangeTotals($customer, $dateRange);
         $printStatement = $request->boolean('print');
         $exportCsv = $request->query('export') === 'csv';
-        $fullRange = $printStatement || $exportCsv;
+        $exportXlsx = $request->query('export') === 'xlsx';
+        $fullRange = $printStatement || $exportCsv || $exportXlsx;
         $statementQuery = $presentation->inRange($presentation->entries($customer), $dateRange);
         $ledgers = $statementQuery
             ->orderByDesc('statement_date')
@@ -211,6 +242,16 @@ class AccountStatementController extends Controller
 
         $netBalance = (int) $customer->opening_balance + $totalDebit - $totalCredit;
         $ledgerBalances = $presentation->pageBalances($customer, $ledgers->getCollection(), $effectiveLedgerIds, $netBalance);
+        if ($exportXlsx) {
+            return \Maatwebsite\Excel\Facades\Excel::download(
+                new \App\Exports\AccountStatementExport($customer, $rangeLabel, $rangeTotals,
+                    $ledgers->getCollection(), $effectiveLedgerIds, $ledgerBalances,
+                    compact('invoices', 'payments', 'adjustmentDocuments', 'transfers', 'salesReturnDocuments', 'personnelDocuments', 'financialDocuments')),
+                'account-statement-'.$customer->id.'.xlsx',
+                \Maatwebsite\Excel\Excel::XLSX,
+                ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+            );
+        }
         if ($exportCsv) {
             return response()->streamDownload(function () use ($customer, $ledgers, $ledgerBalances, $rangeTotals, $request, $effectiveLedgerIds) {
                 $out = fopen('php://output', 'w');
@@ -428,6 +469,8 @@ class AccountStatementController extends Controller
             'invoiceSummaries',
             'statementTotals',
             'dateRange',
+            'appliedRange',
+            'rangeLabel',
             'rangeTotals',
             'printStatement'
         ));
