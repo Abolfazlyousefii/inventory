@@ -121,9 +121,10 @@ class PersonController extends Controller
             return back()->withErrors(['mobile' => 'این شماره تماس قبلاً برای تأمین‌کننده دیگری ثبت شده است.'])->withInput();
         }
 
-        DB::transaction(function () use ($data, $types, $provinceId, $cityId) {
+        $actor = $request->user();
+        DB::transaction(function () use ($data, $types, $provinceId, $cityId, $actor) {
             if ($types->contains('customer')) {
-                Customer::create([
+                $customer = Customer::create([
                     'first_name' => $data['name'],
                     'last_name' => null,
                     'mobile' => $data['mobile'],
@@ -132,7 +133,9 @@ class PersonController extends Controller
                     'extra_description' => $data['description'] ?? null,
                     'province_id' => $provinceId,
                     'city_id' => $cityId,
+                    'is_active' => true,
                 ]);
+                app(\App\Services\CustomerOwnership::class)->assignNewCustomerToCreator($customer, $actor);
             }
 
             if ($types->contains('supplier')) {
@@ -208,7 +211,8 @@ class PersonController extends Controller
             return back()->withErrors(['mobile' => 'این شماره تماس قبلاً برای تأمین‌کننده دیگری ثبت شده است.'])->withInput();
         }
 
-        DB::transaction(function () use ($customer, $supplier, $data, $types, $provinceId, $cityId) {
+        $actor = $request->user();
+        DB::transaction(function () use ($customer, $supplier, $data, $types, $provinceId, $cityId, $actor) {
             $province = IranLocations::province($provinceId);
             $city = collect(IranLocations::cities($provinceId))->firstWhere('id', $cityId);
 
@@ -224,7 +228,12 @@ class PersonController extends Controller
                     'city_id' => $cityId,
                 ];
 
-                $customer ? $customer->update($customerData) : Customer::create($customerData);
+                if ($customer) {
+                    $customer->update($customerData);
+                } else {
+                    $customer = Customer::create($customerData + ['is_active' => true]);
+                    app(\App\Services\CustomerOwnership::class)->assignNewCustomerToCreator($customer, $actor);
+                }
             } elseif ($customer) {
                 $this->deleteCustomerRole($customer);
             }

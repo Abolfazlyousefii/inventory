@@ -232,6 +232,7 @@ class CustomerApiController extends Controller
                 'extra_description' => $data['extra_description'] ?? null,
                 'province_id' => $provinceId,
                 'city_id' => $cityId,
+                'is_active' => true,
             ]);
 
             app(\App\Services\CustomerOwnership::class)->assignNewCustomer($customer, $request->user());
