@@ -1,1 +1,24 @@
 .leave-quick-actions{padding:10px 12px;border:1px solid #dbe7eb;border-radius:10px;background:#f7fbfd;margin:6px 0 12px}.leave-quick-buttons{display:flex;flex-wrap:wrap;gap:8px}.leave-quick-actions button{border:1px solid transparent;border-radius:8px;padding:8px 12px;font:inherit;font-size:12px;cursor:pointer;min-height:38px}.leave-quick-actions .leave-approve{background:#137e59;color:#fff;border-color:#137e59}.leave-quick-actions .leave-reject{background:#fff0f2;color:#b52f47;border-color:#efbdc7}.leave-quick-actions button:disabled{opacity:.6;cursor:wait}.leave-quick-actions label{display:grid;gap:5px;margin:10px 0 7px;font-size:12px}.leave-quick-actions textarea{width:100%;border:1px solid #c5d8e2;border-radius:8px;padding:8px;background:#fff;color:#183c52;font:inherit;resize:vertical}.leave-quick-actions [data-leave-feedback]{font-size:12px;color:#345c73;margin-top:5px;white-space:pre-line}.hr-inline-decision{grid-column:1/-1;width:100%}.hr-inline-decision .leave-quick-actions{margin:4px 0 0}.leave-quick-actions [hidden]{display:none!important}.leave-quick-actions button:focus-visible{outline:2px solid #2d7fac;outline-offset:3px}@media(prefers-color-scheme:dark){html[data-theme=dark] .leave-quick-actions{background:#183544}}
+
+/* Notification actions are part of the same card, not a second notification. */
+.notif-list > .notif-decision-card { margin-block: 0 8px; min-width: 0; border: 1px solid var(--app-border, #dce5ea); border-radius: 14px; background: var(--app-surface, #fff); overflow: clip; box-shadow: var(--app-shadow-xs); }
+.notif-list > form + .notif-decision-card { margin-top: 8px; }
+.notif-decision-card.is-unread { border-inline-start: 4px solid #9275c4; }
+.notif-list .notif-decision-card .notif-card { border: 0; border-radius: 0; box-shadow: none; transform: none; }
+.notif-list .notif-decision-card .notif-card:focus-visible { outline-offset: -3px; }
+.notif-list .notif-decision-actions { margin: 0; padding: 10px 12px 12px; border: 0; border-top: 1px solid var(--app-border, #dce5ea); border-radius: 0; background: var(--app-surface, #fff); color: var(--app-text, #172b3a); }
+.notif-decision-label { font-size: .75rem; font-weight: 650; color: var(--app-text-soft, #3f5361); margin-bottom: 8px; }
+.notif-decision-actions .leave-quick-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.notif-decision-actions button { min-width: 0; min-height: 42px; padding: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: .82rem; font-weight: 700; line-height: 1.6; border-radius: 9px; }
+.notif-decision-actions .leave-approve { background: #137e59; border-color: #137e59; color: #fff; }
+.notif-decision-actions .leave-approve:hover:not(:disabled) { background: #106947; }
+.notif-decision-actions .leave-reject { background: var(--app-danger-soft, #fff0f0); border-color: color-mix(in srgb, var(--app-danger, #c54b4b) 28%, var(--app-border, #dce5ea)); color: var(--app-danger, #b52f47); }
+.notif-decision-actions .leave-reject:hover:not(:disabled) { border-color: var(--app-danger, #b52f47); }
+.notif-decision-actions .leave-reject-confirm { background: #b52f47; border-color: #b52f47; color: #fff; }
+.notif-decision-actions .leave-cancel { border-color: var(--app-border, #dce5ea); background: var(--app-surface-soft, #f8fafb); color: var(--app-text, #172b3a); }
+.notif-decision-actions [data-leave-reason] label { margin: 0 0 8px; color: var(--app-text, #172b3a); font-size: .8rem; font-weight: 650; }
+.notif-decision-actions textarea { box-sizing: border-box; min-height: 84px; background: var(--app-surface-soft, #f8fafb); border-color: var(--app-border-strong, #c8d6de); color: var(--app-text, #172b3a); font-size: .85rem; line-height: 1.7; }
+.notif-decision-actions textarea:focus { outline: 2px solid var(--app-accent, #2879a8); outline-offset: 1px; }
+.notif-decision-actions [data-leave-feedback] { color: var(--app-text-soft, #3f5361); font-size: .75rem; line-height: 1.7; overflow-wrap: anywhere; }
+.notif-decision-actions [data-leave-feedback]:empty { display: none; }
+@media (max-width: 360px) { .notif-decision-actions button { font-size: .75rem; padding-inline: 5px; gap: 3px; } }

@@ -8,6 +8,7 @@ use App\Models\PersonnelEntry;
 use App\Models\User;
 use App\Support\PageAccessCatalog;
 use App\Support\PermissionCatalog;
+use App\Http\Controllers\PersonnelWorkflowController;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -253,7 +254,7 @@ class PersonnelWorkflowTest extends TestCase
         $this->postJson('/personnel/reports', ['submission_key' => (string) Str::uuid(), 'description' => 'گزارش زنجیره', 'action' => 'submit'])->assertCreated();
         $this->assertSame([$supervisor->id, $internal->id, $executive->id], PersonnelEntry::where('kind', 'report')->firstOrFail()->steps()->pluck('approver_id')->all());
         foreach (Route::getRoutes() as $route) {
-            if (str_starts_with($route->getName() ?? '', 'personnel.')) {
+            if ($route->getControllerClass() === PersonnelWorkflowController::class) {
                 $this->assertContains($route->getName(), PageAccessCatalog::authenticatedRouteAllowlist());
             }
         }

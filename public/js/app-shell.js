@@ -298,17 +298,19 @@
         const decisionForm = (decision, readUrl) => {
             const action = safeDestination(decision.url);
             if (!action || !Number.isSafeInteger(decision.version)) return '';
-            return `<form method="POST" action="${escapeHtml(action)}" data-personnel-decision data-notification-read-url="${escapeHtml(localUrl(readUrl))}" class="leave-quick-actions">
+            return `<form method="POST" action="${escapeHtml(action)}" data-personnel-decision data-notification-read-url="${escapeHtml(localUrl(readUrl))}" class="leave-quick-actions notif-decision-actions">
             <input type="hidden" name="_token" value="${escapeHtml(csrfToken)}"><input type="hidden" name="version" value="${decision.version}">
-            <div class="leave-quick-buttons"><button type="submit" name="action" value="approve" class="leave-approve">✓ تأیید این مرحله</button><button type="button" data-leave-reject class="leave-reject" aria-expanded="false">رد با توضیح</button></div>
-            <div data-leave-reason hidden><label>علت رد درخواست<textarea name="body" rows="2" maxlength="4000" placeholder="دلیل رد را بنویسید…"></textarea></label><button type="submit" name="action" value="reject" class="leave-reject">ثبت رد درخواست</button></div><div data-leave-feedback role="status" aria-live="polite"></div></form>`;
+            <div class="notif-decision-label">در انتظار تصمیم شما</div>
+            <div class="leave-quick-buttons"><button type="submit" name="action" value="approve" class="leave-approve"><span aria-hidden="true">✓</span> تأیید درخواست</button><button type="button" data-leave-reject class="leave-reject" aria-expanded="false"><span aria-hidden="true">×</span> رد درخواست</button></div>
+            <div data-leave-reason hidden><label>علت رد درخواست <textarea name="body" rows="3" maxlength="4000" placeholder="دلیل رد درخواست را بنویسید…"></textarea></label><div class="leave-quick-buttons"><button type="submit" name="action" value="reject" class="leave-reject leave-reject-confirm">ثبت رد درخواست</button><button type="button" data-leave-cancel class="leave-cancel">انصراف</button></div></div><div data-leave-feedback role="status" aria-live="polite"></div></form>`;
         };
         const card = notification => {
             const unread = !notification.read_at;
             const openUrl = localUrl(notification.open_url);
             const readUrl = notification.read_url || openUrl.replace(/\/open(?:\?.*)?$/, '/read');
             const category = categoryFor(notification);
-            return `<form method="POST" action="${escapeHtml(openUrl)}" data-notification-open data-read-url="${escapeHtml(localUrl(readUrl))}" data-notification-destination="${escapeHtml(safeDestination(notification.url) || '')}" data-notification-id="${escapeHtml(notification.id)}">
+            const actions = notification.decision ? decisionForm(notification.decision, readUrl) : '';
+            const details = `<form method="POST" action="${escapeHtml(openUrl)}" data-notification-open data-read-url="${escapeHtml(localUrl(readUrl))}" data-notification-destination="${escapeHtml(safeDestination(notification.url) || '')}" data-notification-id="${escapeHtml(notification.id)}">
                 <input type="hidden" name="_token" value="${escapeHtml(csrfToken)}">
                 <button type="submit" class="notif-card ${unread ? 'notif-card--unread' : ''}">
                     <span class="notif-card__body">
@@ -319,7 +321,8 @@
                         <span class="visually-hidden">${unread ? 'خوانده‌نشده' : 'خوانده‌شده'}</span>
                     </span>
                 </button>
-            </form>${notification.decision ? decisionForm(notification.decision, readUrl) : ''}`;
+            </form>`;
+            return actions ? `<article class="notif-decision-card ${unread ? 'is-unread' : ''}">${details}${actions}</article>` : details;
         };
         const emptyState = (message, kind = 'empty') => `<div class="notif-empty notif-empty--${kind}"><span class="notif-empty__icon" aria-hidden="true">${kind === 'error' ? '!' : kind === 'loading' ? '…' : '✓'}</span><span>${escapeHtml(message)}</span></div>`;
         const countFrom = async (data, options) => Number.isSafeInteger(data?.count) && data.count >= 0 ? data.count : (await request(countUrl, options)).count;
@@ -338,14 +341,30 @@
             const list = surface.element.querySelector('[data-notification-list]');
             const signature = JSON.stringify([data.items, data.legacy, data.legacy ? data.count : null]);
             if (signature !== surface.signature) {
-                const focusedId = document.activeElement?.closest('[data-notification-id]')?.dataset.notificationId;
+                const focused = document.activeElement;
+                const focusedId = focused?.closest('[data-notification-id]')?.dataset.notificationId;
+                const editing = new Map();
+                list.querySelectorAll('.notif-decision-card').forEach(row => {
+                    const form = row.querySelector('[data-personnel-decision]');
+                    if (!form.querySelector('[data-leave-reason]').hidden || form.getAttribute('aria-busy') === 'true') {
+                        editing.set(row.querySelector('[data-notification-id]').dataset.notificationId, form);
+                    }
+                });
                 const scrollTop = list.scrollTop;
                 const incomplete = data.legacy && surface.filter === 'unread' && data.count > data.items.length;
                 const message = surface.filter === 'unread' ? 'همه اعلان‌ها را خوانده‌اید.' : 'اعلانی برای نمایش وجود ندارد.';
                 list.innerHTML = data.items.length ? data.items.map(card).join('') : emptyState(incomplete ? 'اعلان‌های بیشتری در صندوق شما وجود دارد.' : message);
                 if (incomplete) list.innerHTML += '<p class="notif-legacy-note">برای مشاهده فهرست کامل، صندوق اعلان‌ها را باز کنید.</p>';
+                list.querySelectorAll('.notif-decision-card').forEach(row => {
+                    const previous = editing.get(row.querySelector('[data-notification-id]').dataset.notificationId);
+                    const next = row.querySelector('[data-personnel-decision]');
+                    if (previous && previous.getAttribute('action') === next.getAttribute('action') && previous.elements.version.value === next.elements.version.value) {
+                        next.replaceWith(previous);
+                    }
+                });
                 list.scrollTop = scrollTop;
-                if (focusedId) Array.from(list.querySelectorAll('[data-notification-id]')).find(form => form.dataset.notificationId === focusedId)?.querySelector('button')?.focus({ preventScroll: true });
+                if (focused?.isConnected && list.contains(focused)) focused.focus({ preventScroll: true });
+                else if (focusedId) Array.from(list.querySelectorAll('[data-notification-id]')).find(form => form.dataset.notificationId === focusedId)?.querySelector('button')?.focus({ preventScroll: true });
                 surface.signature = signature;
             }
             surface.page = data.page;
@@ -452,7 +471,7 @@
                     const list = item.element.querySelector('[data-notification-list]');
                     if (isAll) list.innerHTML = count === 0 ? emptyState('همه اعلان‌ها را خوانده‌اید.') : emptyState('در حال دریافت اعلان‌ها…', 'loading');
                     else list.querySelectorAll('[data-notification-id]').forEach(row => {
-                        if (row.dataset.notificationId === form.dataset.notificationId) row.remove();
+                        if (row.dataset.notificationId === form.dataset.notificationId) (row.closest('.notif-decision-card') || row).remove();
                     });
                     item.signature = null;
                     item.page = 1;
@@ -515,7 +534,7 @@
                 event.preventDefault();
                 setPanelOpen(false);
             } else if (event.key === 'Tab') {
-                const focusable = Array.from(panel.querySelectorAll('button:not(:disabled), a[href]:not([aria-disabled="true"])')).filter(node => node.getClientRects().length);
+                const focusable = Array.from(panel.querySelectorAll('button:not(:disabled), textarea:not(:disabled), a[href]:not([aria-disabled="true"])')).filter(node => node.getClientRects().length);
                 const first = focusable[0], last = focusable[focusable.length - 1];
                 if (!first) return;
                 if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {

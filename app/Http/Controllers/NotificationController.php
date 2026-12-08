@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\SystemNotification;
 use App\Models\User;
 use App\Services\MessengerNotificationService;
+use App\Services\Personnel\LeaveDecisionActions;
 use App\Services\Correspondence\UnreadCorrespondence;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,14 +39,20 @@ class NotificationController extends Controller
             $notifications = $this->listing($user, $filter)->paginate($perPage, ['*'], 'page', $notifications->lastPage());
         }
 
+        $personnelNotifications = $notifications->getCollection()
+            ->where('type', 'personnel.workflow')->where('user_id', $user->id);
+        $decisions = $personnelNotifications->isEmpty() ? []
+            : app(LeaveDecisionActions::class)->forNotifications($personnelNotifications, $user);
+
         return $this->json([
-            'items' => $notifications->getCollection()->map(function (SystemNotification $notification) use ($user) {
+            'items' => $notifications->getCollection()->map(function (SystemNotification $notification) use ($user, $decisions) {
                 $chat = $this->present($notification, $user);
                 return [
                 'id' => $notification->id,
                 'title' => $notification->title,
                 'message' => $chat ? $notification->message : Str::limit(Str::squish((string) $notification->message), 180),
                 'chat' => $chat,
+                'decision' => $decisions[$notification->id] ?? null,
                 'open_url' => route('notifications.open', $notification, false),
                 'read_url' => route('notifications.read', $notification, false),
                 'read_at' => $notification->readTimestamp()?->toIso8601String(),
