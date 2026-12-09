@@ -235,6 +235,15 @@ final class LetterService
             foreach ($targets as $id) {
                 $referral = $letter->referrals()->create(['parent_referral_id'=>$parent?->id,'from_user_id'=>$actor->id,'to_user_id'=>$id,'note'=>$data['note'],'due_at'=>$data['due_at'] ?? null,'status'=>'pending']);
                 $mailbox = $letter->mailboxes()->firstOrCreate(['user_id'=>$id], ['status'=>'pending']);
+                // Preserve genuine legacy mailbox timestamps before resetting unread
+                // for a new assignment; do not invent a read event for the sender.
+                if ((int) $id !== (int) $letter->sender_id && $mailbox->read_at
+                    && !$letter->events()->where('user_id', $id)->where('type', 'read')->exists()) {
+                    $letter->events()->create([
+                        'user_id'=>$id, 'type'=>'read',
+                        'data'=>['source'=>'legacy_mailbox'], 'created_at'=>$mailbox->read_at,
+                    ]);
+                }
                 $mailbox->update(['read_at'=>null,'archived_at'=>null,'status'=>'pending']);
                 $this->event($letter, $actor, 'referred', ['referral_id'=>$referral->id,'target_id'=>$id,'note'=>$data['note'],'parent_referral_id'=>$parent?->id]);
                 $this->notify($letter, [$id], 'referral-'.$referral->id, 'ارجاع جدید');

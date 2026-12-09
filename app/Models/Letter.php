@@ -27,21 +27,30 @@ class Letter extends Model
     public function recipients() { return $this->hasMany(LetterRecipient::class); }
     public function mailboxes() { return $this->hasMany(LetterMailbox::class); }
 
-    // Read-only projection of original recipients (To and CC). A referral may
-    // reset the mailbox read flag, but it must not erase an earlier opening.
-    // Keep the historic read event as the source of the first opening, with
-    // the mailbox timestamp as a fallback for older records without an event.
+    // Read-only projection of all distinct mailbox participants (To, CC and
+    // referral-only), excluding the original sender even if referred back.
+    // The unique (letter_id, user_id) mailbox key prevents double counting.
+    // Historic read events survive unread resets on subsequent referrals.
     public function readReceipts()
     {
-        return $this->hasMany(LetterRecipient::class)
-            ->select('letter_recipients.*')
+        return $this->hasMany(LetterMailbox::class)
+            ->select('letter_mailboxes.*')
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')->from('letters as receipt_letter')
+                    ->whereColumn('receipt_letter.id', 'letter_mailboxes.letter_id')
+                    ->whereColumn('receipt_letter.sender_id', 'letter_mailboxes.user_id');
+            })
+            ->selectRaw('COALESCE(
+                (SELECT lr.kind FROM letter_recipients lr
+                    WHERE lr.letter_id = letter_mailboxes.letter_id
+                    AND lr.user_id = letter_mailboxes.user_id),
+                ?
+            ) AS kind', ['referral'])
             ->selectRaw('COALESCE(
                 (SELECT MIN(le.created_at) FROM letter_events le
-                    WHERE le.letter_id = letter_recipients.letter_id
-                    AND le.user_id = letter_recipients.user_id AND le.type = ?),
-                (SELECT lm.read_at FROM letter_mailboxes lm
-                    WHERE lm.letter_id = letter_recipients.letter_id
-                    AND lm.user_id = letter_recipients.user_id)
+                    WHERE le.letter_id = letter_mailboxes.letter_id
+                    AND le.user_id = letter_mailboxes.user_id AND le.type = ?),
+                letter_mailboxes.read_at
             ) AS opened_at', ['read'])
             ->withCasts(['opened_at' => 'datetime']);
     }

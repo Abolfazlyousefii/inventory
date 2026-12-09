@@ -17,10 +17,10 @@
         @if($total)
             <progress class="co-receipt-progress" value="{{ $opened }}" max="{{ $total }}" aria-label="{{ $countLabel }} نامه را مشاهده کرده‌اند">{{ $countLabel }}</progress>
             <ul class="co-receipt-list" tabindex="0" aria-label="گیرندگان و زمان مشاهده نامه">
-                @foreach($receipts->sortBy(fn($receipt)=>$receipt->kind === 'to' ? 0 : 1) as $receipt)
-                    <li class="co-receipt-person" data-recipient="{{ $receipt->user_id }}">
+                @foreach($receipts->sortBy(fn($receipt)=>match($receipt->kind) { 'to'=>0, 'cc'=>1, default=>2 }) as $receipt)
+                    <li class="co-receipt-person" data-recipient="{{ $receipt->user_id }}" data-recipient-kind="{{ $receipt->kind }}">
                         <span class="co-receipt-avatar">@include('correspondence.icon',['icon'=>'person'])</span>
-                        <div class="co-receipt-name"><strong>{{ $receipt->user?->name ?? 'کاربر' }}</strong><small>{{ $receipt->kind === 'cc' ? 'رونوشت' : 'گیرنده اصلی' }}</small></div>
+                        <div class="co-receipt-name"><strong>{{ $receipt->user?->name ?? 'کاربر' }}</strong><small>{{ match($receipt->kind) { 'to'=>'گیرنده اصلی', 'cc'=>'رونوشت', default=>'ارجاع‌شده' } }}</small></div>
                         <div @class(['co-receipt-person-status','co-receipt-all'=>$receipt->opened_at,'co-receipt-none'=>!$receipt->opened_at])>
                             <span>@include('correspondence.icon',['icon'=>$receipt->opened_at?'check-double':'near']) {{ $receipt->opened_at ? 'مشاهده کرده' : 'هنوز مشاهده نکرده' }}</span>
                             @if($receipt->opened_at)<small><bdi>{{ $fa(\App\Support\JalaliDate::dateTime($receipt->opened_at)) }}</bdi></small>@endif
@@ -28,7 +28,7 @@
                     </li>
                 @endforeach
             </ul>
-            <p class="co-receipt-note">زمان اولین مشاهده گیرندگان اصلی و رونوشت؛ مشاهده نامه به معنای انجام اقدام نیست.</p>
+            <p class="co-receipt-note">زمان اولین مشاهده گیرندگان اصلی، رونوشت و افراد ارجاع‌شده؛ مشاهده نامه به معنای انجام اقدام نیست.</p>
         @endif
     </section>
 @else
