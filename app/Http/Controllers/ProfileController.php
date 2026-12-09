@@ -18,7 +18,7 @@ class ProfileController extends Controller
     public function edit(Request $request): View
     {
         $user = $request->user();
-        $canManageProfilePhoto = MessengerAccess::allows($user);
+        $canManageProfilePhoto = MessengerAccess::allowsProfile($user);
         return view('profile.edit', [
             'user' => $user,
             'canManageProfilePhoto' => $canManageProfilePhoto,

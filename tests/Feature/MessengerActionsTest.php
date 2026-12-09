@@ -16,6 +16,13 @@ class MessengerActionsTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Keep the dormant implementation covered; production defaults to off.
+        config(['messenger.enabled'=>true]);
+    }
+
     private function user(bool $erp = true): User
     {
         return User::factory()->create(['is_active' => true, 'can_access_erp' => $erp]);
@@ -246,7 +253,7 @@ class MessengerActionsTest extends TestCase
         $this->assertNull(MessengerProfile::find($b->id));
         $this->assertStringStartsWith('messenger/profiles/', $row->image_key);
         Storage::disk('messenger_s3')->assertExists($row->image_key);
-        $this->get(route('profile.edit'))->assertOk()->assertSee('messenger/profile/'.$a->id.'/image');
+        $this->get(route('profile.edit'))->assertOk()->assertSee('profile/photo/'.$a->id.'/image');
         $group = $this->postJson(route('messenger.groups.create'), ['name' => 'Avatar group', 'members' => [$b->id]])->assertCreated()->json('group');
         $message = $this->sendTo($group['id']);
         $before = $this->actingAs($b)->getJson(route('messenger.sync', ['peer' => $group['id']]))->assertOk()->json('messages.0.sender.avatar');

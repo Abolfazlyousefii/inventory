@@ -425,13 +425,15 @@ class MessengerController extends Controller
 
     public function profile(Request $request): JsonResponse
     {
-        $this->actor($request); $user = $request->user()->load('messengerProfile');
+        abort_unless(MessengerAccess::allowsProfile($request->user()), 403);
+        $user = $request->user()->load('messengerProfile');
         return $this->json(['profile' => $this->person($user)]);
     }
 
     public function updateProfile(Request $request, MessengerImageStorage $images): JsonResponse|\Illuminate\Http\RedirectResponse
     {
-        $me = $this->actor($request);
+        abort_unless(MessengerAccess::allowsProfile($request->user()), 403);
+        $me = (int) $request->user()->id;
         $request->validateWithBag('profilePhoto', ['display_name' => 'prohibited', 'image' => 'nullable|file|image|mimes:jpg,jpeg,png,webp,gif|max:2048', 'remove_image' => 'sometimes|boolean']);
         $file = $request->file('image'); abort_if($file && $request->boolean('remove_image'), 422);
         try { $metadata = $file ? $images->metadata($file) : []; }
@@ -457,7 +459,13 @@ class MessengerController extends Controller
 
     public function profileImage(Request $request, int $user, MessengerImageStorage $images): StreamedResponse
     {
-        $this->actor($request); abort_unless(User::activeErpUsers()->whereKey($user)->exists(), 404);
+        abort_unless(MessengerAccess::allowsProfile($request->user()), 403);
+        // The general profile endpoint is self-service. Legacy messenger
+        // avatars remain available to peers only if the chat is enabled.
+        if ($request->routeIs('profile.photo.image')) {
+            abort_unless((int) $request->user()->id === $user, 403);
+        }
+        abort_unless(User::activeErpUsers()->whereKey($user)->exists(), 404);
         return $this->streamImage(MessengerProfile::findOrFail($user), $images);
     }
 
@@ -571,7 +579,7 @@ class MessengerController extends Controller
     }
     private function lastMessage(?MessengerMessage $m, int $unread, int $me): array { return ['last_message' => !$m ? 'گروه جدید' : Str::limit($m->body !== '' ? $m->body : 'تصویر', 180), 'last_at' => $m?->created_at?->toIso8601String(), 'latest_id' => $m?->id ?? 0, 'unread' => $unread, 'last_mine' => $m && (int) $m->sender_id === $me]; }
     private function groupPerson(object $member): array { return ['id' => -(int) $member->group_id, 'group_id' => (int) $member->group_id, 'name' => $member->name, 'avatar' => !empty($member->image_key) ? route('messenger.groups.image', ['group' => $member->group_id, 'v' => hash('sha256', $member->image_key)], false) : null, 'position' => 'گفتگوی گروهی', 'admin' => (bool) $member->is_admin, 'allow_forward' => (bool) $member->allow_forward, 'members_can_pin' => (bool) $member->members_can_pin, 'can_pin' => (bool) ($member->is_admin || $member->members_can_pin), 'can_send' => true]; }
-    private function person(User $user): array { $profile = $user->messengerProfile; return ['id' => (int) $user->id, 'name' => $user->name, 'position' => $user->position, 'official_name' => $user->name, 'avatar' => $profile?->image_key ? route('messenger.profile.image', ['user' => $user->id, 'v' => hash('sha256', $profile->image_key)], false) : null]; }
+    private function person(User $user): array { $profile = $user->messengerProfile; return ['id' => (int) $user->id, 'name' => $user->name, 'position' => $user->position, 'official_name' => $user->name, 'avatar' => $profile?->image_key ? route(MessengerAccess::enabled() ? 'messenger.profile.image' : 'profile.photo.image', ['user' => $user->id, 'v' => hash('sha256', $profile->image_key)], false) : null]; }
     // Incoming: this viewer's receipt. Outgoing: all remaining members who had access
     // when the message was sent. Later joiners cannot see historical messages.
     private function groupReadTimes($rows, int $me)

@@ -1,7 +1,7 @@
 <div id="profile-photo" class="flex-shrink-0" dir="rtl" data-state="idle">
     <div id="profile-photo-current" class="pp-picture" aria-hidden="true">
         @if($profilePhoto?->image_key)
-            <img src="{{ route('messenger.profile.image', ['user' => $user->id, 'v' => hash('sha256', $profilePhoto->image_key)]) }}" alt="">
+            <img src="{{ route('profile.photo.image', ['user' => $user->id, 'v' => hash('sha256', $profilePhoto->image_key)]) }}" alt="">
         @else
             <span>{{ mb_substr($user->name,0,1) }}</span>
         @endif
@@ -15,7 +15,7 @@
         <button id="profile-photo-change" class="pp-btn pp-left" type="button" aria-label="تغییر تصویر پروفایل" title="تغییر تصویر پروفایل"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></button>
         <button id="profile-photo-remove" class="pp-btn pp-right pp-danger" type="button" aria-label="حذف تصویر پروفایل" title="حذف تصویر پروفایل" @disabled(!$profilePhoto?->image_key)><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>
     </div>
-    <form id="profile-photo-upload" class="pp-layer" method="POST" action="{{ route('messenger.profile.update') }}" enctype="multipart/form-data" hidden>
+    <form id="profile-photo-upload" class="pp-layer" method="POST" action="{{ route('profile.photo.update') }}" enctype="multipart/form-data" hidden>
         @csrf
         <input id="profile-photo-file" name="image" type="file" class="visually-hidden" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="انتخاب تصویر جدید" tabindex="-1" required>
         <span id="profile-photo-file-name" class="visually-hidden" aria-live="polite"></span>
@@ -24,7 +24,7 @@
         <button id="profile-photo-choose" class="pp-btn pp-left" type="button" aria-label="انتخاب تصویر دیگر" title="انتخاب تصویر دیگر"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></button>
         <button id="profile-photo-save" class="pp-btn pp-right pp-success" type="submit" aria-label="ذخیره تصویر" title="ذخیره تصویر" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button>
     </form>
-    <form id="profile-photo-delete" class="pp-layer pp-shade" method="POST" action="{{ route('messenger.profile.update') }}" aria-label="تأیید حذف تصویر پروفایل" hidden>
+    <form id="profile-photo-delete" class="pp-layer pp-shade" method="POST" action="{{ route('profile.photo.update') }}" aria-label="تأیید حذف تصویر پروفایل" hidden>
         @csrf
         <input type="hidden" name="remove_image" value="1">
         <span class="pp-question">حذف شود؟</span>

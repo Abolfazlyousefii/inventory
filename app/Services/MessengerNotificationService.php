@@ -35,6 +35,7 @@ class MessengerNotificationService
     /** Called in the same transaction as the first successful insert of a message. */
     public function record(MessengerMessage $message): void
     {
+        if (! MessengerAccess::enabled()) return;
         $sender = (int) $message->sender_id;
         $group = (int) $message->group_id;
         $targets = User::activeErpUsers()->where('id', '!=', $sender);

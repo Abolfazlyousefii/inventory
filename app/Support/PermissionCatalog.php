@@ -420,6 +420,9 @@ class PermissionCatalog
             'preinvoices.warehouse.confirm', 'preinvoices.warehouse.cancel',
             'preinvoices.warehouse.reviews.view',
         ];
+        if (! MessengerAccess::enabled()) {
+            $legacy[] = MessengerAccess::PERMISSION;
+        }
         $critical = [
             'products.delete', 'products.price_changes.apply', 'invoices.cancel',
             'inventory.adjust', 'stock_in.delete', 'settings.restore',

@@ -13,6 +13,13 @@ class MessengerGroupImageTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Keep the dormant implementation covered; production defaults to off.
+        config(['messenger.enabled'=>true]);
+    }
+
     private function user(): User
     {
         return User::factory()->create(['is_active' => true, 'can_access_erp' => true]);

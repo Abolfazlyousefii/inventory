@@ -779,7 +779,7 @@ class PageAccessCatalog
             'commercial.sale-approvals.lookup', 'commercial.sale-approvals.request', 'commercial.sale-approvals.verify',
             'commercial.transfers.index','commercial.transfers.search','commercial.transfers.store','commercial.transfers.show','commercial.transfers.update','commercial.transfers.register','commercial.transfers.cancel','commercial.transfers.destroy',
             'locations.provinces.index', 'locations.provinces.cities',
-            'profile.edit', 'profile.update', 'profile.destroy',
+            'profile.edit', 'profile.update', 'profile.destroy', 'profile.photo.update', 'profile.photo.image',
             // The global bell belongs to every active ERP account. The notification
             // controller/model enforce personal recipient and role visibility, and the
             // existing web middleware rejects inactive and site-only accounts.

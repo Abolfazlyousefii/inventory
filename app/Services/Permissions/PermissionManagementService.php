@@ -62,6 +62,12 @@ class PermissionManagementService
             ];
         }
 
+        // Hide the retired messenger from the permission editor without
+        // erasing historical direct or role grants from the database.
+        if (! \App\Support\MessengerAccess::enabled()) {
+            unset($registry[\App\Support\MessengerAccess::PERMISSION]);
+        }
+
         return collect($registry)->mapWithKeys(function (array $meta, string $key) use ($direct, $role, $user): array {
             $fromRole = $user->isSuperAdmin() || in_array($key, $role, true);
             $isDirect = in_array($key, $direct, true);
