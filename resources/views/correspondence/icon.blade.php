@@ -1,5 +1,9 @@
 <svg class="co-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
     @switch($icon)
+        @case('office-mail') <path d="M7 12V4a1 1 0 0 1 1-1h8l4 4v5M16 3v5h4M10 7h3M10 10h6"/><rect x="3" y="12" width="18" height="9" rx="2"/><path d="m4 13 8 5 8-5"/> @break
+        @case('sliders') <path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h11m4 0h1"/><circle cx="13" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/> @break
+        @case('referral-in') <path d="M4 5h16M8 3v4m8-4v4M5 10v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8M12 9v7m-3-3 3 3 3-3"/> @break
+        @case('referral-out') <path d="M5 5h7v4M5 5v14h14v-5M10 12h11m-4-4 4 4-4 4"/> @break
         @case('mail') <rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/> @break
         @case('inbox') <path d="M4 13 7 5h10l3 8v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 13h5l1 3h4l1-3h5"/> @break
         @case('send') <path d="m3 11 18-8-8 18-3-7-7-3Z M10 14 21 3"/> @break

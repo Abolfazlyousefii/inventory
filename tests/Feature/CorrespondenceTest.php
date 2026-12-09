@@ -31,6 +31,47 @@ class CorrespondenceTest extends TestCase
         return $extra + ['submission_key' => (string) Str::uuid(), 'intent' => 'send', 'subject' => 'Test letter', 'body' => 'Official text', 'priority' => 'normal', 'to' => $recipients];
     }
 
+
+    public function test_inbox_exposes_all_mailboxes_and_filters_without_disclosures(): void
+    {
+        $actor = $this->person();
+        $boxes = ['inbox', 'sent', 'drafts', 'received', 'referred', 'archive'];
+
+        foreach ($boxes as $active) {
+            $response = $this->actingAs($actor)->get(route('correspondence.index', ['box' => $active]));
+            $response->assertOk()->assertViewHas('box', $active);
+            $html = $response->getContent();
+            $this->assertSame(1, preg_match('~<nav class="ci-nav"[^>]*>(.*?)</nav>~s', $html, $nav));
+            $this->assertStringNotContainsString('<details', $nav[1]);
+            $this->assertStringNotContainsString('<summary', $nav[1]);
+            foreach ($boxes as $box) {
+                $this->assertStringContainsString('data-ci-box="'.$box.'"', $nav[1]);
+                $this->assertStringContainsString(route('correspondence.index', ['box' => $box]), $nav[1]);
+            }
+            $this->assertSame(1, substr_count($nav[1], 'aria-current="page"'));
+            $this->assertMatchesRegularExpression('~data-ci-box="'.preg_quote($active, '~').'"\s+aria-current="page"~', $nav[1]);
+            $this->assertSame(1, preg_match('~<section class="ci-filter-options"[^>]*>(.*?)</section>~s', $html, $filters));
+            $this->assertStringNotContainsString('<details', $filters[1]);
+            foreach (['number', 'sender', 'priority', 'status', 'read', 'from', 'until'] as $name) {
+                $this->assertStringContainsString('name="'.$name.'"', $filters[1]);
+            }
+        }
+
+        $this->get(route('correspondence.index', [
+            'box' => 'search', 'subject' => 'Sample', 'number' => '1405-M-001',
+            'sender' => 'Alice', 'priority' => 'urgent', 'status' => 'pending',
+            'read' => 'no', 'from' => '2026-12-01', 'until' => '2026-12-09', 'near' => 1,
+        ]))->assertOk()->assertViewHas('filters', fn ($filters) =>
+            $filters['subject'] === 'Sample' && $filters['number'] === '1405-M-001'
+            && $filters['sender'] === 'Alice' && $filters['priority'] === 'urgent'
+            && $filters['status'] === 'pending' && $filters['read'] === 'no'
+            && $filters['from'] === '2026-12-01' && $filters['until'] === '2026-12-09'
+            && (string) $filters['near'] === '1')
+            ->assertSee('name="near" value="1"', false)
+            ->assertSee('value="1405-M-001"', false)
+            ->assertSee('value="Alice"', false);
+    }
+
     public function test_send_read_edit_archive_and_access_are_independent(): void
     {
         $sender = $this->person(); $first = $this->person('supervisor'); $second = $this->person(); $other = $this->person();

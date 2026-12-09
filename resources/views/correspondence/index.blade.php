@@ -10,11 +10,15 @@
     $priorities = \App\Models\Letter::PRIORITIES;
     $statuses = \App\Models\Letter::STATUSES;
     $fa = fn ($value) => strtr((string) $value, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
-    $moreBoxes = ['received','referred','archive'];
+    $tabs = ['inbox'=>'ورودی','sent'=>'ارسالی','drafts'=>'پیش‌نویس','received'=>$boxes['received'],'referred'=>$boxes['referred'],'archive'=>$boxes['archive']];
+    $tabIcons = ['inbox'=>'inbox','sent'=>'send','drafts'=>'drafts','received'=>'referral-in','referred'=>'referral-out','archive'=>'archive'];
 @endphp
 <div class="co co-inbox" dir="rtl">
     <header class="co-heading ci-heading">
-        <div><h1>مکاتبات اداری</h1><p>کارتابل من</p></div>
+        <div class="ci-heading-main">
+            <span class="ci-heading-icon">@include('correspondence.icon',['icon'=>'office-mail'])</span>
+            <div><h1>مکاتبات اداری</h1><p>کارتابل من</p></div>
+        </div>
         <a class="co-button co-primary" href="{{ route('correspondence.create') }}">@include('correspondence.icon',['icon'=>'plus']) نامه جدید</a>
     </header>
     <section class="co-panel co-inbox-panel ci-panel">
@@ -27,30 +31,26 @@
                 <button class="co-button co-primary" type="submit">جست‌وجو</button>
                 @if(collect($filters)->except('box')->filter()->isNotEmpty())<a class="co-button co-quiet" href="{{ route('correspondence.index',['box'=>$box]) }}">پاک کردن</a>@endif
             </div>
-            <details class="co-disclosure co-filter-more" @if(collect($filters)->only(['number','sender','priority','status','read','from','until','near'])->filter()->isNotEmpty()) open @endif>
-                <summary>@include('correspondence.icon',['icon'=>'filter']) فیلترهای بیشتر</summary>
+            <section class="ci-filter-options" aria-labelledby="ci-filter-title">
+                <div class="ci-filter-heading"><h2 id="ci-filter-title">@include('correspondence.icon',['icon'=>'sliders']) فیلترهای جست‌وجو</h2></div>
                 @if(!empty($filters['near']))<p class="co-muted">فقط نامه‌های دارای مهلت نزدیک</p>@endif
                 <div class="co-filter-grid">
-            <label>شماره نامه<input class="co-input" name="number" maxlength="40" value="{{ $filters['number'] ?? '' }}" placeholder="1405-M-…" dir="ltr"></label>
-            <label>نام فرستنده<input class="co-input" name="sender" maxlength="255" value="{{ $filters['sender'] ?? '' }}" placeholder="نام و نام خانوادگی"></label>
-            <label>اولویت<select class="co-input" name="priority"><option value="">همه اولویت‌ها</option>@foreach($priorities as $key=>$label)<option value="{{ $key }}" @selected(($filters['priority']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
-            <label>وضعیت اقدام<select class="co-input" name="status"><option value="">همه وضعیت‌ها</option>@foreach($statuses as $key=>$label)<option value="{{ $key }}" @selected(($filters['status']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
-            <label>{{ $box === 'sent' ? 'وضعیت مطالعه من' : 'وضعیت مطالعه' }}<select class="co-input" name="read"><option value="">همه</option><option value="no" @selected(($filters['read']??'')==='no')>خوانده‌نشده</option><option value="yes" @selected(($filters['read']??'')==='yes')>خوانده شده</option></select></label>
-            <label>از تاریخ<input class="co-input" type="date" name="from" value="{{ $filters['from']??'' }}"></label>
-            <label>تا تاریخ<input class="co-input" type="date" name="until" value="{{ $filters['until']??'' }}"></label>
+                    <label>شماره نامه<input class="co-input" name="number" maxlength="40" value="{{ $filters['number'] ?? '' }}" placeholder="1405-M-…" dir="ltr"></label>
+                    <label>نام فرستنده<input class="co-input" name="sender" maxlength="255" value="{{ $filters['sender'] ?? '' }}" placeholder="نام و نام خانوادگی"></label>
+                    <label>اولویت<select class="co-input" name="priority"><option value="">همه اولویت‌ها</option>@foreach($priorities as $key=>$label)<option value="{{ $key }}" @selected(($filters['priority']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
+                    <label>وضعیت اقدام<select class="co-input" name="status"><option value="">همه وضعیت‌ها</option>@foreach($statuses as $key=>$label)<option value="{{ $key }}" @selected(($filters['status']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
+                    <label>{{ $box === 'sent' ? 'وضعیت مطالعه من' : 'وضعیت مطالعه' }}<select class="co-input" name="read"><option value="">همه</option><option value="no" @selected(($filters['read']??'')==='no')>خوانده‌نشده</option><option value="yes" @selected(($filters['read']??'')==='yes')>خوانده شده</option></select></label>
+                    <label>از تاریخ<input class="co-input" type="date" name="from" value="{{ $filters['from']??'' }}"></label>
+                    <label>تا تاریخ<input class="co-input" type="date" name="until" value="{{ $filters['until']??'' }}"></label>
                 </div>
-            </details>
+            </section>
         </form>
         <nav class="ci-nav" aria-label="صندوق‌های مکاتبات">
-            @foreach(['inbox'=>'ورودی','sent'=>'ارسالی','drafts'=>'پیش‌نویس'] as $key=>$label)
-                <a class="ci-tab {{ $box===$key?'is-active':'' }}" href="{{ route('correspondence.index',['box'=>$key]) }}" @if($box===$key) aria-current="page" @endif>@include('correspondence.icon',['icon'=>$key==='sent'?'send':$key])<span>{{ $label }}</span></a>
+            @foreach($tabs as $key=>$label)
+                <a class="ci-tab {{ $box===$key?'is-active':'' }}" href="{{ route('correspondence.index',['box'=>$key]) }}" data-ci-box="{{ $key }}" @if($box===$key) aria-current="page" @endif>
+                    @include('correspondence.icon',['icon'=>$tabIcons[$key]])<span>{{ $label }}</span>
+                </a>
             @endforeach
-            <details class="ci-more">
-                <summary @class(['ci-tab','is-active'=>in_array($box,$moreBoxes,true)])>بیشتر</summary>
-                <div class="ci-more-menu">
-                    @foreach($moreBoxes as $key)<a class="ci-tab {{ $box===$key?'is-active':'' }}" href="{{ route('correspondence.index',['box'=>$key]) }}" @if($box===$key) aria-current="page" @endif>@include('correspondence.icon',['icon'=>$key])<span>{{ $boxes[$key] }}</span></a>@endforeach
-                </div>
-            </details>
         </nav>
         <div class="ci-overview">
             <div class="ci-title"><h2>{{ !empty($filters['attention']) ? 'نامه‌های نیازمند مشاهده' : $boxes[$box] }}</h2><span>{{ $fa($letters->total()) }} نامه</span></div>
@@ -61,7 +61,7 @@
                     ['pending','ارجاع در انتظار اقدام',['box'=>'received','status'=>'pending']],
                     ['near','مهلت نزدیک',['box'=>'search','near'=>1]],
                 ] as [$key,$label,$params])
-                    <a class="ci-quick-link {{ $key==='unread'?'ci-attention':'' }}" href="{{ route('correspondence.index',$params) }}" @if($key==='unread') data-co-unread-count="{{ $counts[$key] }}" @endif><span>{{ $label }}</span><strong>{{ $fa($counts[$key]) }}</strong></a>
+                    <a class="ci-quick-link {{ $key==='unread'?'ci-attention':'' }}" href="{{ route('correspondence.index',$params) }}" @if($key==='unread') data-co-unread-count="{{ $counts[$key] }}" @endif>@include('correspondence.icon',['icon'=>$key==='unread'?'mail':$key])<span>{{ $label }}</span><strong>{{ $fa($counts[$key]) }}</strong></a>
                 @endforeach
             </div>
         </div>
