@@ -44,6 +44,7 @@ class CorrespondenceSmsTest extends TestCase
         return User::factory()->create([
             'name' => $name, 'phone' => $phone, 'is_active' => true,
             'can_access_erp' => true, 'organization_level' => 'staff',
+            'department' => 'فروش', 'show_in_organization_chart' => true,
         ]);
     }
 
@@ -113,7 +114,7 @@ class CorrespondenceSmsTest extends TestCase
         $reply = $this->send($recipient, $payload);
         $this->send($recipient, $payload);
         Http::assertSentCount(3);
-        $this->assertSms('09120000001', 'پاسخ نامه', 'Bob');
+        $this->assertSms('09120000001', 'پاسخ به نامه', 'Bob');
         $this->assertSame(1, SystemNotification::where('type', 'correspondence')
             ->where('user_id', $sender->id)->where('notifiable_id', $reply->id)->count());
         $this->assertSame(2, SystemNotification::where('type', 'correspondence')->where('user_id', $cc->id)->count());
@@ -130,10 +131,17 @@ class CorrespondenceSmsTest extends TestCase
         Http::assertSentCount(4);
         $inactive->update(['is_active' => false]);
         $revoked->update(['can_access_erp' => false]);
-        $this->actingAs($recipient)->post(route('correspondence.reply', $parent), ['body' => 'Private reply'])->assertRedirect();
-        Http::assertSentCount(6);
-        $this->assertSms('09120000001', 'پاسخ نامه', 'Bob');
-        $this->assertSms('09120000003', 'پاسخ نامه', 'Bob');
+        $this->actingAs($recipient)->post(route('correspondence.reply', $parent), ['body' => 'Blocked reply'])->assertSessionHasErrors('body');
+        Http::assertSentCount(4);
+        $this->assertSame(0, $parent->events()->where('type', 'reply')->count());
+        $inactive->update(['is_active' => true]);
+        $revoked->update(['can_access_erp' => true]);
+        $this->post(route('correspondence.reply', $parent), ['body' => 'Private reply'])->assertRedirect();
+        Http::assertSentCount(8);
+        $this->assertSms('09120000001', 'پاسخ به نامه', 'Bob');
+        $this->assertSms('09120000003', 'پاسخ به نامه', 'Bob');
+        $this->assertSms('09120000004', 'پاسخ به نامه', 'Bob');
+        $this->assertSms('09120000005', 'پاسخ به نامه', 'Bob');
     }
 
     public function test_rollback_discards_event_and_commit_dispatches_it_once(): void

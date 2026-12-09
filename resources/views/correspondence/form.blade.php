@@ -13,15 +13,15 @@
     @if($letter->sent_at)
         <div class="co-notice">شماره {{ $letter->number }} ثابت است. فرصت ویرایش تا <strong>{{ \App\Support\JalaliDate::dateTime($letter->sent_at->copy()->addMinutes(15)) }}</strong>؛ تغییر گیرندگان مجاز نیست.</div>
     @endif
-    @if($related)<div class="co-notice">{{ $relationType==='correction'?'اصلاحیه / نامه تکمیلی':'پاسخ به نامه' }} <a href="{{ route('correspondence.show',$related) }}">{{ $related->number }} · {{ $related->subject }}</a>@if($isReply)<p class="co-muted">پاسخ با شماره مستقل، گیرندگان مشخص و اعلان جداگانه ارسال می‌شود.</p>@endif</div>@endif
+    @if($related)<div class="co-notice">{{ $relationType==='correction'?'اصلاحیه / نامه تکمیلی':'پاسخ به نامه' }} <a href="{{ route('correspondence.show',$related) }}">{{ $related->number }} · {{ $related->subject }}</a>@if($isReply)<p class="co-muted">پاسخ با شماره مستقل، گیرندگان مشخص و اعلان جداگانه ارسال می‌شود.</p>@if(!$relatedSenderCanReceiveReply)<p class="co-muted">فرستنده نامه مبنا طبق چارت فعلی در فهرست گیرندگان مجاز نیست؛ گیرندگان پاسخ را از فهرست مجاز انتخاب کنید.</p>@endif @endif</div>@endif
     <form method="post" action="{{ $letter->exists?route('correspondence.update',$letter):route('correspondence.store') }}" enctype="multipart/form-data" class="co-panel co-compose" data-co-compose>
         <input type="hidden" name="compose_form" value="1">
         @csrf
         @if($letter->exists) @method('PUT') @else <input type="hidden" name="submission_key" value="{{ old('submission_key',$submissionKey) }}"> @endif
         @if($related && !$letter->exists)<input type="hidden" name="related_letter_id" value="{{ $related->id }}"><input type="hidden" name="relation_type" value="{{ $relationType }}">@endif
         @if(!$letter->sent_at)
-            <div class="co-compose-section"><div class="co-block-title"><span class="co-block-icon">@include('correspondence.icon',['icon'=>'person'])</span><div><h2>{{ $isReply ? 'گیرندگان پاسخ' : 'گیرندگان نامه' }}</h2><p>{{ $isReply ? 'گیرندگان پاسخ را مشخص کنید؛ دسترسی مطابق مجوزهای مکاتبات است.' : 'افرادی که نامه باید به آن‌ها ارسال شود.' }}</p></div></div><div class="co-recipient-stack">
-                @include('correspondence.people-picker',['name'=>'to','label'=>'گیرندگان اصلی','selected'=>old('to',old('compose_form')?[]:($letter->exists?$letter->recipients->where('kind','to')->pluck('user_id')->all():($related && (int)$related->sender_id!==(int)auth()->id()?[$related->sender_id]:[])))])
+            <div class="co-compose-section"><div class="co-block-title"><span class="co-block-icon">@include('correspondence.icon',['icon'=>'person'])</span><div><h2>{{ $isReply ? 'گیرندگان پاسخ' : 'گیرندگان نامه' }}</h2><p>{{ $isReply ? 'گیرندگان پاسخ بر اساس چارت سازمانی و واحد کاری شما نمایش داده می‌شوند.' : 'فقط همکاران مجاز بر اساس چارت سازمانی در این فهرست نمایش داده می‌شوند.' }}</p></div></div><div class="co-recipient-stack">
+                @include('correspondence.people-picker',['name'=>'to','label'=>'گیرندگان اصلی','selected'=>old('to',old('compose_form')?[]:($letter->exists?$letter->recipients->where('kind','to')->pluck('user_id')->all():($related && (int)$related->sender_id!==(int)auth()->id() && $relatedSenderCanReceiveReply?[$related->sender_id]:[])))])
                 @include('correspondence.people-picker',['name'=>'cc','label'=>'رونوشت (اختیاری)','selected'=>old('cc',old('compose_form')?[]:$letter->recipients->where('kind','cc')->pluck('user_id')->all())])
             </div></div>
         @else

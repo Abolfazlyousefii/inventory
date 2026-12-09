@@ -5,9 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Letter;
 use App\Services\Correspondence\Access;
 use App\Services\Correspondence\AttachmentStorage;
-use App\Services\Correspondence\Eligibility;
 use App\Services\Correspondence\UnreadCorrespondence;
 use App\Services\Correspondence\LetterService;
+use App\Services\Correspondence\RecipientPolicy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
@@ -17,7 +17,7 @@ class CorrespondenceController extends Controller
 {
     public const BOXES = ['inbox'=>'صندوق ورودی','sent'=>'نامه‌های ارسالی','received'=>'ارجاع‌شده به من','referred'=>'ارجاع‌های من','drafts'=>'پیش‌نویس‌ها','archive'=>'بایگانی','search'=>'جست‌وجوی مکاتبات'];
 
-    public function __construct(private LetterService $service) {}
+    public function __construct(private LetterService $service, private RecipientPolicy $recipientPolicy) {}
 
     public function index(Request $request)
     {
@@ -110,9 +110,10 @@ class CorrespondenceController extends Controller
     private function form(Request $request, Letter $letter, ?Letter $related, ?string $relationType)
     {
         $letter->load(['recipients','attachments'=>fn ($q)=>$q->whereNull('removed_at')]);
-        $people=Eligibility::users()->where('id','!=',$request->user()->id)->orderBy('name')->get(['id','name','department','position']);
+        $people = $this->recipientPolicy->availableTo($request->user());
+        $relatedSenderCanReceiveReply = $related !== null && $people->contains('id', (int) $related->sender_id);
         $submissionKey=$letter->submission_key ?: (string) \Illuminate\Support\Str::uuid();
-        return view('correspondence.form',compact('letter','people','related','relationType','submissionKey'));
+        return view('correspondence.form',compact('letter','people','related','relationType','submissionKey','relatedSenderCanReceiveReply'));
     }
 
     public function store(Request $request)
@@ -158,7 +159,7 @@ class CorrespondenceController extends Controller
             $letter->load('readReceipts.user:id,name');
         }
         $mailbox=$letter->mailboxes->firstWhere('user_id',$actor->id);
-        $people=Eligibility::users()->where('id','!=',$actor->id)->orderBy('name')->get(['id','name','department','position']);
+        $people = $this->recipientPolicy->availableTo($actor);
         $relatedLetters=Letter::visibleTo($actor)->whereNotNull('sent_at')
             ->where(fn ($q)=>$q->where('related_letter_id',$letter->id)->orWhere('id',$letter->related_letter_id))
             ->with(['sender:id,name','recipients.user:id,name'])

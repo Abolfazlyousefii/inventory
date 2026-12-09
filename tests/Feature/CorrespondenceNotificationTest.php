@@ -19,6 +19,8 @@ class CorrespondenceNotificationTest extends TestCase
         return User::factory()->create([
             'name' => $name, 'is_active' => true, 'can_access_erp' => true,
             'organization_level' => 'staff',
+            'department' => 'فروش',
+            'show_in_organization_chart' => true,
         ]);
     }
 
@@ -169,7 +171,7 @@ class CorrespondenceNotificationTest extends TestCase
             ->assertDontSee('First private letter')->assertDontSee('Second private letter');
     }
 
-    public function test_each_reply_notifies_only_other_active_participants_with_a_short_preview(): void
+    public function test_each_reply_revalidates_participants_and_notifies_others_with_a_short_preview(): void
     {
         $sender = $this->person('Alice');
         $recipient = $this->person('Bob');
@@ -182,15 +184,25 @@ class CorrespondenceNotificationTest extends TestCase
         $revoked->update(['is_active' => false]);
         $site->update(['can_access_erp' => false]);
         $url = route('correspondence.reply', $letter);
-        $this->actingAs($recipient)->post($url, ['body' => 'Reply '.str_repeat('x', 300)])->assertRedirect();
+        // A legacy reply is visible to all mailbox participants. Block it atomically
+        // if any participant is no longer eligible, even if notifications would be filtered.
+        $this->actingAs($recipient)->post($url, ['body' => 'Blocked reply'])->assertSessionHasErrors('body');
+        $this->assertSame(0, $letter->events()->where('type', 'reply')->count());
+        $this->assertSame(0, $this->notices($sender)->count());
+        $this->assertSame(1, $this->notices($cc)->count());
+        $this->assertSame(1, $this->notices($revoked)->count());
+        $this->assertSame(1, $this->notices($site)->count());
+        $revoked->update(['is_active' => true]);
+        $site->update(['can_access_erp' => true]);
+        $this->post($url, ['body' => 'Reply '.str_repeat('x', 300)])->assertRedirect();
         $notice = $this->notices($sender)->sole();
         $this->assertSame('پاسخ جدید از Bob', $notice->title);
         $this->assertStringContainsString('Reply '.str_repeat('x', 44).'…', $notice->message);
         $this->assertStringNotContainsString(str_repeat('x', 45), $notice->message);
         $this->assertSame(2, $this->notices($cc)->count());
         $this->assertSame(1, $this->notices($recipient)->count());
-        $this->assertSame(1, $this->notices($revoked)->count());
-        $this->assertSame(1, $this->notices($site)->count());
+        $this->assertSame(2, $this->notices($revoked)->count());
+        $this->assertSame(2, $this->notices($site)->count());
         $this->assertSame(0, $this->notices($outsider)->count());
         $this->post($url, ['body' => 'Second reply'])->assertRedirect();
         $this->assertSame(2, $this->notices($sender)->count());

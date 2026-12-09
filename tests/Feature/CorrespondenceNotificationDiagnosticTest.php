@@ -24,6 +24,8 @@ class CorrespondenceNotificationDiagnosticTest extends TestCase
         return User::factory()->create([
             'name' => $name, 'is_active' => true, 'can_access_erp' => true,
             'organization_level' => 'staff',
+            'department' => 'فروش',
+            'show_in_organization_chart' => true,
         ]);
     }
 

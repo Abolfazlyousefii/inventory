@@ -16,7 +16,7 @@ class CorrespondenceSubletterTest extends TestCase
 
     private function person(string $name): User
     {
-        return User::factory()->create(['name'=>$name,'is_active'=>true,'can_access_erp'=>true,'organization_level'=>'staff']);
+        return User::factory()->create(['name'=>$name,'is_active'=>true,'can_access_erp'=>true,'organization_level'=>'staff','department'=>'فروش','show_in_organization_chart'=>true]);
     }
 
     private function sendLetter(User $from, User $to, string $subject, array $extra = []): Letter

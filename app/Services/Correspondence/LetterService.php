@@ -18,6 +18,8 @@ use Throwable;
 
 final class LetterService
 {
+    private ?RecipientPolicy $recipientPolicy = null;
+
     public function __construct(private NotificationService $notifications) {}
 
     public function save(User $actor, array $data, ?Letter $existing = null): Letter
@@ -256,6 +258,18 @@ final class LetterService
         DB::transaction(function () use ($actor, $letter, $body) {
             $letter = $this->locked($letter);
             Access::authorize($actor, 'participate', $letter);
+            // BEGIN_CORRESPONDENCE_RECIPIENT_POLICY_REPLY
+            $participants = $this->participantIds($letter, $actor);
+            $policy = $this->recipientPolicy ??= app(RecipientPolicy::class);
+            $invalid = $policy->invalidRecipientNames($actor, $participants);
+            if ($invalid) {
+                $names = implode('، ', array_slice($invalid, 0, 5));
+                $more = count($invalid) > 5 ? ' و سایر افراد' : '';
+                throw ValidationException::withMessages([
+                    'body' => 'با توجه به چارت سازمانی فعلی، ارسال پاسخ برای همه مشارکت‌کنندگان این نامه مجاز نیست: '.$names.$more,
+                ]);
+            }
+            // END_CORRESPONDENCE_RECIPIENT_POLICY_REPLY
             $event = $this->event($letter, $actor, 'reply', ['body'=>$body]);
             if ((int) $letter->sender_id !== (int) $actor->id) {
                 $letter->mailboxes()->where('user_id', $actor->id)->update(['status'=>'answered']);
@@ -303,8 +317,14 @@ final class LetterService
     private function targetIds(User $actor, array $values, string $field): array
     {
         $ids = array_values(array_unique(array_map('intval', $values)));
-        if (in_array((int) $actor->id, $ids, true) || Eligibility::users()->whereIn('id', $ids)->count() !== count($ids)) {
-            throw ValidationException::withMessages([$field=>'فقط کاربران فعال دارای دسترسی به نرم‌افزار داخلی (به‌جز خودتان) قابل انتخاب هستند.']);
+        $policy = $this->recipientPolicy ??= app(RecipientPolicy::class);
+        $invalid = $policy->invalidRecipientNames($actor, $ids);
+        if ($invalid) {
+            $names = implode('، ', array_slice($invalid, 0, 5));
+            $more = count($invalid) > 5 ? ' و سایر افراد' : '';
+            throw ValidationException::withMessages([
+                $field => 'گیرنده انتخاب‌شده با جایگاه یا واحد سازمانی شما در چارت مطابقت ندارد: '.$names.$more,
+            ]);
         }
         return $ids;
     }

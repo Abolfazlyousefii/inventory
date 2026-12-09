@@ -1,0 +1,181 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Letter;
+use App\Models\User;
+use App\Services\Correspondence\RecipientPolicy;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class CorrespondenceRecipientPolicyTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function person(string $level, string $department, ?User $manager = null, array $extra = []): User
+    {
+        return User::factory()->create($extra + [
+            'organization_level' => $level,
+            'department' => $department,
+            'manager_id' => $manager?->id,
+            'show_in_organization_chart' => true,
+            'is_active' => true,
+            'can_access_erp' => true,
+        ]);
+    }
+
+    private function payload(array $to, array $extra = []): array
+    {
+        return $extra + [
+            'submission_key' => (string) Str::uuid(),
+            'intent' => 'send',
+            'subject' => 'نامه آزمایشی',
+            'body' => 'متن نامه آزمایشی',
+            'priority' => 'normal',
+            'to' => $to,
+        ];
+    }
+
+    private function chart(): array
+    {
+        $ceo = $this->person('ceo', 'مدیریت');
+        $executive = $this->person('executive_manager', 'مدیریت', $ceo);
+        $internal = $this->person('internal_manager', 'فروش', $executive);
+        $salesManager = $this->person('department_manager', 'فروش', $internal);
+        $salesSupervisor = $this->person('supervisor', 'فروش', $salesManager);
+        $salesStaffOne = $this->person('staff', 'فروش', $salesSupervisor);
+        $salesStaffTwo = $this->person('staff', 'فروش', $salesSupervisor);
+        $secondSupervisor = $this->person('supervisor', 'فروش', $salesManager);
+        $salesStaffThree = $this->person('staff', 'فروش', $secondSupervisor);
+        $financeManager = $this->person('department_manager', 'مالی', $internal);
+        $financeSupervisor = $this->person('supervisor', 'مالی', $financeManager);
+        $financeStaff = $this->person('staff', 'مالی', $financeSupervisor);
+
+        return compact(
+            'ceo', 'executive', 'internal', 'salesManager', 'salesSupervisor',
+            'salesStaffOne', 'salesStaffTwo', 'secondSupervisor', 'salesStaffThree',
+            'financeManager', 'financeSupervisor', 'financeStaff'
+        );
+    }
+
+    public function test_staff_can_contact_only_same_unit_staff_and_their_own_unit_manager_and_supervisor(): void
+    {
+        $chart = $this->chart();
+        $people = app(RecipientPolicy::class)->availableTo($chart['salesStaffOne'])->modelKeys();
+
+        $this->assertEqualsCanonicalizing([
+            $chart['salesStaffTwo']->id,
+            $chart['salesStaffThree']->id,
+            $chart['salesSupervisor']->id,
+            $chart['salesManager']->id,
+        ], $people);
+        $this->assertNotContains($chart['internal']->id, $people);
+        $this->assertNotContains($chart['secondSupervisor']->id, $people);
+        $this->assertNotContains($chart['financeManager']->id, $people);
+        $this->assertNotContains($chart['financeStaff']->id, $people);
+    }
+
+    public function test_managers_and_supervisors_can_contact_each_other_across_units_but_staff_contacts_stay_in_their_branch(): void
+    {
+        $chart = $this->chart();
+        $policy = app(RecipientPolicy::class);
+
+        $managementRecipients = $policy->availableTo($chart['salesManager'])->modelKeys();
+        foreach (['ceo', 'executive', 'internal', 'salesSupervisor', 'secondSupervisor', 'financeManager', 'financeSupervisor'] as $key) {
+            $this->assertContains($chart[$key]->id, $managementRecipients);
+        }
+        $this->assertContains($chart['salesStaffOne']->id, $managementRecipients);
+        $this->assertContains($chart['salesStaffThree']->id, $managementRecipients);
+        $this->assertNotContains($chart['financeStaff']->id, $managementRecipients);
+
+        $supervisorRecipients = $policy->availableTo($chart['salesSupervisor'])->modelKeys();
+        $this->assertContains($chart['salesStaffOne']->id, $supervisorRecipients);
+        $this->assertContains($chart['salesStaffTwo']->id, $supervisorRecipients);
+        $this->assertNotContains($chart['salesStaffThree']->id, $supervisorRecipients);
+        $this->assertContains($chart['financeManager']->id, $supervisorRecipients);
+        $this->assertContains($chart['financeSupervisor']->id, $supervisorRecipients);
+    }
+
+    public function test_unknown_hidden_inactive_and_out_of_chart_users_fail_closed(): void
+    {
+        $chart = $this->chart();
+        $hidden = $this->person('staff', 'فروش', $chart['salesSupervisor'], ['show_in_organization_chart' => false]);
+        $inactive = $this->person('staff', 'فروش', $chart['salesSupervisor'], ['is_active' => false]);
+        $unknown = $this->person('staff', 'فروش', $chart['salesSupervisor'], ['organization_level' => null]);
+        $unknownSender = $this->person('unknown', 'فروش');
+        $policy = app(RecipientPolicy::class);
+
+        $recipients = $policy->availableTo($chart['salesStaffOne'])->modelKeys();
+        $this->assertNotContains($hidden->id, $recipients);
+        $this->assertNotContains($inactive->id, $recipients);
+        $this->assertNotContains($unknown->id, $recipients);
+        $this->assertSame([], $policy->availableTo($unknownSender)->modelKeys());
+    }
+
+    public function test_http_send_and_referral_reject_forged_cross_unit_recipients(): void
+    {
+        $chart = $this->chart();
+        $this->actingAs($chart['salesStaffOne'])
+            ->post('/correspondence', $this->payload([$chart['financeStaff']->id]))
+            ->assertSessionHasErrors('to');
+        $this->assertSame(0, Letter::count());
+
+        $this->post('/correspondence', $this->payload([$chart['salesStaffTwo']->id], [
+            'cc' => [$chart['financeStaff']->id],
+        ]))->assertSessionHasErrors('cc');
+        $this->assertSame(0, Letter::count());
+
+        $this->actingAs($chart['salesManager'])
+            ->post('/correspondence', $this->payload([$chart['salesStaffOne']->id]))
+            ->assertRedirect();
+        $letter = Letter::firstOrFail();
+
+        $this->actingAs($chart['salesStaffOne'])
+            ->post('/correspondence/'.$letter->id.'/refer', [
+                'targets' => [$chart['financeStaff']->id],
+                'note' => 'ارجاع آزمایشی',
+            ])
+            ->assertSessionHasErrors('targets');
+        $this->assertSame(0, $letter->referrals()->count());
+    }
+
+    public function test_reply_revalidates_all_existing_participants_against_the_current_chart(): void
+    {
+        $chart = $this->chart();
+        $this->actingAs($chart['salesManager'])
+            ->post('/correspondence', $this->payload([$chart['salesStaffOne']->id]))
+            ->assertRedirect();
+        $letter = Letter::firstOrFail();
+
+        // A chart edit after the original send must not silently preserve old reply access.
+        $chart['salesManager']->update(['department' => 'مالی']);
+        $this->actingAs($chart['salesStaffOne'])
+            ->post('/correspondence/'.$letter->id.'/reply', ['body' => 'پاسخ پس از تغییر چارت'])
+            ->assertSessionHasErrors('body');
+
+        $this->assertSame(0, $letter->events()->where('type', 'reply')->count());
+    }
+
+    public function test_related_reply_recipient_is_revalidated_and_not_preselected_when_no_longer_allowed(): void
+    {
+        $chart = $this->chart();
+        $this->actingAs($chart['salesManager'])
+            ->post('/correspondence', $this->payload([$chart['salesStaffOne']->id]))
+            ->assertRedirect();
+        $letter = Letter::firstOrFail();
+        $chart['salesManager']->update(['department' => 'مالی']);
+
+        $this->actingAs($chart['salesStaffOne'])
+            ->get('/correspondence/create?related='.$letter->id.'&type=reply')
+            ->assertOk()
+            ->assertSee('فرستنده نامه مبنا طبق چارت فعلی در فهرست گیرندگان مجاز نیست')
+            ->assertViewHas('people', fn ($people) => ! $people->contains('id', $chart['salesManager']->id));
+
+        $this->post('/correspondence', $this->payload([$chart['salesManager']->id], [
+            'related_letter_id' => $letter->id,
+            'relation_type' => 'reply',
+        ]))->assertSessionHasErrors('to');
+        $this->assertSame(1, Letter::count());
+    }
+}

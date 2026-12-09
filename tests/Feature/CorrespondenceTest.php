@@ -15,9 +15,15 @@ class CorrespondenceTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function person(string $level = 'department_manager'): User
+    private function person(string $level = 'department_manager', string $department = 'واحد آزمایشی'): User
     {
-        return User::factory()->create(['organization_level' => $level, 'is_active' => true, 'can_access_erp' => true]);
+        return User::factory()->create([
+            'organization_level' => $level,
+            'department' => $department,
+            'show_in_organization_chart' => true,
+            'is_active' => true,
+            'can_access_erp' => true,
+        ]);
     }
 
     private function payload(array $recipients, array $extra = []): array
@@ -52,6 +58,8 @@ class CorrespondenceTest extends TestCase
     public function test_referral_chain_reply_and_closure_preserve_original(): void
     {
         $a=$this->person(); $b=$this->person(); $c=$this->person('staff'); $d=$this->person('staff');
+        $c->update(['manager_id' => $b->id]);
+        $d->update(['manager_id' => $c->id]);
         $this->actingAs($a)->post('/correspondence', $this->payload([$b->id]))->assertRedirect();
         $letter=Letter::firstOrFail(); $url='/correspondence/'.$letter->id;
         $this->actingAs($b)->post($url.'/refer', ['targets'=>[$c->id],'note'=>'Review'])->assertRedirect();
@@ -118,9 +126,10 @@ class CorrespondenceTest extends TestCase
         config(['filesystems.disks.messenger_s3.bucket' => 'private-correspondence-test', 'filesystems.disks.arvan.bucket' => 'public-test']);
         Storage::fake('messenger_s3');
         $a=$this->person(); $b=$this->person('staff'); $staff=$this->person('staff');
+        $b->update(['manager_id' => $a->id]);
         $site = $this->person('staff'); $site->update(['can_access_erp' => false]);
         $inactive = $this->person(); $inactive->update(['is_active' => false]);
-        $expected = User::activeErpUsers()->where('id', '!=', $a->id)->orderBy('id')->pluck('id')->all();
+        $expected = app(\App\Services\Correspondence\RecipientPolicy::class)->availableTo($a)->pluck('id')->sort()->values()->all();
         $this->actingAs($a)->get('/correspondence/create')->assertOk()
             ->assertViewHas('people', fn ($people) => $people->pluck('id')->sort()->values()->all() === $expected);
         foreach ([$site, $inactive, $a] as $excluded) {
@@ -214,6 +223,7 @@ class CorrespondenceTest extends TestCase
     public function test_numbering_cc_and_deadline_reminders(): void
     {
         $sender=$this->person(); $target=$this->person(); $cc=$this->person('staff');
+        $cc->update(['manager_id' => $sender->id]);
         $this->actingAs($sender)->post('/correspondence',$this->payload([$target->id],['cc'=>[$cc->id],'due_at'=>now()->addHours(2)->format('Y-m-d H:i:s')]))->assertRedirect();
         $this->post('/correspondence',$this->payload([$target->id]))->assertRedirect();
         $letters=Letter::orderBy('id')->get();

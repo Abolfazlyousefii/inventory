@@ -14,7 +14,7 @@
                 <span><strong>{{ $person->name }}</strong><small>{{ implode(' · ', array_filter([$person->department,$person->position])) }}</small></span>
             </label>
         @empty
-            <p class="co-muted">کاربر واجد شرایط دیگری موجود نیست.</p>
+            <p class="co-muted">همکار مجاز دیگری بر اساس چارت سازمانی پیدا نشد.</p>
         @endforelse
     </div>
     </div>

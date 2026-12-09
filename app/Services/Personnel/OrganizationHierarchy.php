@@ -13,21 +13,49 @@ class OrganizationHierarchy
     /** Canonical reporting graph shared by the tree and future leave/report workflows. */
     public function managerChain(User $person): Collection
     {
-        $people=User::all()->keyBy('id');$current=$people->get($person->id);$chain=collect();$seen=[$person->id=>true];
-        while($current?->manager_id){
-            $id=(int)$current->manager_id;
-            if(isset($seen[$id]))throw new DomainException('چرخه در ساختار مدیران شناسایی شد.');
-            $seen[$id]=true;$current=$people->get($id);
-            if(!$current)throw new DomainException('مدیر ثبت‌شده در سامانه موجود نیست.');
+        return $this->managerChainFrom($person, User::all());
+    }
+
+    /** Resolve a chain against a preloaded user snapshot to avoid one query per recipient. */
+    public function managerChainFrom(User $person, Collection $people): Collection
+    {
+        $people = $people->keyBy('id');
+        $current = $people->get($person->id);
+        $chain = collect();
+        $seen = [$person->id => true];
+
+        while ($current?->manager_id) {
+            $id = (int) $current->manager_id;
+            if (isset($seen[$id])) {
+                throw new DomainException('چرخه در ساختار مدیران شناسایی شد.');
+            }
+            $seen[$id] = true;
+            $current = $people->get($id);
+            if (! $current) {
+                throw new DomainException('مدیر ثبت‌شده در سامانه موجود نیست.');
+            }
             $chain->push($current);
         }
+
         return $chain;
     }
 
-    public function isInTeam(User $manager,User $person): bool
+    public function isInTeam(User $manager, User $person): bool
     {
-        if($manager->id===$person->id || !$manager->is_active || !$manager->can_access_erp)return false;
-        try{return $this->managerChain($person)->contains('id',$manager->id);}catch(DomainException){return false;}
+        return $this->isInTeamFrom($manager, $person, User::query()->get(['id', 'manager_id', 'is_active', 'can_access_erp']));
+    }
+
+    public function isInTeamFrom(User $manager, User $person, Collection $people): bool
+    {
+        if ($manager->id === $person->id || ! $manager->is_active || ! $manager->can_access_erp) {
+            return false;
+        }
+
+        try {
+            return $this->managerChainFrom($person, $people)->contains('id', $manager->id);
+        } catch (DomainException) {
+            return false;
+        }
     }
 
     /** One unit manager, then internal and executive; supervisors skip their unit stage. */
