@@ -32,7 +32,7 @@ class CorrespondenceTest extends TestCase
     }
 
 
-    public function test_inbox_exposes_all_mailboxes_and_filters_without_disclosures(): void
+    public function test_inbox_exposes_all_mailboxes_and_collapses_advanced_filters(): void
     {
         $actor = $this->person();
         $boxes = ['inbox', 'sent', 'drafts', 'received', 'referred', 'archive'];
@@ -50,8 +50,12 @@ class CorrespondenceTest extends TestCase
             }
             $this->assertSame(1, substr_count($nav[1], 'aria-current="page"'));
             $this->assertMatchesRegularExpression('~data-ci-box="'.preg_quote($active, '~').'"\s+aria-current="page"~', $nav[1]);
-            $this->assertSame(1, preg_match('~<section class="ci-filter-options"[^>]*>(.*?)</section>~s', $html, $filters));
-            $this->assertStringNotContainsString('<details', $filters[1]);
+            $this->assertStringContainsString('name="box" value="'.$active.'"', $html);
+            $this->assertStringNotContainsString('<select name="box"', $html);
+            $this->assertSame(1, preg_match('~<details class="ci-filter-disclosure"[^>]*>(.*?)</details>~s', $html, $filters));
+            $this->assertMatchesRegularExpression('~<details class="ci-filter-disclosure"\\s*>~', $html);
+            $this->assertStringContainsString('<summary class="co-button ci-filter-toggle">', $filters[1]);
+            $this->assertStringContainsString('class="ci-filter-options"', $filters[1]);
             foreach (['number', 'sender', 'priority', 'status', 'read', 'from', 'until'] as $name) {
                 $this->assertStringContainsString('name="'.$name.'"', $filters[1]);
             }
@@ -69,7 +73,10 @@ class CorrespondenceTest extends TestCase
             && (string) $filters['near'] === '1')
             ->assertSee('name="near" value="1"', false)
             ->assertSee('value="1405-M-001"', false)
-            ->assertSee('value="Alice"', false);
+            ->assertSee('value="Alice"', false)
+            ->assertSee('name="box" value="search"', false)
+            ->assertSee('class="ci-filter-count"', false)
+            ->assertSee('class="ci-filter-clear"', false);
     }
 
     public function test_send_read_edit_archive_and_access_are_independent(): void

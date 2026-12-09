@@ -12,6 +12,8 @@
     $fa = fn ($value) => strtr((string) $value, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $tabs = ['inbox'=>'ورودی','sent'=>'ارسالی','drafts'=>'پیش‌نویس','received'=>$boxes['received'],'referred'=>$boxes['referred'],'archive'=>$boxes['archive']];
     $tabIcons = ['inbox'=>'inbox','sent'=>'send','drafts'=>'drafts','received'=>'referral-in','referred'=>'referral-out','archive'=>'archive'];
+    $advancedCount = collect($filters)->only(['number','sender','priority','status','read','from','until','near','attention'])->filter()->count();
+    $hasFilters = collect($filters)->except('box')->filter()->isNotEmpty();
 @endphp
 <div class="co co-inbox" dir="rtl">
     <header class="co-heading ci-heading">
@@ -23,16 +25,23 @@
     </header>
     <section class="co-panel co-inbox-panel ci-panel">
         <form method="get" action="{{ route('correspondence.index') }}" class="co-filters ci-filters">
+            <input type="hidden" name="box" value="{{ $box }}">
             @if(!empty($filters['attention']))<input type="hidden" name="attention" value="1">@endif
             @if(!empty($filters['near']))<input type="hidden" name="near" value="1">@endif
             <div class="co-searchbar ci-searchbar">
                 <label class="ci-search-main"><span class="co-sr-only">موضوع نامه</span><span class="co-search-field">@include('correspondence.icon',['icon'=>'search'])<input class="co-input" type="search" name="subject" maxlength="255" value="{{ $filters['subject'] ?? '' }}" placeholder="جست‌وجوی موضوع نامه…"></span></label>
-                <label class="ci-search-scope"><span class="co-sr-only">محدوده جست‌وجو</span><select name="box" class="co-input" aria-label="محدوده جست‌وجو"><option value="search" @selected($box==='search')>همه مکاتبات</option>@foreach($boxes as $key=>$label)@if($key!=='search')<option value="{{ $key }}" @selected($box===$key)>{{ $label }}</option>@endif @endforeach</select></label>
-                <button class="co-button co-primary" type="submit">جست‌وجو</button>
-                @if(collect($filters)->except('box')->filter()->isNotEmpty())<a class="co-button co-quiet" href="{{ route('correspondence.index',['box'=>$box]) }}">پاک کردن</a>@endif
+                <button class="co-button co-primary ci-search-submit" type="submit">جست‌وجو</button>
             </div>
-            <section class="ci-filter-options" aria-labelledby="ci-filter-title">
-                <div class="ci-filter-heading"><h2 id="ci-filter-title">@include('correspondence.icon',['icon'=>'sliders']) فیلترهای جست‌وجو</h2></div>
+            <details class="ci-filter-disclosure">
+                <summary class="co-button ci-filter-toggle">@include('correspondence.icon',['icon'=>'sliders']) <span>فیلترها</span>@if($advancedCount)<span class="ci-filter-count">{{ $fa($advancedCount) }}</span>@endif</summary>
+                <section class="ci-filter-options" aria-labelledby="ci-filter-title">
+                <div class="ci-filter-heading">
+                    <h2 id="ci-filter-title">فیلترهای جست‌وجو</h2>
+                    <div class="ci-filter-actions">
+                        @if($box !== 'search')<a class="ci-filter-all" href="{{ route('correspondence.index', array_merge($filters, ['box'=>'search'])) }}">همه مکاتبات</a>@endif
+                        @if($hasFilters)<a class="ci-filter-clear" href="{{ route('correspondence.index',['box'=>$box]) }}">پاک کردن فیلترها</a>@endif
+                    </div>
+                </div>
                 @if(!empty($filters['near']))<p class="co-muted">فقط نامه‌های دارای مهلت نزدیک</p>@endif
                 <div class="co-filter-grid">
                     <label>شماره نامه<input class="co-input" name="number" maxlength="40" value="{{ $filters['number'] ?? '' }}" placeholder="1405-M-…" dir="ltr"></label>
@@ -43,7 +52,8 @@
                     <label>از تاریخ<input class="co-input" type="date" name="from" value="{{ $filters['from']??'' }}"></label>
                     <label>تا تاریخ<input class="co-input" type="date" name="until" value="{{ $filters['until']??'' }}"></label>
                 </div>
-            </section>
+                </section>
+            </details>
         </form>
         <nav class="ci-nav" aria-label="صندوق‌های مکاتبات">
             @foreach($tabs as $key=>$label)
