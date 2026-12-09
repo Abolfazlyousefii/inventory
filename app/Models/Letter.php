@@ -10,7 +10,9 @@ class Letter extends Model
     protected $fillable = ['sender_id','submission_key','number','subject','body','priority','due_at','sent_at','closed_at','related_letter_id','relation_type'];
     protected $casts = ['due_at'=>'datetime','sent_at'=>'datetime','closed_at'=>'datetime'];
 
-    public const PRIORITIES = ['normal'=>'عادی','important'=>'مهم','urgent'=>'فوری'];
+    public const PRIORITY_DIRECTIVE = 'directive';
+
+    public const PRIORITIES = ['normal'=>'عادی','important'=>'مهم','urgent'=>'فوری',self::PRIORITY_DIRECTIVE=>'ابلاغی'];
     public const STATUSES = ['pending'=>'در انتظار اقدام','reviewing'=>'در حال بررسی','answered'=>'پاسخ داده شده','completed'=>'تکمیل شده','sent'=>'ارسال شده','closed'=>'مختومه'];
     public const EVENTS = ['sent'=>'ارسال نامه','read'=>'مشاهده نامه','edited'=>'ثبت نسخه جدید','referred'=>'ارجاع نامه','referral_status'=>'اقدام روی ارجاع','reply'=>'پاسخ متنی','related'=>'نامه مرتبط','status'=>'تغییر وضعیت اقدام','closed'=>'مختومه شدن'];
 

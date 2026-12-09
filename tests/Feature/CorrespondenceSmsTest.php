@@ -69,6 +69,25 @@ class CorrespondenceSmsTest extends TestCase
             && $request->data() === ['bodyId' => 48222, 'to' => $phone, 'args' => [$kind, $sender]]);
     }
 
+    public function test_directive_uses_existing_sms_pattern_and_notifies_only_authorized_recipients(): void
+    {
+        $manager = $this->person('Manager', '09120000001');
+        $manager->update(['organization_level' => 'department_manager']);
+        $recipient = $this->person('Recipient', '09120000002');
+        $recipient->update(['manager_id' => $manager->id]);
+
+        $letter = $this->send($manager, $this->payload($recipient, ['priority' => 'directive']));
+        $this->assertSame('directive', $letter->priority);
+        Http::assertSentCount(1);
+        $this->assertSms('09120000002', 'نامه جدید', 'Manager');
+
+        $this->actingAs($recipient)->post(route('correspondence.store'), $this->payload($manager, [
+            'priority' => 'directive',
+        ]))->assertSessionHasErrors('priority');
+        Http::assertSentCount(1);
+        $this->assertSame(1, Letter::count());
+    }
+
     public function test_new_letter_draft_and_duplicate_submission_use_one_sms_per_recipient(): void
     {
         $sender = $this->person('Alice', '09120000001');

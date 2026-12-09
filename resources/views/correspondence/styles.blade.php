@@ -84,6 +84,10 @@ html[data-app-theme="dark"] .co {
 .co .co-mail-status{display:grid;justify-items:start;gap:5px}.co .co-status{font-size:.76rem;color:var(--co-text);font-weight:550}.co .co-status-completed,.co .co-status-answered{color:var(--co-success)}
 .co .co-pill{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:3px 8px;border-radius:6px;font-size:.73rem;font-weight:600;background:var(--co-soft);color:var(--co-muted);line-height:1.5;overflow-wrap:anywhere}
 .co .co-urgent{background:var(--co-danger-bg);color:var(--co-danger)}.co .co-important{background:var(--co-warn-bg);color:var(--co-warn)}
+.co .co-directive{background:#faf0f4;color:#924c66;border:1px solid #ead6de}
+.co .co-directive-hint{color:#924c66;font-size:.73rem;font-weight:500}
+html[data-app-theme="dark"] .co .co-directive{background:#3c2b36;color:#e7aec3;border-color:#59404e}
+html[data-app-theme="dark"] .co .co-directive-hint{color:#e7aec3}
 .co .co-mail-open{display:grid;place-items:center;color:var(--co-muted)}.co .co-mail-open .co-icon{width:18px;height:18px}.co .co-mail-row:hover .co-mail-open{color:var(--co-ink)}
 .co .co-mobile-label{display:none}.co .co-sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;padding:0;margin:-1px;border:0}
 .co .co-empty{min-height:280px;display:grid;align-content:center;justify-items:center;gap:10px;text-align:center;padding:24px 12px;border:1px dashed var(--co-line);border-radius:12px}.co .co-empty-icon{width:58px;height:58px;border-radius:16px;margin-bottom:4px}.co .co-empty-icon .co-icon{width:28px;height:28px}.co .co-empty p{color:var(--co-muted);font-size:.84rem}.co .co-empty .co-button{margin-top:4px}

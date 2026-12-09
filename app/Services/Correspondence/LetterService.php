@@ -44,6 +44,14 @@ final class LetterService
                     $letter = new Letter(['sender_id'=>$actor->id,'submission_key'=>$data['submission_key']]);
                 }
 
+                // The same server-side rule covers drafts, sends, linked replies and edits.
+                if ($data['priority'] === Letter::PRIORITY_DIRECTIVE
+                    && ! ($this->recipientPolicy ??= app(RecipientPolicy::class))->canIssueDirective($actor)) {
+                    throw ValidationException::withMessages([
+                        'priority' => 'صدور نامه ابلاغی فقط برای مدیران و سرپرستان فعال در چارت سازمانی مجاز است.',
+                    ]);
+                }
+
                 $sent = $letter->sent_at !== null;
                 $sending = !$sent && $data['intent'] === 'send';
                 if ($sent) {
@@ -118,7 +126,11 @@ final class LetterService
                     $this->version($letter, $actor);
                     $eventId = $this->event($letter, $actor, 'sent');
                     $recipients = array_merge($to, $cc);
-                    $notified = $this->notify($letter, $recipients, 'sent', $letter->relation_type === 'reply' ? 'نامه پاسخ جدید' : 'نامه جدید', $actor, $letter->body);
+                    $title = $letter->relation_type === 'reply' ? 'نامه پاسخ جدید' : 'نامه جدید';
+                    if ($letter->priority === Letter::PRIORITY_DIRECTIVE) {
+                        $title = $letter->relation_type === 'reply' ? 'پاسخ ابلاغی جدید' : 'نامه ابلاغی جدید';
+                    }
+                    $notified = $this->notify($letter, $recipients, 'sent', $title, $actor, $letter->body);
                     if ($notified !== []) {
                         event(new CorrespondenceMessageSent(
                             (int) $letter->id, $eventId, (int) $actor->id, (string) $actor->name,

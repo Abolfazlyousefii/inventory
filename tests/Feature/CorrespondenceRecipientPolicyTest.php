@@ -59,6 +59,99 @@ class CorrespondenceRecipientPolicyTest extends TestCase
         );
     }
 
+
+    public function test_directive_is_available_to_management_only_and_respects_recipient_policy(): void
+    {
+        $chart = $this->chart();
+        $manager = $chart['salesManager'];
+        $staff = $chart['salesStaffOne'];
+        $inactive = $this->person('staff', 'فروش', $chart['salesSupervisor'], ['is_active' => false]);
+        $withoutErp = $this->person('staff', 'فروش', $chart['salesSupervisor'], ['can_access_erp' => false]);
+
+        foreach (['ceo', 'executive', 'internal', 'salesManager', 'salesSupervisor'] as $key) {
+            $this->actingAs($chart[$key])->get('/correspondence/create')
+                ->assertOk()->assertSee('value="directive"', false);
+        }
+
+        $this->actingAs($staff)->get('/correspondence/create')
+            ->assertOk()->assertDontSee('value="directive"', false)
+            ->assertViewHas('people', fn ($people) => ! $people->contains('id', $inactive->id)
+                && ! $people->contains('id', $withoutErp->id));
+
+        foreach (['send', 'draft'] as $intent) {
+            $this->post('/correspondence', $this->payload([$chart['salesStaffTwo']->id], [
+                'priority' => 'directive', 'intent' => $intent,
+            ]))->assertSessionHasErrors('priority');
+        }
+        $this->assertSame(0, Letter::count());
+
+        $this->actingAs($manager)->post('/correspondence', $this->payload([$chart['financeStaff']->id], [
+            'priority' => 'directive',
+        ]))->assertSessionHasErrors('to');
+        $this->post('/correspondence', $this->payload([$inactive->id], [
+            'priority' => 'directive',
+        ]))->assertSessionHasErrors('to');
+        $this->assertSame(0, Letter::count());
+
+        $this->post('/correspondence', $this->payload([$staff->id], [
+            'priority' => 'directive', 'subject' => 'Directive-only subject',
+        ]))->assertRedirect();
+        $letter = Letter::sole();
+        $this->assertSame('directive', $letter->priority);
+        $this->assertSame('directive', $letter->versions()->firstOrFail()->snapshot['priority']);
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $staff->id, 'type' => 'correspondence',
+            'notifiable_id' => $letter->id, 'priority' => 'directive',
+        ]);
+
+        $this->actingAs($staff)->get('/correspondence?box=inbox&priority=directive')
+            ->assertOk()->assertSee('Directive-only subject')->assertSee('ابلاغی');
+        $this->get('/correspondence/'.$letter->id)->assertOk()->assertSee('ابلاغی');
+        $this->get('/correspondence?box=inbox&priority=normal')
+            ->assertOk()->assertDontSee('Directive-only subject');
+
+        // Staff may reply normally to an authorized manager but cannot issue a directive reply.
+        $this->post('/correspondence', $this->payload([$manager->id], [
+            'priority' => 'directive', 'related_letter_id' => $letter->id, 'relation_type' => 'reply',
+        ]))->assertSessionHasErrors('priority');
+        $this->post('/correspondence', $this->payload([$manager->id], [
+            'related_letter_id' => $letter->id, 'relation_type' => 'reply',
+        ]))->assertRedirect();
+        $this->assertSame(2, Letter::count());
+    }
+
+    public function test_directive_is_revalidated_on_draft_send_and_sent_letter_edit(): void
+    {
+        $chart = $this->chart();
+        $manager = $chart['salesManager'];
+        $staff = $chart['salesStaffOne'];
+        $this->actingAs($manager)->post('/correspondence', $this->payload([$staff->id], [
+            'intent' => 'draft', 'priority' => 'directive',
+        ]))->assertRedirect();
+        $draft = Letter::sole();
+        $this->get('/correspondence/'.$draft->id.'/edit')->assertOk()->assertSee('value="directive"', false);
+
+        $this->post('/correspondence', $this->payload([$staff->id]))->assertRedirect();
+        $sent = Letter::whereNotNull('sent_at')->sole();
+        $this->put('/correspondence/'.$sent->id, [
+            'intent' => 'update', 'subject' => 'Revised', 'body' => 'Revised body', 'priority' => 'directive',
+        ])->assertRedirect();
+        $this->assertSame('directive', $sent->fresh()->priority);
+
+        $manager->update(['organization_level' => 'staff']);
+        $this->get('/correspondence/'.$draft->id.'/edit')->assertOk()->assertDontSee('value="directive"', false);
+        $this->put('/correspondence/'.$draft->id, [
+            'intent' => 'send', 'subject' => 'Draft', 'body' => 'Draft body',
+            'priority' => 'directive', 'to' => [$staff->id],
+        ])->assertSessionHasErrors('priority');
+        $this->assertNull($draft->fresh()->sent_at);
+        $this->put('/correspondence/'.$sent->id, [
+            'intent' => 'update', 'subject' => 'Rejected edit', 'body' => 'Body', 'priority' => 'directive',
+        ])->assertSessionHasErrors('priority');
+        $this->assertSame('Revised', $sent->fresh()->subject);
+        $this->assertSame('directive', $sent->fresh()->priority);
+    }
+
     public function test_staff_can_contact_only_same_unit_staff_and_their_own_unit_manager_and_supervisor(): void
     {
         $chart = $this->chart();

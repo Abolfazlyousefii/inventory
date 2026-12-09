@@ -7,6 +7,11 @@
     $defaultSubject = !$letter->exists && $isReply
         ? \Illuminate\Support\Str::limit(\Illuminate\Support\Str::startsWith($related->subject,'پاسخ:') ? $related->subject : 'پاسخ: '.$related->subject,255,'')
         : $letter->subject;
+    $selectedPriority = old('priority', $letter->priority);
+    $priorityUnavailable = !array_key_exists((string) $selectedPriority, $availablePriorities);
+    if ($priorityUnavailable) {
+        $selectedPriority = '';
+    }
 @endphp
 <div class="co co-compose-page" dir="rtl">
     <header class="co-heading"><div><span class="co-eyebrow">دبیرخانه سازمانی</span><h1>{{ $letter->sent_at?'ویرایش نامه رسمی':($letter->exists?'ویرایش پیش‌نویس':($isReply?'پاسخ به نامه':'نامه جدید')) }}</h1></div><a class="co-button" href="{{ $letter->sent_at?route('correspondence.show',$letter):($related?route('correspondence.show',$related):route('correspondence.index',['box'=>$letter->exists?'drafts':'inbox'])) }}">@include('correspondence.icon',['icon'=>'back']) بازگشت</a></header>
@@ -33,7 +38,14 @@
         <details class="co-disclosure" @if(old('priority',$letter->priority) !== 'normal' || old('due_at',$letter->due_at) || $errors->has('priority') || $errors->has('due_at')) open @endif>
             <summary>@include('correspondence.icon',['icon'=>'near']) اولویت و مهلت اقدام <span class="co-muted">تنظیمات نامه</span></summary>
         <div class="co-grid">
-            <label>اولویت<select class="co-input" name="priority">@foreach(\App\Models\Letter::PRIORITIES as $key=>$label)<option value="{{ $key }}" @selected(old('priority',$letter->priority)===$key)>{{ $label }}</option>@endforeach</select></label>
+            <label>اولویت<select class="co-input" name="priority" required>
+                @if($priorityUnavailable)<option value="" selected disabled>اولویت مجاز را انتخاب کنید</option>@endif
+                @foreach($availablePriorities as $key=>$label)<option value="{{ $key }}" @selected($selectedPriority===$key)>{{ $label }}</option>@endforeach
+            </select>
+            @if($canIssueDirective)<small class="co-directive-hint">ابلاغی: مکاتبه رسمی مدیریتی</small>@endif
+            @if($priorityUnavailable)<small class="co-muted">اولویت قبلی با جایگاه فعلی شما قابل ثبت نیست؛ لطفاً اولویت دیگری انتخاب کنید.</small>@endif
+            @error('priority')<small class="co-danger" role="alert">{{ $message }}</small>@enderror
+            </label>
             <label>مهلت اقدام (اختیاری)<input class="co-input" type="datetime-local" name="due_at" value="{{ old('due_at',$letter->due_at?->format('Y-m-d\TH:i')) }}"></label>
         </div>
         </details>

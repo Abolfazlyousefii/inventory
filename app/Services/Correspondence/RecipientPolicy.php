@@ -29,6 +29,17 @@ final class RecipientPolicy
 
     public function __construct(private readonly OrganizationHierarchy $hierarchy) {}
 
+    /** Authorization is based on the live chart, not a role name or a stale actor model. */
+    public function canIssueDirective(User $actor): bool
+    {
+        $current = User::query()->whereKey($actor->id)
+            ->first(['id', 'organization_level', 'is_active', 'can_access_erp', 'show_in_organization_chart']);
+
+        return Eligibility::allows($current)
+            && (bool) $current->show_in_organization_chart
+            && $this->isManagement((string) $current->organization_level);
+    }
+
     /** Return only active, chart-visible people whom the actor may address. */
     public function availableTo(User $actor): Collection
     {
