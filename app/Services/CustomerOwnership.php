@@ -22,6 +22,22 @@ class CustomerOwnership
         return $actor->is_active && $actor->can_access_erp && ($actor->isAdministrator() || $actor->hasPermission('commercial.customers.sell_any'));
     }
 
+    public function assignNewCustomerToCreator(Customer $customer, User $actor): void
+    {
+        if ($this->canSellAny($actor)) {
+            return;
+        }
+
+        $customer->assignment()->create(['seller_id' => $actor->id, 'version' => 1]);
+        ActivityLogger::logForActor(
+            $actor->id,
+            'customer_seller_assigned',
+            $customer,
+            'تخصیص مشتری جدید به ثبت‌کننده.',
+            ['new_seller_id' => $actor->id]
+        );
+    }
+
     public function visible(Builder $query, User $actor): Builder
     {
         return $this->canSellAny($actor) ? $query : $query->whereHas('assignment', fn ($q) => $q->where('seller_id', $actor->id));
@@ -35,6 +51,12 @@ class CustomerOwnership
         if (! $actor->is_active || ! $actor->can_access_erp || ! $customer || ! $customer->assignment()->where('seller_id', $actor->id)->lockForUpdate()->first()) {
             throw ValidationException::withMessages(['customer_id' => 'برای ثبت فاکتور، مشتری باید به شما تخصیص داده شده باشد. از مسئول انتقال مشتری پیگیری کنید.']);
         }
+    }
+
+    public function assignNewCustomer(Customer $customer, User $creator): void
+    {
+        $customer->assignment()->create(['seller_id' => $creator->id, 'version' => 1]);
+        ActivityLogger::logForActor($creator->id, 'customer_seller_assigned', $customer, 'تخصیص مشتری جدید به ثبت‌کننده.', ['new_seller_id' => $creator->id]);
     }
 
     public function transfer(Customer $customer, User $seller, User $actor, int $version, string $reason): CustomerAssignment

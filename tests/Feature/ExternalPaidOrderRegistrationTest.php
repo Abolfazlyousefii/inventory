@@ -3,6 +3,7 @@
 use App\Models\Category;
 use App\Models\City;
 use App\Models\Customer;
+use App\Models\CustomerLedger;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Product;
@@ -72,7 +73,7 @@ function externalPaidOrderPayload(array $overrides = []): array
         'occurred_at' => '2026-07-27T12:30:00+03:30',
         'user' => [
             'id' => 81,
-            'crm_user_id' => '81',
+            'site_user_id' => 81,
             'first_name' => 'علی',
             'last_name' => 'رضایی',
             'name' => 'علی رضایی',
@@ -116,10 +117,22 @@ function externalPaidOrderPayload(array $overrides = []): array
     ], $overrides);
 }
 
+function externalPaidOrderAccount(int $allocation, ?int $newReceipt = null, int $opening = 0): Customer
+{
+    $customer = Customer::query()->create(['site_customer_id' => 81, 'first_name' => 'Test', 'mobile' => '09121234567', 'opening_balance' => $opening,
+        'address' => 'Existing account address', 'last_crm_payload' => ['source' => 'existing']]);
+    CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'debit', 'amount' => $allocation,
+        'reference_type' => CustomerLedger::SITE_ACCOUNT_ALLOCATION, 'reference_id' => 4242]);
+    if ($newReceipt !== null) CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'credit', 'amount' => $newReceipt,
+        'reference_type' => 'App\\Models\\Transaction', 'reference_id' => 501]);
+    return $customer;
+}
+
 it('converts default site toman consistently to rial and does not reconvert duplicate imports', function (): void {
     externalPaidOrderCatalog();
     $payload = externalPaidOrderPayload();
     unset($payload['currency']);
+    externalPaidOrderAccount(2_100_000, 2_100_000);
     $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
     $invoice = Invoice::with(['items', 'payments'])->sole();
     expect($invoice->total)->toBe(2_100_000)
@@ -127,8 +140,9 @@ it('converts default site toman consistently to rial and does not reconvert dupl
         ->and($invoice->shipping_price)->toBe(200_000)
         ->and($invoice->items->sole()->price)->toBe(1_000_000)
         ->and($invoice->items->sole()->line_discount_amount)->toBe(100_000)
-        ->and($invoice->payments->sole()->amount)->toBe(2_100_000);
-    expect((int) \App\Models\CustomerLedger::where('type', 'debit')->sum('amount'))->toBe(2_100_000);
+        ->and($invoice->payments)->toHaveCount(0)
+        ->and($invoice->site_account_allocation)->toBe(2_100_000);
+    expect((int) \App\Models\CustomerLedger::effectiveForBalance()->where('type', 'debit')->sum('amount'))->toBe(2_100_000);
     expect((int) \App\Models\CustomerLedger::where('type', 'credit')->sum('amount'))->toBe(2_100_000);
     $this->postJson('/api/external/orders', $payload)->assertOk()->assertJsonPath('created', false);
     expect(Invoice::count())->toBe(1);
@@ -156,16 +170,19 @@ it('records ten million site tomans as one hundred million rials', function (): 
     $payload['items'][0]['line_total'] = 10_000_000;
     $payload['order']['shipping_price'] = 0;
     $payload['order']['total'] = 10_000_000;
+    externalPaidOrderAccount(100_000_000, 1_600_000, -98_400_000);
     $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
     $invoice = Invoice::with('payments')->sole();
     expect($invoice->total)->toBe(100_000_000)
-        ->and($invoice->payments->sole()->amount)->toBe(100_000_000);
-    expect((int) \App\Models\CustomerLedger::where('type', 'credit')->sum('amount'))->toBe(100_000_000);
+        ->and($invoice->payments)->toHaveCount(0);
+    expect((int) CustomerLedger::where('type', 'credit')->sum('amount'))->toBe(1_600_000);
+    expect($invoice->customer->balance)->toBe(0);
 });
 
 it('accepts an explicit nested toman currency and keeps invoice-wide discounts and shipping in rial', function (): void {
     externalPaidOrderCatalog();
     $payload = externalPaidOrderPayload(['order' => ['currency' => 'IRT', 'total' => 200_000]]);
+    externalPaidOrderAccount(2_000_000, null, -2_000_000);
     unset($payload['currency']);
     $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
     $invoice = Invoice::sole();
@@ -177,6 +194,7 @@ it('accepts an explicit nested toman currency and keeps invoice-wide discounts a
 
 it('registers a paid store order with its variant in collecting status', function (): void {
     [$product, $variant, $warehouseId] = externalPaidOrderCatalog();
+    externalPaidOrderAccount(210_000, 210_000);
 
     $response = $this->withHeaders([
         'Authorization' => 'Bearer shared-secret',
@@ -205,16 +223,16 @@ it('registers a paid store order with its variant in collecting status', functio
         ->and($item->price)->toBe(100_000)
         ->and($item->line_discount_amount)->toBe(10_000)
         ->and($item->line_total)->toBe(190_000)
-        ->and($invoice->payments)->toHaveCount(1)
-        ->and($invoice->payments->first()->method)->toBe('online')
-        ->and($invoice->payments->first()->amount)->toBe(210_000)
-        ->and($invoice->payments->first()->payment_identifier)->toBe('TRACK-501');
+        ->and($invoice->payments)->toHaveCount(0)
+        ->and($invoice->site_account_allocation)->toBe(210_000);
 
     $customer = Customer::query()->sole();
-    expect($customer->crm_customer_id)->toBe('81')
+    expect((int) $customer->site_customer_id)->toBe(81)
         ->and($customer->mobile)->toBe('09121234567')
-        ->and($customer->address)->toBe('تهران، خیابان مثال، پلاک ۱')
-        ->and($customer->last_crm_payload)->not->toHaveKey('password_hash');
+        ->and($customer->address)->toBe('Existing account address')
+        ->and($customer->last_crm_payload)->not->toHaveKey('password_hash')
+        ->and($invoice->customer_address)->toBe('تهران، خیابان مثال، پلاک ۱')
+        ->and($customer->balance)->toBe(0);
 
     expect(
         WarehouseStock::query()
@@ -229,6 +247,7 @@ it('registers a paid store order with its variant in collecting status', functio
 it('is idempotent and does not consume stock or create payments twice', function (): void {
     [, $variant, $warehouseId] = externalPaidOrderCatalog();
     $payload = externalPaidOrderPayload();
+    externalPaidOrderAccount(210_000, null, -210_000);
 
     $this->withHeader('X-CRM-Token', 'shared-secret')
         ->postJson('/api/external/orders', $payload)
@@ -248,7 +267,7 @@ it('is idempotent and does not consume stock or create payments twice', function
 
     expect(Invoice::query()->count())->toBe(1)
         ->and(InvoiceItem::query()->count())->toBe(1)
-        ->and(Invoice::query()->firstOrFail()->payments()->count())->toBe(1)
+        ->and(Invoice::query()->firstOrFail()->payments()->count())->toBe(0)
         ->and(
             WarehouseStock::query()
                 ->where('warehouse_id', $warehouseId)
@@ -284,13 +303,16 @@ it('rolls the whole import back when the store variant cannot be resolved', func
 
 it('rolls the whole import back when variant stock is insufficient', function (): void {
     [, $variant, $warehouseId] = externalPaidOrderCatalog(1);
+    externalPaidOrderAccount(210_000, 210_000);
+    $before = CustomerLedger::orderBy('id')->get()->toJson();
 
     $this->withHeader('X-CRM-Token', 'shared-secret')
         ->postJson('/api/external/orders', externalPaidOrderPayload())
         ->assertUnprocessable();
+    expect(CustomerLedger::orderBy('id')->get()->toJson())->toBe($before);
 
     expect(Invoice::query()->count())->toBe(0)
-        ->and(Customer::query()->count())->toBe(0)
+        ->and(Customer::query()->count())->toBe(1)
         ->and(
             WarehouseStock::query()
                 ->where('warehouse_id', $warehouseId)
@@ -307,4 +329,91 @@ it('rejects paid order requests with an invalid token', function (): void {
         ->assertUnauthorized();
 
     expect(Invoice::query()->count())->toBe(0);
+});
+
+
+it('rejects an ambiguous paid order without an account allocation before stock is consumed', function (): void {
+    [, $variant, $warehouseId] = externalPaidOrderCatalog();
+    Customer::query()->create(['site_customer_id' => 81, 'first_name' => 'Test', 'mobile' => '09121234567']);
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', externalPaidOrderPayload())
+        ->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(Invoice::count())->toBe(0)->and(CustomerLedger::count())->toBe(0);
+    expect(WarehouseStock::where('warehouse_id', $warehouseId)->where('product_variant_id', $variant->id)->value('quantity'))->toBe(10);
+});
+
+
+it('uses existing account credit and preserves only the actual new gateway receipt in a mixed order', function (): void {
+    externalPaidOrderCatalog();
+    $customer = externalPaidOrderAccount(210_000, 60_000, -150_000);
+    $payload = externalPaidOrderPayload();
+    expect($customer->fresh()->balance)->toBe(0);
+
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)->assertCreated();
+    $invoice = Invoice::sole();
+    expect($invoice->site_account_allocation)->toBe(210_000)
+        ->and($invoice->settled_amount)->toBe(210_000)
+        ->and($invoice->payments()->count())->toBe(0)
+        ->and($customer->fresh()->balance)->toBe(0);
+
+    $this->postJson('/api/external/orders', $payload)->assertOk()->assertJsonPath('created', false);
+    expect(CustomerLedger::where('type', 'credit')->sum('amount'))->toEqual(60_000)
+        ->and(CustomerLedger::where('reference_type', 'App\\Models\\Transaction')->count())->toBe(1)
+        ->and(CustomerLedger::effectiveForBalance()->where('type', 'debit')->sum('amount'))->toEqual(210_000);
+
+    // The previous order's receipt/allocation cannot authorize a different order.
+    $payload['crm_order_id'] = 4243;
+    $payload['order']['id'] = 4243;
+    $this->postJson('/api/external/orders', $payload)->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(Invoice::count())->toBe(1)->and($customer->fresh()->balance)->toBe(0);
+});
+
+it('imports credit-only purchases without creating any new receipt', function (): void {
+    externalPaidOrderCatalog();
+    $customer = externalPaidOrderAccount(210_000, null, -210_000);
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', externalPaidOrderPayload())->assertCreated();
+    $invoice = Invoice::sole();
+    expect($invoice->payments()->count())->toBe(0)
+        ->and($invoice->settled_amount)->toBe(210_000)
+        ->and(CustomerLedger::where('type', 'credit')->count())->toBe(0)
+        ->and($customer->fresh()->balance)->toBe(0);
+});
+
+it('rejects a mismatched or duplicate account allocation without creating an invoice', function (): void {
+    [, $variant] = externalPaidOrderCatalog();
+    $customer = externalPaidOrderAccount(21_000, 210_000);
+    $payload = externalPaidOrderPayload();
+    $before = CustomerLedger::orderBy('id')->get()->toJson();
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', $payload)
+        ->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(CustomerLedger::orderBy('id')->get()->toJson())->toBe($before);
+
+    CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'debit', 'amount' => 210_000,
+        'reference_type' => CustomerLedger::SITE_ACCOUNT_ALLOCATION, 'reference_id' => 4242]);
+    $before = CustomerLedger::orderBy('id')->get()->toJson();
+    $this->postJson('/api/external/orders', $payload)->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(Invoice::count())->toBe(0)
+        ->and(CustomerLedger::orderBy('id')->get()->toJson())->toBe($before)
+        ->and((int) $variant->fresh()->stock)->toBe(10);
+});
+
+it('rejects legacy order debit alongside a new allocation and leaves historical evidence untouched', function (): void {
+    externalPaidOrderCatalog();
+    $customer = externalPaidOrderAccount(210_000, 210_000);
+    CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'debit', 'amount' => 210_000,
+        'reference_type' => 'App\\Models\\Order', 'reference_id' => 4242]);
+    $before = CustomerLedger::orderBy('id')->get()->toJson();
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', externalPaidOrderPayload())
+        ->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(Invoice::count())->toBe(0)->and(CustomerLedger::orderBy('id')->get()->toJson())->toBe($before);
+});
+
+it('rejects an account allocation belonging to another customer', function (): void {
+    externalPaidOrderCatalog();
+    externalPaidOrderAccount(210_000, 210_000);
+    $other = Customer::create(['first_name' => 'Other', 'mobile' => '09120000028']);
+    CustomerLedger::where('reference_type', CustomerLedger::SITE_ACCOUNT_ALLOCATION)->update(['customer_id' => $other->id]);
+    $before = CustomerLedger::orderBy('id')->get()->toJson();
+    $this->withHeader('X-CRM-Token', 'shared-secret')->postJson('/api/external/orders', externalPaidOrderPayload())
+        ->assertUnprocessable()->assertJsonValidationErrors('order.financial');
+    expect(Invoice::count())->toBe(0)->and(CustomerLedger::orderBy('id')->get()->toJson())->toBe($before);
 });

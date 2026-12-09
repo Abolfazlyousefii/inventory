@@ -3,16 +3,22 @@
 namespace App\Actions\Customers;
 
 use App\Models\Customer;
+use App\Models\User;
+use App\Services\CustomerOwnership;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class CreateCustomerAction
 {
-    public function execute(array $data): Customer
+    public function execute(array $data, ?User $creator = null): Customer
     {
-        return DB::transaction(function () use ($data) {
+        return DB::transaction(function () use ($data, $creator) {
             $customer = Customer::query()->create($this->customerData($data));
             $this->storePhones($customer, $data['phones'], (int) $data['primary_phone']);
+
+            if ($creator !== null) {
+                app(CustomerOwnership::class)->assignNewCustomer($customer, $creator);
+            }
 
             return $customer;
         });

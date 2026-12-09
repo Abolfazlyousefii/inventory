@@ -1,8 +1,5 @@
 @extends('layouts.app')
 
-@if($isEdit ?? false)
-@push('styles')<script src="{{ asset('js/sales-discount-math.js') }}?v=1"></script>@endpush
-@endif
 
 @section('content')
     @include('preinvoice.partials.count-freeze-notice', ['order' => $order ?? null])
@@ -39,6 +36,7 @@ return [
 'variety_id' => (int) $it->variant_id,
 'variant_id' => (int) $it->variant_id,
 'variant_name' => $variant->variant_name ?? null,
+'source_warehouse_id' => $it->source_warehouse_id !== null ? (int) $it->source_warehouse_id : null,
 'quantity' => (int) $it->quantity,
 'price' => (int) $it->price,
 'item_id' => (int) $it->id,
@@ -53,12 +51,6 @@ $isEdit = (bool) ($isEdit ?? false);
 $oldCustomerTitle = trim((string) old('customer_name', $order->customer_name ?? ''));
 $oldCustomerMobile = trim((string) old('customer_mobile', $order->customer_mobile ?? ''));
 $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '');
-$oldInvoiceDiscountType = old('invoice_discount_type', $order->invoice_discount_type ?? data_get($order?->discount_breakdown, 'order_discount_type', 'amount'));
-$oldInvoiceDiscountValue = old('invoice_discount_value', $order->invoice_discount_value ?? data_get($order?->discount_breakdown, 'order_discount_value', 0));
-// An Eloquent decimal cast can render whole-rial values as "0.00". Keep fractional percentages intact.
-$displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
-    ? preg_replace('/\.0+$/', '', (string) $oldInvoiceDiscountValue)
-    : $oldInvoiceDiscountValue;
 	@endphp
 
 	<style>
@@ -426,7 +418,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 
 		.final-grid {
 			display: grid;
-			grid-template-columns: {{ $isEdit ? '1.1fr .85fr .85fr 1fr auto' : '1fr auto' }};
+			grid-template-columns: 1fr auto;
 			gap: 10px;
 			align-items: end;
 		}
@@ -1526,25 +1518,9 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			</div>
 
 			<div class="soft-card final-card">
-				<input type="hidden" name="discount_amount" id="discount" value="{{ $isEdit ? old('invoice_discount_value', $order->invoice_discount_value ?? data_get($order?->discount_breakdown, 'order_discount_value', 0)) : 0 }}">
+				<input type="hidden" name="discount_amount" id="discount" value="0">
 				<div class="final-grid">
-					@if($isEdit)
-					<div>
-						<label class="label-sm">تخفیف کلی</label>
-						<div class="discount-control">
-							<select id="orderDiscountType" class="form-select form-select-sm">
-								<option value="amount" @selected($oldInvoiceDiscountType === 'amount')>ریال</option>
-								<option value="percent" @selected($oldInvoiceDiscountType === 'percent')>درصد</option>
-							</select>
-							<input data-rial data-rial-kind-source="#orderDiscountType" type="text" id="orderDiscountValue" class="form-control form-control-sm" min="0" step="0.01" inputmode="decimal" value="{{ $displayInvoiceDiscountValue }}" placeholder="مقدار">
-						</div>
-						<div class="discount-line" id="orderDiscountPreview">تخفیف کلی: 0 ریال</div>
-					</div>
-					<div>
-						<label class="label-sm">مجموع تخفیف</label>
-						<input type="text" id="totalDiscountView" class="form-control form-control-sm bg-light" readonly value="0 ریال">
-					</div>
-					@endif
+
 					<div>
 						<label class="label-sm">جمع کل</label>
 						<input type="text" name="total_price" id="total_price" class="form-control form-control-sm total-view" readonly value="0">
@@ -1597,20 +1573,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 				</div>
 
 				<div class="variant-modal__footer-extra">
-					@if($isEdit)
-					<div class="modal-discount-box">
-						<label class="label-sm">تخفیف محصول</label>
-						<div class="discount-control">
-							<select id="modalGroupDiscountType" class="form-select form-select-sm">
-								<option value="amount">ریال</option>
-								<option value="percent">درصد</option>
-							</select>
-							<input data-rial data-rial-kind-source="#modalGroupDiscountType" type="text" id="modalGroupDiscountValue" class="form-control form-control-sm" min="0" step="0.01" inputmode="decimal" value="0" placeholder="مقدار تخفیف">
-						</div>
-						<div class="discount-line">تخفیف: <strong id="modalGroupDiscountPreview">0 ریال</strong></div>
-					</div>
 
-					@endif
 					<div class="modal-summary-bar mt-2">
 						<div class="summary-stat">
 							<div class="s-label">ردیف انتخاب‌شده</div>
@@ -1620,12 +1583,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 							<div class="s-label">جمع تعداد</div>
 							<div class="s-val" id="modalTotalQty">0</div>
 						</div>
-						@if($isEdit)
-						<div class="summary-stat">
-							<div class="s-label">مبلغ قبل تخفیف</div>
-							<div class="s-val" id="modalRawAmount">0 ریال</div>
-						</div>
-							@endif
+
 						<div class="summary-stat">
 							<div class="s-label">جمع نهایی</div>
 							<div class="s-val" id="modalTotalAmount" style="color:var(--accent-dark)">0 ریال</div>
@@ -1642,10 +1600,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 		</div>
 	</div>
 
-	@php
-		$oldDiscountAmount = old('discount_amount', ($order->invoice_discount_amount ?? $order->discount_amount ?? 0));
-    $oldDiscountBreakdown = old('discount_breakdown', $order->discount_breakdown ?? null);
-	@endphp
 
 	<script src="{{ asset('js/preinvoice-merge.js') }}"></script>
 	<script src="{{ asset('js/preinvoice-stocktake-warning.js') }}?v=20261030"></script>
@@ -1672,10 +1626,10 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			oldCustomerName: @json(old('customer_name', $order->customer_name ?? '')),
 			oldCustomerMobile: @json(old('customer_mobile', $order->customer_mobile ?? '')),
 			oldPaymentTermsNote: @json($oldPaymentTermsNote),
-			oldDiscountAmount: @json($oldDiscountAmount),
-			oldInvoiceDiscountType: @json($oldInvoiceDiscountType),
-			oldInvoiceDiscountValue: @json($oldInvoiceDiscountValue),
-			oldDiscountBreakdown: @json($oldDiscountBreakdown),
+
+
+
+
 			isEdit: @json($isEdit),
 			orderUuid: @json($order->uuid ?? null),
 			editAutosaveVersion: @json($editAutosaveVersion ?? null),
@@ -1687,10 +1641,10 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 		const OLD_CUSTOMER_ID = window.PREINVOICE_BOOT.oldCustomerId;
 		const OLD_CUSTOMER_NAME = window.PREINVOICE_BOOT.oldCustomerName;
 		const OLD_CUSTOMER_MOBILE = window.PREINVOICE_BOOT.oldCustomerMobile;
-		const OLD_DISCOUNT_AMOUNT = window.PREINVOICE_BOOT.oldDiscountAmount;
-		const OLD_INVOICE_DISCOUNT_TYPE = window.PREINVOICE_BOOT.oldInvoiceDiscountType || 'amount';
-		const OLD_INVOICE_DISCOUNT_VALUE = Number(window.PREINVOICE_BOOT.oldInvoiceDiscountValue || 0);
-		const OLD_DISCOUNT_BREAKDOWN = window.PREINVOICE_BOOT.oldDiscountBreakdown || {};
+
+
+
+
 		const IS_EDIT = !!window.PREINVOICE_BOOT.isEdit;
 		const EDIT_ORDER_UUID = window.PREINVOICE_BOOT.orderUuid || null;
 		const EDIT_AUTOSAVE_VERSION = window.PREINVOICE_BOOT.editAutosaveVersion || null;
@@ -1704,8 +1658,8 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 		let activeProduct = null;
 		let activeModalItems = [];
 		let modalQuantities = new Map();
-		let modalGroupDiscountType = 'amount';
-		let modalGroupDiscountValue = 0;
+
+
 		let modalOnlyInStock = true;
 
 		let groupedSelections = {};
@@ -2054,28 +2008,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			return !v || v === '—' || v === '-' || v === 'بدون مدل' || v === 'عمومی';
 		}
 
-		function safeDiscountValue(type, value) {
-			let n = RialInput.number(value || 0);
-			if (!Number.isFinite(n)) n = 0;
-			if (n < 0) n = 0;
-			if (type === 'percent' && n > 100) n = 100;
-			return n;
-		}
-
-		function normalizeDiscountInput(type, value) {
-			const safeType = type === 'percent' ? 'percent' : 'amount';
-			const safeValue = safeDiscountValue(safeType, value);
-			return safeType === 'percent' ? safeValue : Math.floor(safeValue);
-		}
-
-		function discountValueForInput(type, value) {
-			const n = Number(value || 0);
-			return type === 'percent' ? n : Math.floor(n);
-		}
-
-        function calcDiscount(baseAmount, type, value) {
-            return SalesDiscountMath.amount(baseAmount, type, value);
-        }
 
 		function customerFullName(c) {
 			if (!c) return '';
@@ -2180,13 +2112,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			return group.items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.price || 0), 0);
 		}
 
-		function groupDiscountTotal(group) {
-			return IS_EDIT ? calcDiscount(groupRawSubtotal(group), group.discount_type || 'amount', group.discount_value || 0) : 0;
-		}
-
-		function groupFinalAmount(group) {
-			return Math.max(0, groupRawSubtotal(group) - groupDiscountTotal(group));
-		}
 
 		function hasAnyFormData() {
 			return !!(
@@ -2194,8 +2119,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 				normalize(document.getElementById('customer_name')?.value) ||
 				normalize(document.getElementById('customer_mobile')?.value) ||
 				normalize(document.getElementById('payment_terms_note')?.value) ||
-				Object.keys(groupedSelections || {}).length ||
-				(IS_EDIT && toInt(document.getElementById('orderDiscountValue')?.value || 0) > 0)
+				Object.keys(groupedSelections || {}).length
 			);
 		}
 
@@ -2270,8 +2194,8 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 				},
 				payment_terms_note: document.getElementById('payment_terms_note')?.value || '',
 				discount: {
-					type: IS_EDIT ? (document.getElementById('orderDiscountType')?.value || 'amount') : 'amount',
-					value: IS_EDIT ? (document.getElementById('orderDiscountValue')?.value || 0) : 0
+					type: 'amount',
+					value: 0
 				},
 				groupedSelections: groupedSelections || {}
 			};
@@ -2288,7 +2212,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 						quantity: Number(item.quantity || 0),
 						source_warehouse_id: Number(item.source_warehouse_id || 0) || null,
 						price: Number(item.price || 0),
-						line_discount_amount: Number(item.line_discount_amount || 0)
+						line_discount_amount: 0
 					});
 				});
 			});
@@ -2312,8 +2236,8 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 				customer_mobile: document.getElementById('customer_mobile')?.value || '',
 				payment_terms_note: document.getElementById('payment_terms_note')?.value || '',
 				discount_amount: toInt(document.getElementById('discount')?.value || 0),
-				invoice_discount_type: IS_EDIT ? (document.getElementById('orderDiscountType')?.value || 'amount') : 'amount',
-				invoice_discount_value: IS_EDIT ? RialInput.number(document.getElementById('orderDiscountValue')?.value || 0) : 0,
+				invoice_discount_type: 'amount',
+				invoice_discount_value: 0,
 				discount_breakdown: document.getElementById('discount_breakdown')?.value || '',
 				products: collectProductsForAutosave()
 			};
@@ -2491,10 +2415,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			if (window.jQuery) $('#customer_search_select').val(null).trigger('change');
 
 
-			if (IS_EDIT) {
-				document.getElementById('orderDiscountType').value = 'amount';
-				document.getElementById('orderDiscountValue').value = 0;
-			}
 			groupedSelections = {};
 			selectedMotherProduct = null;
 			document.getElementById('motherCodeInput').value = '';
@@ -2502,22 +2422,9 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			setMotherSearchHintVisible(true);
 		}
 
-		function requiresDiscountEditor(draft) {
-			if (IS_EDIT) return false;
-			const breakdown = draft.discount_breakdown || {};
-			const groups = [...(breakdown.groups || []), ...Object.values(draft.groupedSelections || {})];
-			const items = [...(draft.items || []), ...groups.flatMap(group => group.items || [])];
-			if (![draft.discount?.value, breakdown.order_discount_value, breakdown.invoice_discount_value,
-				breakdown.total_discount_amount, breakdown.total_discount, breakdown.invoice_discount_amount, breakdown.product_discount_amount,
-				...groups.flatMap(group => [group.discount_value, group.discount_amount]),
-				...items.map(item => item.line_discount_amount)].some(value => RialInput.number(value || 0) > 0)) return false;
-			showLocalDraftBanner();
-			updateLocalDraftStatus('این پیش‌نویس دارای تخفیف است؛ برای حفظ تخفیف‌ها آن را از فهرست پیش‌نویس‌های من ویرایش کنید.', false);
-			return true;
-		}
 
 		async function applyLocalDraft(draft) {
-			if (!draft || requiresDiscountEditor(draft)) return;
+			if (!draft) return;
 			await autosaveQueue;
 			isHydratingLocalDraft = true;
 			collaborativeBase = null;
@@ -2550,10 +2457,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			}
 			const paymentTermsEl = document.getElementById('payment_terms_note');
 			if (paymentTermsEl) paymentTermsEl.value = draft.payment_terms_note || '';
-			if (IS_EDIT) {
-				document.getElementById('orderDiscountType').value = draft.discount?.type || 'amount';
-				document.getElementById('orderDiscountValue').value = draft.discount?.value || 0;
-			}
 			groupedSelections = draft.groupedSelections || {};
 
 			if (draft.reservation_token) {
@@ -2576,7 +2479,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 		}
 
 		async function applyDbAutosaveDraft(draft, synchronized = false) {
-			if (!draft || requiresDiscountEditor(draft)) return;
+			if (!draft) return;
 			if (!synchronized) await autosaveQueue;
 			isHydratingLocalDraft = true;
 			collaborativeBase = null;
@@ -2595,10 +2498,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			document.getElementById('customer_name').value = draft.customer?.name || '';
 			document.getElementById('customer_mobile').value = draft.customer?.mobile || '';
 			document.getElementById('payment_terms_note').value = draft.payment_terms_note || '';
-			if (IS_EDIT) {
-				document.getElementById('orderDiscountType').value = draft.discount?.type || 'amount';
-				document.getElementById('orderDiscountValue').value = draft.discount?.value || 0;
-			}
 			groupedSelections = {};
 			const clampedItems = [];
 			for (const row of (draft.items || [])) {
@@ -2610,11 +2509,11 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 				const varieties = getProductVarieties(product);
 				const v = varieties.find(item => draftVariantId === variantId(item));
 				if (!groupedSelections[productId]) {
-					const discount = (draft.discount_breakdown?.groups || []).find(group => Number(group.product_id) === productId);
+
 					groupedSelections[productId] = {
 						product: { id: productId, title: productTitle(product) || row.product?.title || ('محصول #' + productId), code: productCode(product) || row.product?.sku || '', bundle_contents: Array.isArray(product?.bundle_contents) ? product.bundle_contents : [] },
-						discount_type: IS_EDIT ? (discount?.discount_type || 'amount') : 'amount',
-						discount_value: IS_EDIT ? Number(discount?.discount_value || 0) : 0,
+						discount_type: 'amount',
+						discount_value: 0,
 						items: []
 					};
 				}
@@ -2639,7 +2538,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 					source_warehouse_id: Number(row.source_warehouse_id ?? row.sales_source_warehouse_id ?? 0) || null,
 					quantity: effectiveQty,
 					price: Number(row.price ?? (v ? variantPrice(v, product) : 0)),
-					line_discount_amount: Number(row.line_discount_amount || 0),
+					line_discount_amount: 0,
 					model: v ? variantModel(v) : '—',
 					design: v ? variantDesign(v) : '—',
 					variant: v ? variantName(v) : '—',
@@ -2661,13 +2560,13 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 				customer_id: draft.customer?.id ? String(draft.customer.id) : null,
 				customer_name: draft.customer?.name || '', customer_mobile: draft.customer?.mobile || '',
 				payment_terms_note: draft.payment_terms_note || '',
-				discount_amount: Number(draft.discount_breakdown?.total_discount ?? 0),
-				invoice_discount_type: draft.discount?.type || 'amount',
-				invoice_discount_value: Number(draft.discount?.value || 0),
-				discount_breakdown: JSON.stringify(draft.discount_breakdown || {}),
+				discount_amount: 0,
+				invoice_discount_type: 'amount',
+				invoice_discount_value: 0,
+				discount_breakdown: JSON.stringify({}),
 				products: (draft.items || []).map(row => ({id: Number(row.product_id), variety_id: Number(row.variant_id),
 					quantity: Number(row.quantity), source_warehouse_id: Number(row.source_warehouse_id ?? row.sales_source_warehouse_id ?? 0) || null,
-					price: Number(row.price), line_discount_amount: Number(row.line_discount_amount || 0)}))
+					price: Number(row.price), line_discount_amount: 0}))
 			};
 		}
 
@@ -2678,10 +2577,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 					const input = document.getElementById(key); if (input) input.value = payload[key] || '';
 				}
 				document.getElementById('selectedCustomerTitle').textContent = [payload.customer_name, payload.customer_mobile].filter(Boolean).join(' - ');
-				if (IS_EDIT) {
-					document.getElementById('orderDiscountType').value = payload.invoice_discount_type;
-					document.getElementById('orderDiscountValue').value = payload.invoice_discount_value;
-				}
 				const previous = groupedSelections;
 				groupedSelections = {};
 				for (const row of payload.products) {
@@ -2690,12 +2585,12 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 						(Number(item.source_warehouse_id || 0) || null) === (Number(row.source_warehouse_id || 0) || null));
 					if (!groupedSelections[row.id]) groupedSelections[row.id] = {
 						product: oldGroup?.product || {id: row.id, title: remoteDraft?.items?.find(item => Number(item.product_id) === row.id)?.product?.title || 'محصول #' + row.id, code: ''},
-						discount_type: payload.product_discounts?.[row.id]?.type || 'amount',
-						discount_value: payload.product_discounts?.[row.id]?.value || 0, items: []
+						discount_type: 'amount',
+						discount_value: 0, items: []
 					};
 					groupedSelections[row.id].items.push({...oldItem, variant_id: row.variety_id,
 						source_warehouse_id: Number(row.source_warehouse_id || 0) || null,
-						quantity: row.quantity, price: row.price, line_discount_amount: row.line_discount_amount || 0,
+						quantity: row.quantity, price: row.price, line_discount_amount: 0,
 						label: oldItem?.label || 'تنوع #' + row.variety_id});
 				}
 				renderGroupSummary(); updateTotal(); updateSubmitState();
@@ -2713,10 +2608,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 					return;
 				}
 				if (remoteDraft.version === currentAutosaveVersion) return;
-				if (requiresDiscountEditor(remoteDraft)) {
-					autosaveConflict = true;
-					return;
-				}
+
 				const local = collectAutosavePayload();
 				const localSignature = JSON.stringify(local);
 				if (!collaborativeBase) {
@@ -2817,7 +2709,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 		}
 
 		function bindLocalDraftEvents() {
-			['payment_terms_note', 'orderDiscountType', 'orderDiscountValue'].forEach(id => {
+			['payment_terms_note'].forEach(id => {
 				const el = document.getElementById(id);
 				if (!el) return;
 				el.addEventListener('change', scheduleLocalDraftSave);
@@ -3157,12 +3049,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 				const oldItems = groupedSelections[activeProductId]?.items || [];
 				oldItems.forEach(item => modalQuantities.set(pickerKey({id: item.variant_id,
 					source_warehouse_id: item.source_warehouse_id}), Number(item.quantity || 0)));
-				if (IS_EDIT) {
-					modalGroupDiscountType = groupedSelections[activeProductId]?.discount_type || 'amount';
-					modalGroupDiscountValue = Number(groupedSelections[activeProductId]?.discount_value || 0);
-					document.getElementById('modalGroupDiscountType').value = modalGroupDiscountType;
-					document.getElementById('modalGroupDiscountValue').value = discountValueForInput(modalGroupDiscountType, modalGroupDiscountValue);
-				}
 				document.getElementById('pickerModalTitle').textContent = productTitle(product);
 				document.getElementById('pickerModalSubTitle').textContent = 'کد: ' + (productCode(product) || '—') + ' | ' + formatNum(activeModalItems.length) + ' تنوع';
                 document.getElementById('pickerBundleContents').innerHTML = bundlePillsHtml(product.bundle_contents);
@@ -3323,17 +3209,10 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 					totalAmount += qty * price;
 				}
 			});
-			let discount = 0;
-			if (IS_EDIT) {
-				modalGroupDiscountType = document.getElementById('modalGroupDiscountType').value;
-				modalGroupDiscountValue = normalizeDiscountInput(modalGroupDiscountType, document.getElementById('modalGroupDiscountValue').value);
-				discount = calcDiscount(totalAmount, modalGroupDiscountType, modalGroupDiscountValue);
-				document.getElementById('modalRawAmount').textContent = formatMoney(totalAmount);
-				document.getElementById('modalGroupDiscountPreview').textContent = formatMoney(discount);
-			}
+
 			document.getElementById('modalSelectedRows').textContent = formatNum(selectedRows);
 			document.getElementById('modalTotalQty').textContent = formatNum(totalQty);
-			document.getElementById('modalTotalAmount').textContent = formatMoney(Math.max(0, totalAmount - discount));
+			document.getElementById('modalTotalAmount').textContent = formatMoney(Math.max(0, totalAmount));
 			const saveBtn = document.getElementById('saveGroupSelectionBtn');
 			if (saveBtn) {
 				saveBtn.disabled = selectedRows === 0;
@@ -3371,8 +3250,6 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			}
 			if (isSavingGroupSelection) return;
 			isSavingGroupSelection = true;
-			const discountType = IS_EDIT ? document.getElementById('modalGroupDiscountType').value : 'amount';
-			const discountValue = IS_EDIT ? normalizeDiscountInput(discountType, document.getElementById('modalGroupDiscountValue').value) : 0;
 			const previousSelections = JSON.parse(JSON.stringify(groupedSelections || {}));
 			groupedSelections[activeProductId] = {
 				product: {
@@ -3382,8 +3259,8 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 					bundle_contents: Array.isArray(activeProduct?.bundle_contents) ? activeProduct.bundle_contents : []
 				},
 				items,
-				discount_type: discountType,
-				discount_value: discountValue
+				discount_type: 'amount',
+				discount_value: 0
 			};
 
 			const saveBtn = document.getElementById('saveGroupSelectionBtn');
@@ -3470,8 +3347,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 				const qty = group.items.reduce((s, it) => s + Number(it.quantity || 0), 0);
 				const rowsCount = group.items.length;
 				const subtotal = groupRawSubtotal(group);
-				const discount = groupDiscountTotal(group);
-				const finalAmount = groupFinalAmount(group);
+				const finalAmount = subtotal;
                 const bundleMarkup = bundlePillsHtml(group.product.bundle_contents, qty);
 
 				const details = group.items.map(it => `
@@ -3493,13 +3369,12 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
                     <span class="badge-soft">کد: ${esc(group.product.code || '—')}</span>
                     <span class="badge-soft">ردیف: ${formatNum(rowsCount)}</span>
                     <span class="badge-soft">تعداد: ${formatNum(qty)}</span>
-                    ${discount > 0 ? `<span class="badge-soft badge-brand">تخفیف: ${formatMoney(discount)}</span>` : ''}
                 </div>
                 <div class="group-actions">
                     <button type="button" class="btn btn-sm btn-outline-primary rounded-3" onclick="openGroupPicker(${productId})">ویرایش</button>
                     <button type="button" class="btn btn-sm btn-outline-danger rounded-3" onclick="deleteGroup(${productId})">حذف</button>
                 </div>
-                <div class="mb-2 hint">${IS_EDIT ? 'خام' : 'مبلغ'}: ${formatMoney(subtotal)}${discount > 0 ? ' | تخفیف: ' + formatMoney(discount) : ''}</div>
+                <div class="mb-2 hint">مبلغ: ${formatMoney(subtotal)}</div>
                 <div class="details-grid">${details}</div>
             </div>
         </div>`);
@@ -3517,46 +3392,25 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			updateSubmitState();
 		}
 
-		function buildDiscountBreakdown(subtotal, groupDiscounts, orderDiscount, totalDiscount) {
-			// Preserve the server's discount contract; new preinvoices always send zero discounts.
-			const groups = IS_EDIT ? Object.values(groupedSelections).map(group => ({
-				product_id: Number(group.product.id),
-				product_title: group.product.title,
-				discount_type: group.discount_type || 'amount',
-				discount_value: Number(group.discount_value || 0),
-				discount_amount: groupDiscountTotal(group),
-				raw_subtotal: groupRawSubtotal(group),
-				final_amount: groupFinalAmount(group)
-			})) : [];
+		function buildDiscountBreakdown(subtotal) {
+			// Preserve the server's discount contract; preinvoice forms always send zero discounts.
+			const groups = [];
 			return {
 				subtotal,
-				group_discount_amount: groupDiscounts,
-				order_discount_type: IS_EDIT ? (document.getElementById('orderDiscountType')?.value || 'amount') : 'amount',
-				order_discount_value: IS_EDIT ? RialInput.number(document.getElementById('orderDiscountValue')?.value || 0) : 0,
-				order_discount_amount: orderDiscount,
-				total_discount_amount: totalDiscount,
+				group_discount_amount: 0,
+				order_discount_type: 'amount',
+				order_discount_value: 0,
+				order_discount_amount: 0,
+				total_discount_amount: 0,
 				groups
 			};
 		}
 
 		function updateTotal() {
-			let subtotal = 0,
-			    groupDiscounts = 0;
-			Object.values(groupedSelections).forEach(group => {
-				subtotal += groupRawSubtotal(group);
-				groupDiscounts += groupDiscountTotal(group);
-			});
-			const afterGroupDiscount = Math.max(0, subtotal - groupDiscounts);
-			const orderType = document.getElementById('orderDiscountType')?.value || 'amount';
-			const orderDiscount = IS_EDIT ? calcDiscount(afterGroupDiscount, orderType, normalizeDiscountInput(orderType, document.getElementById('orderDiscountValue').value)) : 0;
-			const totalDiscount = Math.min(subtotal, groupDiscounts + orderDiscount);
-			const total = Math.max(0, subtotal - totalDiscount);
-			document.getElementById('discount').value = String(totalDiscount);
-			if (IS_EDIT) document.getElementById('totalDiscountView').value = formatMoney(totalDiscount);
-			document.getElementById('total_price').value = formatMoney(total);
-			const preview = document.getElementById('orderDiscountPreview');
-			if (preview) preview.textContent = 'تخفیف کلی: ' + formatMoney(orderDiscount);
-			document.getElementById('discount_breakdown').value = JSON.stringify(buildDiscountBreakdown(subtotal, groupDiscounts, orderDiscount, totalDiscount));
+			const subtotal = Object.values(groupedSelections).reduce((sum, group) => sum + groupRawSubtotal(group), 0);
+			document.getElementById('discount').value = '0';
+			document.getElementById('total_price').value = formatMoney(subtotal);
+			document.getElementById('discount_breakdown').value = JSON.stringify(buildDiscountBreakdown(subtotal));
 			updateSubmitState();
 			scheduleLocalDraftSave();
 		}
@@ -3587,8 +3441,8 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 						code: productCode(product) || rows[0]?.product_code || '',
 						bundle_contents: Array.isArray(product?.bundle_contents) ? product.bundle_contents : []
 					},
-					discount_type: IS_EDIT ? ((OLD_DISCOUNT_BREAKDOWN.groups || []).find(g => Number(g.product_id) === Number(productId))?.discount_type || 'amount') : 'amount',
-					discount_value: IS_EDIT ? Number((OLD_DISCOUNT_BREAKDOWN.groups || []).find(g => Number(g.product_id) === Number(productId))?.discount_value || 0) : 0,
+					discount_type: 'amount',
+					discount_value: 0,
 					items: rows.map(row => {
 						const vid = Number(row.variety_id || row.variant_id || 0);
 						const v = varieties.find(item => variantId(item) === vid);
@@ -3602,7 +3456,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 							design: v ? variantDesign(v) : '—',
 							variant: v ? variantName(v) : (row.variant_name || '—'),
 							label: v ? buildVariantTitle(v) : (row.variant_name || 'تنوع پیش‌فرض'),
-							line_discount_amount: IS_EDIT ? Number(row.line_discount_amount || 0) : 0
+							line_discount_amount: 0
 						};
 					}).filter(item => item.variant_id && item.quantity > 0)
 				};
@@ -3673,7 +3527,7 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 						source_warehouse_id: Number(item.source_warehouse_id || 0) || null,
 						quantity: Number(item.quantity || 0),
 						price: Number(item.price || 0),
-						line_discount_amount: Number(item.line_discount_amount || 0)
+						line_discount_amount: 0
 					};
 					if (!(row.id > 0 && row.variety_id > 0 && row.quantity > 0 && row.price >= 0)) {
 						throw new Error(`اطلاعات یکی از اقلام پیش‌فاکتور ناقص است.
@@ -3842,10 +3696,10 @@ $displayInvoiceDiscountValue = $oldInvoiceDiscountType === 'amount'
 			renderRecentProducts();
 
 			document.getElementById('clearCustomerBtn')?.addEventListener('click', clearCustomer);
-			document.getElementById('orderDiscountType')?.addEventListener('change', updateTotal);
-			document.getElementById('orderDiscountValue')?.addEventListener('input', updateTotal);
-			document.getElementById('modalGroupDiscountType')?.addEventListener('change', updateModalSummary);
-			document.getElementById('modalGroupDiscountValue')?.addEventListener('input', updateModalSummary);
+
+
+
+
 
 			document.getElementById('motherCodeInput')?.addEventListener('input', function() {
 				this.value = toEnglishDigits(this.value).replace(/\D/g, '').slice(0, 4);

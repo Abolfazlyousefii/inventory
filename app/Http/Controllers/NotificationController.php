@@ -4,6 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\SystemNotification;
 use App\Models\User;
+use App\Services\MessengerNotificationService;
+use App\Services\Personnel\LeaveDecisionActions;
+use App\Services\Correspondence\UnreadCorrespondence;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -18,10 +22,10 @@ class NotificationController extends Controller
         $user = $request->user();
         $filter = $this->filter($request);
         $notifications = $this->listing($user, $filter)->paginate(20)->withQueryString();
+        $notifications->getCollection()->each(fn (SystemNotification $notice) => $this->present($notice, $user));
         $unreadCount = $this->countFor($user);
 
-        $leaveDecisions = app(\App\Services\Personnel\LeaveDecisionActions::class)->forNotifications($notifications->getCollection(), $user);
-        return view('notifications.index', compact('notifications', 'filter', 'unreadCount', 'leaveDecisions'));
+        return view('notifications.index', compact('notifications', 'filter', 'unreadCount'));
     }
 
     public function latest(Request $request): JsonResponse
@@ -35,21 +39,30 @@ class NotificationController extends Controller
             $notifications = $this->listing($user, $filter)->paginate($perPage, ['*'], 'page', $notifications->lastPage());
         }
 
-        $leaveDecisions = app(\App\Services\Personnel\LeaveDecisionActions::class)->forNotifications($notifications->getCollection(), $user);
+        $personnelNotifications = $notifications->getCollection()
+            ->where('type', 'personnel.workflow')->where('user_id', $user->id);
+        $decisions = $personnelNotifications->isEmpty() ? []
+            : app(LeaveDecisionActions::class)->forNotifications($personnelNotifications, $user);
+
         return $this->json([
-            'items' => $notifications->getCollection()->map(fn (SystemNotification $notification) => [
+            'items' => $notifications->getCollection()->map(function (SystemNotification $notification) use ($user, $decisions) {
+                $chat = $this->present($notification, $user);
+                return [
                 'id' => $notification->id,
                 'title' => $notification->title,
-                'message' => Str::limit(Str::squish((string) $notification->message), 180),
+                'message' => $chat ? $notification->message : Str::limit(Str::squish((string) $notification->message), 180),
+                'chat' => $chat,
+                'decision' => $decisions[$notification->id] ?? null,
                 'open_url' => route('notifications.open', $notification, false),
                 'read_url' => route('notifications.read', $notification, false),
                 'read_at' => $notification->readTimestamp()?->toIso8601String(),
                 'created_at' => $notification->created_at?->toIso8601String(),
                 'created_at_human' => $notification->created_at?->locale('fa')->diffForHumans(),
                 'category' => $notification->categoryLabel(),
-                'decision' => $leaveDecisions[$notification->id] ?? null,
-            ])->values(),
+                ];
+            })->values(),
             'count' => $this->countFor($user),
+            'correspondence_count' => app(UnreadCorrespondence::class)->count($user),
             'total' => $notifications->total(),
             'page' => $notifications->currentPage(),
             'last_page' => $notifications->lastPage(),
@@ -58,19 +71,27 @@ class NotificationController extends Controller
 
     public function unreadCount(Request $request): JsonResponse
     {
-        return $this->json(['count' => $this->countFor($request->user())]);
+        return $this->json([
+            'count' => $this->countFor($request->user()),
+            'correspondence_count' => app(UnreadCorrespondence::class)->count($request->user()),
+        ]);
     }
 
     public function read(Request $request, SystemNotification $notification): JsonResponse
     {
-        $this->markRead($request->user(), $notification);
+        $user = $request->user();
+        $notification = $this->markRead($user, $notification);
+        $chat = $this->present($notification, $user);
 
-        return $this->json(['ok' => true, 'count' => $this->countFor($request->user()), 'url' => $this->destination($notification)]);
+        return $this->json(['ok' => true, 'count' => $this->countFor($user), 'url' => $this->destination($notification), 'chat' => $chat]);
     }
 
     public function readAll(Request $request): JsonResponse|RedirectResponse
     {
-        SystemNotification::markAllAsReadFor($request->user());
+        DB::transaction(function () use ($request) {
+            User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            SystemNotification::markAllAsReadFor($request->user());
+        }, 3);
 
         return $request->expectsJson()
             ? $this->json(['ok' => true, 'count' => $this->countFor($request->user())])
@@ -79,15 +100,35 @@ class NotificationController extends Controller
 
     public function open(Request $request, SystemNotification $notification): RedirectResponse
     {
-        $this->markRead($request->user(), $notification);
+        $notification = $this->markRead($request->user(), $notification);
+        $this->present($notification, $request->user());
 
         return redirect()->to($this->destination($notification));
     }
 
-    private function markRead(User $user, SystemNotification $notification): void
+    private function markRead(User $user, SystemNotification $notification): SystemNotification
     {
-        abort_unless(SystemNotification::query()->forUser($user)->whereKey($notification->id)->exists(), 403);
-        $notification->markAsReadFor($user);
+        return DB::transaction(function () use ($user, $notification) {
+            // Serialize with messenger batch updates: a new message must not be lost in a read race.
+            User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $current = SystemNotification::query()->forUser($user)->whereKey($notification->id)->lockForUpdate()->first();
+            abort_unless($current, 403);
+            $current->markAsReadFor($user);
+            return $current;
+        }, 3);
+    }
+
+    private function present(SystemNotification $notification, User $user): ?array
+    {
+        if ($notification->type !== MessengerNotificationService::TYPE) return null;
+        $item = app(MessengerNotificationService::class)->presentation($notification, $user);
+        if (!$item) return null;
+        // These are request-local attributes, not persisted snapshots of chat content.
+        $notification->title = $item['title'];
+        $notification->message = $item['message'];
+        $notification->link = route('dashboard', ['messenger_peer' => $item['chat']['id']], false);
+        $notification->setAttribute('chat_target', $item['chat']);
+        return $item['chat'];
     }
 
     private function countFor(User $user): int

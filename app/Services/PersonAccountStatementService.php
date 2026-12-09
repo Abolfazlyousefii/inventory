@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Customer;
+use App\Models\CustomerLedger;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\PersonnelAccountDocument;
@@ -123,19 +124,8 @@ class PersonAccountStatementService
                     '1970-01-01'
                 )) AS statement_date", [InvoicePayment::class, PersonnelAccountDocument::class, \App\Models\FinancialAccountDocument::class, Purchase::class]);
 
-            $cancelledStatuses = Invoice::cancelledStatuses();
-            if ($cancelledStatuses !== []) {
-                $placeholders = implode(',', array_fill(0, count($cancelledStatuses), '?'));
-                $customerEntries->selectRaw(
-                    "CASE WHEN cl.reference_type = ? AND EXISTS (
-                        SELECT 1 FROM invoices i
-                        WHERE i.id = cl.reference_id AND i.status IN ({$placeholders})
-                    ) THEN 0 ELSE 1 END AS is_effective",
-                    array_merge([Invoice::class], $cancelledStatuses)
-                );
-            } else {
-                $customerEntries->selectRaw('1 AS is_effective');
-            }
+            [$effectiveSql, $bindings] = CustomerLedger::effectiveCondition('cl');
+            $customerEntries->selectRaw("CASE WHEN {$effectiveSql} THEN 1 ELSE 0 END AS is_effective", $bindings);
 
             $queries[] = $customerEntries;
         }

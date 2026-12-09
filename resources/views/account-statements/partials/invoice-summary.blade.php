@@ -84,8 +84,8 @@
 								@endif
 							</td>
 
-							<td class="text-nowrap fw-bold">{{ \App\Support\Currency::formatRial($summary['final_total']) }}</td>
-							<td class="text-nowrap text-success fw-bold">{{ \App\Support\Currency::formatRial($summary['paid_total']) }}</td>
+							<td class="text-nowrap fw-bold">{{ \App\Support\Currency::formatRial($summary['final_total']) }} @if($summary['approved_total'] !== null && $summary['approved_total'] !== $summary['final_total'])<div class="small text-muted">مصوب قبلی: {{ \App\Support\Currency::formatRial($summary['approved_total']) }}</div>@endif</td>
+							<td class="text-nowrap text-success fw-bold">{{ \App\Support\Currency::formatRial($summary['paid_total']) }} @if($summary['account_allocation'] > 0)<div class="small text-muted">تخصیص حساب: {{ \App\Support\Currency::formatRial($summary['account_allocation']) }}</div>@endif</td>
 
 							<td class="text-nowrap">
 								@if($isOverpaid)

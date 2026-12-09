@@ -60,6 +60,20 @@ return [
             'visibility'              => 'public',
         ],
 
+        // Never use the public product bucket or the default local disk for chat.
+        'messenger_s3' => [
+            'driver' => 's3',
+            'key' => env('MESSENGER_S3_KEY', env('AWS_ACCESS_KEY_ID')),
+            'secret' => env('MESSENGER_S3_SECRET', env('AWS_SECRET_ACCESS_KEY')),
+            'region' => env('MESSENGER_S3_REGION', env('AWS_DEFAULT_REGION')),
+            'bucket' => env('MESSENGER_S3_BUCKET'),
+            'endpoint' => env('MESSENGER_S3_ENDPOINT', env('AWS_ENDPOINT')),
+            'use_path_style_endpoint' => env('MESSENGER_S3_PATH_STYLE', true),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
+
     ],
 
     /*

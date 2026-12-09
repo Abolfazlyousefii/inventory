@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Models\City;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\CustomerLedger;
+use App\Support\SiteOrderFinancials;
+use InvalidArgumentException;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Province;
@@ -75,6 +78,7 @@ class ExternalPaidOrderService
                 $shippingAddress = $this->shippingAddress($payload);
                 $customer = $this->resolveCustomer($payload, $shippingAddress);
                 $totals = $this->calculateTotals($payload, $resolvedItems);
+                $this->assertAccountAllocation($customer, $externalOrderId, $totals['total']);
                 $occurredAt = $this->occurredAt($payload);
                 [$provinceId, $cityId] = $this->resolveLocationIds($shippingAddress);
 
@@ -148,20 +152,6 @@ class ExternalPaidOrderService
                 // deducted above. Persist the verified outcome in this transaction.
                 $invoice->forceFill(['stock_deduction_status' => 'deducted'])->save();
                 $this->customerLedgerService->syncInvoiceDebit($invoice);
-                if ($invoice->total > 0) {
-                    $this->paymentRegistrationService->registerForInvoice(
-                        $invoice,
-                        [
-                            'method' => 'online',
-                            'amount' => (int) $invoice->total,
-                            'paid_at' => $occurredAt->toDateString(),
-                            'payment_identifier' => $this->paymentIdentifier($payload),
-                            'note' => 'پرداخت سفارش سایت #'.$externalOrderId,
-                        ],
-                        (int) $customer->id
-                    );
-                }
-
                 $this->historyService->log(
                     $invoice,
                     'external_paid_order_imported',
@@ -376,31 +366,29 @@ class ExternalPaidOrderService
         // merge customers or rewrite CRM/customer contact data from shipping.
         $siteUserId = $this->firstPositiveInteger($user, ['site_user_id']);
         if ($siteUserId !== null) {
-            $siteCustomer = Customer::query()
+            $siteCustomers = Customer::query()
                 ->where('site_customer_id', $siteUserId)
                 ->lockForUpdate()
-                ->first();
-            if (! $siteCustomer) {
+                ->get();
+            if ($siteCustomers->count() !== 1) {
                 throw ValidationException::withMessages([
                     'user.site_user_id' => 'حساب مشتری سایت در انبار یافت نشد؛ همگام‌سازی مشتری باید بررسی شود.',
                 ]);
             }
 
-            return $siteCustomer;
+            return $siteCustomers->sole();
         }
 
-        // Leave the legacy CRM-identity import behavior unchanged for callers
-        // that do not explicitly send a Site customer ID.
+        // Use purchaser identity, never the potentially unrelated recipient.
         $mobile = $this->normalizeMobile((string) (
-            Arr::get($shippingAddress, 'mobile')
-            ?: Arr::get($user, 'mobile')
+            Arr::get($user, 'mobile')
             ?: Arr::get($user, 'phone')
             ?: Arr::get($user, 'username')
         ));
 
         if ($mobile === null) {
             throw ValidationException::withMessages([
-                'shipping_address.mobile' => 'شماره موبایل گیرنده معتبر نیست.',
+                'user.mobile' => 'شماره موبایل خریدار معتبر نیست.',
             ]);
         }
 
@@ -421,6 +409,11 @@ class ExternalPaidOrderService
             throw ValidationException::withMessages([
                 'user.crm_user_id' => 'شناسه کاربر و شماره موبایل به دو مشتری متفاوت در انبار متصل هستند.',
             ]);
+        }
+
+        if ($mobileCustomer && $crmUserId !== '' && $mobileCustomer->crm_customer_id
+            && (string) $mobileCustomer->crm_customer_id !== $crmUserId) {
+            throw ValidationException::withMessages(['user.crm_user_id' => 'شماره موبایل به شناسه مشتری دیگری متصل است.']);
         }
 
         $customer ??= $mobileCustomer ?? new Customer;
@@ -472,26 +465,13 @@ class ExternalPaidOrderService
             'postage',
             'carrier.price',
         ]) ?? 0;
-        $declaredDiscount = $this->firstMoney($order, [
-            'discount_amount',
-            'discount_price',
-            'discount.amount',
-        ]);
-        $declaredTotal = $this->firstMoney($order, [
-            'payable_amount',
-            'payable_price',
-            'final_price',
-            'total_price',
-            'total',
-            'amount',
-            'price',
-        ]);
-
-        if ($declaredTotal !== null && $declaredTotal <= $subtotal + $shipping) {
-            $totalDiscount = min($subtotal, max(($subtotal + $shipping) - $declaredTotal, 0));
-        } else {
-            $totalDiscount = min($subtotal, max($declaredDiscount ?? $productDiscount, $productDiscount));
+        // The sale total is distinct from the cash payable at checkout.
+        $declaredTotal = $this->firstMoney($order, ['total']);
+        if ($declaredTotal === null || $declaredTotal < $shipping
+            || $declaredTotal > $subtotal + $shipping - $productDiscount) {
+            throw ValidationException::withMessages(['order.total' => 'مبلغ نهایی فروش با اقلام، تخفیف و حمل سازگار نیست.']);
         }
+        $totalDiscount = $subtotal + $shipping - $declaredTotal;
 
         $invoiceDiscount = max($totalDiscount - $productDiscount, 0);
 
@@ -619,34 +599,21 @@ class ExternalPaidOrderService
         return $value ? Carbon::parse($value) : now();
     }
 
-    private function paymentIdentifier(array $payload): ?string
+    /** SITE has already posted actual receipts and reserved the full sale amount. */
+    private function assertAccountAllocation(Customer $customer, int $orderId, int $total): void
     {
-        $transactions = Arr::get($payload, 'order.transactions', []);
-
-        if (! is_array($transactions)) {
-            return null;
+        if ((int) $customer->site_customer_id <= 0) {
+            throw ValidationException::withMessages(['order.financial' => 'Site customer mapping is required.']);
         }
-
-        foreach ($transactions as $transaction) {
-            if (! is_array($transaction)) {
-                continue;
-            }
-
-            $identifier = $this->firstNonEmptyString($transaction, [
-                'reference_id',
-                'tracking_code',
-                'track_id',
-                'transaction_id',
-                'ref_id',
-                'id',
-            ]);
-
-            if ($identifier !== null) {
-                return $identifier;
-            }
+        $rows = CustomerLedger::query()
+            ->where('reference_type', CustomerLedger::SITE_ACCOUNT_ALLOCATION)
+            ->where('reference_id', $orderId)->lockForUpdate()->get();
+        $legacy = CustomerLedger::query()->where('reference_type', 'App\\Models\\Order')
+            ->where('reference_id', $orderId)->exists();
+        if ($legacy || $rows->count() !== 1 || (int) $rows->first()->customer_id !== (int) $customer->id
+            || $rows->first()->type !== 'debit' || (int) $rows->first()->amount !== $total) {
+            throw ValidationException::withMessages(['order.financial' => 'Missing or conflicting Site account allocation; financial review required.']);
         }
-
-        return null;
     }
 
     private function normalizeMobile(string $value): ?string
@@ -701,23 +668,20 @@ class ExternalPaidOrderService
     {
         $top = $payload['currency'] ?? null;
         $nested = data_get($payload, 'order.currency');
-        $factorFor = static function ($currency): int {
-            return match ($currency) {
-                'IRT', 'toman' => 10,
-                'IRR', 'rial' => 1,
-                default => throw ValidationException::withMessages(['currency' => 'واحد پول سفارش معتبر نیست.']),
-            };
-        };
-        $factor = $factorFor($top ?? $nested ?? 'IRT');
-        if ($top !== null && $nested !== null && $factorFor($top) !== $factorFor($nested)) {
-            throw ValidationException::withMessages(['currency' => 'واحد پول سفارش و درخواست یکسان نیست.']);
+        try {
+            $factor = SiteOrderFinancials::factor($top ?? $nested ?? 'IRT');
+            if ($top !== null && $nested !== null && SiteOrderFinancials::factor($top) !== SiteOrderFinancials::factor($nested)) {
+                throw new InvalidArgumentException('Conflicting order currencies.');
+            }
+        } catch (InvalidArgumentException $exception) {
+            throw ValidationException::withMessages(['currency' => $exception->getMessage()]);
         }
         $convert = static function ($value) use ($factor): int {
-            if (!is_scalar($value) || !preg_match('/^\d+$/', (string) $value)
-                || strlen((string) $value) > 16 || (int) $value > intdiv(1_000_000_000_000_000, $factor)) {
-                throw ValidationException::withMessages(['currency' => 'مبلغ سفارش باید عدد صحیح و در محدوده مجاز باشد.']);
+            try {
+                return SiteOrderFinancials::rial($value, $factor);
+            } catch (InvalidArgumentException $exception) {
+                throw ValidationException::withMessages(['currency' => $exception->getMessage()]);
             }
-            return (int) $value * $factor;
         };
         foreach ($payload['items'] as &$item) {
             foreach (['price', 'discount_amount', 'line_total'] as $key) {

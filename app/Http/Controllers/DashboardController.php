@@ -15,6 +15,7 @@ use App\Models\SalesHavalehHistory;
 use App\Models\StockCountDocument;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Correspondence\UnreadCorrespondence;
 use App\Support\Currency;
 use App\Support\PageAccessCatalog;
 use App\Support\PermissionCatalog;
@@ -31,16 +32,43 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $workspace = app(\App\Services\DashboardWorkspaceService::class);
+        $correspondence = $this->correspondencePopup($request, $user);
 
         return view('dashboard.index', [
             'userName' => $user->name,
             'todayDateLabel' => Jalalian::fromDateTime(now())->format('Y/m/d'),
             'workspaceCards' => $workspace->cards($user),
             'workspaceAttention' => $workspace->attention($user),
+            'correspondencePopup' => $correspondence,
             'sellerMonthSummary' => $user->is_seller
                 ? app(\App\Services\SellerMonthlySalesService::class)->summary($user)
                 : null,
         ]);
+    }
+
+    /** Dashboard presentation only; the native notification system owns read state. */
+    private function correspondencePopup(Request $request, User $user): array
+    {
+        $snapshot = app(UnreadCorrespondence::class)->snapshot($user);
+        $session = $request->session();
+        $scope = hash('sha256', $user->id.'|'.$session->token());
+        $today = now(config('app.timezone'))->toDateString();
+        $previous = $session->get('dashboard.correspondence_popup', []);
+        $sameDay = ($previous['scope'] ?? null) === $scope && ($previous['date'] ?? null) === $today;
+        $lastNotice = $sameDay ? (int) ($previous['last_id'] ?? 0) : 0;
+        $lastLetter = $sameDay ? (int) ($previous['last_letter_id'] ?? 0) : 0;
+        $autoOpen = $snapshot['count'] > 0 && (!$sameDay
+            || $snapshot['latestNoticeId'] > $lastNotice || $snapshot['latestLetterId'] > $lastLetter);
+
+        if ($autoOpen) {
+            $session->put('dashboard.correspondence_popup', [
+                'scope' => $scope, 'date' => $today,
+                'last_id' => max($lastNotice, $snapshot['latestNoticeId']),
+                'last_letter_id' => max($lastLetter, $snapshot['latestLetterId']),
+            ]);
+        }
+
+        return $snapshot + ['hasMore' => $snapshot['count'] > 5, 'autoOpen' => $autoOpen];
     }
 
     public function globalSearch(Request $request)

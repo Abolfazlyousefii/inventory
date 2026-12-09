@@ -308,9 +308,74 @@ class Invoice extends Model
         return (int) $this->payments()->sum('amount');
     }
 
+    public function getSiteAccountAllocationAttribute(): int
+    {
+        if (!$this->external_order_id || !$this->customer_id || in_array($this->status, self::cancelledStatuses(), true)) {
+            return 0;
+        }
+        $rows = $this->relationLoaded('siteAccountAllocationRows') ? $this->getRelation('siteAccountAllocationRows') : CustomerLedger::query()->whereIn('reference_type', [CustomerLedger::SITE_ACCOUNT_ALLOCATION, CustomerLedger::SITE_SHIPPING_INVOICED])
+            ->where('reference_id', $this->external_order_id)->where('customer_id', $this->customer_id)->where('type', 'debit')->get(['reference_type', 'amount']);
+        return (int) $rows->groupBy('reference_type')->sum(fn ($group) => $group->count() === 1 ? (int) $group->first()->amount : 0);
+    }
+
+    public function getApprovedLedgerAmountAttribute(): ?int
+    {
+        if (!in_array($this->status, [self::STATUS_PENDING_FINANCE_REAPPROVAL, self::STATUS_RETURNED_TO_SALES_AFTER_COLLECTION], true)) {
+            return (int) $this->total;
+        }
+        $rows = $this->relationLoaded('approvedDebitRows') ? $this->getRelation('approvedDebitRows') : CustomerLedger::query()->where('reference_type', self::class)->where('reference_id', $this->id)
+            ->where('customer_id', $this->customer_id)->where('type', 'debit')->get(['amount']);
+        return $rows->count() === 1 ? (int) $rows->first()->amount : null;
+    }
+
+    public function getSettledAmountAttribute(): int
+    {
+        $receipts = $this->relationLoaded('payments') ? (int) $this->payments->sum('amount') : (int) $this->paid_amount;
+        return $receipts + $this->site_account_allocation;
+    }
+
+    /**
+     * Total amount already allocated to this invoice: registered receipts plus
+     * any Site customer-account allocation. Several existing controllers use
+     * this method when calculating invoice collection and webhook totals.
+     */
+    public function allocatedPaymentTotal(): int
+    {
+        return (int) $this->settled_amount;
+    }
+
+    /** SQL equivalent of allocatedPaymentTotal() for invoice lists and reports.
+     * Allocation is not a new receipt; ignore ambiguous and cancelled allocations.
+     */
+    public static function allocatedPaymentSql(): string
+    {
+        $allocation = CustomerLedger::SITE_ACCOUNT_ALLOCATION;
+        $shipping = CustomerLedger::SITE_SHIPPING_INVOICED;
+        $cancelled = implode("', '", self::cancelledStatuses());
+
+        return "(COALESCE((SELECT SUM(ip.amount) FROM invoice_payments ip
+            WHERE ip.invoice_id = invoices.id), 0)
+            + CASE WHEN COALESCE(invoices.external_order_id, 0) > 0
+                AND COALESCE(invoices.customer_id, 0) > 0
+                AND COALESCE(invoices.status, '') NOT IN ('{$cancelled}')
+                THEN COALESCE((SELECT CASE WHEN COUNT(*) = 1 THEN SUM(cl.amount) ELSE 0 END
+                    FROM customer_ledgers cl
+                    WHERE cl.reference_type = '{$allocation}'
+                    AND cl.reference_id = invoices.external_order_id
+                    AND cl.customer_id = invoices.customer_id
+                    AND cl.type = 'debit'), 0)
+                    + COALESCE((SELECT CASE WHEN COUNT(*) = 1 THEN SUM(cl.amount) ELSE 0 END
+                    FROM customer_ledgers cl
+                    WHERE cl.reference_type = '{$shipping}'
+                    AND cl.reference_id = invoices.external_order_id
+                    AND cl.customer_id = invoices.customer_id
+                    AND cl.type = 'debit'), 0)
+                ELSE 0 END)";
+    }
+
     public function getRemainingAmountAttribute(): int
     {
-        return max(((int)$this->total) - (int)$this->paid_amount, 0);
+        return max((int) ($this->approved_ledger_amount ?? $this->total) - $this->settled_amount, 0);
     }
 
 }

@@ -90,6 +90,8 @@
                 @if($printData['totals']['itemsDiscount'] > 0)<tr><td>جمع تخفیف کالاها</td><td>{{ $money($printData['totals']['itemsDiscount']) }}</td></tr>@endif
                 <tr><td>تخفیف کلی فاکتور</td><td>{{ $money($printData['totals']['invoiceDiscount']) }}</td></tr>
                 <tr><td>هزینه ارسال</td><td>{{ $money($printData['totals']['shipping']) }}</td></tr>
+                @if(($printData['totals']['accountAllocation'] ?? 0) > 0)<tr><td>تخصیص حساب مشتری (غیر نقدی)</td><td>{{ $money($printData['totals']['accountAllocation']) }}</td></tr>@endif
+                @if(isset($printData['totals']['approvedTotal']) && $printData['totals']['approvedTotal'] !== $printData['totals']['total'])<tr><td>مبلغ مصوب قبلی</td><td>{{ $money($printData['totals']['approvedTotal']) }}</td></tr>@endif
                 @if(!is_null($printData['totals']['paid']))<tr><td>مبلغ پرداخت‌شده</td><td>{{ $money($printData['totals']['paid']) }}</td></tr>@endif
                 @if(!is_null($printData['totals']['remaining']))<tr><td>مانده</td><td>{{ $money($printData['totals']['remaining']) }}</td></tr>@endif
                 <tr class="final-row"><td>مبلغ نهایی</td><td>{{ $money($printData['totals']['total']) }}</td></tr>

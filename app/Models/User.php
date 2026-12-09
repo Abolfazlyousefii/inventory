@@ -86,6 +86,11 @@ class User extends Authenticatable
         ];
     }
 
+    public function messengerProfile(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(MessengerProfile::class);
+    }
+
     public function manager(): BelongsTo
     {
         return $this->belongsTo(self::class, 'manager_id');
@@ -119,6 +124,10 @@ class User extends Authenticatable
 
     public function hasPermission(string $key): bool
     {
+        if ($key === \App\Support\MessengerAccess::PERMISSION) {
+            return \App\Support\MessengerAccess::allows($this);
+        }
+
         if (\App\Support\AccountStatementAccess::deniesPermission($this, $key)) {
             return false;
         }

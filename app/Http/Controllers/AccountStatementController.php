@@ -115,15 +115,49 @@ class AccountStatementController extends Controller
     public function show(Customer $customer, Request $request)
     {
         $presentation = app(\App\Services\AccountStatementPresentationService::class);
-        $dateRange = $presentation->dateRange($request);
+        try {
+            $dateRange = $presentation->dateRange($request);
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) throw $exception;
+
+            // Recover only the last applied range on this statement, never the invalid query.
+            $previous = parse_url(url()->previous());
+            $applied = [];
+            if (($previous['path'] ?? null) === $request->getPathInfo()) {
+                parse_str($previous['query'] ?? '', $query);
+                $candidate = array_intersect_key($query, array_flip(['from', 'to']));
+                try {
+                    $presentation->dateRange(Request::create('/', 'GET', $candidate));
+                    $applied = $candidate;
+                } catch (ValidationException $ignored) {
+                    // A direct invalid link has no previously applied range.
+                }
+            }
+            return redirect()->route('account-statements.show', ['customer' => $customer] + $applied)
+                ->withErrors($exception->errors())->withInput($request->only('from', 'to'));
+        }
+        $appliedRange = array_filter([
+            'from' => $dateRange['from'] ? \App\Support\JalaliDate::date($dateRange['from']) : null,
+            'to' => $dateRange['to'] ? \App\Support\JalaliDate::date($dateRange['to']) : null,
+        ]);
+        $rangeLabel = match (true) {
+            isset($appliedRange['from'], $appliedRange['to']) => $appliedRange['from'].' تا '.$appliedRange['to'],
+            isset($appliedRange['from']) => 'از '.$appliedRange['from'],
+            isset($appliedRange['to']) => 'تا '.$appliedRange['to'],
+            default => 'تمام دوره',
+        };
         $rangeTotals = $presentation->rangeTotals($customer, $dateRange);
         $printStatement = $request->boolean('print');
+        $exportCsv = $request->query('export') === 'csv';
+        $exportXlsx = $request->query('export') === 'xlsx';
+        $fullRange = $printStatement || $exportCsv || $exportXlsx;
         $statementQuery = $presentation->inRange($presentation->entries($customer), $dateRange);
         $ledgers = $statementQuery
             ->orderByDesc('statement_date')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->paginate($printStatement || $request->query('export') === 'csv' ? max(1, (clone $statementQuery)->count()) : 25, ['*'], 'page', $printStatement || $request->query('export') === 'csv' ? 1 : null)->withQueryString();
+            ->paginate($fullRange ? max(1, (clone $statementQuery)->count()) : 25, ['*'], 'page', $fullRange ? 1 : null)
+            ->withQueryString();
         $effectiveLedgerIds = CustomerLedger::query()
             ->effectiveForBalance()
             ->whereIn('id', $ledgers->getCollection()->pluck('id'))
@@ -208,7 +242,17 @@ class AccountStatementController extends Controller
 
         $netBalance = (int) $customer->opening_balance + $totalDebit - $totalCredit;
         $ledgerBalances = $presentation->pageBalances($customer, $ledgers->getCollection(), $effectiveLedgerIds, $netBalance);
-        if ($request->query('export') === 'csv') {
+        if ($exportXlsx) {
+            return \Maatwebsite\Excel\Facades\Excel::download(
+                new \App\Exports\AccountStatementExport($customer, $rangeLabel, $rangeTotals,
+                    $ledgers->getCollection(), $effectiveLedgerIds, $ledgerBalances,
+                    compact('invoices', 'payments', 'adjustmentDocuments', 'transfers', 'salesReturnDocuments', 'personnelDocuments', 'financialDocuments')),
+                'account-statement-'.$customer->id.'.xlsx',
+                \Maatwebsite\Excel\Excel::XLSX,
+                ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+            );
+        }
+        if ($exportCsv) {
             return response()->streamDownload(function () use ($customer, $ledgers, $ledgerBalances, $rangeTotals, $request, $effectiveLedgerIds) {
                 $out = fopen('php://output', 'w');
                 fwrite($out, "\xEF\xBB\xBF");
@@ -216,7 +260,17 @@ class AccountStatementController extends Controller
                 fputcsv($out, array_map($safe, ['گردش حساب', $customer->display_name, $request->query('from', ''), $request->query('to', '')]));
                 fputcsv($out, ['مانده ابتدای بازه', $rangeTotals['opening']]);
                 fputcsv($out, ['تاریخ سند', 'شناسه گردش', 'شرح', 'بدهکار', 'بستانکار', 'مانده پس از سند', 'اثر در مانده']);
-                foreach ($ledgers as $row) fputcsv($out, [\App\Support\JalaliDate::date($row->statement_date), $row->id, $safe($row->note ?? ''), $row->type === 'debit' ? $row->amount : 0, $row->type === 'credit' ? $row->amount : 0, $ledgerBalances[$row->id] ?? '', $effectiveLedgerIds->has($row->id) ? 'مؤثر' : 'غیرمؤثر']);
+                foreach ($ledgers as $row) {
+                    fputcsv($out, [
+                        \App\Support\JalaliDate::date($row->statement_date),
+                        $row->id,
+                        $safe($row->note ?? ''),
+                        $row->type === 'debit' ? $row->amount : 0,
+                        $row->type === 'credit' ? $row->amount : 0,
+                        $ledgerBalances[$row->id] ?? '',
+                        $effectiveLedgerIds->has($row->id) ? 'مؤثر' : 'غیرمؤثر',
+                    ]);
+                }
                 fputcsv($out, ['جمع بدهکار', $rangeTotals['debit'], 'جمع بستانکار', $rangeTotals['credit']]);
                 fputcsv($out, ['مانده پایان بازه', $rangeTotals['closing']]);
                 fclose($out);
@@ -248,6 +302,7 @@ class AccountStatementController extends Controller
             ->orderByDesc('id')
             ->get([
                 'id',
+                'customer_id',
                 'uuid',
                 'external_order_id',
                 'document_date',
@@ -309,6 +364,17 @@ class AccountStatementController extends Controller
                 ->groupBy('invoice_id');
         }
 
+        $allocationRows = CustomerLedger::query()->where('customer_id', $customer->id)->where('type', 'debit')
+            ->whereIn('reference_type', [CustomerLedger::SITE_ACCOUNT_ALLOCATION, CustomerLedger::SITE_SHIPPING_INVOICED])->whereIn('reference_id', $customerInvoices->pluck('external_order_id')->filter())
+            ->get()->groupBy('reference_id');
+        $approvedRows = CustomerLedger::query()->where('customer_id', $customer->id)->where('type', 'debit')
+            ->where('reference_type', Invoice::class)->whereIn('reference_id', $customerInvoices->pluck('id'))
+            ->get()->groupBy('reference_id');
+        foreach ($customerInvoices as $invoice) {
+            $invoice->setRelation('siteAccountAllocationRows', $allocationRows->get($invoice->external_order_id, new \Illuminate\Database\Eloquent\Collection()));
+            $invoice->setRelation('approvedDebitRows', $approvedRows->get($invoice->id, new \Illuminate\Database\Eloquent\Collection()));
+        }
+
         $invoiceSummaries = $customerInvoices
             ->take(30)
             ->map(function (Invoice $invoice) use ($allInvoicePayments, $revisionsByInvoice) {
@@ -317,8 +383,10 @@ class AccountStatementController extends Controller
 
                 $paidTotal = (int) $invoicePayments->sum('amount');
                 $finalTotal = (int) $invoice->total;
-                $remaining = max($finalTotal - $paidTotal, 0);
-                $overpayment = max($paidTotal - $finalTotal, 0);
+                $allocation = $invoice->site_account_allocation;
+                $approved = $invoice->approved_ledger_amount;
+                $remaining = max(($approved ?? $finalTotal) - $paidTotal - $allocation, 0);
+                $overpayment = max($paidTotal + $allocation - ($approved ?? $finalTotal), 0);
 
                 $subtotal = (int) $invoice->subtotal;
                 $shipping = (int) $invoice->shipping_price;
@@ -341,6 +409,8 @@ class AccountStatementController extends Controller
                     'total_discount' => $totalDiscount,
                     'final_total' => $finalTotal,
                     'paid_total' => $paidTotal,
+                    'account_allocation' => $allocation,
+                    'approved_total' => $approved,
                     'remaining' => $remaining,
                     'overpayment' => $overpayment,
                     'payments' => $invoicePayments,
@@ -360,7 +430,7 @@ class AccountStatementController extends Controller
             ->map(fn (Invoice $invoice) => [
                 'id' => $invoice->id,
                 'uuid' => $invoice->uuid,
-                'remaining' => max((int) $invoice->total - (int) $allInvoicePayments->get($invoice->id, collect())->sum('amount'), 0),
+                'remaining' => max((int) ($invoice->approved_ledger_amount ?? $invoice->total) - (int) $allInvoicePayments->get($invoice->id, collect())->sum('amount') - $invoice->site_account_allocation, 0),
             ]);
 
         $canAdjustBalance = \App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'account_statements.adjust');
@@ -397,7 +467,12 @@ class AccountStatementController extends Controller
             'customerInvoices',
             'paymentInvoiceOptions',
             'invoiceSummaries',
-            'statementTotals', 'dateRange', 'rangeTotals', 'printStatement'
+            'statementTotals',
+            'dateRange',
+            'appliedRange',
+            'rangeLabel',
+            'rangeTotals',
+            'printStatement'
         ));
     }
 

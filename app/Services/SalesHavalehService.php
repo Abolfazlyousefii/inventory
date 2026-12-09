@@ -434,8 +434,6 @@ class SalesHavalehService
             'items_updated_by' => $userId,
         ]);
 
-        $this->ledgerService->syncInvoiceDebit($invoice->fresh());
-
         $this->historyService->log($invoice, 'sent_to_finance_reapproval', 'status', null, Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, 'ویرایش اقلام توسط انبار ثبت شد و سند با همان شماره برای تایید مالی مجدد ارسال شد.', $userId);
         ActivityLogger::log('invoice_warehouse_edit_finance_reapproval', $invoice->fresh(), 'فاکتور توسط انبار ویرایش و برای تایید مالی مجدد ارسال شد.', [
             'preinvoice_order_id' => $order->id,
@@ -992,6 +990,19 @@ class SalesHavalehService
                 return $invoice;
             }
 
+            $previousStatus = $invoice->histories()->where('action_type', 'cancelled')
+                ->reorder()->orderByDesc('id')->value('old_value');
+            $debits = $this->ledgerService->invoiceDebits($invoice)->lockForUpdate()->get();
+            if ($debits->count() > 1 || ($debits->isNotEmpty() && (int) $debits->first()->customer_id !== (int) $invoice->customer_id)) {
+                throw ValidationException::withMessages(['invoice' => 'سند بدهکاری فاکتور نیاز به بررسی مالی دارد.']);
+            }
+            $pending = in_array($previousStatus, [Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, Invoice::STATUS_RETURNED_TO_SALES_AFTER_COLLECTION], true)
+                || ($debits->isNotEmpty() && (int) $debits->first()->amount !== (int) $invoice->total);
+            if ($pending && $debits->isEmpty() && $invoice->customer_id) {
+                throw ValidationException::withMessages(['invoice' => 'مبلغ مصوب پیش از لغو مشخص نیست؛ بررسی مالی لازم است.']);
+            }
+            $restoredStatus = $pending ? Invoice::STATUS_PENDING_FINANCE_REAPPROVAL : SalesHavalehStatusService::COLLECTING;
+
             $queueState = $this->warehouseInbound->prepareInvoiceCancellationUndo($invoice, (int) $userId, $note);
             if ($queueState === 'legacy' && $this->hasCancellationStockReturn($invoice)) {
                 foreach ($invoice->items as $item) {
@@ -1000,7 +1011,7 @@ class SalesHavalehService
             }
 
             $invoice->update([
-                'status' => SalesHavalehStatusService::COLLECTING,
+                'status' => $restoredStatus,
                 'status_changed_at' => now(),
                 'status_changed_by' => $userId,
                 'cancelled_at' => null,
@@ -1009,7 +1020,8 @@ class SalesHavalehService
                 'cancellation_note' => null,
             ]);
 
-            $this->historyService->log($invoice, 'cancel_reverted', 'status', SalesHavalehStatusService::NOT_SHIPPED, SalesHavalehStatusService::COLLECTING, $note ?: 'لغو کنسلی فاکتور توسط مالی', $userId);
+            $this->ledgerService->syncInvoiceDebit($invoice);
+            $this->historyService->log($invoice, 'cancel_reverted', 'status', SalesHavalehStatusService::NOT_SHIPPED, $restoredStatus, $note ?: 'لغو کنسلی فاکتور توسط مالی', $userId);
             $this->restoreLinkedPreinvoiceAfterCancelUndo($invoice, $note, $userId);
 
             return $invoice->fresh();

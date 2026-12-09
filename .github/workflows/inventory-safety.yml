@@ -39,6 +39,8 @@ jobs:
         run: node --test tests/Js/purchase-sale-price-approval.test.cjs
       - name: Run focused purchase sale-price regression tests
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PurchaseSalePriceSafetyTest.php
+      - name: Run person-created customer picker regression tests
+        run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonCustomerPickerTest.php
       - run: php tests/run-inventory.php --log-junit inventory-results.xml
       - uses: actions/upload-artifact@v4
         if: always()

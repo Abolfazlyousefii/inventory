@@ -519,7 +519,6 @@ class PageAccessCatalog
         'persons.supplier-transactions.store' => ['finance.accounts'],
         'account-statements.index' => ['finance.accounts'],
         'account-statements.adjustments.store' => ['finance.accounts'],
-        'account-statements.personnel.store' => ['finance.accounts'],
         'account-statements.financial-documents.store' => ['finance.accounts'],
         'persons.financial-documents.store' => ['finance.accounts'],
         'financial-documents.edit' => ['finance.accounts'],
@@ -780,6 +779,11 @@ class PageAccessCatalog
             'commercial.transfers.index','commercial.transfers.search','commercial.transfers.store','commercial.transfers.show','commercial.transfers.update','commercial.transfers.register','commercial.transfers.cancel','commercial.transfers.destroy',
             'locations.provinces.index', 'locations.provinces.cities',
             'profile.edit', 'profile.update', 'profile.destroy',
+            // The global bell belongs to every active ERP account. The notification
+            // controller/model enforce personal recipient and role visibility, and the
+            // existing web middleware rejects inactive and site-only accounts.
+            'notifications.index', 'notifications.latest', 'notifications.unread-count',
+            'notifications.open', 'notifications.read', 'notifications.read-all',
             'verification.notice', 'verification.verify', 'verification.send',
             'password.confirm', 'password.update', 'logout',
             // These HR routes enforce independent operation permissions and frozen request-level

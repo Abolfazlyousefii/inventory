@@ -68,7 +68,9 @@ class SalesPrintDocumentService
                 'shipping' => $totals['shipping'],
                 'total' => $totals['grand_total'],
                 'paid' => $paid,
-                'remaining' => max($totals['grand_total'] - $paid, 0),
+                'accountAllocation' => $invoice->site_account_allocation,
+                'approvedTotal' => $invoice->approved_ledger_amount,
+                'remaining' => $invoice->remaining_amount,
             ],
             'accountBalance' => $signedAccountBalance === null ? null : [
                 'amount' => abs($signedAccountBalance),

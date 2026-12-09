@@ -55,6 +55,41 @@ class PaymentEntryFormTest extends TestCase
         $this->assertSame([], Storage::disk('public')->allFiles());
     }
 
+    public function test_allocated_payment_total_includes_site_account_allocation_and_new_cash_receipt(): void
+    {
+        $orderId = 424242;
+        $this->invoice->forceFill(['external_order_id' => $orderId])->save();
+
+        CustomerLedger::query()->create([
+            'customer_id' => $this->invoice->customer_id,
+            'type' => 'debit',
+            'amount' => 4_000_000,
+            'reference_type' => CustomerLedger::SITE_ACCOUNT_ALLOCATION,
+            'reference_id' => $orderId,
+            'note' => 'Synthetic Site account allocation',
+        ]);
+
+        // This POST previously crashed because Invoice::allocatedPaymentTotal() was missing.
+        $this->post(route('account-statements.payments.store', $this->invoice->customer_id), [
+            'invoice_id' => $this->invoice->id,
+            'method' => 'cash',
+            'amount' => '1,234,567',
+            'payment_date' => '2026-09-20',
+        ])->assertRedirect();
+
+        $payment = InvoicePayment::query()->sole();
+        $ledger = CustomerLedger::query()
+            ->where('reference_type', InvoicePayment::class)
+            ->where('reference_id', $payment->id)
+            ->sole();
+
+        $fresh = $this->invoice->fresh();
+        $this->assertSame(1_234_567, (int) $payment->amount);
+        $this->assertSame(1_234_567, (int) $ledger->amount);
+        $this->assertSame(5_234_567, $fresh->allocatedPaymentTotal());
+        $this->assertSame(4_765_433, (int) $fresh->remaining_amount);
+    }
+
     public function test_cheque_payment_uses_received_date_without_payment_date(): void
     {
         Storage::fake('public');
@@ -80,6 +115,12 @@ class PaymentEntryFormTest extends TestCase
         $this->assertSame('ملی', $payment->cheque->bank_name);
         $this->assertSame('مرکزی', $payment->cheque->branch_name);
         $this->assertSame('123456', $payment->cheque->account_number);
+        $ledger = CustomerLedger::query()
+            ->where('reference_type', InvoicePayment::class)
+            ->where('reference_id', $payment->id)
+            ->sole();
+        $this->assertSame(2_000_000, (int) $ledger->amount);
+        $this->assertSame(2_000_000, $this->invoice->fresh()->allocatedPaymentTotal());
         $this->assertNull($payment->cheque->image);
         $this->assertSame([], Storage::disk('public')->allFiles());
     }
@@ -121,9 +162,10 @@ class PaymentEntryFormTest extends TestCase
 
         $this->get(route('account-statements.show', $this->invoice->customer_id))
             ->assertOk()
-            ->assertSee('۰۹۱۲۱۲۳۴۵۶۷')
-            ->assertSee('name="paid_at"', false)
-            ->assertSee('value="'.now()->toDateString().'"', false)
+            ->assertSee('09121234567')
+            ->assertSee('value="cash" selected', false)
+            ->assertSee('name="payment_date"', false)
+            ->assertSee('value="'.\Morilog\Jalali\Jalalian::fromCarbon(now())->format('Y/m/d').'"', false)
             ->assertDontSee('name="cheque_customer_code"', false)
             ->assertDontSee('name="receipt_image"', false)
             ->assertDontSee('name="cheque_image"', false);
@@ -155,24 +197,31 @@ class PaymentEntryFormTest extends TestCase
             'invoice_id' => $this->invoice->id,
             'method' => 'cash',
             'amount' => '1,000,000',
-            'paid_at' => '2026-09-20',
+            'payment_date' => '2026-09-20',
         ])->assertRedirect();
         $payment = InvoicePayment::query()->sole();
 
         $this->get(route('account-statements.show', $customerId))
             ->assertOk()
-            ->assertSee('edit-payment-btn', false)
-            ->assertSee('delete-payment-btn', false);
+            ->assertSee(route('account-statements.payments.edit', [
+                $customerId, $payment->id, 'return_to' => 'account-statement',
+            ]), false);
 
+        $edit = $this->get(route('account-statements.payments.edit', [
+            $customerId, $payment->id, 'return_to' => 'account-statement',
+        ]))->assertOk();
+
+        $this->assertFalse($edit->viewData('managementIssue'));
         $this->put(route('account-statements.payments.update', [$customerId, $payment]), [
-            'invoice_id' => $this->invoice->id,
             'method' => 'cheque',
             'amount' => '۲,۰۰۰,۰۰۰',
             'cheque_number' => 'CHK-EDIT',
-            'cheque_received_at' => '2026-09-21',
-            'cheque_due_date' => '2026-10-21',
+            'received_date' => '2026-09-21',
+            'due_date' => '2026-10-21',
             'cheque_status' => 'registered',
             'reason' => 'اصلاح روش و مبلغ پرداخت',
+            'version' => $edit->viewData('version'),
+            'return_to' => 'account-statement',
         ])->assertRedirect(route('account-statements.show', $customerId));
 
         $payment->refresh()->load('cheque');
@@ -194,11 +243,15 @@ class PaymentEntryFormTest extends TestCase
             'invoice_id' => $this->invoice->id,
             'method' => 'cash',
             'amount' => '1,000,000',
+            'payment_date' => '2026-09-20',
         ])->assertRedirect();
         $payment = InvoicePayment::query()->sole();
+        $edit = $this->get(route('account-statements.payments.edit', [$customerId, $payment]))->assertOk();
 
         $this->delete(route('account-statements.payments.destroy', [$customerId, $payment]), [
             'reason' => 'ثبت پرداخت اشتباه بود',
+            'version' => $edit->viewData('version'),
+            'return_to' => 'account-statement',
         ])->assertRedirect(route('account-statements.show', $customerId));
 
         $this->assertSame(0, InvoicePayment::query()->count());
@@ -208,25 +261,32 @@ class PaymentEntryFormTest extends TestCase
         $this->assertSame('ثبت پرداخت اشتباه بود', $log->properties['reason']);
     }
 
-    public function test_customer_payment_edit_rejects_overpayment_without_changing_balance(): void
+    public function test_customer_payment_edit_preserves_overpayment_as_customer_credit(): void
     {
         $customerId = $this->invoice->customer_id;
         $this->post(route('account-statements.payments.store', $customerId), [
             'invoice_id' => $this->invoice->id,
             'method' => 'cash',
             'amount' => '1,000,000',
+            'payment_date' => '2026-09-20',
         ])->assertRedirect();
         $payment = InvoicePayment::query()->sole();
+        $edit = $this->get(route('account-statements.payments.edit', [$customerId, $payment]))->assertOk();
 
+        // The account-statement UI explicitly permits overpayment; the excess
+        // remains as customer credit rather than being rejected on edit.
         $this->put(route('account-statements.payments.update', [$customerId, $payment]), [
-            'invoice_id' => $this->invoice->id,
             'method' => 'cash',
             'amount' => '11,000,000',
+            'payment_date' => '2026-09-20',
             'reason' => 'تغییر مبلغ پرداخت',
-        ])->assertStatus(422);
+            'version' => $edit->viewData('version'),
+            'return_to' => 'account-statement',
+        ])->assertRedirect(route('account-statements.show', $customerId));
 
-        $this->assertSame(1_000_000, (int) $payment->fresh()->amount);
-        $this->assertSame(1_000_000, (int) CustomerLedger::query()->where('reference_type', InvoicePayment::class)->where('reference_id', $payment->id)->sole()->amount);
+        $this->assertSame(11_000_000, (int) $payment->fresh()->amount);
+        $this->assertSame(11_000_000, (int) CustomerLedger::query()->where('reference_type', InvoicePayment::class)->where('reference_id', $payment->id)->sole()->amount);
+        $this->assertSame(0, (int) $this->invoice->fresh()->remaining_amount);
     }
 
     public function test_customer_payment_delete_requires_a_reason_and_matching_customer(): void

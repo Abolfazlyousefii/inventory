@@ -39,18 +39,26 @@
                             <strong class="notif-card__title">{{ $notification->title }}</strong>
                         </span>
                         @if($notification->message)
-                            <span class="notif-card__message">{{ \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish($notification->message), 180) }}</span>
+                            <span class="notif-card__message">
+                                @if($notification->type === 'messenger')
+                                    @foreach(array_slice(explode("\n", $notification->message), 0, 2) as $preview)
+                                        <span class="notif-preview-line">{{ $preview }}</span>
+                                    @endforeach
+                                @else
+                                    {{ \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish($notification->message), 180) }}
+                                @endif
+                            </span>
                         @endif
                         <span class="notif-card__meta">
-                            <span class="notif-card__link">مشاهده جزئیات <span aria-hidden="true">←</span></span>
+                            <span class="notif-card__link">{{ $notification->chat_target ? 'مشاهده گفتگو' : 'مشاهده جزئیات' }} <span aria-hidden="true">←</span></span>
                         </span>
                         <span class="visually-hidden">{{ $readAt ? 'خوانده‌شده' : 'خوانده‌نشده' }}</span>
                     </span>
                 </button>
+                @if(!$readAt)
+                    <button type="submit" class="notif-tool-btn notif-tool-btn--quiet notif-mark-only" data-notification-mark-only aria-label="علامت‌گذاری به عنوان خوانده‌شده">✓ خواندن</button>
+                @endif
             </form>
-            @if($decision = $leaveDecisions[$notification->id] ?? null)
-                @include('personnel.workflows.decision-actions', ['notificationReadUrl'=>route('notifications.read',$notification,false)])
-            @endif
         @empty
             <div class="notif-empty"><span class="notif-empty__icon" aria-hidden="true">✓</span><span>{{ $filter === 'unread' ? 'همه اعلان‌ها را خوانده‌اید.' : 'اعلانی برای نمایش وجود ندارد.' }}</span></div>
         @endforelse

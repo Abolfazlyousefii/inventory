@@ -10,6 +10,7 @@
 @endpush
 @section('content')
 <div class="workspace">
+    @include('dashboard.partials.correspondence-popup', ['popup' => $correspondencePopup])
     @if(auth()->user()?->isAdministrator())
     <section class="workspace-attention" style="border-right:4px solid #c98b37;padding:18px;border-radius:12px;margin-bottom:18px"><strong>کنترل انبارگردانی</strong><a href="{{ route('inventory-count-freeze.index') }}">{{app(\App\Services\InventoryCountFreezeService::class)->state()?->enabled?'🟠 فعال — مدیریت و پایان شمارش':'انتخاب گروه کالا و توقف فروش برای شمارش'}} <span>←</span></a></section>
     @endif

@@ -2260,20 +2260,7 @@ class PreinvoiceController extends Controller
             ]
         );
 
-        if (!empty($invoice->customer_id)) {
-            CustomerLedger::query()->updateOrCreate(
-                [
-                    'customer_id' => (int) $invoice->customer_id,
-                    'reference_type' => Invoice::class,
-                    'reference_id' => (int) $invoice->id,
-                    'type' => 'debit',
-                ],
-                [
-                    'amount' => (int) $total,
-                    'note' => 'بروزرسانی بدهکاری بابت تغییر اقلام فاکتور ' . $invoice->uuid,
-                ]
-            );
-        }
+        app(\App\Services\CustomerLedgerService::class)->syncInvoiceDebit($invoice->fresh());
 
         $afterInvoiceItems = $this->invoiceItemsAuditSnapshot($invoice->fresh());
         $this->dispatchInvoiceAuditAfterCommit('invoice_items_bulk_resynced_from_preinvoice', [

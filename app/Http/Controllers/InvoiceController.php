@@ -887,12 +887,12 @@ class InvoiceController extends Controller
             $subtotal        = (int) $canonicalTotals['subtotal_before_discount'] + (int) $canonicalTotals['shipping'];
             $discount        = (int) $canonicalTotals['total_discount'];
             abort_if((int) $invoice->total !== max($subtotal - $discount, 0), 422, 'جمع فاکتور با اقلام snapshot همخوانی ندارد.');
-            $this->customerLedgerService->syncInvoiceDebit($invoice);
             $invoice->update([
                 'status'            => Invoice::STATUS_READY_TO_SHIP,
                 'status_changed_at' => now(),
                 'status_changed_by' => auth()->id(),
             ]);
+            $this->customerLedgerService->syncInvoiceDebit($invoice);
             $this->warehouseCollectionServiceHistory($invoice, 'finance_reapproved', Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, Invoice::STATUS_READY_TO_SHIP, 'فاکتور تایید مجدد شد و به صف ارسال بار منتقل شد.');
             return $invoice;
         });
@@ -908,8 +908,8 @@ class InvoiceController extends Controller
             'crm_customer_id'          => $invoice->customer?->crm_customer_id,
             'status'                   => (string) $invoice->status,
             'total'                    => (int) $invoice->total,
-            'paid_amount'              => (int) ( $invoice->payments?->sum('amount') ?? 0 ),
-            'credit_amount'            => max((int) ( $invoice->payments?->sum('amount') ?? 0 ) - (int) $invoice->total, 0),
+            'paid_amount'              => $invoice->allocatedPaymentTotal(),
+            'credit_amount'            => max($invoice->allocatedPaymentTotal() - (int) $invoice->total, 0),
             'completed_at'             => now()->toIso8601String(),
             'collection_adjustment_id' => 'invoice-' . $invoice->id,
         ]);
@@ -1052,7 +1052,7 @@ class InvoiceController extends Controller
 
         abort_unless($this->canManageInvoice($invoice), 403);
 
-        $paidTotal                      = (int) $invoice->payments->sum('amount');
+        $paidTotal                      = $invoice->allocatedPaymentTotal();
         $remainingAmount                = max((int) $invoice->total - $paidTotal, 0);
         $canRegisterPayments            = $this->canHandleFinanceActions();
         $canEditPrices                  = $this->canHandleFinanceActions();
@@ -1256,7 +1256,7 @@ class InvoiceController extends Controller
 
         abort_unless($this->accessService->canViewInvoiceReadonly($invoice, auth()->user()), 403);
 
-        $paidTotal               = (int) $invoice->payments->sum('amount');
+        $paidTotal               = $invoice->allocatedPaymentTotal();
         $remainingAmount         = max((int) $invoice->total - $paidTotal, 0);
         $user                    = auth()->user();
         $canHandleFinanceActions = $this->canHandleFinanceActions();
@@ -1358,7 +1358,7 @@ class InvoiceController extends Controller
         $invoices = Invoice::query()
             ->cancelled()
             ->select('invoices.*')
-            ->selectSub('select coalesce(sum(amount), 0) from invoice_payments where invoice_payments.invoice_id = invoices.id', 'paid_total')
+            ->selectRaw(Invoice::allocatedPaymentSql().' AS paid_total')
             ->with([
                 'payments.cheque',
                 'customer:id,crm_customer_id,first_name,last_name,mobile',
@@ -1408,7 +1408,7 @@ class InvoiceController extends Controller
             'preinvoiceOrder.creator:id,name',
             'seller:id,name',
         ])
-            ->withSum('payments as paid_total', 'amount');
+            ->selectRaw(Invoice::allocatedPaymentSql().' AS paid_total');
 
         $orderCode = (string) ( $filters['order_code'] ?? '' );
         if ( $orderCode !== '' ) {
@@ -1489,7 +1489,7 @@ class InvoiceController extends Controller
     }
 
     private function liveInvoiceSummary( $query ): array {
-        $paidExpression                    = '(select coalesce(sum(amount), 0) from invoice_payments where invoice_payments.invoice_id = invoices.id)';
+        $paidExpression                    = Invoice::allocatedPaymentSql();
         $summaryQuery                      = clone $query;
         $summaryQuery->getQuery()->columns = null;
         $row                               = $summaryQuery->reorder()
@@ -1580,7 +1580,7 @@ class InvoiceController extends Controller
     private function invoiceReportQuery( array $filters, ?Carbon $dateFrom, ?Carbon $dateTo ) {
         $query = Invoice::query()
             ->select('invoices.*')
-            ->selectSub('select coalesce(sum(amount), 0) from invoice_payments where invoice_payments.invoice_id = invoices.id', 'paid_total')
+            ->selectRaw(Invoice::allocatedPaymentSql().' AS paid_total')
             ->selectSub('select count(*) from invoice_items where invoice_items.invoice_id = invoices.id and invoice_items.quantity > 0 and invoice_items.price <= 0', 'zero_price_items_count')
             ->selectSub('select coalesce(sum(greatest((quantity * price) - coalesce(line_discount_amount, 0), 0)), 0) from invoice_items where invoice_items.invoice_id = invoices.id', 'snapshot_items_total')
             ->selectSub("select count(*) from customer_ledgers where customer_ledgers.reference_type = 'App\\Models\\Invoice' and customer_ledgers.reference_id = invoices.id and customer_ledgers.type = 'debit'", 'ledger_debit_count')

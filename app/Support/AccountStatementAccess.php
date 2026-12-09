@@ -14,7 +14,6 @@ final class AccountStatementAccess
         'account-statements.payments.update', 'account-statements.payments.destroy',
         'account-statements.adjustments.store', 'invoices.payments.store', 'cheques.store',
         'account-statements.adjustments.edit', 'account-statements.adjustments.update', 'account-statements.adjustments.destroy',
-        'account-statements.personnel.store',
         'persons.supplier-transactions.store',
         'account-statements.financial-documents.store', 'persons.financial-documents.store',
         'financial-documents.edit', 'financial-documents.update', 'financial-documents.destroy',

@@ -37,3 +37,52 @@
  .as-document .asd-entry{display:table-row!important;break-inside:avoid}.as-document .asd-table .asd-entry td{display:table-cell!important;padding:7px!important;border-bottom:1px solid #ddd!important;font-size:10px!important}
  .as-document .asd-money:before,.as-document .asd-row-balance:before{display:none!important}.as-document .asd-table-wrap{overflow:visible!important}.as-document .asd-book{overflow:visible!important}
 }
+
+/* ARIA-002: compact report toolbar; scoped to the individual account statement. */
+.asd-statement .asd-toolbar{margin-bottom:10px}
+.asd-statement .asd-report-toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px;position:relative}
+.asd-statement .asd-report-toolbar .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 10px;line-height:1.55}
+.asd-statement .asd-report-toolbar svg{width:16px;height:16px;flex:none}
+.asd-statement .asd-range-toggle span{text-align:start;overflow-wrap:anywhere;min-width:0}
+.asd-statement .asd-range-toggle[aria-expanded=true] .asd-range-chevron{transform:rotate(180deg)}
+.asd-statement .asd-range-anchor{position:relative;max-width:100%;min-width:0}
+.asd-statement .asd-range-panel{position:absolute;inset-inline-start:0;top:calc(100% + 6px);width:340px;max-width:calc(100vw - 32px);z-index:1050;background:var(--app-surface,#fff);border:1px solid var(--asd-border);border-radius:9px;box-shadow:0 8px 26px rgb(22 51 71 / 15%);padding:12px}
+.asd-statement .asd-range-panel[hidden]{display:none!important}
+.asd-statement .asd-range-panel .asd-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border:0;background:transparent;padding:0;margin:0}
+.asd-statement .asd-range-panel .asd-range label{min-width:0;color:var(--asd-muted);gap:4px}
+.asd-statement .asd-range-panel .form-control{min-height:36px;min-width:0;width:100%;font-size:13px;border-color:var(--asd-border);color:var(--app-text,#193e55);background:var(--app-surface,#fff)}
+.asd-statement .asd-range-panel [aria-invalid=true]{border-color:var(--app-danger,#b72439)}
+.asd-statement .asd-report-actions{display:flex;gap:7px;margin-inline-start:auto}
+.asd-statement .asd-period{margin:0 0 10px}
+.asd-statement .asd-period-title{font-size:12px;color:var(--asd-muted);margin-bottom:5px}
+.asd-statement .asd-period .asd-summary{margin:0}
+.asd-statement .asd-period .asd-summary>div{padding:7px 12px;border-top-width:0}
+.asd-statement .asd-period .asd-summary strong{font-size:15px;line-height:1.5;margin:2px 0}
+@media(max-width:600px){
+ .asd-statement .asd-report-toolbar .btn{min-height:44px}
+ .asd-statement .asd-range-panel{width:300px;max-width:calc(100vw - 40px)}
+ .asd-statement .asd-range-panel .asd-range{grid-template-columns:minmax(0,1fr)}
+ .asd-statement .asd-range-panel .form-control{min-height:44px}
+ .asd-statement .asd-period .asd-summary>div{padding:7px 9px}
+}
+@media screen{
+ html[data-app-theme=dark] .asd-statement{--asd-blue:var(--app-primary);--asd-muted:var(--app-muted);--asd-border:var(--app-border);color:var(--app-text)}
+ html[data-app-theme=dark] .asd-statement .asd-secondary,html[data-app-theme=dark] .asd-statement .asd-summary,html[data-app-theme=dark] .asd-statement .asd-book,html[data-app-theme=dark] .asd-statement .as-adjustment-history{background:var(--app-surface);color:var(--app-text)}
+ html[data-app-theme=dark] .asd-statement .asd-secondary:hover,html[data-app-theme=dark] .asd-statement .asd-summary>div:last-child,html[data-app-theme=dark] .asd-statement .asd-book-heading,html[data-app-theme=dark] .asd-statement .asd-entry:hover{background:var(--app-surface-soft)}
+ html[data-app-theme=dark] .asd-statement .asd-summary>.asd-current.asd-debt{background:var(--app-danger-soft)}
+ html[data-app-theme=dark] .asd-statement .asd-summary>.asd-current.asd-credit{background:var(--app-success-soft)}
+ html[data-app-theme=dark] .asd-statement .asd-debt,html[data-app-theme=dark] .asd-statement .asd-summary-debt strong,html[data-app-theme=dark] .asd-statement .asd-entry-debit .asd-money[data-label="بدهکار"]{color:var(--app-danger)}
+ html[data-app-theme=dark] .asd-statement .asd-credit,html[data-app-theme=dark] .asd-statement .asd-summary-credit strong,html[data-app-theme=dark] .asd-statement .asd-entry-credit .asd-money[data-label="بستانکار"]{color:var(--app-success)}
+ html[data-app-theme=dark] .asd-statement .asd-table td{border-color:var(--app-border)}
+ html[data-app-theme=dark] .asd-statement .asd-ineffective{background:var(--app-surface-muted);color:var(--app-muted)}
+ html[data-app-theme=dark] .asd-statement .asd-ineffective .asd-money,html[data-app-theme=dark] .asd-statement .asd-invoice-customer{color:var(--app-muted)}
+ html[data-app-theme=dark] .asd-statement .asd-excluded{color:var(--app-warning)}
+ html[data-app-theme=dark] .asd-statement .asd-reference a,html[data-app-theme=dark] .asd-statement .as-adjustment-history summary{color:var(--app-accent)}
+}
+@media print{
+ .asd-statement .asd-report-toolbar{display:none!important}
+ .asd-print .asd-statement .asd-entry .asd-row-balance{display:table-cell!important;border-top:0}
+ .asd-print .asd-statement .asd-entry-debit,.asd-print .asd-statement .asd-entry-credit{border-inline-start:0}
+ .asd-print .asd-statement .asd-description{max-width:none}
+ .asd-print .asd-statement .asd-summary{break-inside:avoid}
+}

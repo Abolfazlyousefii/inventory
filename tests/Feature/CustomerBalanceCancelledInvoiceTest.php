@@ -83,6 +83,9 @@ class CustomerBalanceCancelledInvoiceTest extends TestCase
             CheckPermission::class,
         ]);
 
+        $actor = \App\Models\User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        $actor->assignRole(\Spatie\Permission\Models\Role::findOrCreate('Owner', 'web'));
+        $this->actingAs($actor);
         $this->get('/customers')->assertOk();
         $this->get('/preinvoice/api/customers?q=سارا')
             ->assertOk()

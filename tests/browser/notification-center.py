@@ -32,8 +32,8 @@ def html(history=False):
     page = panel.replace('id="notifPanel"', '').replace('class="notif-panel"', 'class="notif-center"').replace('role="dialog" aria-modal="true" aria-hidden="true"', '').replace('data-filter="unread"', 'data-filter="read"').replace('data-per-page="6"', 'data-per-page="20"')
     page = re.sub(r'\s+id="[^"]+"', '', page) if history else ''
     return f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="mock">
-    <link rel="stylesheet" href="/lib/bootstrap.rtl.min.css"><link rel="stylesheet" href="/css/Vazirmatn.css"><link rel="stylesheet" href="/css/admin-theme.css"><link rel="stylesheet" href="/css/app-shell.css"><link rel="stylesheet" href="/css/app-theme.css"></head>
-    <body data-notifications-count-url="/notifications/unread-count" data-notifications-latest-url="/notifications/latest"><div class="app-layout"><header style="height:62px;display:flex;justify-content:flex-end;align-items:center;padding:12px">{bell}</header>{page}</div><div id="notificationBackdrop" class="notification-backdrop" aria-hidden="true" hidden></div>{panel}<script src="/js/app-shell.js"></script></body></html>'''
+    <link rel="stylesheet" href="/lib/bootstrap.rtl.min.css"><link rel="stylesheet" href="/css/Vazirmatn.css"><link rel="stylesheet" href="/css/admin-theme.css"><link rel="stylesheet" href="/css/app-shell.css"><link rel="stylesheet" href="/css/personnel-leave-actions.css"><link rel="stylesheet" href="/css/sidebar.css"><link rel="stylesheet" href="/css/app-theme.css"></head>
+    <body data-notifications-count-url="/notifications/unread-count" data-notifications-latest-url="/notifications/latest"><div class="app-layout"><aside class="app-sidebar"><div class="sidebar-scroll"><div class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" viewBox="0 0 24 24"></svg><span class="sidebar-correspondence-badge sidebar-correspondence-badge--parent" data-correspondence-badge hidden></span></span><span class="sidebar-label">پرسنل و همکاری</span></div><a class="sidebar-sublink sidebar-correspondence-link">مکاتبات اداری<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-correspondence-badge hidden></span></a></div></aside><header style="height:62px;display:flex;justify-content:flex-end;align-items:center;padding:12px">{bell}</header>{page}</div><div id="notificationBackdrop" class="notification-backdrop" aria-hidden="true" hidden></div>{panel}<script src="/js/app-shell.js"></script><script defer src="/js/personnel-leave-actions.js"></script></body></html>'''
 
 
 with sync_playwright() as playwright:
@@ -41,7 +41,10 @@ with sync_playwright() as playwright:
     page = browser.new_page(viewport={'width': 1366, 'height': 768})
     items = [item(i) for i in range(120, 0, -1)]
     fail = {'read_all': False, 'list': False}
+    correspondence = {'count': 2}
     errors = []
+    decisions = []
+    decision_failure = {'status': 200}
     page.on('pageerror', lambda error: errors.append(str(error)))
 
     def route_request(route):
@@ -50,7 +53,7 @@ with sync_playwright() as playwright:
         query = parse_qs(url.query)
         count = lambda: sum(not i['read_at'] for i in items)
         if path == '/notifications/unread-count':
-            route.fulfill(json={'count': count()})
+            route.fulfill(json={'count': count(), 'correspondence_count': correspondence['count']})
         elif path == '/notifications/latest':
             if fail['list']:
                 route.fulfill(status=500, json={'message': 'failed'})
@@ -60,7 +63,16 @@ with sync_playwright() as playwright:
             limit = int(query.get('per_page', ['6'])[0])
             last = max(1, math.ceil(len(rows) / limit))
             number = min(last, int(query.get('page', ['1'])[0]))
-            route.fulfill(json={'items': rows[(number-1)*limit:number*limit], 'count': count(), 'total': len(rows), 'page': number, 'last_page': last})
+            route.fulfill(json={'items': rows[(number-1)*limit:number*limit], 'count': count(), 'correspondence_count': correspondence['count'], 'total': len(rows), 'page': number, 'last_page': last})
+        elif path == '/personnel/leaves/42/decision':
+            assert route.request.method == 'POST'
+            decisions.append(route.request.post_data or '')
+            status = decision_failure['status']
+            if status == 200:
+                for row in items:
+                    if (row.get('decision') or {}).get('entry_id') == 42:
+                        row.pop('decision')
+            route.fulfill(status=status, json={'ok': status == 200, 'message': 'اطلاعات تغییر کرده است.'})
         elif path == '/notifications/read-all':
             assert route.request.method == 'POST'
             assert route.request.headers['x-csrf-token'] == 'mock'
@@ -84,6 +96,9 @@ with sync_playwright() as playwright:
     page.route('**/*', route_request)
     page.goto('http://127.0.0.1:8765/')
     expect(page.locator('#notifBadge')).to_have_text('۱۲۰')
+    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۲')
+    expect(page.locator('[data-correspondence-badge]').last).to_have_text('۲')
+    expect(page.locator('[data-correspondence-badge]').first).to_be_visible()
     page.locator('#notifBell').click()
     expect(page.locator('#notifList .notif-card')).to_have_count(6)
     expect(page.locator('#notificationBackdrop')).to_be_visible()
@@ -116,6 +131,14 @@ with sync_playwright() as playwright:
     expect(page.locator('.notif-center .notif-card')).to_have_count(20)
     expect(page.locator('#notifUnreadText')).to_have_text('۰ خوانده‌نشده')
     assert len(items) == 120 and all(i['read_at'] for i in items)
+    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۲')
+    correspondence['count'] = 105
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۹۹+')
+    correspondence['count'] = 0
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(page.locator('[data-correspondence-badge]').first).to_have_attribute('hidden', '')
+    expect(page.locator('[data-correspondence-badge]').last).to_have_attribute('hidden', '')
     items.insert(0, item(121))
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator('#notifBadge')).to_have_text('۱')
@@ -131,6 +154,57 @@ with sync_playwright() as playwright:
     expect(page.locator('#notifPanel')).to_be_hidden()
     expect(page.locator('#notificationBackdrop')).to_be_hidden()
     assert not page.locator('.app-layout').evaluate('(e) => e.inert')
+    # Actionable leave notices must remain one visual card with sibling forms.
+    leave = item(122)
+    leave.update(title='درخواست مرخصی', category='پرسنل', message='درخواست همکار برای بررسی شما', decision={'entry_id': 42, 'version': 1, 'url': '/personnel/leaves/42/decision'})
+    items.insert(0, leave)
+    page.locator('#notifBell').click()
+    card = page.locator('#notifList .notif-decision-card')
+    expect(card).to_have_count(1)
+    expect(card.locator('form')).to_have_count(2)
+    expect(card.locator('[data-personnel-decision] form')).to_have_count(0)
+    expect(card.get_by_role('button', name='تأیید درخواست', exact=True)).to_be_visible()
+    assert page.locator('#notifList [data-personnel-decision]').count() == 1
+    reject = card.get_by_role('button', name='رد درخواست', exact=True)
+    reject.click()
+    reason = card.locator('textarea')
+    expect(reason).to_be_focused()
+    card.get_by_role('button', name='ثبت رد درخواست').click()
+    assert not decisions, 'Blank rejection submitted'
+    expect(card.locator('[data-leave-feedback]')).to_contain_text('علت رد')
+    reason.fill('امکان جایگزینی ندارم')
+    card.get_by_role('button', name='انصراف').click()
+    expect(reason).to_be_hidden()
+    expect(reject).to_be_focused()
+    reject.click()
+    expect(reason).to_have_value('')
+    reason.fill('امکان جایگزینی ندارم')
+    # Ensure an unrelated arriving notice does not erase the open rejection draft.
+    items.insert(0, item(123))
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(page.locator('#notifBadge')).to_have_text('۳')
+    expect(reason).to_have_value('امکان جایگزینی ندارم')
+    expect(reason).to_be_focused()
+    for width in (320, 390, 1366):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert card.evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
+    decision_failure['status'] = 409
+    card.get_by_role('button', name='ثبت رد درخواست').click()
+    expect(card.locator('[data-leave-feedback]')).to_contain_text('اطلاعات تغییر کرده است.')
+    expect(reason).to_have_value('امکان جایگزینی ندارم')
+    decision_failure['status'] = 200
+    card.get_by_role('button', name='ثبت رد درخواست').click()
+    expect(card).to_have_count(0)
+    assert len(decisions) == 2 and 'reject' in decisions[-1] and 'امکان جایگزینی ندارم' in decisions[-1]
+    # A new current approver notification can be approved in place, exactly once.
+    leave = item(124)
+    leave.update(category='پرسنل', title='تأیید مرخصی', decision={'entry_id': 42, 'version': 2, 'url': '/personnel/leaves/42/decision'})
+    items.insert(0, leave)
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(card).to_have_count(1)
+    card.get_by_role('button', name='تأیید درخواست', exact=True).evaluate('(button) => { button.click(); button.click(); }')
+    expect(card).to_have_count(0)
+    assert len(decisions) == 3 and 'approve' in decisions[-1]
     assert not errors, errors
     browser.close()
-    print('PASS: real Chromium drawer, responsive layout (4 viewports), exact counts, pagination, history, read-one/read-all, new arrivals, retry, escaping, keyboard dismissal (mock API).')
+    print('PASS: real Chromium drawer, responsive layout (4 viewports), exact counts, pagination, history, read-one/read-all, new arrivals, retry, escaping, keyboard dismissal, inline leave approval/rejection and draft preservation (mock API).')

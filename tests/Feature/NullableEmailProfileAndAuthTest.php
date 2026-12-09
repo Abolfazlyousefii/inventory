@@ -88,6 +88,7 @@ it('renders the profile page for a user with a null email without crashing', fun
 
     $response->assertOk();
     $response->assertSee('کاربر بدون ایمیل');
+    $response->assertSee('aria-readonly="true"', escape: false);
 });
 
 it('renders the login page with the phone and password fields and CSRF protection', function (): void {
@@ -116,7 +117,7 @@ it('renders the profile forms with their expected method spoofing and field name
     $response->assertSee('value="delete"', escape: false);
 });
 
-it('updates the profile name and email through the normal form payload', function (): void {
+it('updates only the email even if a forged name is submitted', function (): void {
     $user = User::factory()->create([
         'name' => 'نام قدیمی',
         'email' => 'old@example.test',
@@ -133,7 +134,7 @@ it('updates the profile name and email through the normal form payload', functio
 
     $fresh = $user->fresh();
 
-    expect($fresh->name)->toBe('نام جدید')
+    expect($fresh->name)->toBe('نام قدیمی')
         ->and($fresh->email)->toBe('new@example.test');
 });
 

@@ -6,6 +6,7 @@ use App\Models\Invoice;
 use App\Models\PreinvoiceOrder;
 use App\Models\SalesReturnDocument;
 use App\Models\User;
+use App\Services\AccountStatementPresentationService;
 use App\Services\CustomerOwnership;
 use App\Services\CustomerWorkspace;
 use Illuminate\Http\Request;
@@ -50,9 +51,8 @@ class CommercialCustomerWorkspaceController extends Controller
             $query = match ($tab) {
                 'invoices' => $this->workspace->invoices($customer),'preinvoices' => PreinvoiceOrder::where('customer_id', $customer->id)->withoutTemporaryAutosaves()->latest('created_at')->orderByDesc('id'),'returns' => $this->workspace->returns($customer),'ledger' => $this->workspace->ledger($customer)
             };
-            $dateRange = null;
             if ($tab === 'ledger') {
-                $presentation = app(\App\Services\AccountStatementPresentationService::class);
+                $presentation = app(AccountStatementPresentationService::class);
                 $dateRange = $presentation->dateRange($request);
                 $query = $presentation->inRange($query, $dateRange);
             }
@@ -111,7 +111,7 @@ class CommercialCustomerWorkspaceController extends Controller
             return $this->view($request, 'prints.invoice', compact('printData'));
         }
         $invoice = $document->load('items.product', 'items.variant', 'payments.cheque', 'payments.creator', 'notes', 'seller', 'preinvoiceOrder.seller', 'preinvoiceOrder.creator');
-        $paidTotal = (int) $invoice->payments->sum('amount');
+        $paidTotal = $invoice->allocatedPaymentTotal();
         return $this->view($request, 'invoices.show', [
             'invoice' => $invoice, 'timeline' => app(\App\Services\InvoiceTimelineService::class)->entries($invoice),
             'paidTotal' => $paidTotal, 'remainingAmount' => max(0, (int) $invoice->total - $paidTotal),

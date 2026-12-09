@@ -93,7 +93,7 @@ class CustomerController extends Controller
 
     public function store(StoreCustomerRequest $request, CreateCustomerAction $action)
     {
-        $customer = $this->persistCustomer(fn () => $action->execute($request->validated()), (int) $request->input('primary_phone', 0));
+        $customer = $this->persistCustomer(fn () => $action->execute($request->validated(), $request->user()), (int) $request->input('primary_phone', 0));
 
         return redirect()
             ->route('customers.show', $customer)

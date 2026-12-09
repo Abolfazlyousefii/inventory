@@ -195,7 +195,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     // Products + categories
     Route::get('/products', [ProductController::class, 'index'])->name('products.index');
     Route::get('/products/data', [ProductController::class, 'data'])->name('products.data');
-    Route::prefix('yuan')->name('products.yuan.')->group(function () {
+    Route::prefix('products/yuan')->name('products.yuan.')->group(function () {
         Route::get('/unlock', [\App\Http\Controllers\YuanDashboardUnlockController::class, 'show'])
             ->name('unlock');
 
@@ -540,16 +540,12 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
 
     Route::get('/vouchers/return/customers/{customer}/invoices', [VoucherController::class, 'customerInvoices'])->name('vouchers.return.customer.invoices');
 
-    // The global bell is available to every authenticated ERP user; recipient checks live in the controller.
-    Route::withoutMiddleware('route.permission')->group(function () {
-        Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
-        Route::get('/notifications/latest', [NotificationController::class, 'latest'])->name('notifications.latest');
-        Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unread-count');
-        Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->middleware(\App\Http\Middleware\ProtectNotificationCsrf::class)->name('notifications.read');
-        Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->middleware(\App\Http\Middleware\ProtectNotificationCsrf::class)->name('notifications.read-all');
-        Route::post('/notifications/{notification}/open', [NotificationController::class, 'open'])->middleware(\App\Http\Middleware\ProtectNotificationCsrf::class)->name('notifications.open');
-    });
-
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('/notifications/latest', [NotificationController::class, 'latest'])->name('notifications.latest');
+    Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount'])->name('notifications.unread-count');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::match(['get', 'post'], '/notifications/{notification}/open', [NotificationController::class, 'open'])->name('notifications.open');
     Route::get('/vouchers/{voucher}', [VoucherController::class, 'show'])->name('vouchers.show');
     Route::get('/vouchers/{voucher}/edit', [VoucherController::class, 'edit'])->name('vouchers.edit');
     Route::put('/vouchers/{voucher}', [VoucherController::class, 'update'])->name('vouchers.update');
@@ -808,7 +804,6 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::delete('/account-statements/{customer}/payments/{payment}', [InvoicePaymentController::class, 'destroyForCustomer'])->name('account-statements.payments.destroy');
     Route::post('/account-statements/{customer}/payments', [InvoicePaymentController::class, 'storeForCustomer'])->name('account-statements.payments.store');
     Route::post('/account-statements/{customer}/adjustments', [AccountStatementController::class, 'storeAdjustment'])->name('account-statements.adjustments.store');
-    Route::post('/account-statements/{customer}/personnel-documents', [\App\Http\Controllers\PersonnelAccountDocumentController::class, 'store'])->name('account-statements.personnel.store');
     Route::post('/account-statements/{customer}/financial-documents', [\App\Http\Controllers\FinancialAccountDocumentController::class, 'storeCustomer'])->name('account-statements.financial-documents.store');
     Route::get('/account-statements/{customer}/adjustments/{adjustment}/edit', [\App\Http\Controllers\CustomerBalanceAdjustmentController::class, 'edit'])->name('account-statements.adjustments.edit');
     Route::put('/account-statements/{customer}/adjustments/{adjustment}', [\App\Http\Controllers\CustomerBalanceAdjustmentController::class, 'update'])->name('account-statements.adjustments.update');
@@ -836,6 +831,20 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::get('/admin/permissions', [UserPermissionController::class, 'index'])->name('admin.permissions.index');
     Route::put('/admin/permissions/{user}', [UserPermissionController::class, 'update'])->name('admin.permissions.update');
     Route::put('/admin/permissions/{user}/organization', [\App\Http\Controllers\Admin\PersonnelOrganizationController::class, 'update'])->name('admin.personnel.organization.update');
+    Route::post('/admin/personnel/accounts', [
+        \App\Http\Controllers\Admin\PersonnelAccountController::class,
+        'store'
+    ])
+        ->middleware(\App\Http\Middleware\ProtectPersonnelCsrf::class)
+        ->name('admin.personnel.accounts.store');
+
+    Route::put('/admin/personnel/accounts/{user}/status', [
+        \App\Http\Controllers\Admin\PersonnelAccountController::class,
+        'status'
+    ])
+        ->middleware(\App\Http\Middleware\ProtectPersonnelCsrf::class)
+        ->name('admin.personnel.accounts.status');
+
     Route::resource('/admin/roles', RoleController::class)->except(['show'])->names('admin.roles');
 });
 // Only holders of the existing settings.edit permission can view/change bank details.
@@ -919,4 +928,9 @@ Route::middleware(['auth'])->group(function () {
  Route::patch('/finance/saeidian-cheques/{entry}/status', [\App\Http\Controllers\SaeidianChequeController::class,'updateStatus'])->whereNumber('entry')->name('finance.saeidian-cheques.status');
 });
 
+require __DIR__."/correspondence.php";
+
+require __DIR__."/messenger.php";
+
 require __DIR__.'/personnel-attendance-demo.php';
+

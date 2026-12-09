@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Services\Correspondence\Eligibility;
 use App\Support\PageAccessCatalog;
 use Illuminate\Support\Facades\Route;
 
@@ -57,6 +58,20 @@ class DashboardWorkspaceService
                 $card['primary'] = true;
             }
             unset($card);
+        }
+
+        // Correspondence has its own active-ERP policy, shared with the sidebar.
+        // Keep this shortcut in Other access even for compact workspaces.
+        if (Route::has('correspondence.index') && Eligibility::allows($user)) {
+            $cards[] = [
+                'route' => 'correspondence.index',
+                'title' => 'مکاتبات اداری',
+                'group' => 'پرسنل و همکاری',
+                'tone' => 'indigo',
+                'icon' => 'document',
+                'primary' => false,
+                'url' => route('correspondence.index'),
+            ];
         }
 
         return $cards;
