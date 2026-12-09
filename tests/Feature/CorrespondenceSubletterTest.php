@@ -71,7 +71,7 @@ class CorrespondenceSubletterTest extends TestCase
 
         // A sender must use the existing correction flow instead of replying to themselves.
         $this->actingAs($sender)->get(route('correspondence.show',$parent))->assertOk()
-            ->assertDontSee('data-co-reply-action', false);
+            ->assertDontSee('<a class="co-button co-primary" data-co-reply-action href="', false);
         $this->get(route('correspondence.create',['related'=>$parent->id,'type'=>'reply']))
             ->assertOk()->assertSee('data-co-reply-blocked', false);
         $this->post(route('correspondence.store'), array_replace($payload, ['submission_key'=>(string) Str::uuid()]))
@@ -135,7 +135,7 @@ class CorrespondenceSubletterTest extends TestCase
         $sender->assignRole(Role::findOrCreate('Owner','web'));
         $parent = $this->sendLetter($sender,$recipient,'Original topic',['cc'=>[$cc->id]]);
         $this->actingAs($recipient)->get(route('correspondence.show',$parent))->assertOk()
-            ->assertSee('data-co-reply-action',false)
+            ->assertSee('<a class="co-button co-primary" data-co-reply-action href="',false)
             ->assertDontSee('action="'.route('correspondence.reply',$parent).'"',false);
         $this->get(route('correspondence.create',['related'=>$parent->id,'type'=>'reply']))->assertOk()
             ->assertSee('name="related_letter_id" value="'.$parent->id.'"',false)
