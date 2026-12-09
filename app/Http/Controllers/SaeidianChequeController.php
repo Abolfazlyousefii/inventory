@@ -114,7 +114,7 @@ class SaeidianChequeController extends Controller
             return redirect()->route('finance.saeidian-cheques.index', ['month'=>$due->format('Y/m')])
                 ->with('success', 'چک در تاریخ سررسید '.$due->format('Y/m/d').' ثبت شد؛ گردش مالی مشتری تغییر نکرد.');
         }
-        return back()->with('success','چک در تقویم سعیدیان ثبت شد؛ گردش مالی مشتری تغییر نکرد.');
+        return back()->with('success','چک در تقویم مالی آریا ثبت شد؛ گردش مالی مشتری تغییر نکرد.');
     }
 
     public function updateStatus(Request $r, SaeidianChequeEntry $entry)
