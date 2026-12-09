@@ -48,7 +48,7 @@ final class LetterService
                 if ($data['priority'] === Letter::PRIORITY_DIRECTIVE
                     && ! ($this->recipientPolicy ??= app(RecipientPolicy::class))->canIssueDirective($actor)) {
                     throw ValidationException::withMessages([
-                        'priority' => 'صدور نامه ابلاغی فقط برای مدیران و سرپرستان فعال در چارت سازمانی مجاز است.',
+                        'priority' => 'صدور نامه ابلاغی فقط برای ادمین‌های فعال دارای دسترسی ERP و مدیران و سرپرستان مجاز در چارت سازمانی امکان‌پذیر است.',
                     ]);
                 }
 

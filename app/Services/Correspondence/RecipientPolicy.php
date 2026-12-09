@@ -29,15 +29,19 @@ final class RecipientPolicy
 
     public function __construct(private readonly OrganizationHierarchy $hierarchy) {}
 
-    /** Authorization is based on the live chart, not a role name or a stale actor model. */
+    /** Active ERP administrators are exempt from the chart requirement for directive priority only. */
     public function canIssueDirective(User $actor): bool
     {
         $current = User::query()->whereKey($actor->id)
             ->first(['id', 'organization_level', 'is_active', 'can_access_erp', 'show_in_organization_chart']);
 
-        return Eligibility::allows($current)
-            && (bool) $current->show_in_organization_chart
-            && $this->isManagement((string) $current->organization_level);
+        if (! Eligibility::allows($current)) {
+            return false;
+        }
+
+        return $current->isAdministrator()
+            || ((bool) $current->show_in_organization_chart
+                && $this->isManagement((string) $current->organization_level));
     }
 
     /** Return only active, chart-visible people whom the actor may address. */

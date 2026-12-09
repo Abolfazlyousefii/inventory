@@ -60,6 +60,73 @@ class CorrespondenceRecipientPolicyTest extends TestCase
     }
 
 
+    public function test_active_erp_administrator_outside_chart_can_select_directive_without_bypassing_recipient_policy(): void
+    {
+        $chart = $this->chart();
+        $admin = $this->person('staff', 'فروش', null, [
+            'organization_level' => null,
+            'show_in_organization_chart' => false,
+        ]);
+        $admin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
+
+        $this->actingAs($admin)->get('/correspondence/create')
+            ->assertOk()->assertSee('value="directive"', false)
+            ->assertViewHas('people', fn ($people) => $people->isEmpty());
+
+        $this->post('/correspondence', $this->payload([], [
+            'intent' => 'draft', 'priority' => 'directive',
+        ]))->assertRedirect();
+        $draft = Letter::sole();
+        $this->assertSame('directive', $draft->priority);
+        $this->assertNull($draft->sent_at);
+
+        $this->put('/correspondence/'.$draft->id, [
+            'intent' => 'send', 'subject' => 'Directive', 'body' => 'Body',
+            'priority' => 'directive', 'to' => [$chart['salesStaffOne']->id],
+        ])->assertSessionHasErrors('to');
+        $this->assertNull($draft->fresh()->sent_at);
+
+        // A chart-visible administrator can issue a directive to an otherwise permitted recipient.
+        $admin->update(['organization_level' => 'staff', 'show_in_organization_chart' => true]);
+        $this->post('/correspondence', $this->payload([$chart['salesStaffOne']->id], [
+            'priority' => 'directive',
+        ]))->assertRedirect();
+        $this->assertDatabaseHas('letters', ['sender_id' => $admin->id, 'priority' => 'directive']);
+        $this->assertSame(1, Letter::whereNotNull('sent_at')->count());
+
+        $this->post('/correspondence', $this->payload([$chart['financeStaff']->id], [
+            'priority' => 'directive',
+        ]))->assertSessionHasErrors('to');
+        $this->assertSame(1, Letter::whereNotNull('sent_at')->count());
+    }
+
+    public function test_directive_administrator_exception_requires_current_role_and_active_erp_access(): void
+    {
+        $admin = $this->person('staff', 'فروش', null, [
+            'name' => 'Admin',
+            'organization_level' => null,
+            'show_in_organization_chart' => false,
+        ]);
+        $policy = app(RecipientPolicy::class);
+        $this->assertFalse($policy->canIssueDirective($admin));
+
+        $role = \Spatie\Permission\Models\Role::findOrCreate('admin', 'web');
+        $admin->assignRole($role);
+        $this->assertTrue($policy->canIssueDirective($admin));
+
+        $admin->update(['is_active' => false]);
+        $this->assertFalse($policy->canIssueDirective($admin));
+        $admin->update(['is_active' => true, 'can_access_erp' => false]);
+        $this->assertFalse($policy->canIssueDirective($admin));
+        $admin->update(['can_access_erp' => true]);
+        $this->assertTrue($policy->canIssueDirective($admin));
+
+        $admin->removeRole($role);
+        $this->assertFalse($policy->canIssueDirective($admin));
+        $admin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('super_admin', 'web'));
+        $this->assertTrue($policy->canIssueDirective($admin));
+    }
+
     public function test_directive_is_available_to_management_only_and_respects_recipient_policy(): void
     {
         $chart = $this->chart();
