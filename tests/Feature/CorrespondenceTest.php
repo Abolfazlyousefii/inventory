@@ -117,6 +117,9 @@ class CorrespondenceTest extends TestCase
             ->assertSee('Topic direct')->assertSee('Topic copy')
             ->assertDontSee('Private hidden letter')->assertDontSee('Unsent hidden draft')
             ->assertDontSee('Referral only')
+            ->assertSee('<nav class="ci-kind-nav"', false)
+            ->assertSee('data-ci-kind-filter="all"', false)
+            ->assertSee('data-ci-kind-filter="to"', false)
             ->assertSee('data-ci-recipient-kind="to"', false)
             ->assertSee('data-ci-recipient-kind="cc"', false)
             ->assertSee('class="ci-copy-label"', false);
@@ -137,7 +140,9 @@ class CorrespondenceTest extends TestCase
             ->assertViewHas('inboxKindCounts', ['all'=>1, 'to'=>0, 'cc'=>1]);
         $this->get('/correspondence?box=received&recipient_kind=cc')
             ->assertOk()->assertViewHas('letters', fn ($letters) => $letters->total() === 1 && $letters->first()->is($referral))
-            ->assertDontSee('data-ci-kind-filter=', false);
+            ->assertViewHas('inboxKindCounts', fn ($counts) => $counts === null)
+            ->assertViewHas('recipientKind', fn ($kind) => $kind === null)
+            ->assertDontSee('<nav class="ci-kind-nav"', false);
         $this->getJson('/correspondence?box=inbox&recipient_kind=invalid')->assertUnprocessable();
         $this->assertNull($copy->mailboxes()->where('user_id', $reader->id)->value('read_at'));
 
@@ -146,7 +151,9 @@ class CorrespondenceTest extends TestCase
             ->assertOk()->assertViewHas('inboxKindCounts', ['all'=>1, 'to'=>1, 'cc'=>0])
             ->assertDontSee('Topic copy');
         $this->get('/correspondence?box=archive')->assertOk()->assertSee('Topic copy')
-            ->assertDontSee('data-ci-kind-filter=', false);
+            ->assertViewHas('inboxKindCounts', fn ($counts) => $counts === null)
+            ->assertViewHas('recipientKind', fn ($kind) => $kind === null)
+            ->assertDontSee('<nav class="ci-kind-nav"', false);
 
         // A copy for one user is a direct letter for its original addressee.
         $this->actingAs($other)->get('/correspondence?box=inbox&recipient_kind=cc')
