@@ -79,6 +79,113 @@ class CorrespondenceTest extends TestCase
             ->assertSee('class="ci-filter-clear"', false);
     }
 
+    public function test_inbox_separates_direct_and_copy_recipients_for_the_current_user(): void
+    {
+        $sender = $this->person();
+        $reader = $this->person();
+        $other = $this->person();
+        $outsider = $this->person();
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload([$reader->id], [
+            'cc' => [$other->id], 'subject' => 'Topic direct',
+        ]))->assertRedirect();
+        $direct = Letter::where('subject', 'Topic direct')->firstOrFail();
+        $this->post('/correspondence', $this->payload([$other->id], [
+            'cc' => [$reader->id], 'subject' => 'Topic copy', 'priority' => 'important',
+        ]))->assertRedirect();
+        $copy = Letter::where('subject', 'Topic copy')->firstOrFail();
+        $this->post('/correspondence', $this->payload([$outsider->id], [
+            'subject' => 'Private hidden letter',
+        ]))->assertRedirect();
+        $this->post('/correspondence', $this->payload([$reader->id], [
+            'intent' => 'draft', 'subject' => 'Unsent hidden draft',
+        ]))->assertRedirect();
+        $this->post('/correspondence', $this->payload([$other->id], [
+            'subject' => 'Referral only',
+        ]))->assertRedirect();
+        $referral = Letter::where('subject', 'Referral only')->firstOrFail();
+        $this->actingAs($other)->post('/correspondence/'.$referral->id.'/refer', [
+            'targets' => [$reader->id], 'note' => 'For review',
+        ])->assertRedirect();
+
+        $this->actingAs($reader)->get('/correspondence?box=inbox')
+            ->assertOk()->assertViewHas('inboxKindCounts', ['all'=>2, 'to'=>1, 'cc'=>1])
+            ->assertViewHas('letters', fn ($letters) => $letters->total() === 2
+                && $letters->getCollection()->every(fn ($letter) =>
+                    $letter->relationLoaded('recipients') && $letter->recipients->count() === 1
+                    && (int) $letter->recipients->first()->user_id === (int) $reader->id))
+            ->assertSee('Topic direct')->assertSee('Topic copy')
+            ->assertDontSee('Private hidden letter')->assertDontSee('Unsent hidden draft')
+            ->assertDontSee('Referral only')
+            ->assertSee('data-ci-recipient-kind="to"', false)
+            ->assertSee('data-ci-recipient-kind="cc"', false)
+            ->assertSee('class="ci-copy-label"', false);
+
+        $this->get('/correspondence?box=inbox&recipient_kind=to')
+            ->assertOk()->assertViewHas('letters', fn ($letters) => $letters->total() === 1 && $letters->first()->is($direct))
+            ->assertSee('Topic direct')->assertDontSee('Topic copy')->assertDontSee('class="ci-copy-label"', false);
+        $this->get('/correspondence?box=inbox&recipient_kind=cc')
+            ->assertOk()->assertViewHas('letters', fn ($letters) => $letters->total() === 1 && $letters->first()->is($copy))
+            ->assertSee('Topic copy')->assertDontSee('Topic direct')
+            ->assertSee('name="recipient_kind" value="cc"', false)
+            ->assertSee('class="ci-copy-label"', false);
+        $this->get('/correspondence?box=inbox&recipient_kind=cc&subject=Topic&priority=important')
+            ->assertOk()->assertViewHas('inboxKindCounts', ['all'=>1, 'to'=>0, 'cc'=>1])
+            ->assertSee('Topic copy')->assertDontSee('Topic direct');
+        $this->get('/correspondence?box=inbox&recipient_kind=to&subject=Topic&priority=important')
+            ->assertOk()->assertViewHas('letters', fn ($letters) => $letters->total() === 0)
+            ->assertViewHas('inboxKindCounts', ['all'=>1, 'to'=>0, 'cc'=>1]);
+        $this->get('/correspondence?box=received&recipient_kind=cc')
+            ->assertOk()->assertViewHas('letters', fn ($letters) => $letters->total() === 1 && $letters->first()->is($referral))
+            ->assertDontSee('data-ci-kind-filter=', false);
+        $this->getJson('/correspondence?box=inbox&recipient_kind=invalid')->assertUnprocessable();
+        $this->assertNull($copy->mailboxes()->where('user_id', $reader->id)->value('read_at'));
+
+        $this->post('/correspondence/'.$copy->id.'/archive')->assertRedirect();
+        $this->get('/correspondence?box=inbox')
+            ->assertOk()->assertViewHas('inboxKindCounts', ['all'=>1, 'to'=>1, 'cc'=>0])
+            ->assertDontSee('Topic copy');
+        $this->get('/correspondence?box=archive')->assertOk()->assertSee('Topic copy')
+            ->assertDontSee('data-ci-kind-filter=', false);
+
+        // A copy for one user is a direct letter for its original addressee.
+        $this->actingAs($other)->get('/correspondence?box=inbox&recipient_kind=cc')
+            ->assertOk()->assertViewHas('letters', fn ($letters) => $letters->total() === 1 && $letters->first()->is($direct));
+        $this->get('/correspondence?box=inbox&recipient_kind=to')
+            ->assertOk()->assertSee('Topic copy')->assertDontSee('Topic direct');
+    }
+
+    public function test_inbox_recipient_filter_and_counts_apply_before_pagination(): void
+    {
+        $sender = $this->person();
+        $reader = $this->person();
+        $other = $this->person();
+
+        // Historical fixtures exercise the inbox projection without sending notifications.
+        for ($i = 1; $i <= 23; $i++) {
+            $letter = Letter::create([
+                'sender_id' => $sender->id, 'submission_key' => (string) Str::uuid(),
+                'subject' => 'Pagination example '.$i, 'body' => 'Body',
+                'priority' => 'normal', 'sent_at' => now(),
+            ]);
+            $kind = $i <= 21 ? 'cc' : 'to';
+            $letter->recipients()->create(['user_id'=>$reader->id, 'kind'=>$kind]);
+            $letter->recipients()->create(['user_id'=>$other->id, 'kind'=>'to']);
+            $letter->mailboxes()->create(['user_id'=>$reader->id, 'status'=>$kind === 'cc' ? 'sent' : 'pending']);
+        }
+
+        $this->actingAs($reader)->get('/correspondence?box=inbox&recipient_kind=cc&subject=Pagination')
+            ->assertOk()->assertViewHas('inboxKindCounts', ['all'=>23, 'to'=>2, 'cc'=>21])
+            ->assertViewHas('letters', fn ($letters) => $letters->total() === 21
+                && $letters->count() === 20
+                && str_contains($letters->nextPageUrl(), 'recipient_kind=cc')
+                && str_contains($letters->nextPageUrl(), 'subject=Pagination'));
+        $this->get('/correspondence?box=inbox&recipient_kind=cc&subject=Pagination&page=2')
+            ->assertOk()->assertViewHas('inboxKindCounts', ['all'=>23, 'to'=>2, 'cc'=>21])
+            ->assertViewHas('letters', fn ($letters) => $letters->total() === 21
+                && $letters->count() === 1 && $letters->currentPage() === 2);
+    }
+
     public function test_send_read_edit_archive_and_access_are_independent(): void
     {
         $sender = $this->person(); $first = $this->person('supervisor'); $second = $this->person(); $other = $this->person();

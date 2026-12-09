@@ -10,6 +10,7 @@
         @case('received') <path d="M19 5 5 19M5 9v10h10"/> @break
         @case('referred') <path d="M4 5v5a5 5 0 0 0 5 5h11m-5-5 5 5-5 5"/> @break
         @case('drafts') <path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M15 4l5 5M10 14l-1 4 4-1 8-8-4-4z"/> @break
+        @case('copy') <rect x="7" y="7" width="13" height="13" rx="2"/><path d="M16 7V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h2m4-5h5m-5 4h5"/> @break
         @case('archive') <rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9m-9 4h4"/> @break
         @case('search') <circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/> @break
         @case('plus') <path d="M12 5v14M5 12h14"/> @break

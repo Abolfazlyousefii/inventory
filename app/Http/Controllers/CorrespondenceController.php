@@ -26,9 +26,14 @@ class CorrespondenceController extends Controller
         $filters = $request->validate([
             'box'=>['nullable', Rule::in(array_keys(self::BOXES))], 'number'=>'nullable|string|max:40', 'subject'=>'nullable|string|max:255', 'sender'=>'nullable|string|max:255',
             'priority'=>['nullable', Rule::in(array_keys(Letter::PRIORITIES))], 'status'=>['nullable', Rule::in(array_keys(Letter::STATUSES))],
+            'recipient_kind'=>['nullable', Rule::in(['to','cc'])],
             'read'=>['nullable', Rule::in(['yes','no'])], 'from'=>'nullable|date_format:Y-m-d', 'until'=>'nullable|date_format:Y-m-d', 'near'=>'nullable|in:1', 'attention'=>'nullable|in:1',
         ]);
         $box = $filters['box'] ?? 'inbox';
+        if ($box !== 'inbox') {
+            unset($filters['recipient_kind']);
+        }
+        $recipientKind = $filters['recipient_kind'] ?? null;
         $base = Letter::visibleTo($actor);
         // whereHas passes a Builder; eager loading passes a Relation.
         $mail = fn (Builder|Relation $q) => $q->where('user_id', $actor->id);
@@ -77,6 +82,26 @@ class CorrespondenceController extends Controller
         if (!empty($filters['until'])) $query->whereDate('sent_at','<=',$filters['until']);
         if (!empty($filters['near'])) $nearLetters($query);
         if (!empty($filters['attention'])) $query->whereIn('letters.id', (clone $attention)->select('letters.id'));
+        // Count each incoming kind using the same authorized and filtered query,
+        // before selecting a kind or paginating. Only this actor's recipient row
+        // is loaded for the label; other people's To/CC choices stay out of it.
+        $inboxKindCounts = null;
+        if ($box === 'inbox') {
+            $byKind = fn (Builder $q, string $kind) => $q->whereHas('recipients',
+                fn (Builder $r) => $r->where('user_id', $actor->id)->where('kind', $kind));
+
+            $inboxKindCounts = [
+                'all' => (clone $query)->count(),
+                'to' => $byKind(clone $query, 'to')->count(),
+                'cc' => $byKind(clone $query, 'cc')->count(),
+            ];
+            if ($recipientKind !== null) {
+                $byKind($query, $recipientKind);
+            }
+            $query->with(['recipients' => fn ($r) => $r->where('user_id', $actor->id)
+                ->select('id', 'letter_id', 'user_id', 'kind')]);
+        }
+
         // Only the sent mailbox needs other users' receipt data. Eager load
         // once for the page without broadening the actor's mailbox relation.
         if ($box === 'sent') {
@@ -84,7 +109,7 @@ class CorrespondenceController extends Controller
         }
         $letters=$query->with(['sender:id,name','mailboxes'=>$mail,'referrals'=>fn ($r)=>$r->where(fn ($q)=>$q->where('to_user_id',$actor->id)->orWhere('from_user_id',$actor->id))->latest('id')])->latest('updated_at')->latest('id')->paginate(20)->withQueryString();
         $unreadIds = (clone $attention)->whereKey($letters->getCollection()->modelKeys())->pluck('letters.id')->flip();
-        return view('correspondence.index',compact('letters','box','counts','filters','unreadIds'));
+        return view('correspondence.index',compact('letters','box','counts','filters','unreadIds','recipientKind','inboxKindCounts'));
     }
 
     public function create(Request $request)

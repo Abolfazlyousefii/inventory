@@ -26,6 +26,7 @@
     <section class="co-panel co-inbox-panel ci-panel">
         <form method="get" action="{{ route('correspondence.index') }}" class="co-filters ci-filters">
             <input type="hidden" name="box" value="{{ $box }}">
+            @if($box === 'inbox' && $recipientKind !== null)<input type="hidden" name="recipient_kind" value="{{ $recipientKind }}">@endif
             @if(!empty($filters['attention']))<input type="hidden" name="attention" value="1">@endif
             @if(!empty($filters['near']))<input type="hidden" name="near" value="1">@endif
             <div class="co-searchbar ci-searchbar">
@@ -38,7 +39,7 @@
                 <div class="ci-filter-heading">
                     <h2 id="ci-filter-title">فیلترهای جست‌وجو</h2>
                     <div class="ci-filter-actions">
-                        @if($box !== 'search')<a class="ci-filter-all" href="{{ route('correspondence.index', array_merge($filters, ['box'=>'search'])) }}">همه مکاتبات</a>@endif
+                        @if($box !== 'search')<a class="ci-filter-all" href="{{ route('correspondence.index', array_merge(\Illuminate\Support\Arr::except($filters, ['recipient_kind']), ['box'=>'search'])) }}">همه مکاتبات</a>@endif
                         @if($hasFilters)<a class="ci-filter-clear" href="{{ route('correspondence.index',['box'=>$box]) }}">پاک کردن فیلترها</a>@endif
                     </div>
                 </div>
@@ -75,6 +76,20 @@
                 @endforeach
             </div>
         </div>
+        @if($box === 'inbox')
+            <nav class="ci-kind-nav" aria-label="نوع دریافت نامه">
+                @foreach(['all'=>['همه','inbox'], 'to'=>['مستقیم','mail'], 'cc'=>['رونوشت','copy']] as $kind=>[$label,$kindIcon])
+                    @php
+                        $kindParams = array_merge(\Illuminate\Support\Arr::except($filters, ['recipient_kind']), ['box'=>'inbox']);
+                        if ($kind !== 'all') $kindParams['recipient_kind'] = $kind;
+                        $kindActive = ($recipientKind ?? 'all') === $kind;
+                    @endphp
+                    <a class="ci-kind-link {{ $kindActive ? 'is-active' : '' }}" href="{{ route('correspondence.index', $kindParams) }}" data-ci-kind-filter="{{ $kind }}" @if($kindActive) aria-current="page" @endif>
+                        @include('correspondence.icon',['icon'=>$kindIcon])<span>{{ $label }}</span><strong>{{ $fa($inboxKindCounts[$kind]) }}</strong>
+                    </a>
+                @endforeach
+            </nav>
+        @endif
         @if($letters->isEmpty())
             <div class="co-empty"><span class="co-empty-icon">@include('correspondence.icon',['icon'=>'mail'])</span><h3>نامه‌ای در این فهرست نیست</h3><p>فیلترها را تغییر دهید یا نامه جدیدی ثبت کنید.</p><a class="co-button" href="{{ route('correspondence.create') }}">نوشتن نامه</a></div>
         @else
@@ -84,19 +99,21 @@
                 @foreach($letters as $letter)
                     @php
                         $mail = $letter->mailboxes->first();
+                        $myKind = $box === 'inbox' ? $letter->recipients->first()?->kind : null;
+                        $isCopy = $myKind === 'cc';
                         $referral = in_array($box,['received','referred']) ? $letter->referrals->first(fn($r)=> (int) ($box==='received'?$r->to_user_id:$r->from_user_id)===(int)auth()->id()) : null;
                         $status = $letter->closed_at ? 'closed' : ($referral?->status ?? $mail?->status ?? 'sent');
                         $unread = $unreadIds->has($letter->id);
                         $isReply = $letter->relation_type === 'reply' && $letter->related_letter_id;
                         $url = route($letter->sent_at?'correspondence.show':'correspondence.edit',$letter);
                     @endphp
-                    <li @class(['co-mail-item','co-unread'=>$unread,'ci-reply-item'=>$isReply]) data-co-attention="{{ $unread ? '1' : '0' }}" @if($isReply) data-co-reply-id="{{ $letter->id }}" @endif>
+                    <li @class(['co-mail-item','co-unread'=>$unread,'ci-reply-item'=>$isReply,'ci-copy-item'=>$isCopy]) @if($myKind) data-ci-recipient-kind="{{ $myKind }}" @endif data-co-attention="{{ $unread ? '1' : '0' }}" @if($isReply) data-co-reply-id="{{ $letter->id }}" @endif>
                         <a class="co-mail-row" href="{{ $url }}">
                             <div class="co-mail-main">
-                                <span class="co-mail-icon">@include('correspondence.icon',['icon'=>$isReply?'referred':($letter->sent_at?'mail':'drafts')])</span>
+                                <span class="co-mail-icon">@include('correspondence.icon',['icon'=>$isCopy?'copy':($isReply?'referred':($letter->sent_at?'mail':'drafts'))])</span>
                                 <div class="co-mail-text">
                                     <strong class="co-letter-link">{{ $letter->subject ?: 'بدون موضوع' }}</strong>
-                                    <span class="co-mail-sub">@if($isReply)<span class="ci-reply-label">پاسخ نامه</span>@elseif($letter->relation_type==='correction')<span class="ci-reply-label">اصلاحیه</span>@endif<bdi>{{ $letter->number ?: 'پیش‌نویس' }}</bdi>@if($unread)<span class="co-unread-label"><span class="co-dot"></span>{{ $mail && !$mail->read_at ? 'خوانده‌نشده' : 'نیازمند مشاهده' }}</span>@elseif($letter->sent_at && $box !== 'sent')<span class="co-sr-only">خوانده شده</span>@endif</span>
+                                    <span class="co-mail-sub">@if($isCopy)<span class="ci-copy-label">رونوشت</span>@endif@if($isReply)<span class="ci-reply-label">پاسخ نامه</span>@elseif($letter->relation_type==='correction')<span class="ci-reply-label">اصلاحیه</span>@endif<bdi>{{ $letter->number ?: 'پیش‌نویس' }}</bdi>@if($unread)<span class="co-unread-label"><span class="co-dot"></span>{{ $mail && !$mail->read_at ? 'خوانده‌نشده' : 'نیازمند مشاهده' }}</span>@elseif($letter->sent_at && $box !== 'sent')<span class="co-sr-only">خوانده شده</span>@endif</span>
                                     @if($box === 'sent' && $letter->relationLoaded('readReceipts'))
                                         @include('correspondence.read-receipts',['letter'=>$letter,'expanded'=>false])
                                     @endif
