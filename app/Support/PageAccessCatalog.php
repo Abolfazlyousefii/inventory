@@ -235,6 +235,7 @@ class PageAccessCatalog
         'finance.invoices.reapprove' => ['sales.preinvoice_finance_review'],
         'finance.cheques.registered' => ['finance.payments'],
         'finance.reports.index' => ['finance.accounts'],
+        'finance.operations.index' => ['finance.accounts'],
         'finance.reports.payment-calculator.index' => ['finance.accounts'],
         'finance.reports.payment-calculator.calculate' => ['finance.accounts'],
         'finance.reports.payment-calculator.print' => ['finance.accounts'],

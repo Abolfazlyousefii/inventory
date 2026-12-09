@@ -1089,6 +1089,7 @@ class PermissionCatalog
             'finance.cheques.registered' => 'cheques.view',
             'finance.cheques.index' => 'cheques.view',
             'finance.reports.index' => 'finance.reports.view',
+            'finance.operations.index' => 'finance.reports.view',
             'finance.reports.payment-calculator.index' => 'finance.reports.view',
             'finance.reports.payment-calculator.calculate' => 'finance.reports.view',
             'finance.reports.payment-calculator.print' => 'finance.reports.view',

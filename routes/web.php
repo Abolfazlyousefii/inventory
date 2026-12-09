@@ -405,6 +405,8 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::post('/finance/invoices/{uuid}/reapprove', [InvoiceController::class, 'financeReapproveInvoice'])->name('finance.invoices.reapprove');
     Route::get('/finance/registered-cheques', fn () => redirect()->route('finance.reports.receipts'))->name('finance.cheques.registered');
 
+    Route::view('/finance/operations', 'finance.operations.index')->name('finance.operations.index');
+
     Route::prefix('finance/reports')
         ->name('finance.reports.')
         ->group(function () {

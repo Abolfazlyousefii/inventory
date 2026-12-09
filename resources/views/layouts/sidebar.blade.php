@@ -17,7 +17,9 @@
     );
 
     $salesActive = $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'customers.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.satisfaction.*');
-    $financeActive = $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*', 'finance.reports.*');
+    $financeOperationsActive = $isRoute('finance.operations.*', 'finance.reports.payment-calculator.*', 'finance.saeidian-cheques.*');
+    $financeReportsActive = $isRoute('finance.reports.*') && ! $financeOperationsActive;
+    $financeActive = $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
     $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*', 'correspondence.*');
     $configActive = $isRoute('categories.*', 'model-lists.*', 'shipping-methods.*', 'activity-logs.*', 'inventory-webhooks.*', 'admin.invoice-payment-settings.*');
     $correspondenceUser = auth()->user();
@@ -260,7 +262,8 @@
                             <a class="sidebar-sublink {{ $is('invoices.*') }}" href="{{ route('invoices.index') }}">فاکتورها</a>
                         @endcanPermission
                         @canPermission('finance.reports.view')
-                            <a class="sidebar-sublink {{ $is('finance.reports.*') }}" href="{{ route('finance.reports.index') }}">گزارش مالی</a>
+                            <a class="sidebar-sublink {{ $financeReportsActive ? 'active' : '' }}" href="{{ route('finance.reports.index') }}">گزارش مالی</a>
+                            <a class="sidebar-sublink {{ $financeOperationsActive ? 'active' : '' }}" href="{{ route('finance.operations.index') }}">عملیات مالی</a>
                         @endcanPermission
                     </div>
                 </div>

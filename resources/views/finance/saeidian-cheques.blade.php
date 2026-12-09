@@ -1,4 +1,5 @@
 @extends('layouts.app')
+@section('title', 'تقویم مالی آریا')
 @section('content')
 @php
 $fa=fn($v)=>strtr((string)$v,array_combine(str_split('0123456789'),preg_split('//u','۰۱۲۳۴۵۶۷۸۹',-1,PREG_SPLIT_NO_EMPTY)));
@@ -186,7 +187,7 @@ html:has(dialog[open]) {overflow:hidden}
 }
 </style>
 <div class="scq" dir="rtl">
-<div class="scq-head"><div><h3>تقویم چک‌های آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button type="button" class="btn btn-outline-primary" onclick="window.print()">چاپ تقویم / PDF</button><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
+<div class="scq-head"><div><h3>تقویم مالی آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button type="button" class="btn btn-outline-primary" onclick="window.print()">چاپ تقویم / PDF</button><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
 @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
 @if($errors->any())<div class="alert alert-danger">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif
 <div id="calendarFeedback" class="scq-feedback" role="status" aria-live="polite"></div>

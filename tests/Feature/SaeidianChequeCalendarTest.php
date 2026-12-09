@@ -240,7 +240,7 @@ class SaeidianChequeCalendarTest extends TestCase
         $this->actingAs($this->finance())->post('/finance/saeidian-cheques', ['kind' => 'issued', 'party' => 'گیرنده', 'cheque_number' => '123', 'amount' => '1,000', 'effective_date' => '1405/08/24'])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('saeidian_cheque_entries', ['kind' => 'issued', 'amount' => 1000, 'effective_date' => '2026-11-15 00:00:00']);
         $this->post('/finance/saeidian-cheques', ['kind' => 'issued', 'party' => 'x', 'cheque_number' => '2', 'amount' => 100, 'effective_date' => '1405/13/44'])->assertSessionHasErrors('effective_date');
-        $this->get('/finance/saeidian-cheques?month=1405/08')->assertOk()->assertSee('تقویم چک‌های آریا');
+        $this->get('/finance/saeidian-cheques?month=1405/08')->assertOk()->assertSee('تقویم مالی آریا');
     }
 
     public function test_deposit_uses_original_amount_and_cannot_repeat_or_touch_customer_ledger(): void
