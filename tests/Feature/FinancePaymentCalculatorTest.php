@@ -36,7 +36,7 @@ it('calculates Persian amounts and Jalali cheque due dates for permitted finance
     $user->assignRole($role);
 
     $this->actingAs($user)->get(route('finance.reports.payment-calculator.index'))
-        ->assertOk()->assertSee('ماشین‌حساب نقد و چک')
+        ->assertOk()->assertSee('ماشین حساب فروش شرایطی')
         ->assertSee('tab-cheque')->assertSee('tab-cash')->assertSee('tab-value')
         ->assertSee('calendarDialog')->assertSee('finance-payment-quick-adapter.js');
 

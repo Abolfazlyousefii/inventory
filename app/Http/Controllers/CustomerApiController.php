@@ -40,16 +40,17 @@ class CustomerApiController extends Controller
         $ownership = app(\App\Services\CustomerOwnership::class);
         $canSellAny = $ownership->canSellAny($request->user());
         $code = $this->normalizeDigits($q);
+        $directId = preg_match('/^\d{1,12}$/D', $code) ? (int) $code : 0;
         $exact = preg_match('/^\d{1,12}$/D', $code)
-            ? (Customer::where('is_active', true)->where('crm_customer_id', $code)->first()
-                ?? Customer::where('is_active', true)->find((int) $code))
+            ? (Customer::where('crm_customer_id', $code)->first()
+                ?? Customer::find((int) $code))
             : null;
         $items = Customer::query()
-            ->where('is_active', true)
             ->with('assignment.seller:id,name,is_active,can_access_erp')
             ->withBalance()
-            ->where(function($qq) use ($terms, $fullNameExpression, $normalizedNameLike, $nameExpressions, $exact){
+            ->where(function($qq) use ($terms, $fullNameExpression, $normalizedNameLike, $nameExpressions, $exact, $directId){
                 if ($exact) $qq->orWhere('customers.id', $exact->id);
+                if ($directId) $qq->orWhere('customers.id', $directId);
                 foreach ($terms as $term) {
                     $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $term) . '%';
                     $compactLike = '%' . str_replace(['%', '_'], ['\%', '\_'], preg_replace('/[\s\-()]+/u', '', $term)) . '%';
@@ -73,13 +74,13 @@ class CustomerApiController extends Controller
             ->limit(20)
             ->get()
             ->map(function ($c) use ($canSellAny, $request) {
-                if (!$canSellAny && $c->assignment?->seller_id !== $request->user()->id) {
+                if (!$c->is_active || (!$canSellAny && $c->assignment?->seller_id !== $request->user()->id)) {
                     return [
                         'id' => $c->id, 'code' => $c->crm_customer_id ?: $c->id,
-                        'name' => $c->display_name, 'mobile' => $c->mobile,
+                        'name' => $c->display_name, 'mobile' => $c->mobile, 'is_active' => (bool) $c->is_active,
                         'owner_name' => $c->assignment?->seller?->name,
                         'requires_approval' => true,
-                        'can_request' => (bool) ($c->assignment?->seller?->is_active && $c->assignment?->seller?->can_access_erp),
+                        'can_request' => (bool) ($c->is_active && $c->assignment?->seller?->is_active && $c->assignment?->seller?->can_access_erp),
                     ];
                 }
                 return [

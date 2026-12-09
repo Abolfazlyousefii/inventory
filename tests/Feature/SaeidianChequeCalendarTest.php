@@ -24,6 +24,73 @@ class SaeidianChequeCalendarTest extends TestCase
         return $u;
     }
 
+    public function test_cancelled_entries_only_appear_in_archive(): void
+    {
+        $u=$this->finance();
+        foreach (['active','settled','cancelled'] as $status) {
+            SaeidianChequeEntry::create(['kind'=>'promise','category'=>'salary','party'=>'archive-test-'.$status,'amount'=>1000,'status'=>$status,'effective_date'=>'2026-11-25','created_by'=>$u->id]);
+        }
+        $html=$this->actingAs($u)->get('/finance/saeidian-cheques?month=1405/09')->assertOk()->getContent();
+        $day=explode('<dialog id="dayDetails"',$html)[1];
+        $day=explode('</dialog>',$day)[0];
+        $this->assertStringContainsString('archive-test-active',$day);
+        $this->assertStringContainsString('archive-test-settled',$day);
+        $this->assertStringNotContainsString('archive-test-cancelled',$day);
+        $archive=explode('<dialog id="archiveDetails"',$html)[1];
+        $archive=explode('</dialog>',$archive)[0];
+        $this->assertStringContainsString('archive-test-cancelled',$archive);
+        $this->assertStringNotContainsString('data-entry-day=',$archive);
+        $this->assertStringNotContainsString('archive-test-active',$archive);
+        $this->assertSame(3,SaeidianChequeEntry::count());
+    }
+
+    public function test_investor_commitment_can_be_created_edited_and_displayed_without_accounting_entries(): void
+    {
+        $this->actingAs($this->finance());
+        $before=DB::table('customer_ledgers')->count();
+        $this->post('/finance/saeidian-cheques',['kind'=>'promise','party'=>'تعهد سرمایه‌گذار','category'=>'investor','amount'=>700000,'effective_date'=>'1405/09/28'])->assertSessionHasNoErrors();
+        $entry=SaeidianChequeEntry::where('category','investor')->firstOrFail();
+        $this->assertSame('سرمایه‌گذار',$entry->categoryLabel());
+        $this->put('/finance/saeidian-cheques/'.$entry->id,['party'=>'تعهد سرمایه‌گذار اصلاحی','category'=>'investor','amount'=>800000,'effective_date'=>'1405/09/28','reason'=>'اصلاح مبلغ تعهد','expected_version'=>1])->assertSessionHasNoErrors();
+        $this->assertSame(800000,$entry->fresh()->amount);
+        $this->get('/finance/saeidian-cheques?month=1405/09')->assertOk()->assertSee('سرمایه‌گذار')->assertSee('value="investor"',false);
+        $this->assertSame($before,DB::table('customer_ledgers')->count());
+    }
+
+    public function test_construction_commitment_can_be_created_edited_and_displayed_without_accounting_entries(): void
+    {
+        $this->actingAs($this->finance());
+        $before=DB::table('customer_ledgers')->count();
+        $this->post('/finance/saeidian-cheques',['kind'=>'promise','party'=>'تعهد ساخت و ساز','category'=>'construction','amount'=>700000,'effective_date'=>'1405/09/28'])->assertSessionHasNoErrors();
+        $entry=SaeidianChequeEntry::where('category','construction')->firstOrFail();
+        $this->assertSame('ساخت و ساز',$entry->categoryLabel());
+        $this->put('/finance/saeidian-cheques/'.$entry->id,['party'=>'تعهد ساخت و ساز اصلاحی','category'=>'construction','amount'=>800000,'effective_date'=>'1405/09/28','reason'=>'اصلاح مبلغ تعهد','expected_version'=>1])->assertSessionHasNoErrors();
+        $this->assertSame(800000,$entry->fresh()->amount);
+        $this->get('/finance/saeidian-cheques?month=1405/09')->assertOk()->assertSee('ساخت و ساز')->assertSee('value="construction"',false);
+        $this->assertSame($before,DB::table('customer_ledgers')->count());
+    }
+
+    public function test_cheque_search_has_all_pages_and_filters_legacy_and_gregorian_dates(): void
+    {
+        $u=$this->finance();$this->actingAs($u);
+        $invoice=DB::table('invoices')->insertGetId(['uuid'=>'search-cheques']);
+        for($i=0;$i<43;$i++){
+            $payment=DB::table('invoice_payments')->insertGetId(['invoice_id'=>$invoice,'method'=>'cheque','amount'=>200000000]);
+            $c=Cheque::create(['invoice_payment_id'=>$payment,'amount'=>200000000,'customer_name'=>'مشتری جستجو','bank_name'=>'ملت','cheque_number'=>'SEARCH-'.$i,'status'=>'registered','due_date'=>$i===0?'1405-09-20':'2026-12-11']);
+            if($i===42)SaeidianChequeEntry::create(['kind'=>'deposit','cheque_id'=>$c->id,'party'=>'مشتری جستجو','amount'=>$c->amount,'effective_date'=>'2026-12-11','created_by'=>$u->id]);
+        }
+        $url='/finance/saeidian-cheques?month=1405/09&dialog=deposit';
+        $this->get($url)->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===42&&$p->count()===25);
+        $this->get($url.'&cheque_page=2')->assertOk()->assertViewHas('cheques',fn($p)=>$p->count()===17)->assertSee('dialog=deposit',false);
+        $this->get($url.'&include_deposited=1')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===43);
+        $this->get($url.'&cheque_from=۱۴۰۵/۰۹/۲۰&cheque_to=۱۴۰۵/۰۹/۲۰&filter_amount=۲۰۰٬۰۰۰٬۰۰۰')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===42);
+        $this->get($url.'&q=۱۴۰۵/۰۹/۲۰')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===42);
+        $this->get($url.'&q=ملت')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===42);
+        $this->get($url.'&cheque_from=1405/09/21')->assertOk()->assertViewHas('cheques',fn($p)=>$p->total()===0);
+        $this->get($url.'&cheque_from=1405/09/21&cheque_to=1405/09/20')->assertSessionHasErrors('cheque_to');
+        $this->get($url.'&filter_amount=1.5')->assertSessionHasErrors('filter_amount');
+    }
+
     public function test_daily_coverage_never_carries_another_days_shortfall_or_funding(): void
     {
         $rows=collect([
@@ -173,7 +240,7 @@ class SaeidianChequeCalendarTest extends TestCase
         $this->actingAs($this->finance())->post('/finance/saeidian-cheques', ['kind' => 'issued', 'party' => 'گیرنده', 'cheque_number' => '123', 'amount' => '1,000', 'effective_date' => '1405/08/24'])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('saeidian_cheque_entries', ['kind' => 'issued', 'amount' => 1000, 'effective_date' => '2026-11-15 00:00:00']);
         $this->post('/finance/saeidian-cheques', ['kind' => 'issued', 'party' => 'x', 'cheque_number' => '2', 'amount' => 100, 'effective_date' => '1405/13/44'])->assertSessionHasErrors('effective_date');
-        $this->get('/finance/saeidian-cheques?month=1405/08')->assertOk()->assertSee('تقویم چک‌های سعیدیان');
+        $this->get('/finance/saeidian-cheques?month=1405/08')->assertOk()->assertSee('تقویم چک‌های آریا');
     }
 
     public function test_deposit_uses_original_amount_and_cannot_repeat_or_touch_customer_ledger(): void
@@ -283,3 +350,4 @@ class SaeidianChequeCalendarTest extends TestCase
         if(getenv('SAEIDIAN_PREVIEW')) file_put_contents(base_path('tmp/saeidian-management-preview.html'),$response->getContent());
     }
 }
+

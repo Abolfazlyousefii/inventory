@@ -142,10 +142,9 @@ class SalesReturnQueryService
             $key = fn($row) => $row->warehouse_id.':'.$row->product_variant_id;
             $net = $movements->groupBy($key)->map(fn($rows) => (int)$rows->sum(fn($row) => $row->type === 'in' ? (int)$row->quantity : -(int)$row->quantity));
             $central=WarehouseStockService::centralWarehouseId();
-            // New physical returns must reconcile every destination; financial
-            // returns expect no stock. NULL keeps the historical report contract.
-            $expected = $positiveItems->filter(fn($item)=>! $document->isFinancialOnly()
-                && ($document->isSimpleWorkflow() || $document->return_flow === SalesReturnDocument::FLOW_PHYSICAL || (int)$item->destination_warehouse_id===$central || $net->has($item->destination_warehouse_id.':'.$item->product_variant_id)))
+            // Every physical destination needs evidence, including historical
+            // returns. An empty movement set must never make missing stock green.
+            $expected = $positiveItems->filter(fn($item)=>! $document->isFinancialOnly())
                 ->groupBy(fn($item) => $item->destination_warehouse_id.':'.$item->product_variant_id)->map(fn($rows) => (int)$rows->sum('return_quantity'));
             $stockComplete = $expected->every(fn($qty,$group) => (int)$net->get($group,0) === $qty) && $net->every(fn($qty,$group) => $qty === (int)$expected->get($group,0));
             $movementCount = $movements->count();

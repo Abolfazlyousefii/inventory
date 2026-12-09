@@ -137,7 +137,7 @@ class SalesReturnReportService extends SalesReturnQueryService
         $protected=\App\Support\SalesReturnFinalization::isLocked($document);
         $canApplied=!$protected && !$document->isSimpleWorkflow() && $user && \App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.applied.update');
         $canVoid=$document->isApplied() && !$protected && \App\Support\SalesReturnVoidAccess::allowed($user, false);
-        $simpleCorrection=$document->isSimpleWorkflow() && $canVoid;
+        $simpleCorrection=$document->isSimpleWorkflow() && $canVoid && $user && \App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.applied.update') && \App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.create');
         $priceCorrection=$protected && ReceivedSalesReturnPriceCorrectionService::allowed($user)
             && count(app(ReceivedSalesReturnPriceCorrectionService::class)->eligibleItemIds($document)) > 0;
 
@@ -151,12 +151,12 @@ class SalesReturnReportService extends SalesReturnQueryService
             'is_draft' => $document->isDraft(),
             'is_applied' => $document->isApplied(),
             'is_cancelled' => $document->isCancelled(),
-            'can_edit' => ($document->isDraft() || ($document->isPendingWarehouse() && !$document->isSimpleWorkflow())) ? ($user && \App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.edit')) : ($document->isApplied() && ($canApplied || $simpleCorrection || $priceCorrection)),
-            'can_cancel' => $document->isDraft() ? ($user && \App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.cancel')) : $canVoid,
-            'edit_label' => $priceCorrection ? 'اصلاح قیمت برگشت' : ($simpleCorrection ? 'اصلاح با ابطال و ثبت مجدد' : 'ویرایش'),
+            'can_edit' => ($document->isDraft() || $document->isPendingWarehouse()) ? ($user && \App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.edit') && (!$document->isPendingWarehouse() || !$document->isSimpleWorkflow() || (\App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.cancel') && \App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.create')))) : ($document->isApplied() && ($canApplied || $simpleCorrection || $priceCorrection)),
+            'can_cancel' => ($document->isDraft() || $document->isPendingWarehouse()) ? ($user && \App\Support\PageAccessCatalog::userCanRoute($user,'vouchers.return-from-sale.cancel')) : $canVoid,
+            'edit_label' => 'ویرایش',
             'document_version' => \App\Support\InboundReviewVersion::token($document),
-            'edit_url' => $priceCorrection ? route('vouchers.return-from-sale.show', $document).'#received-price-correction' : ($simpleCorrection ? route('vouchers.return-from-sale.show', $document).'#return-void-correction' : (($document->isDraft() || $document->isPendingWarehouse()) ? route('vouchers.return-from-sale.edit', $document) : ($document->isApplied() ? route('vouchers.return-from-sale.applied.edit', $document) : null))),
-            'cancel_url' => $document->isDraft() ? route('vouchers.return-from-sale.cancel',$document) : ($document->isApplied() ? route('vouchers.return-from-sale.applied.void',$document) : null),
+            'edit_url' => $priceCorrection ? route('vouchers.return-from-sale.show', ['document'=>$document,'edit'=>1]).'#received-price-correction' : (($document->isDraft() || $document->isPendingWarehouse()) ? route('vouchers.return-from-sale.edit', $document) : ($document->isApplied() ? route('vouchers.return-from-sale.applied.edit', $document) : null)),
+            'cancel_url' => ($document->isDraft() || $document->isPendingWarehouse()) ? route('vouchers.return-from-sale.cancel',$document) : ($document->isApplied() ? route('vouchers.return-from-sale.applied.void',$document) : null),
             'document_number' => $document->document_number,
             'customer_name' => $document->customer?->display_name ?: '—',
             'returned_at' => $returnedAt,

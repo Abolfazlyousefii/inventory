@@ -25,6 +25,52 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class FinalizedCentralSalesReturnLockTest extends \Tests\TestCase
 {
+    public function test_historical_missing_return_stock_is_red_and_repair_is_idempotent_without_financial_or_central_changes(): void
+    {
+        $doc = $this->document(false);
+        $service = app(\App\Services\SalesReturnStockRepairService::class);
+        $this->assertFalse(app(SalesReturnReportService::class)->appliedHealthCheck($doc)['checks']['stock_movements_complete']);
+        $ledgers = CustomerLedger::orderBy('id')->get()->toJson();
+        WarehouseStock::create(['warehouse_id'=>1,'product_id'=>1,'product_variant_id'=>1,'quantity'=>17]);
+        $central = WarehouseStock::where('warehouse_id',1)->first()->toJson();
+        $plan = $service->preview($doc);
+        $this->assertSame(2,$plan['lines'][0]['quantity']);
+        $result = $service->repair($doc,$plan['version'],1);
+        $this->assertCount(1,$result['written']);
+        $this->assertSame(2,(int)WarehouseStock::where('warehouse_id',2)->value('quantity'));
+        $this->assertSame($ledgers,CustomerLedger::orderBy('id')->get()->toJson());
+        $this->assertSame($central,WarehouseStock::where('warehouse_id',1)->first()->toJson());
+        $this->assertTrue(app(SalesReturnReportService::class)->appliedHealthCheck($doc->fresh('items'))['ok']);
+        $next = $service->preview($doc->fresh());
+        $this->assertSame([],$service->repair($doc,$next['version'],1)['written']);
+        $this->assertDatabaseCount('stock_movements',1);
+    }
+
+    public function test_repair_only_adds_missing_quantity_and_rejects_stale_preview(): void
+    {
+        $doc=$this->document(false);
+        WarehouseStock::create(['warehouse_id'=>2,'product_id'=>1,'product_variant_id'=>1,'quantity'=>5]);
+        StockMovement::create(['warehouse_id'=>2,'product_id'=>1,'product_variant_id'=>1,'type'=>'in','reason'=>'return','quantity'=>1,'reference_type'=>\App\Models\SalesReturnDocumentItem::class,'reference_id'=>$doc->items->first()->id]);
+        $service=app(\App\Services\SalesReturnStockRepairService::class);$plan=$service->preview($doc);
+        $this->assertSame(1,$plan['lines'][0]['quantity']);
+        WarehouseStock::where('warehouse_id',2)->update(['quantity'=>6]);
+        try{$service->repair($doc,$plan['version'],1);$this->fail('Stale plan accepted');}catch(ValidationException $e){$this->assertArrayHasKey('version',$e->errors());}
+        $this->assertDatabaseCount('stock_movements',1);
+        $plan=$service->preview($doc->fresh());$service->repair($doc,$plan['version'],1);
+        $this->assertSame(7,(int)WarehouseStock::where('warehouse_id',2)->value('quantity'));
+    }
+
+    public function test_later_returns_stocktake_blocks_automatic_repair_and_audit_failure_rolls_back(): void
+    {
+        $doc=$this->document(false);$service=app(\App\Services\SalesReturnStockRepairService::class);
+        StockMovement::create(['warehouse_id'=>2,'product_id'=>1,'product_variant_id'=>1,'type'=>'in','reason'=>'adjustment','quantity'=>1,'created_at'=>now()->addMinute()]);
+        $plan=$service->preview($doc);$this->assertSame([],$plan['lines']);$this->assertCount(1,$plan['skipped']);
+        StockMovement::query()->delete();
+        \App\Models\ActivityLog::creating(fn()=>throw new \RuntimeException('audit failed'));
+        try{$plan=$service->preview($doc->fresh());$service->repair($doc,$plan['version'],1);$this->fail('Audit failure ignored');}catch(\RuntimeException $e){$this->assertSame('audit failed',$e->getMessage());}finally{\App\Models\ActivityLog::flushEventListeners();}
+        $this->assertDatabaseCount('stock_movements',0);$this->assertDatabaseCount('warehouse_stocks',0);$this->assertDatabaseCount('customer_ledgers',1);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

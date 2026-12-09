@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>گزارش شرایط پرداخت | ماشین‌حساب نقد و چک</title>
+    <title>گزارش شرایط پرداخت | ماشین حساب فروش شرایطی</title>
     <link rel="stylesheet" href="{{ asset('css/Vazirmatn.css') }}">
     <style>
         :root { color-scheme: light; }
@@ -50,7 +50,7 @@
         <header>
             <div>
                 <h1>گزارش محاسبه شرایط پرداخت</h1>
-                <p>{{ config('app.name', 'ERP') }} · ماشین‌حساب نقد و چک</p>
+                <p>{{ config('app.name', 'ERP') }} · ماشین حساب فروش شرایطی</p>
             </div>
             <div class="head-aside">
                 <div>تاریخ تهیه: {{ $printedAt }}</div>

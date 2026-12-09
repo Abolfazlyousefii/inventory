@@ -53,7 +53,7 @@ it('recalculates the print report using original inputs and includes every payme
         ])->assertOk()->assertViewIs('finance.payment-calculator.print')
         ->assertDontSee('مشتری نمونه')
         ->assertDontSee('نام / شرح مشتری')
-        ->assertSee('<title>گزارش شرایط پرداخت | ماشین‌حساب نقد و چک</title>', false)
+        ->assertSee('<title>گزارش شرایط پرداخت | ماشین حساب فروش شرایطی</title>', false)
         ->assertSee('103,000,000')
         ->assertSee('53,000,000')
         ->assertSee('50,000,000')

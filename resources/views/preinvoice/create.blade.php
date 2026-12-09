@@ -2914,7 +2914,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 						return {
 							results: items.map(c => ({
 								...c,
-								text: customerFullName(c) + (c.code ? ' · کد ' + c.code : '') + (c.mobile ? ' · ' + c.mobile : '') + (c.requires_approval ? ' · ' + (c.owner_name ? 'مسئول: ' + c.owner_name : 'نیازمند تخصیص') : '')
+								text: customerFullName(c) + (c.code ? ' · کد ' + c.code : '') + (c.mobile ? ' · ' + c.mobile : '') + (c.is_active === false ? ' · مشتری غیرفعال' : '') + (c.requires_approval ? ' · ' + (c.owner_name ? 'مسئول: ' + c.owner_name : 'نیازمند تخصیص') : '')
 							}))
 						};
 					}

@@ -1,9 +1,12 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="stylesheet" href="{{ asset('css/page-loading.css') }}?v=20261206a">
+    <script src="{{ asset('js/page-loading.js') }}?v=20261206a"></script>
     <script src="{{ asset('js/app-theme.js') }}?v=20261025d"></script>
     <script src="{{ asset('js/rial-inputs.js') }}?v=20261027a"></script>
 
@@ -42,27 +45,29 @@
     <title>{{ $documentTitle }}</title>
     @yield('meta')
 
-	<script src="{{ asset('lib/jquery-3.7.1.js') }}"></script>
+    <script src="{{ asset('lib/jquery-3.7.1.js') }}"></script>
 
-	<script src="{{ asset('lib/datatables.min.js') }}"></script>
-	<script src="{{ asset('lib/datatables.bootstrap5.min.js') }}"></script>
+    <script src="{{ asset('lib/datatables.min.js') }}"></script>
+    <script src="{{ asset('lib/datatables.bootstrap5.min.js') }}"></script>
 
-	<script src="{{ asset('lib/select2.min.js') }}"></script>
-	<script src="{{ asset('lib/bootstrap.bundle.min.js') }}"></script>
-	<script src="{{ asset('lib/jalalidatepicker.min.js') }}"></script>
+    <script src="{{ asset('lib/select2.min.js') }}"></script>
+    <script src="{{ asset('lib/bootstrap.bundle.min.js') }}"></script>
+    <script src="{{ asset('lib/jalalidatepicker.min.js') }}"></script>
 
-	<link rel="stylesheet" href="{{ asset('lib/bootstrap.rtl.min.css') }}">
-	<link rel="stylesheet" href="{{ asset('lib/datatables.bootstrap5.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('lib/bootstrap.rtl.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('lib/datatables.bootstrap5.min.css') }}">
 
-	<link rel="stylesheet" href="{{ asset('lib/select2.min.css') }}">
-	<link rel="stylesheet" href="{{ asset('lib/jalalidatepicker.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('lib/select2.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('lib/jalalidatepicker.min.css') }}">
     <link rel="stylesheet" href="{{ asset('css/Vazirmatn.css') }}">
     <link rel="stylesheet" href="{{ asset('css/admin-theme.css') }}">
     <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
+
     <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261129-notif8">
-    <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v={{ filemtime(public_path('css/personnel-leave-actions.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261206-correspondence">
-	@vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v={{ filemtime(public_path('css/personnel-leave-actions.css')) }}">
+
     @stack('styles')
     @if($messengerAllowed && $messengerAssetsReady)
         <link rel="stylesheet" href="{{ asset('css/messenger.css') }}?v=22-notifications1">
@@ -267,7 +272,6 @@
         <a href="{{ route('notifications.index', [], false) }}">مشاهده صندوق اعلان‌ها <span aria-hidden="true">←</span></a>
     </div>
 </section>
-
 
 <script src="{{ asset('js/app-shell.js') }}?v={{ filemtime(public_path('js/app-shell.js')) }}"></script>
 <script defer src="{{ asset('js/personnel-leave-actions.js') }}?v={{ filemtime(public_path('js/personnel-leave-actions.js')) }}"></script>

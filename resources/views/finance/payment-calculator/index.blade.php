@@ -1,5 +1,5 @@
 <x-app-layout>
-    <x-slot name="title">ماشین‌حساب نقد و چک</x-slot>
+    <x-slot name="title">ماشین حساب فروش شرایطی</x-slot>
     @push('styles')
         <link rel="stylesheet" href="{{ asset('css/finance-payment-quick.css') }}?v={{ filemtime(public_path('css/finance-payment-quick.css')) }}">
     @endpush
