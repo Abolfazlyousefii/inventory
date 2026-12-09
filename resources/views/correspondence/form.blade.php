@@ -7,24 +7,61 @@
     $defaultSubject = !$letter->exists && $isReply
         ? \Illuminate\Support\Str::limit(\Illuminate\Support\Str::startsWith($related->subject,'پاسخ:') ? $related->subject : 'پاسخ: '.$related->subject,255,'')
         : $letter->subject;
+    $replyBlocked = $isReply && !$letter->sent_at && !$relatedSenderCanReceiveReply;
+    $replyToSelf = $isReply && (int) $related->sender_id === (int) auth()->id();
     $selectedPriority = old('priority', $letter->priority);
     $priorityUnavailable = !array_key_exists((string) $selectedPriority, $availablePriorities);
     if ($priorityUnavailable) {
         $selectedPriority = '';
     }
 @endphp
-<div class="co co-compose-page" dir="rtl">
+<div @class(['co','co-compose-page','co-reply-compose'=>$isReply && !$letter->sent_at]) dir="rtl">
     <header class="co-heading"><div><span class="co-eyebrow">دبیرخانه سازمانی</span><h1>{{ $letter->sent_at?'ویرایش نامه رسمی':($letter->exists?'ویرایش پیش‌نویس':($isReply?'پاسخ به نامه':'نامه جدید')) }}</h1></div><a class="co-button" href="{{ $letter->sent_at?route('correspondence.show',$letter):($related?route('correspondence.show',$related):route('correspondence.index',['box'=>$letter->exists?'drafts':'inbox'])) }}">@include('correspondence.icon',['icon'=>'back']) بازگشت</a></header>
     @if($letter->sent_at)
         <div class="co-notice">شماره {{ $letter->number }} ثابت است. فرصت ویرایش تا <strong>{{ \App\Support\JalaliDate::dateTime($letter->sent_at->copy()->addMinutes(15)) }}</strong>؛ تغییر گیرندگان مجاز نیست.</div>
     @endif
-    @if($related)<div class="co-notice">{{ $relationType==='correction'?'اصلاحیه / نامه تکمیلی':'پاسخ به نامه' }} <a href="{{ route('correspondence.show',$related) }}">{{ $related->number }} · {{ $related->subject }}</a>@if($isReply)<p class="co-muted">پاسخ با شماره مستقل، گیرندگان مشخص و اعلان جداگانه ارسال می‌شود.</p>@if(!$relatedSenderCanReceiveReply)<p class="co-muted">فرستنده نامه مبنا طبق چارت فعلی در فهرست گیرندگان مجاز نیست؛ گیرندگان پاسخ را از فهرست مجاز انتخاب کنید.</p>@endif @endif</div>@endif
+    @if($related)<div class="co-notice">{{ $relationType==='correction'?'اصلاحیه / نامه تکمیلی':'پاسخ به نامه' }} <a href="{{ route('correspondence.show',$related) }}">{{ $related->number }} · {{ $related->subject }}</a>@if($isReply)<p class="co-muted">پاسخ با شماره مستقل به فرستنده نامه مبنا ارسال می‌شود.</p>@endif</div>@endif
     <form method="post" action="{{ $letter->exists?route('correspondence.update',$letter):route('correspondence.store') }}" enctype="multipart/form-data" class="co-panel co-compose" data-co-compose>
         <input type="hidden" name="compose_form" value="1">
         @csrf
         @if($letter->exists) @method('PUT') @else <input type="hidden" name="submission_key" value="{{ old('submission_key',$submissionKey) }}"> @endif
         @if($related && !$letter->exists)<input type="hidden" name="related_letter_id" value="{{ $related->id }}"><input type="hidden" name="relation_type" value="{{ $relationType }}">@endif
-        @if(!$letter->sent_at)
+        @if($isReply && !$letter->sent_at)
+            <div class="co-compose-section co-reply-recipient-section">
+                <div class="co-reply-recipient">
+                    <span class="co-reply-avatar">@include('correspondence.icon',['icon'=>'person'])</span>
+                    <div class="co-reply-recipient-text">
+                        <small>گیرنده پاسخ · فرستنده نامه مبنا</small>
+                        <strong>{{ $replyRecipient?->name ?? 'فرستنده نامه' }}</strong>
+                        @if($replyRecipient)<small>{{ implode(' · ', array_filter([$replyRecipient->position,$replyRecipient->department])) }}</small>@endif
+                    </div>
+                    @if(!$replyBlocked)
+                        <span class="co-reply-fixed">@include('correspondence.icon',['icon'=>'check']) خودکار</span>
+                        <input type="hidden" name="to[]" value="{{ $related->sender_id }}" data-co-fixed-recipient>
+                    @endif
+                </div>
+                @if($replyBlocked)
+                    <p class="co-reply-blocked" role="alert" data-co-reply-blocked>
+                        @if($replyToSelf)
+                            پاسخ به نامه خودتان مجاز نیست؛ از <a href="{{ route('correspondence.create',['related'=>$related->id,'type'=>'correction']) }}">نامه تکمیلی یا اصلاحیه</a> استفاده کنید.
+                        @else
+                            فرستنده نامه مبنا طبق چارت فعلی در فهرست گیرندگان مجاز نیست؛ ارسال پاسخ امکان‌پذیر نیست.
+                        @endif
+                    </p>
+                @endif
+                @error('to')<p class="co-reply-blocked" role="alert">{{ $message }}</p>@enderror
+                @error('related_letter_id')<p class="co-reply-blocked" role="alert">{{ $message }}</p>@enderror
+                @error('relation_type')<p class="co-reply-blocked" role="alert">{{ $message }}</p>@enderror
+                @if(!$replyBlocked)
+                    @php
+                        $copyPeople = $people->reject(fn ($person) => (int) $person->id === (int) $related->sender_id);
+                        $copySelected = array_values(array_intersect(array_map('intval',(array)old('cc',old('compose_form')?[]:$letter->recipients->where('kind','cc')->pluck('user_id')->all())), $copyPeople->pluck('id')->map(fn ($id)=>(int)$id)->all()));
+                    @endphp
+                    @include('correspondence.people-picker',['name'=>'cc','label'=>'افزودن رونوشت (اختیاری)','selected'=>$copySelected,'people'=>$copyPeople])
+                    @error('cc')<p class="co-reply-blocked" role="alert">{{ $message }}</p>@enderror
+                @endif
+            </div>
+        @elseif(!$letter->sent_at)
             <div class="co-compose-section"><div class="co-block-title"><span class="co-block-icon">@include('correspondence.icon',['icon'=>'person'])</span><div><h2>{{ $isReply ? 'گیرندگان پاسخ' : 'گیرندگان نامه' }}</h2><p>{{ $isReply ? 'گیرندگان پاسخ بر اساس چارت سازمانی و واحد کاری شما نمایش داده می‌شوند.' : 'فقط همکاران مجاز بر اساس چارت سازمانی در این فهرست نمایش داده می‌شوند.' }}</p></div></div><div class="co-recipient-stack">
                 @include('correspondence.people-picker',['name'=>'to','label'=>'گیرندگان اصلی','selected'=>old('to',old('compose_form')?[]:($letter->exists?$letter->recipients->where('kind','to')->pluck('user_id')->all():($related && (int)$related->sender_id!==(int)auth()->id() && $relatedSenderCanReceiveReply?[$related->sender_id]:[])))])
                 @include('correspondence.people-picker',['name'=>'cc','label'=>'رونوشت (اختیاری)','selected'=>old('cc',old('compose_form')?[]:$letter->recipients->where('kind','cc')->pluck('user_id')->all())])
@@ -33,8 +70,8 @@
             <div class="co-notice">گیرندگان و رونوشت‌ها در نسخه ارسال‌شده ثابت می‌مانند.</div>
         @endif
         <div class="co-compose-section"><div class="co-block-title"><span class="co-block-icon">@include('correspondence.icon',['icon'=>'file'])</span><div><h2>{{ $isReply ? 'محتوای پاسخ' : 'محتوای نامه' }}</h2><p>موضوع و متن مکاتبه را وارد کنید.</p></div></div>
-        <label>موضوع<input class="co-input" name="subject" maxlength="255" value="{{ old('subject',$defaultSubject) }}" placeholder="عنوان رسمی نامه" data-co-required></label>
-        <label>متن نامه<textarea class="co-input co-editor" name="body" rows="12" maxlength="50000" placeholder="با سلام و احترام، …" data-co-required>{{ old('body',$letter->body) }}</textarea></label></div>
+        <label>{{ $isReply ? 'موضوع پاسخ' : 'موضوع' }}<input class="co-input" name="subject" maxlength="255" value="{{ old('subject',$defaultSubject) }}" placeholder="عنوان رسمی نامه" data-co-required></label>
+        <label>{{ $isReply ? 'متن پاسخ' : 'متن نامه' }}<textarea class="co-input co-editor" name="body" rows="{{ $isReply && !$letter->sent_at ? 7 : 12 }}" maxlength="50000" placeholder="{{ $isReply ? 'پاسخ خود را بنویسید…' : 'با سلام و احترام، …' }}" data-co-required>{{ old('body',$letter->body) }}</textarea></label></div>
         <details class="co-disclosure" @if(old('priority',$letter->priority) !== 'normal' || old('due_at',$letter->due_at) || $errors->has('priority') || $errors->has('due_at')) open @endif>
             <summary>@include('correspondence.icon',['icon'=>'near']) اولویت و مهلت اقدام <span class="co-muted">تنظیمات نامه</span></summary>
         <div class="co-grid">
@@ -60,8 +97,8 @@
             @if($letter->sent_at)
                 <button class="co-button co-primary" type="submit" name="intent" value="update" data-co-send>ثبت نسخه جدید</button>
             @else
-                <button class="co-button co-primary" type="submit" name="intent" value="send" data-co-send>@include('correspondence.icon',['icon'=>'send']) {{ $isReply ? 'ارسال پاسخ' : 'ارسال نامه' }}</button>
-                <button class="co-button" type="submit" name="intent" value="draft">ذخیره پیش‌نویس</button>
+                <button class="co-button co-primary" type="submit" name="intent" value="send" data-co-send @disabled($replyBlocked)>@include('correspondence.icon',['icon'=>'send']) {{ $isReply ? 'ارسال پاسخ' : 'ارسال نامه' }}</button>
+                <button class="co-button" type="submit" name="intent" value="draft" @disabled($replyBlocked)>ذخیره پیش‌نویس</button>
             @endif
             <a class="co-button" href="{{ $related?route('correspondence.show',$related):route('correspondence.index') }}">انصراف</a>
         </div>

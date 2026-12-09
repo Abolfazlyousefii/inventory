@@ -22,7 +22,9 @@
         <a class="cw-back" href="{{ route('correspondence.index') }}">@include('correspondence.icon',['icon'=>'back']) مکاتبات اداری</a>
         <span class="cw-breadcrumb">/</span><span class="cw-kicker">{{ $letter->relation_type === 'reply' ? 'پاسخ نامه' : 'پرونده نامه' }}</span>
         <button class="co-button cw-print" type="button" data-co-print>@include('correspondence.icon',['icon'=>'print']) چاپ</button>
+        @unless($isSender)
             <a class="co-button co-primary" data-co-reply-action href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'reply']) }}">@include('correspondence.icon',['icon'=>'referred']) پاسخ به نامه</a>
+        @endunless
     </header>
     <div class="cw-workspace">
         <article class="co-document cw-paper">

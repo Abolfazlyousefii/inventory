@@ -136,6 +136,7 @@ class CorrespondenceController extends Controller
     {
         $letter->load(['recipients','attachments'=>fn ($q)=>$q->whereNull('removed_at')]);
         $people = $this->recipientPolicy->availableTo($request->user());
+        $replyRecipient = $related && $relationType === 'reply' ? $related->sender : null;
         $relatedSenderCanReceiveReply = $related !== null && $people->contains('id', (int) $related->sender_id);
         $submissionKey=$letter->submission_key ?: (string) \Illuminate\Support\Str::uuid();
         $canIssueDirective = $this->recipientPolicy->canIssueDirective($request->user());
@@ -143,7 +144,7 @@ class CorrespondenceController extends Controller
         if (! $canIssueDirective) {
             unset($availablePriorities[Letter::PRIORITY_DIRECTIVE]);
         }
-        return view('correspondence.form',compact('letter','people','related','relationType','submissionKey','relatedSenderCanReceiveReply','canIssueDirective','availablePriorities'));
+        return view('correspondence.form',compact('letter','people','related','relationType','submissionKey','relatedSenderCanReceiveReply','replyRecipient','canIssueDirective','availablePriorities'));
     }
 
     public function store(Request $request)

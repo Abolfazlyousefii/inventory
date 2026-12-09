@@ -53,7 +53,7 @@
             }
             const recipients = [...form.querySelectorAll('input[name="to[]"]')];
             const cc = [...form.querySelectorAll('input[name="cc[]"]:checked')];
-            const selected = recipients.filter(input => input.checked);
+            const selected = recipients.filter(input => input.checked || (input.type === 'hidden' && input.hasAttribute('data-co-fixed-recipient')));
             if (event.submitter.value === 'send' && (!selected.length || cc.some(input => selected.some(to => to.value === input.value)))) {
                 event.preventDefault();
                 window.alert(!selected.length ? 'حداقل یک گیرنده اصلی انتخاب کنید.' : 'یک شخص نمی‌تواند هم گیرنده اصلی و هم رونوشت باشد.');

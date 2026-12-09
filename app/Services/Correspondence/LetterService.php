@@ -65,20 +65,30 @@ final class LetterService
                         }
                     }
                 } else {
-                    $to = $this->targetIds($actor, $data['to'] ?? [], 'to');
-                    $cc = $this->targetIds($actor, $data['cc'] ?? [], 'cc');
-                    if (array_intersect($to, $cc)) {
-                        throw ValidationException::withMessages(['cc'=>'گیرنده اصلی نباید هم‌زمان در رونوشت باشد.']);
-                    }
-                    if ($sending && !$to) {
-                        throw ValidationException::withMessages(['to'=>'حداقل یک گیرنده اصلی انتخاب کنید.']);
-                    }
                     if (!$letter->exists && !empty($data['related_letter_id'])) {
                         $related = Letter::findOrFail($data['related_letter_id']);
                         Access::authorize($actor, 'view', $related);
                         abort_unless($related->sent_at, 403);
                         $letter->related_letter_id = $related->id;
                         $letter->relation_type = $data['relation_type'];
+                    } elseif ($letter->exists) {
+                        // A saved draft cannot be moved to another parent or relationship.
+                        foreach (['related_letter_id','relation_type'] as $key) {
+                            if (array_key_exists($key, $data) && (string) $data[$key] !== (string) $letter->{$key}) {
+                                throw ValidationException::withMessages([$key=>'نامه مبنا و نوع ارتباط پیش‌نویس قابل تغییر نیست.']);
+                            }
+                        }
+                    }
+
+                    $to = $letter->relation_type === 'reply'
+                        ? $this->fixedReplyRecipient($actor, $letter, $data)
+                        : $this->targetIds($actor, $data['to'] ?? [], 'to');
+                    $cc = $this->targetIds($actor, $data['cc'] ?? [], 'cc');
+                    if (array_intersect($to, $cc)) {
+                        throw ValidationException::withMessages(['cc'=>'گیرنده اصلی نباید هم‌زمان در رونوشت باشد.']);
+                    }
+                    if ($sending && !$to) {
+                        throw ValidationException::withMessages(['to'=>'حداقل یک گیرنده اصلی انتخاب کنید.']);
                     }
                 }
 
@@ -325,6 +335,26 @@ final class LetterService
     }
 
     private function locked(Letter $letter): Letter { return Letter::whereKey($letter->id)->lockForUpdate()->firstOrFail(); }
+
+    /** Resolve the destination from the persisted parent, never from a browser selection. */
+    private function fixedReplyRecipient(User $actor, Letter $letter, array $data): array
+    {
+        $parent = Letter::findOrFail($letter->related_letter_id);
+        Access::authorize($actor, 'view', $parent);
+        abort_unless($parent->sent_at, 403);
+
+        $senderId = (int) $parent->sender_id;
+        if ($senderId === (int) $actor->id) {
+            throw ValidationException::withMessages(['to'=>'پاسخ به نامه خودتان مجاز نیست؛ از نامه تکمیلی یا اصلاحیه استفاده کنید.']);
+        }
+
+        // Accept an omitted To or the matching value from the fixed field; reject all substitutions.
+        if (array_key_exists('to', $data) && array_values(array_map('intval', $data['to'])) !== [$senderId]) {
+            throw ValidationException::withMessages(['to'=>'گیرنده اصلی پاسخ فقط فرستنده نامه مبنا است و قابل تغییر نیست.']);
+        }
+
+        return $this->targetIds($actor, [$senderId], 'to');
+    }
 
     private function targetIds(User $actor, array $values, string $field): array
     {

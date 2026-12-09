@@ -330,9 +330,16 @@ class CorrespondenceRecipientPolicyTest extends TestCase
             ->get('/correspondence/create?related='.$letter->id.'&type=reply')
             ->assertOk()
             ->assertSee('فرستنده نامه مبنا طبق چارت فعلی در فهرست گیرندگان مجاز نیست')
+            ->assertSee('data-co-reply-blocked', false)
+            ->assertDontSee('data-co-fixed-recipient', false)
+            ->assertDontSee('type="checkbox" name="to[]"', false)
             ->assertViewHas('people', fn ($people) => ! $people->contains('id', $chart['salesManager']->id));
 
         $this->post('/correspondence', $this->payload([$chart['salesManager']->id], [
+            'related_letter_id' => $letter->id,
+            'relation_type' => 'reply',
+        ]))->assertSessionHasErrors('to');
+        $this->post('/correspondence', $this->payload([], [
             'related_letter_id' => $letter->id,
             'relation_type' => 'reply',
         ]))->assertSessionHasErrors('to');

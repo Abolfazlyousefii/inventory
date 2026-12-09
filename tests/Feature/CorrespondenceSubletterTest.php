@@ -29,6 +29,103 @@ class CorrespondenceSubletterTest extends TestCase
         return Letter::where('submission_key',$key)->sole();
     }
 
+    public function test_reply_form_fixes_the_original_author_and_server_rejects_recipient_substitution(): void
+    {
+        $sender = $this->person('Original author');
+        $reader = $this->person('Reader');
+        $colleague = $this->person('Optional copy');
+        $outsider = $this->person('Other unit');
+        $outsider->update(['department'=>'مالی']);
+        $parent = $this->sendLetter($sender, $reader, 'Original');
+
+        $this->actingAs($reader)->get(route('correspondence.create',['related'=>$parent->id,'type'=>'reply']))
+            ->assertOk()->assertSee('data-co-fixed-recipient', false)
+            ->assertSee('type="hidden" name="to[]" value="'.$sender->id.'"', false)
+            ->assertDontSee('type="checkbox" name="to[]"', false)
+            ->assertDontSee('type="checkbox" name="cc[]" value="'.$sender->id.'"', false)
+            ->assertSee('type="checkbox" name="cc[]" value="'.$colleague->id.'"', false)
+            ->assertDontSee('type="checkbox" name="cc[]" value="'.$outsider->id.'"', false);
+
+        $payload = [
+            'submission_key'=>(string) Str::uuid(), 'intent'=>'send',
+            'subject'=>'Reply', 'body'=>'Reply body', 'priority'=>'normal',
+            'related_letter_id'=>$parent->id, 'relation_type'=>'reply',
+        ];
+        foreach ([[$colleague->id], [$sender->id,$colleague->id], []] as $wrong) {
+            $this->post(route('correspondence.store'), $payload + ['to'=>$wrong])
+                ->assertSessionHasErrors('to');
+        }
+        $this->post(route('correspondence.store'), $payload + ['cc'=>[$sender->id]])
+            ->assertSessionHasErrors('cc');
+        $this->post(route('correspondence.store'), $payload + ['cc'=>[$outsider->id]])
+            ->assertSessionHasErrors('cc');
+        $this->assertSame(1, Letter::count());
+
+        // The server can derive To even when no recipient input is submitted.
+        $this->post(route('correspondence.store'), $payload + ['cc'=>[$colleague->id]])
+            ->assertRedirect();
+        $reply = Letter::where('related_letter_id',$parent->id)->sole();
+        $this->assertSame([$sender->id], $reply->recipients()->where('kind','to')->pluck('user_id')->all());
+        $this->assertSame([$colleague->id], $reply->recipients()->where('kind','cc')->pluck('user_id')->all());
+        $this->assertNotSame($parent->number,$reply->number);
+
+        // A sender must use the existing correction flow instead of replying to themselves.
+        $this->actingAs($sender)->get(route('correspondence.show',$parent))->assertOk()
+            ->assertDontSee('data-co-reply-action', false);
+        $this->get(route('correspondence.create',['related'=>$parent->id,'type'=>'reply']))
+            ->assertOk()->assertSee('data-co-reply-blocked', false);
+        $this->post(route('correspondence.store'), array_replace($payload, ['submission_key'=>(string) Str::uuid()]))
+            ->assertSessionHasErrors('to');
+        $this->assertSame(2, Letter::count());
+        $this->get(route('correspondence.create',['related'=>$parent->id,'type'=>'correction']))
+            ->assertOk()->assertSee('type="checkbox" name="to[]"', false);
+        $this->get(route('correspondence.create'))->assertOk()
+            ->assertSee('type="checkbox" name="to[]"', false);
+    }
+
+    public function test_reply_draft_keeps_its_parent_and_revalidates_current_author_eligibility(): void
+    {
+        $sender = $this->person('Author');
+        $reader = $this->person('Reader');
+        $colleague = $this->person('Colleague');
+        $parent = $this->sendLetter($sender,$reader,'Parent');
+        $other = $this->sendLetter($colleague,$reader,'Other parent');
+
+        $this->actingAs($reader)->post(route('correspondence.store'), [
+            'submission_key'=>(string) Str::uuid(), 'intent'=>'draft',
+            'subject'=>'Draft reply', 'body'=>'Body', 'priority'=>'normal',
+            'related_letter_id'=>$parent->id, 'relation_type'=>'reply',
+        ])->assertRedirect();
+        $draft = Letter::where('related_letter_id',$parent->id)->sole();
+        $this->assertNull($draft->sent_at);
+        $this->assertSame([$sender->id],$draft->recipients()->where('kind','to')->pluck('user_id')->all());
+        $this->get(route('correspondence.edit',$draft))->assertOk()
+            ->assertSee('data-co-fixed-recipient',false)
+            ->assertDontSee('type="checkbox" name="to[]"',false);
+
+        $send = ['intent'=>'send','subject'=>'Draft reply','body'=>'Body','priority'=>'normal'];
+        $this->put(route('correspondence.update',$draft),$send + ['to'=>[$colleague->id]])
+            ->assertSessionHasErrors('to');
+        $this->put(route('correspondence.update',$draft),$send + [
+            'related_letter_id'=>$other->id,'relation_type'=>'reply',
+        ])->assertSessionHasErrors('related_letter_id');
+        $this->put(route('correspondence.update',$draft),$send + [
+            'related_letter_id'=>$parent->id,'relation_type'=>'correction',
+        ])->assertSessionHasErrors('relation_type');
+
+        $sender->update(['is_active'=>false]);
+        $this->get(route('correspondence.edit',$draft))->assertOk()
+            ->assertSee('data-co-reply-blocked',false)->assertDontSee('data-co-fixed-recipient',false);
+        $this->put(route('correspondence.update',$draft),$send)->assertSessionHasErrors('to');
+        $this->assertNull($draft->fresh()->sent_at);
+
+        $sender->update(['is_active'=>true]);
+        $this->put(route('correspondence.update',$draft),$send)->assertRedirect();
+        $this->assertNotNull($draft->fresh()->sent_at);
+        $this->assertSame($parent->id,$draft->fresh()->related_letter_id);
+        $this->assertSame([$sender->id],$draft->recipients()->where('kind','to')->pluck('user_id')->all());
+    }
+
     public function test_new_replies_are_independent_letters_with_owners_counts_popup_and_read_receipts(): void
     {
         $sender = $this->person('Parent author');
