@@ -67,7 +67,16 @@ class CustomerSaleApprovalTest extends TestCase
         $own->assignment()->create(['seller_id' => $s['requester']->id]);
         $this->getJson('/preinvoice/api/customers?q=80099')->assertOk()->assertJsonPath('data.customers.0.id', $own->id)->assertJsonPath('data.customers.0.mobile', $own->mobile);
         $s['customer']->update(['is_active' => false]);
-        $this->getJson('/preinvoice/api/customers?q=70099')->assertOk()->assertJsonCount(0, 'data.customers');
+        $this->getJson('/preinvoice/api/customers?q=70099')->assertOk()->assertJsonPath('data.customers.0.id', $s['customer']->id)->assertJsonPath('data.customers.0.is_active', false)->assertJsonPath('data.customers.0.can_request', false);
+    }
+
+    public function test_erp_customer_id_is_not_hidden_by_another_customers_crm_code(): void
+    {
+        $s=$this->scenario();
+        $other=Customer::factory()->create(['crm_customer_id'=>(string)$s['customer']->id]);
+        $result=$this->actingAs($s['requester'])->getJson('/preinvoice/api/customers?q='.$s['customer']->id)->assertOk()->json('data.customers');
+        $this->assertContains($s['customer']->id,array_column($result,'id'));
+        $this->assertContains($other->id,array_column($result,'id'));
     }
 
     public function test_sale_sms_uses_existing_code_pattern_when_custom_pattern_and_sender_are_missing(): void

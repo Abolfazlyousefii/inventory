@@ -18,7 +18,7 @@
         reset(); selected = e.detail; root.hidden = false;
         find('[data-sale-owner]').textContent = `مسئول مشتری: ${selected.owner_name || 'تعیین نشده'}`;
         find('[data-sale-request]').hidden = !selected.can_request;
-        message(selected.can_request ? 'برای انتخاب این مشتری، کد تأیید مسئول او لازم است؛ فقط برای همین سند.' : 'این مشتری مسئول فعال ندارد؛ برای تخصیص آن با مدیریت هماهنگ کنید.');
+        message(selected.is_active === false ? 'این مشتری غیرفعال است؛ برای ثبت پیش‌فاکتور، مدیریت باید ابتدا پرونده را فعال کند.' : selected.can_request ? 'برای انتخاب این مشتری، کد تأیید مسئول او لازم است؛ فقط برای همین سند.' : 'این مشتری مسئول فعال ندارد؛ برای تخصیص آن با مدیریت هماهنگ کنید.');
     });
     async function post(url, body) {
         const response = await fetch(url, {method:'POST', credentials:'same-origin', headers:{'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content},body:JSON.stringify(body)});
