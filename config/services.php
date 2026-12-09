@@ -76,6 +76,8 @@ return [
         'password' => env('MELIPAYAMAK_PASSWORD'),
         'from' => env('MELIPAYAMAK_FROM'),
         'body_id' => env('MELIPAYAMAK_BODY_ID'),
+        // Dedicated correspondence pattern; blank disables correspondence SMS only.
+        'correspondence_body_id' => env('MELIPAYAMAK_CORRESPONDENCE_BODY_ID'),
         'token' => env('MELIPAYAMAK_API_TOKEN'),
     ],
 ];

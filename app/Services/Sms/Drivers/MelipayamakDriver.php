@@ -58,7 +58,7 @@ class MelipayamakDriver implements SmsDriver {
         } catch ( ConnectionException $exception ) {
             // The exception can contain the API token in the URL. Never log it.
             Log::warning('Melipayamak API transport failure.', [
-                'curl_error' => $exception->getMessage(),
+                'error_type' => $exception::class,
                 'elapsed_ms' => (int) round(( microtime(true) - $startedAt ) * 1000),
             ]);
             throw new RuntimeException('Melipayamak API connection failed or timed out.');

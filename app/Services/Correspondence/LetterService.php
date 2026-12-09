@@ -2,6 +2,7 @@
 
 namespace App\Services\Correspondence;
 
+use App\Events\CorrespondenceMessageSent;
 use App\Models\Letter;
 use App\Models\LetterReferral;
 use App\Models\SystemNotification;
@@ -113,9 +114,16 @@ final class LetterService
                         $letter->mailboxes()->create(['user_id'=>$id,'status'=>'sent']);
                     }
                     $this->version($letter, $actor);
-                    $this->event($letter, $actor, 'sent');
+                    $eventId = $this->event($letter, $actor, 'sent');
                     $recipients = array_merge($to, $cc);
-                    $this->notify($letter, $recipients, 'sent', $letter->relation_type === 'reply' ? 'نامه پاسخ جدید' : 'نامه جدید', $actor, $letter->body);
+                    $notified = $this->notify($letter, $recipients, 'sent', $letter->relation_type === 'reply' ? 'نامه پاسخ جدید' : 'نامه جدید', $actor, $letter->body);
+                    if ($notified !== []) {
+                        event(new CorrespondenceMessageSent(
+                            (int) $letter->id, $eventId, (int) $actor->id, (string) $actor->name,
+                            $letter->relation_type === 'reply' ? CorrespondenceMessageSent::REPLY : CorrespondenceMessageSent::LETTER,
+                            $notified,
+                        ));
+                    }
                     if ($letter->related_letter_id) {
                         $original = $letter->related;
                         $this->event($original, $actor, 'related', ['related_letter_id'=>$letter->id, 'relation_type'=>$letter->relation_type]);
@@ -252,7 +260,13 @@ final class LetterService
             if ((int) $letter->sender_id !== (int) $actor->id) {
                 $letter->mailboxes()->where('user_id', $actor->id)->update(['status'=>'answered']);
             }
-            $this->notify($letter, $this->participantIds($letter, $actor), 'reply-'.$event, 'پاسخ جدید', $actor, $body);
+            $notified = $this->notify($letter, $this->participantIds($letter, $actor), 'reply-'.$event, 'پاسخ جدید', $actor, $body);
+            if ($notified !== []) {
+                event(new CorrespondenceMessageSent(
+                    (int) $letter->id, $event, (int) $actor->id, (string) $actor->name,
+                    CorrespondenceMessageSent::REPLY, $notified,
+                ));
+            }
         }, 3);
     }
 
@@ -316,7 +330,8 @@ final class LetterService
         return $letter->mailboxes()->where('user_id','!=',$except->id)->pluck('user_id')->all();
     }
 
-    public function notify(Letter $letter, array $ids, string $key, string $title, ?User $actor = null, ?string $preview = null): void
+    /** @return list<int> Recipients whose native notification was newly created. */
+    public function notify(Letter $letter, array $ids, string $key, string $title, ?User $actor = null, ?string $preview = null): array
     {
         // Keep one native notification path for letters, replies, referrals and reminders.
         // Only actual mailbox participants with current ERP access may receive private content.
@@ -331,13 +346,18 @@ final class LetterService
             $message = implode(' | ', array_filter([$message, $subject, $excerpt], fn ($part) => $part !== ''));
         }
         // Insert inside the letter transaction: a failed send/reply must not leave an alert.
+        $notified = [];
         foreach ($targets->pluck('id') as $id) {
-            $this->notifications->notifyUser((int) $id, [
+            $notification = $this->notifications->notifyUser((int) $id, [
                 'type'=>'correspondence','title'=>$title,'message'=>$message,
                 'priority'=>$letter->priority,'url'=>route('correspondence.show', $letter, false),
                 'notifiable_type'=>Letter::class,'notifiable_id'=>$letter->id,
                 'unique_key'=>"letter:{$letter->id}:{$key}:{$id}",
             ]);
+            if ($notification?->wasRecentlyCreated) {
+                $notified[] = (int) $id;
+            }
         }
+        return $notified;
     }
 }
