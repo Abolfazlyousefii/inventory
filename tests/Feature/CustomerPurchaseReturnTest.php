@@ -73,3 +73,18 @@ it('searches optional barcodes when those columns exist',function(){
  Illuminate\Support\Facades\DB::table('product_variants')->where('id',$this->variant->id)->update(['barcode'=>'VARIANT-SCAN-3344']);
  foreach(['PRODUCT-SCAN-7788','VARIANT-SCAN-3344'] as $term)$this->getJson('/sales-return-purchases/'.$this->customer->id.'?'.http_build_query(['q'=>$term]))->assertOk()->assertJsonPath('total',1);
 });
+
+it('validates selected row quantities and destinations on the server',function($quantity){
+ $items=$this->selection;$items[0]['quantity']=$quantity;
+ $this->postJson('/sales-return-purchases/'.$this->customer->id.'/preview',['items'=>$items])
+  ->assertUnprocessable()->assertJsonValidationErrors('items.0.quantity');
+})->with([0,-1,1.5,'not-a-number']);
+
+it('rejects duplicate selections and invalid item conditions',function(){
+ $url='/sales-return-purchases/'.$this->customer->id.'/preview';
+ $this->postJson($url,['items'=>[$this->selection[0],$this->selection[0]]])->assertUnprocessable();
+ $items=$this->selection;$items[0]['condition']='invented';
+ $this->postJson($url,['items'=>$items])->assertUnprocessable()->assertJsonValidationErrors('items.0.condition');
+ $items=$this->selection;$items[0]['warehouse_id']=999999;
+ $this->postJson($url,['items'=>$items])->assertUnprocessable()->assertJsonValidationErrors('items.0.warehouse_id');
+});

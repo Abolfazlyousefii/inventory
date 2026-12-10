@@ -78,6 +78,7 @@ error_log
 /public/upload/
 /public/landing-preview/
 /storage/installed
+/storage/framework/sessions-crm-rehearsal/
 /.codex/
 /backup-db.bat
 /*.sql
