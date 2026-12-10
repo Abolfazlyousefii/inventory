@@ -73,7 +73,8 @@ class TopProductsReportService
         }
         $summary = ['quantity'=>(int)array_sum(array_column($rows,'quantity')), 'revenue'=>(int)array_sum(array_column($rows,'revenue')), 'invoices'=>count($invoiceIds),'items'=>count($rows)];
         $metric = $filters['metric'];
-        usort($rows, fn($a,$b)=>($b[$metric]<=>$a[$metric]) ?: ($a['product_id']<=>$b['product_id']) ?: ($a['variant_id']<=>$b['variant_id']));
+        $least = ($filters['ranking'] ?? 'most') === 'least';
+        usort($rows, fn($a,$b)=>($least ? ($a[$metric]<=>$b[$metric]) : ($b[$metric]<=>$a[$metric])) ?: ($a['product_id']<=>$b['product_id']) ?: ($a['variant_id']<=>$b['variant_id']));
         foreach ($rows as &$row) $row['share']=$summary[$metric]>0?round($row[$metric]/$summary[$metric]*100,2):0; unset($row);
         ksort($trend);
         return ['rows'=>$rows,'summary'=>$summary,'trend'=>array_values($trend),'invoices'=>$invoices,'stock_available'=>$central->count()===1,'undated_invoices'=>$undated];

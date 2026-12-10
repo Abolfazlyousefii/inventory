@@ -19,7 +19,7 @@ function wire(target,r,details=true){target.setAttribute('aria-describedby','tp-
  const activate=()=>{if(details&&r.product_id)openDetail(r.product_id,r.name);else showTooltip(r,null,target);};target.addEventListener('click',activate);
  if(target.tagName.toLowerCase()==='circle')target.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate();}});
 }
-const bars=document.getElementById('tp-bars');if(bars){const max=d.bars[0]?.[d.metric]||0;
+const bars=document.getElementById('tp-bars');if(bars){const max=Math.max(0,...d.bars.map(r=>r[d.metric]));
  bars.innerHTML=d.bars.map((r,i)=>`<button type="button" class="tp-chart-bar" aria-label="${esc(label(r))}، ${number(r[d.metric])}"><span class="tp-bar-name"><i style="background:${colors[i]}"></i>${esc(label(r))}</span><span class="tp-bar-track"><span class="tp-bar-fill" style="width:${max?r[d.metric]/max*100:0}%;background:${colors[i]}"></span></span><span>${number(r[d.metric])}</span></button>`).join('');
  bars.querySelectorAll('.tp-chart-bar').forEach((el,i)=>wire(el,d.bars[i]));
  const slices=d.slices.map((r,i)=>({...r,color:colors[i]}));

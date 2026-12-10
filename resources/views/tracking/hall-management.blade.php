@@ -62,7 +62,7 @@
         <div id="management-report-content"></div>
         <footer class="report-links">
             <a data-full-report="sales" href="{{ route('finance.reports.sales-visitors') }}" target="_blank" rel="noopener noreferrer" hidden>گزارش کامل فروشندگان ↗</a>
-            <a data-full-report="sales" href="{{ route('finance.reports.top-products') }}" target="_blank" rel="noopener noreferrer" hidden>کالاهای پرفروش ↗</a>
+            <a data-full-report="sales" href="{{ route('finance.reports.top-products') }}" target="_blank" rel="noopener noreferrer" hidden>کالاهای پرفروش و کم‌فروش ↗</a>
             <a data-full-report="finance" href="{{ route('finance.reports.receipts') }}" target="_blank" rel="noopener noreferrer" hidden>گزارش کامل دریافت‌ها و چک‌ها ↗</a>
             <a data-full-report="finance" href="{{ url('/preinvoice/drafts') }}" target="_blank" rel="noopener noreferrer" hidden>صف بررسی مالی ↗</a>
             <a data-full-report="warehouse" href="{{ url('/vouchers/sales/queue') }}" target="_blank" rel="noopener noreferrer" hidden>صف جمع‌آوری انبار ↗</a>

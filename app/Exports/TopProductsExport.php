@@ -7,10 +7,10 @@ use PhpOffice\PhpSpreadsheet\Cell\{Cell, DataType, DefaultValueBinder};
 class TopProductsExport extends DefaultValueBinder implements FromArray, WithHeadings, ShouldAutoSize, WithCustomValueBinder
 {
     public function __construct(private array $rows, private array $filters) {}
-    public function headings(): array { return ['از تاریخ ارسال','تا تاریخ ارسال','کالا','تنوع','تعداد فروش','مبلغ فروش پس از تخفیف (ریال)','سهم از معیار انتخابی (%)','موجودی آزاد فعلی مرکزی','دسته منتخب','فروشنده منتخب','معیار رتبه‌بندی','فاکتورهای بدون تاریخ ارسال (کل سوابق، محاسبه نشده)']; }
+    public function headings(): array { return ['از تاریخ ارسال','تا تاریخ ارسال','کالا','تنوع','تعداد فروش','مبلغ فروش پس از تخفیف (ریال)','سهم از معیار انتخابی (%)','موجودی آزاد فعلی مرکزی','دسته منتخب','فروشنده منتخب','معیار رتبه‌بندی','نوع رتبه‌بندی','فاکتورهای بدون تاریخ ارسال (کل سوابق، محاسبه نشده)']; }
     public function array(): array
     {
-        return array_map(fn($r)=>[$this->filters['date_from'],$this->filters['date_to'],$r['name'],$r['variant_name'],$r['quantity'],$r['revenue'],$r['share'],$r['stock'],$this->filters['category_name']??'همه',$this->filters['seller_name']??'همه',$this->filters['metric']==='quantity'?'تعداد':'مبلغ',$this->filters['undated_invoices']??0],$this->rows);
+        return array_map(fn($r)=>[$this->filters['date_from'],$this->filters['date_to'],$r['name'],$r['variant_name'],$r['quantity'],$r['revenue'],$r['share'],$r['stock'],$this->filters['category_name']??'همه',$this->filters['seller_name']??'همه',$this->filters['metric']==='quantity'?'تعداد':'مبلغ',($this->filters['ranking']??'most')==='least'?'کم‌فروش‌ترین‌ها':'پرفروش‌ترین‌ها',$this->filters['undated_invoices']??0],$this->rows);
     }
     public function bindValue(Cell $cell, $value): bool
     {

@@ -19,6 +19,7 @@ class TopProductsReportController extends Controller
     {
         $data=$request->validate(['date_from'=>['nullable','string','max:16'],'date_to'=>['nullable','string','max:16'],
             'group'=>['nullable',Rule::in(['product','variant'])],'metric'=>['nullable',Rule::in(['quantity','revenue'])],
+            'ranking'=>['nullable',Rule::in(['most','least'])],
             'category_id'=>['nullable','integer','exists:categories,id'],'seller_id'=>['nullable','integer','exists:users,id'],
             'page'=>['nullable','integer','min:1','max:100000']]);
         $today=Jalalian::fromDateTime(now());
@@ -26,7 +27,7 @@ class TopProductsReportController extends Controller
         $start=JalaliDate::toGregorianDate($from); $end=JalaliDate::toGregorianDate($to);
         if (!$start || !$end || $start>$end) throw ValidationException::withMessages(['date_from'=>'بازهٔ تاریخ شمسی معتبر انتخاب کنید؛ شروع باید قبل از پایان باشد.']);
         return ['from'=>$start,'to'=>$end,'date_from'=>JalaliDate::date($start),'date_to'=>JalaliDate::date($end),
-            'group'=>$data['group']??'product','metric'=>$data['metric']??'quantity','category_id'=>$data['category_id']??null,'seller_id'=>$data['seller_id']??null,'product_id'=>null];
+            'group'=>$data['group']??'product','metric'=>$data['metric']??'quantity','ranking'=>$data['ranking']??'most','category_id'=>$data['category_id']??null,'seller_id'=>$data['seller_id']??null,'product_id'=>null];
     }
 
     public function index(Request $request, TopProductsReportService $service)
@@ -65,6 +66,6 @@ class TopProductsReportController extends Controller
         $filters['seller_name']=$filters['seller_id'] ? DB::table('users')->where('id',$filters['seller_id'])->value('name') : 'همه';
         $filters['undated_invoices']=$report['undated_invoices'];
         if($request->format==='print') return view('finance.top-products.print',compact('filters','report'));
-        return Excel::download(new TopProductsExport($report['rows'],$filters), 'top-products-'.$filters['from'].'-'.$filters['to'].'.xlsx');
+        return Excel::download(new TopProductsExport($report['rows'],$filters), ($filters['ranking']==='least'?'least-products-':'top-products-').$filters['from'].'-'.$filters['to'].'.xlsx');
     }
 }
