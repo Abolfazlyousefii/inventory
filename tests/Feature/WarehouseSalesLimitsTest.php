@@ -76,6 +76,21 @@ class WarehouseSalesLimitsTest extends TestCase
         }
     }
 
+    public function test_stock_filter_uses_only_sellable_central_variant_rows_and_is_read_only(): void
+    {
+        $before=$this->stockFingerprint();
+        $this->getJson($this->base.'/lookup?level=variant&stock_only=1')->assertOk()->assertJsonPath('total',3);
+        $this->getJson($this->base.'/lookup?level=product&stock_only=1&category_id='.$this->category->id)->assertOk()->assertJsonPath('total',1);
+        $this->getJson($this->base.'/lookup?level=variant&stock_only=invalid')->assertUnprocessable();
+        $this->assertSame($before,$this->stockFingerprint());
+        // Neither the parent aggregate nor 100 units per variant in returns may qualify.
+        DB::table('warehouse_stocks')->where('warehouse_id',$this->central)->whereNotNull('product_variant_id')->update(['quantity'=>0]);
+        $this->getJson($this->base.'/lookup?level=product&stock_only=1')->assertOk()->assertJsonPath('total',0);
+        $this->getJson($this->base.'/lookup?level=product&stock_only=0')->assertOk()->assertJsonPath('total',1);
+        DB::table('product_variants')->whereIn('id',$this->variants)->update(['stock'=>999]);
+        $this->getJson($this->base.'/lookup?level=variant&stock_only=1')->assertOk()->assertJsonPath('total',0);
+    }
+
     public function test_catalog_excludes_inactive_and_automatic_bundles_and_handles_missing_and_nonvariant_stock(): void
     {
         DB::table('product_variants')->where('id',$this->variants[0])->update(['sales_enabled'=>false]);

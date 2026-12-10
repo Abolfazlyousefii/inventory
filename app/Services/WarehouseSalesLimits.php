@@ -18,9 +18,15 @@ class WarehouseSalesLimits
             ->where(fn($q)=>$q->where('p.is_bundle',false)->orWhereNull('p.is_bundle')->orWhereNull('p.bundle_stock_mode')->orWhere('p.bundle_stock_mode','!=','automatic'));
     }
 
-    public function lookup(string $level,string $q,?int $category,int $page): array
+    public function lookup(string $level,string $q,?int $category,int $page,bool $stockOnly=false): array
     {
         $query=$this->catalog();
+        if($stockOnly){
+            $central=DB::table('warehouses')->where('type','central')->get(['id','is_active']);
+            if($central->count()!==1||!$central->first()->is_active)throw ValidationException::withMessages(['stock_only'=>'انبار مرکزی فعال و یکتا برای فیلتر موجودی لازم است.']);
+            $stocks=DB::table('warehouse_stocks')->where('warehouse_id',$central->first()->id)->selectRaw('product_id, COALESCE(product_variant_id,0) variant_id, SUM(quantity) quantity')->groupBy('product_id','product_variant_id');
+            $query->joinSub($stocks,'available_stock',fn($j)=>$j->on('available_stock.product_id','=','p.id')->whereRaw('available_stock.variant_id = COALESCE(v.id,0)'))->where('available_stock.quantity','>',0);
+        }
         if($category)$query->whereIn('p.category_id',Category::selfAndDescendantIds($category));
         $q=\App\Support\ProductFinderSearchNormalizer::normalize($q);
         if($q!=='') foreach(explode(' ',$q) as $word){

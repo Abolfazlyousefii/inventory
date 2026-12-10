@@ -51,6 +51,14 @@ search text or category filter changes, preventing submission of an old choice.
 Keyboard arrows, Enter, Escape, clear selection, loading, empty and error states
 are supported. Pagination retains the original query after choosing a result.
 
+Product and variant lookup can be narrowed by a main category, one of its
+subcategories, and positive available stock in the active central warehouse.
+This stock filter changes search results only, not saved quota scope. It uses
+canonical variant rows and excludes parent aggregates and other warehouses.
+The optional validity fields open the existing Jalali calendar with a compact
+page-scoped style; selecting or clearing a date invalidates the current preview.
+Server-side date validation remains authoritative.
+
 ## Access and integrity
 
 All eight named `warehouse.sales-limits.*` routes are owned by the independent

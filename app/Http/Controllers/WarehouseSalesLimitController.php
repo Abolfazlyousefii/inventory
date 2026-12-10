@@ -19,8 +19,8 @@ class WarehouseSalesLimitController extends Controller
 
     public function lookup(Request $request,WarehouseSalesLimits $service)
     {
-        $d=$request->validate(['level'=>['required',Rule::in(['product','variant'])],'q'=>['nullable','string','max:100'],'category_id'=>['nullable','integer','exists:categories,id'],'page'=>['nullable','integer','between:1,10000']]);
-        return response()->json($service->lookup($d['level'],$d['q']??'',isset($d['category_id'])?(int)$d['category_id']:null,(int)($d['page']??1)));
+        $d=$request->validate(['level'=>['required',Rule::in(['product','variant'])],'q'=>['nullable','string','max:100'],'category_id'=>['nullable','integer','exists:categories,id'],'page'=>['nullable','integer','between:1,10000'],'stock_only'=>['nullable','boolean']]);
+        return response()->json($service->lookup($d['level'],$d['q']??'',isset($d['category_id'])?(int)$d['category_id']:null,(int)($d['page']??1),(bool)($d['stock_only']??false)));
     }
 
     public function preview(WarehouseSalesLimitRequest $request,WarehouseSalesLimits $service)
