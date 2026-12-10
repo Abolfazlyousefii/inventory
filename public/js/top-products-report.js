@@ -22,16 +22,9 @@ function wire(target,r,details=true){target.setAttribute('aria-describedby','tp-
 const bars=document.getElementById('tp-bars');if(bars){const max=Math.max(0,...d.bars.map(r=>r[d.metric]));
  bars.innerHTML=d.bars.map((r,i)=>`<button type="button" class="tp-chart-bar" aria-label="${esc(label(r))}، ${number(r[d.metric])}"><span class="tp-bar-name"><i style="background:${colors[i]}"></i>${esc(label(r))}</span><span class="tp-bar-track"><span class="tp-bar-fill" style="width:${max?r[d.metric]/max*100:0}%;background:${colors[i]}"></span></span><span>${number(r[d.metric])}</span></button>`).join('');
  bars.querySelectorAll('.tp-chart-bar').forEach((el,i)=>wire(el,d.bars[i]));
- const slices=d.slices.map((r,i)=>({...r,color:colors[i]}));
- const rest={name:'سایر کالاها',quantity:Math.max(0,d.summary.quantity-slices.reduce((n,r)=>n+r.quantity,0)),revenue:Math.max(0,d.summary.revenue-slices.reduce((n,r)=>n+r.revenue,0)),color:'#afbbcb'};
- if(rest[d.metric]>0)slices.push(rest);
- const circumference=2*Math.PI*82;let offset=0;
- const arcs=slices.map(r=>{const length=d.total?r[d.metric]/d.total*circumference:0;const arc=`<circle class="tp-ring-segment" cx="100" cy="100" r="82" fill="none" stroke="${r.color}" stroke-width="23" stroke-dasharray="${length} ${circumference-length}" stroke-dashoffset="${-offset}" transform="rotate(-90 100 100)" tabindex="0" role="button" aria-label="${esc(label(r))}، ${number(d.total?r[d.metric]/d.total*100:0)} درصد"/>`;offset+=length;return arc;}).join('');
- const ring=document.getElementById('tp-ring');ring.classList.add('tp-ring');ring.innerHTML=`<svg viewBox="0 0 200 200" aria-label="سهم کالاها از فروش"><circle cx="100" cy="100" r="82" fill="none" stroke="#edf2f8" stroke-width="23"/>${arcs}</svg><div class="tp-ring-center"><strong>${number(d.total)}</strong><span>${d.metric==='quantity'?'عدد فروش':'ریال فروش'}</span></div>`;
- ring.querySelectorAll('.tp-ring-segment').forEach((el,i)=>wire(el,slices[i],Boolean(slices[i].product_id)));
- const legend=document.getElementById('tp-legend');legend.innerHTML=slices.map(r=>`<button type="button" class="tp-legend-row"><span class="tp-dot" style="background:${r.color}"></span><span>${esc(label(r))}</span><strong>${number(d.total?r[d.metric]/d.total*100:0)}٪</strong></button>`).join('');
- legend.querySelectorAll('button').forEach((el,i)=>wire(el,slices[i],Boolean(slices[i].product_id)));
+
 }
+root.querySelectorAll('[data-product-detail]').forEach(button=>button.addEventListener('click',()=>openDetail(Number(button.dataset.productDetail),button.dataset.productName)));
 function outsideClose(dialog){dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const b=dialog.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dialog.close();});}
 const filter=document.getElementById('tp-filter-dialog');document.getElementById('tp-filter-open').addEventListener('click',()=>{hideTooltip();filter.showModal();});root.querySelector('[data-close-filters]').addEventListener('click',()=>filter.close());outsideClose(filter);outsideClose(modal);
 document.getElementById('tp-close').addEventListener('click',()=>modal.close());modal.addEventListener('close',()=>pending?.abort());

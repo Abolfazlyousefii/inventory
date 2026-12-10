@@ -35,6 +35,18 @@ class FinanceReportViewTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_product_report_shows_direct_comparison_and_optional_chart(): void
+    {
+        $row=['product_id'=>1,'variant_id'=>0,'name'=>'کالای نمونه','variant_name'=>'','image_path'=>null,'quantity'=>2,'revenue'=>200000,'stock'=>8,'share'=>100];
+        $this->mock(\App\Services\TopProductsReportService::class, function ($mock) use ($row) {
+            $mock->shouldReceive('report')->once()->andReturn(['rows'=>[$row],'summary'=>['quantity'=>2,'revenue'=>200000,'invoices'=>1,'items'=>1],'trend'=>[],'invoices'=>[],'stock_available'=>true,'undated_invoices'=>0]);
+        });
+        $response=$this->actingAs($this->owner())->get(route('finance.reports.top-products',['ranking'=>'least']));
+        $response->assertOk()->assertSee('کالای نمونه')->assertSee('200,000')->assertSee('data-product-detail="1"',false)
+            ->assertSee('<details class="tp-optional-chart">',false)->assertDontSee('id="tp-ring"',false)
+            ->assertSee('فهرست کم‌فروش‌ترین‌ها')->assertSee('موجودی فعلی');
+    }
+
     private function owner(): User
     {
         $owner = User::factory()->create();
