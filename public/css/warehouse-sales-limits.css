@@ -25,3 +25,7 @@ body:has(#sales-limits-app) jdp-container{font-family:Vazirmatn,Vazir,sans-serif
 @media(max-width:600px){.sl-app .catalog-filter-actions{gap:6px}.sl-app .stock-filter,.sl-app .filter-reset{font-size:11px}body:has(#sales-limits-app) jdp-container{border-radius:16px 16px 0 0}}
 
 body:has(#sales-limits-app) jdp-container{width:308px!important;min-width:0!important;max-width:calc(100vw - 24px)!important}
+
+/* Keep the stock checkbox independent of text-input and theme form styles. */
+.sl-app .stock-filter{min-height:44px}.sl-app .stock-filter input[type="checkbox"]{appearance:none;-webkit-appearance:none;display:inline-block;flex:0 0 20px;width:20px;height:20px;min-width:20px;min-height:20px;padding:0;margin:0;border:1.5px solid #8b9bb9;border-radius:4px;background:#fff;background-image:none;box-shadow:none;cursor:pointer;vertical-align:middle}.sl-app .stock-filter input[type="checkbox"]:checked{border-color:#4160dd;background-color:#4160dd;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m4 10 4 4 8-8' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-size:18px 18px;background-position:center;background-repeat:no-repeat}.sl-app .stock-filter input[type="checkbox"]:focus-visible{outline:2px solid #7996ed;outline-offset:3px}
+@media(forced-colors:active){.sl-app .stock-filter input[type="checkbox"]{appearance:auto;-webkit-appearance:auto}}
