@@ -44,6 +44,13 @@ values; editing starts with the existing scope preselected. Validity dates and
 order simulation are optional collapsed sections. The management tab has been
 removed from this operational page for a later dedicated management view.
 
+Scope selection uses a single searchable combobox for categories, products and
+variants. Product/variant results load through the existing paginated lookup API;
+category results filter locally. The selected ID is cleared immediately when the
+search text or category filter changes, preventing submission of an old choice.
+Keyboard arrows, Enter, Escape, clear selection, loading, empty and error states
+are supported. Pagination retains the original query after choosing a result.
+
 ## Access and integrity
 
 All eight named `warehouse.sales-limits.*` routes are owned by the independent
