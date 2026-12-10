@@ -48,7 +48,7 @@ class TopProductsReportService
                     if (!isset($rows[$key])) $rows[$key] = ['product_id'=>(int)$item->product_id, 'variant_id'=>$variant,
                         'name'=>$item->name ?: 'کالای حذف‌شده #'.$item->product_id,
                         'variant_name'=>$variant ? ($item->variant_name ?: 'تنوع حذف‌شده #'.$variant) : ($filters['group']==='variant'?'بدون تنوع':''),
-                        'image_path'=>$item->image_path, 'quantity'=>0, 'revenue'=>0, 'stock'=>null];
+                        'image_path'=>$item->image_path, 'category_id'=>$item->category_id, 'quantity'=>0, 'revenue'=>0, 'stock'=>null];
                     $rows[$key]['quantity'] += (int)$item->quantity; $rows[$key]['revenue'] += $revenue;
                     $invoiceQuantity += (int)$item->quantity; $invoiceRevenue += $revenue;
                 }
@@ -77,6 +77,27 @@ class TopProductsReportService
         usort($rows, fn($a,$b)=>($least ? ($a[$metric]<=>$b[$metric]) : ($b[$metric]<=>$a[$metric])) ?: ($a['product_id']<=>$b['product_id']) ?: ($a['variant_id']<=>$b['variant_id']));
         foreach ($rows as &$row) $row['share']=$summary[$metric]>0?round($row[$metric]/$summary[$metric]*100,2):0; unset($row);
         ksort($trend);
-        return ['rows'=>$rows,'summary'=>$summary,'trend'=>array_values($trend),'invoices'=>$invoices,'stock_available'=>$central->count()===1,'undated_invoices'=>$undated];
+        $unsold = [];
+        // No seller can be attributed to an item with no sales. Never imply otherwise.
+        if ($central->count()===1 && empty($filters['seller_id']) && empty($filters['product_id'])) {
+            $unsoldQuery=DB::table('warehouse_stocks as w')->join('products as p','p.id','=','w.product_id')
+                ->where('w.warehouse_id',$central->first())
+                ->where(function ($q) { $q->whereNotNull('w.product_variant_id')->orWhereNotExists(function ($sub) { $sub->selectRaw('1')->from('product_variants as pv')->whereColumn('pv.product_id','w.product_id'); }); })
+                ->whereNotExists(function ($q) use ($filters) {
+                    $q->selectRaw('1')->from('invoice_items as ii')->join('invoices as i','i.id','=','ii.invoice_id')
+                        ->whereColumn('ii.product_id','p.id')->where('ii.quantity','>',0)
+                        ->where('i.status',Invoice::STATUS_SHIPPED)->whereNull('i.cancelled_at')
+                        ->where('i.shipped_at','>=',$filters['from'].' 00:00:00')
+                        ->where('i.shipped_at','<',Carbon::parse($filters['to'])->addDay()->toDateString().' 00:00:00');
+                });
+            if ($categories!==null) $unsoldQuery->whereIn('p.category_id',$categories);
+            $unsold=$unsoldQuery->selectRaw('p.id product_id, p.name, p.category_id, SUM(w.quantity) stock')
+                ->groupBy('p.id','p.name','p.category_id')->havingRaw('SUM(w.quantity) > 0')
+                ->orderByDesc('stock')->orderBy('p.id')->get()->map(fn($r)=>[
+                    'product_id'=>(int)$r->product_id,'variant_id'=>0,'name'=>$r->name,'variant_name'=>'',
+                    'category_id'=>$r->category_id,'image_path'=>null,'stock'=>(int)$r->stock,'quantity'=>0,'revenue'=>0,'share'=>0,
+                ])->all();
+        }
+        return ['rows'=>$rows,'summary'=>$summary,'trend'=>array_values($trend),'invoices'=>$invoices,'stock_available'=>$central->count()===1,'undated_invoices'=>$undated,'unsold'=>$unsold];
     }
 }

@@ -25,6 +25,7 @@ class TopProductsReportController extends Controller
             'year'=>['nullable','integer','between:1300,1500'],'month'=>['nullable','integer','between:1,12'],'quarter'=>['nullable','integer','between:1,4'],
             'group'=>['nullable',Rule::in(['product','variant'])],'metric'=>['nullable',Rule::in(['quantity','revenue'])],
             'ranking'=>['nullable',Rule::in(['most','least'])],
+            'sales'=>['nullable',Rule::in(['sold','unsold'])],
             'category_id'=>['nullable','integer','exists:categories,id'],'seller_id'=>['nullable','integer','exists:users,id'],
             'page'=>['nullable','integer','min:1','max:100000']]);
         $today=Jalalian::fromDateTime(now());
@@ -41,17 +42,19 @@ class TopProductsReportController extends Controller
         if (!$start || !$end || $start>$end) throw ValidationException::withMessages(['date_from'=>'بازهٔ تاریخ شمسی معتبر انتخاب کنید؛ شروع باید قبل از پایان باشد.']);
         return ['from'=>$start,'to'=>$end,'date_from'=>JalaliDate::date($start),'date_to'=>JalaliDate::date($end),
             'period'=>$period,'year'=>$year,'month'=>$month,'quarter'=>$quarter,
-            'group'=>$data['group']??'product','metric'=>$data['metric']??'quantity','ranking'=>$data['ranking']??'most','category_id'=>$data['category_id']??null,'seller_id'=>$data['seller_id']??null,'product_id'=>null];
+            'group'=>($data['sales']??'sold')==='unsold'?'product':($data['group']??'product'),'metric'=>$data['metric']??'quantity','ranking'=>$data['ranking']??'most','sales'=>$data['sales']??'sold','category_id'=>$data['category_id']??null,'seller_id'=>$data['seller_id']??null,'product_id'=>null];
     }
 
     public function index(Request $request, TopProductsReportService $service)
     {
         $filters=$this->filters($request); $report=$service->report($filters);
-        $all=collect($report['rows']); $page=(int)$request->input('page',1);
+        $all=collect($filters['sales']==='unsold'?($report['unsold']??[]):$report['rows']); $page=(int)$request->input('page',1);
         $rows=new LengthAwarePaginator($all->forPage($page,30)->values(),$all->count(),30,$page,['path'=>$request->url(),'query'=>$request->query()]);
-        $chart=['bars'=>$all->values(),'total'=>$report['summary'][$filters['metric']],'metric'=>$filters['metric']];
+        $categories=DB::table('categories')->orderBy('name')->get(['id','name','parent_id']);
+        $dashboard=app(\App\Services\TopProductsDashboard::class)->build($report,$filters,$categories);
+        $chart=['bars'=>$all->values(),'total'=>$report['summary'][$filters['metric']],'metric'=>$filters['sales']==='unsold'?'stock':$filters['metric'],'dashboard'=>$dashboard];
         return view('finance.top-products.index', compact('filters','report','rows','chart')+[
-            'categories'=>DB::table('categories')->orderBy('name')->get(['id','name','parent_id']),
+            'categories'=>$categories,
             'sellers'=>DB::table('users')->orderBy('name')->get(['id','name'])]);
     }
 
@@ -76,10 +79,11 @@ class TopProductsReportController extends Controller
     {
         $request->validate(['format'=>['required',Rule::in(['xlsx','print'])]]);
         $filters=$this->filters($request); $report=$service->report($filters);
+        if($filters['sales']==='unsold')$report['rows']=$report['unsold']??[];
         $filters['category_name']=$filters['category_id'] ? DB::table('categories')->where('id',$filters['category_id'])->value('name') : 'همه';
         $filters['seller_name']=$filters['seller_id'] ? DB::table('users')->where('id',$filters['seller_id'])->value('name') : 'همه';
         $filters['undated_invoices']=$report['undated_invoices'];
         if($request->format==='print') return view('finance.top-products.print',compact('filters','report'));
-        return Excel::download(new TopProductsExport($report['rows'],$filters), ($filters['ranking']==='least'?'least-products-':'top-products-').$filters['from'].'-'.$filters['to'].'.xlsx');
+        return Excel::download(new TopProductsExport($report['rows'],$filters), ($filters['sales']==='unsold'?'unsold-products-':($filters['ranking']==='least'?'least-products-':'top-products-')).$filters['from'].'-'.$filters['to'].'.xlsx');
     }
 }

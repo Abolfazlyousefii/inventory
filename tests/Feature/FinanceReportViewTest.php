@@ -43,6 +43,7 @@ class FinanceReportViewTest extends TestCase
         });
         $response=$this->actingAs($this->owner())->get(route('finance.reports.top-products',['ranking'=>'least']));
         $response->assertOk()->assertSee('۲۰۰٬۰۰۰')->assertSee('id="tp-bars"',false)
+            ->assertSee('نبض فروش آریا')->assertSee('id="tp-donut"',false)->assertSee('id="tp-trend"',false)
             ->assertDontSee('<table',false)->assertDontSee('tp-optional-chart',false)
             ->assertSee('کم‌فروش')->assertSee('data-chart-mode="least"',false);
     }
@@ -56,6 +57,13 @@ class FinanceReportViewTest extends TestCase
         $response->assertOk()->assertSee('id="tp-load-more"',false)->assertSee('id="tp-chart-search"',false);
         $this->assertCount(45,$response->viewData('chart')['bars']);
         $this->assertSame(45,$response->viewData('chart')['bars']->last()['product_id']);
+    }
+
+    public function test_product_dashboard_does_not_expand_financial_report_access(): void
+    {
+        $this->actingAs(User::factory()->create())->get(route('finance.reports.top-products'))->assertForbidden();
+        $this->get(route('finance.reports.top-products.detail',['product_id'=>1]))->assertForbidden();
+        $this->get(route('finance.reports.top-products.export',['format'=>'xlsx']))->assertForbidden();
     }
 
     private function owner(): User
