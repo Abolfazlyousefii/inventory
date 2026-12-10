@@ -34,6 +34,16 @@ basis and revision. Up to 10,000 variants are supported per scope, with an expli
 validation error above that threshold. Preview display and catalog are paged;
 totals always include the entire selected scope.
 
+## Guided interface
+
+The warehouse workflow has three sequential steps: choose scope, configure
+quota, then review and save. No scope is selected automatically and no inventory
+preview request or item list is loaded on entry. The final review validates the
+server-calculated result before exposing Save. Back navigation preserves entered
+values; editing starts with the existing scope preselected. Validity dates and
+order simulation are optional collapsed sections. The management tab has been
+removed from this operational page for a later dedicated management view.
+
 ## Access and integrity
 
 All eight named `warehouse.sales-limits.*` routes are owned by the independent

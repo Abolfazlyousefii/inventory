@@ -130,7 +130,7 @@ class WarehouseSalesLimitsTest extends TestCase
 
     public function test_page_permission_and_csrf_are_required_for_every_endpoint(): void
     {
-        $this->get($this->base)->assertOk()->assertSee('سهمیه و حدود فروش کالا')->assertSee('sidebar-sublink',false);
+        $this->get($this->base)->assertOk()->assertSee('سهمیه و حدود فروش کالا')->assertSee('sidebar-sublink',false)->assertSee('id="wizard-next"',false)->assertSee('data-wizard-panel="3" hidden',false)->assertDontSee('data-tab="management"',false);
         $this->assertFalse(PageAccessCatalog::userCanRoute($this->reader,'preinvoice.create'));
         $this->withHeader('X-CSRF-TOKEN','wrong')->postJson($this->base.'/preview',$this->input())->assertStatus(419);
         $this->withHeader('X-CSRF-TOKEN','sales-limit-test-token');
