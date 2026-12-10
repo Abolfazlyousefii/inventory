@@ -31,7 +31,7 @@ class WarehouseSalesLimits
             });
         }
         if($level==='variant')$query->whereNotNull('v.id')->select('v.id','p.name','v.variant_name')->orderBy('p.name')->orderBy('v.id');
-        else $query->select('p.id','p.name')->distinct()->orderBy('p.name')->orderBy('p.id');
+        else $query->select('p.id','p.name')->groupBy('p.id','p.name')->orderBy('p.name')->orderBy('p.id');
         $result=$query->paginate(25,['*'],'page',$page);
         return ['data'=>$result->getCollection()->map(fn($r)=>['id'=>(int)$r->id,'name'=>$r->name.($level==='variant'?' · '.($r->variant_name?:'بدون نام تنوع'):'')])->values(),
             'has_more'=>$result->hasMorePages(),'page'=>$result->currentPage(),'total'=>$result->total()];

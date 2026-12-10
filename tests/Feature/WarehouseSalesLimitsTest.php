@@ -61,6 +61,7 @@ class WarehouseSalesLimitsTest extends TestCase
         $this->postJson($this->base.'/preview',$this->input())->assertOk()->assertJsonPath('stock',118)->assertJsonPath('limit',10)->assertJsonPath('count',4)->assertJsonPath('enforced',false)->assertJsonPath('spent',null);
         $this->postJson($this->base.'/preview',$this->input(['allocation'=>'shared']))->assertOk()->assertJsonPath('limit',11);
         $this->getJson($this->base.'/lookup?level=variant&q=LIMIT-0')->assertOk()->assertJsonPath('total',1);
+        $this->getJson($this->base.'/lookup?level=product&q=LIMIT-P')->assertOk()->assertJsonPath('total',1)->assertJsonCount(1,'data')->assertJsonPath('has_more',false);
         $this->assertSame($before,$this->stockFingerprint());
     }
 
