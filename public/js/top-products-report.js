@@ -1,5 +1,6 @@
 (()=>{'use strict';
 const root=document.querySelector('.tp-report');if(!root)return;
+const period=document.getElementById('tp-period');if(period)period.addEventListener('change',()=>{root.querySelectorAll('[data-period-field]').forEach(label=>{const type=label.dataset.periodField;label.hidden=type==='calendar'?period.value==='custom':type!==period.value;});});
 const number=n=>new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2}).format(n||0);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fa=s=>String(s??'').replace(/[0-9]/g,c=>'۰۱۲۳۴۵۶۷۸۹'[c]);

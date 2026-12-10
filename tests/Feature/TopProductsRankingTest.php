@@ -57,6 +57,19 @@ class TopProductsRankingTest extends TestCase
         $controller->filters(Request::create('/','GET',['ranking'=>'unknown']));
     }
 
+    public function test_jalali_period_boundaries_and_persian_inputs(): void
+    {
+        $controller=app(TopProductsReportController::class);
+        foreach ([['month',1405,1,1,'1405/01/01','1405/01/31'],['quarter',1405,1,3,'1405/07/01','1405/09/30'],['year',1403,1,1,'1403/01/01','1403/12/30'],['year',1404,1,1,'1404/01/01','1404/12/29']] as [$period,$year,$month,$quarter,$from,$to]) {
+            $f=$controller->filters(Request::create('/','GET',compact('period','year','month','quarter')));
+            $this->assertSame($from,$f['date_from']);$this->assertSame($to,$f['date_to']);
+        }
+        $f=$controller->filters(Request::create('/','GET',['period'=>'month','year'=>'۱۴۰۵','month'=>'۱۲']));
+        $this->assertSame('1405/12/01',$f['date_from']);
+        $f=$controller->filters(Request::create('/','GET',['period'=>'custom','date_from'=>'۱۴۰۵/۰۵/۰۲','date_to'=>'۱۴۰۵/۰۶/۰۳']));
+        $this->assertSame('1405/05/02',$f['date_from']);$this->assertSame('1405/06/03',$f['date_to']);
+    }
+
     public function test_print_and_excel_preserve_least_ranking(): void
     {
         $filters=['date_from'=>'1405/09/01','date_to'=>'1405/09/19','metric'=>'quantity','group'=>'product','ranking'=>'least','category_name'=>'همه','seller_name'=>'همه'];

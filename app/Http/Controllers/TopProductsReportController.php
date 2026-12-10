@@ -17,16 +17,30 @@ class TopProductsReportController extends Controller
 {
     public function filters(Request $request): array
     {
+        foreach (['year','month','quarter'] as $field) {
+            if ($request->has($field)) $request->merge([$field=>strtr((string)$request->input($field),array_combine(preg_split('//u','۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩',-1,PREG_SPLIT_NO_EMPTY),str_split('01234567890123456789')))]);
+        }
         $data=$request->validate(['date_from'=>['nullable','string','max:16'],'date_to'=>['nullable','string','max:16'],
+            'period'=>['nullable',Rule::in(['month','quarter','year','custom'])],
+            'year'=>['nullable','integer','between:1300,1500'],'month'=>['nullable','integer','between:1,12'],'quarter'=>['nullable','integer','between:1,4'],
             'group'=>['nullable',Rule::in(['product','variant'])],'metric'=>['nullable',Rule::in(['quantity','revenue'])],
             'ranking'=>['nullable',Rule::in(['most','least'])],
             'category_id'=>['nullable','integer','exists:categories,id'],'seller_id'=>['nullable','integer','exists:users,id'],
             'page'=>['nullable','integer','min:1','max:100000']]);
         $today=Jalalian::fromDateTime(now());
-        $from=$data['date_from']??$today->format('Y/m').'/01'; $to=$data['date_to']??$today->format('Y/m/d');
+        $period=$data['period']??(($request->filled('date_from')||$request->filled('date_to'))?'custom':'month');
+        $year=(int)($data['year']??$today->getYear());$month=(int)($data['month']??$today->getMonth());$quarter=(int)($data['quarter']??ceil($today->getMonth()/3));
+        if ($period==='custom') {
+            $from=$data['date_from']??'';$to=$data['date_to']??'';
+        } else {
+            $firstMonth=match($period){'year'=>1,'quarter'=>($quarter-1)*3+1,default=>$month};
+            $first=Jalalian::fromFormat('Y/m/d',sprintf('%04d/%02d/01',$year,$firstMonth));
+            $from=$first->format('Y/m/d');$to=$first->addMonths(match($period){'year'=>12,'quarter'=>3,default=>1})->subDays(1)->format('Y/m/d');
+        }
         $start=JalaliDate::toGregorianDate($from); $end=JalaliDate::toGregorianDate($to);
         if (!$start || !$end || $start>$end) throw ValidationException::withMessages(['date_from'=>'بازهٔ تاریخ شمسی معتبر انتخاب کنید؛ شروع باید قبل از پایان باشد.']);
         return ['from'=>$start,'to'=>$end,'date_from'=>JalaliDate::date($start),'date_to'=>JalaliDate::date($end),
+            'period'=>$period,'year'=>$year,'month'=>$month,'quarter'=>$quarter,
             'group'=>$data['group']??'product','metric'=>$data['metric']??'quantity','ranking'=>$data['ranking']??'most','category_id'=>$data['category_id']??null,'seller_id'=>$data['seller_id']??null,'product_id'=>null];
     }
 

@@ -12,13 +12,22 @@
             <div class="tp-actions"><button type="button" id="tp-filter-open">فیلتر</button><a href="{{ route('finance.reports.top-products.export',request()->except('page')+['format'=>'xlsx']) }}">اکسل</a><a target="_blank" rel="noopener" href="{{ route('finance.reports.top-products.export',request()->except('page')+['format'=>'print']) }}">چاپ / PDF</a></div>
         </header>
         @if($errors->any())<div class="tp-notice" role="alert">{{ $errors->first() }}</div>@endif
+        <form method="get" class="tp-period" aria-label="بازه گزارش">
+            @foreach(['ranking','metric','group','category_id','seller_id'] as $field)@if($filters[$field]!==null)<input type="hidden" name="{{ $field }}" value="{{ $filters[$field] }}">@endif @endforeach
+            <label>بازه<select name="period" id="tp-period"><option value="month" @selected($filters['period']==='month')>ماهانه</option><option value="quarter" @selected($filters['period']==='quarter')>فصلی</option><option value="year" @selected($filters['period']==='year')>سالانه</option><option value="custom" @selected($filters['period']==='custom')>دلخواه</option></select></label>
+            <label data-period-field="calendar" @if($filters['period']==='custom') hidden @endif>سال<input name="year" value="{{ $fa($filters['year']) }}" inputmode="numeric" maxlength="4" aria-label="سال شمسی"></label>
+            <label data-period-field="month" @if($filters['period']!=='month') hidden @endif>ماه<select name="month">@foreach(['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'] as $name)<option value="{{ $loop->iteration }}" @selected($filters['month']===$loop->iteration)>{{ $name }}</option>@endforeach</select></label>
+            <label data-period-field="quarter" @if($filters['period']!=='quarter') hidden @endif>فصل<select name="quarter">@foreach(['بهار','تابستان','پاییز','زمستان'] as $name)<option value="{{ $loop->iteration }}" @selected($filters['quarter']===$loop->iteration)>{{ $name }}</option>@endforeach</select></label>
+            <label data-period-field="custom" @if($filters['period']!=='custom') hidden @endif>از<input name="date_from" value="{{ $fa($filters['date_from']) }}" inputmode="numeric" dir="ltr" aria-label="از تاریخ شمسی"></label>
+            <label data-period-field="custom" @if($filters['period']!=='custom') hidden @endif>تا<input name="date_to" value="{{ $fa($filters['date_to']) }}" inputmode="numeric" dir="ltr" aria-label="تا تاریخ شمسی"></label>
+            <button type="submit">نمایش</button>
+        </form>
         <nav class="tp-actions tp-ranking" aria-label="نوع رتبه‌بندی">
             <a href="{{ route('finance.reports.top-products', array_merge(request()->except('page'), ['ranking'=>'most'])) }}" @if($filters['ranking']==='most') aria-current="page" @endif>پرفروش</a>
             <a href="{{ route('finance.reports.top-products', array_merge(request()->except('page'), ['ranking'=>'least'])) }}" @if($filters['ranking']==='least') aria-current="page" @endif>کم‌فروش</a>
         </nav>
         <dialog id="tp-filter-dialog" aria-labelledby="tp-filter-title"><header class="tp-heading"><div><span class="tp-eyebrow">تنظیم گزارش</span><h2 id="tp-filter-title">فیلتر گزارش</h2></div><button type="button" class="tp-dialog-close" data-close-filters aria-label="بستن">×</button></header><form method="get" class="tp-filters">
-            <input type="hidden" name="ranking" value="{{ $filters['ranking'] }}"><label>از تاریخ ارسال<input name="date_from" value="{{ $fa($filters['date_from']) }}" placeholder="۱۴۰۵/۰۷/۰۱" dir="ltr" inputmode="numeric" required></label>
-            <label>تا تاریخ ارسال<input name="date_to" value="{{ $fa($filters['date_to']) }}" placeholder="۱۴۰۵/۰۷/۳۰" dir="ltr" inputmode="numeric" required></label>
+            @foreach(['ranking','period','year','month','quarter','date_from','date_to'] as $field)<input type="hidden" name="{{ $field }}" value="{{ $filters[$field] }}">@endforeach
             <label>رتبه‌بندی بر اساس<select name="metric"><option value="quantity" @selected($filters['metric']==='quantity')>تعداد فروش</option><option value="revenue" @selected($filters['metric']==='revenue')>مبلغ فروش</option></select></label>
             <label>نمایش<select name="group"><option value="product" @selected($filters['group']==='product')>کالا</option><option value="variant" @selected($filters['group']==='variant')>تنوع / مدل و رنگ</option></select></label>
             <label>دسته / زیر‌دسته<select name="category_id"><option value="">همهٔ دسته‌ها</option>@foreach($categories as $c)<option value="{{ $c->id }}" @selected((int)$filters['category_id']===$c->id)>{{ $c->parent_id ? '↳ ' : '' }}{{ $c->name }}</option>@endforeach</select></label>
