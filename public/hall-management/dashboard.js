@@ -16,7 +16,7 @@ const reportDialog = byId('management-report');
 const seenTracker = createSeenTracker((() => { try { return window.localStorage; } catch { return null; } })());
 let historyController = null, historyPage = 1, historyKey = null;
 let selectedReport = null;
-let snapshot = null, receivedAt = 0, pollTimer, controller, fetching = false, disposed = false;
+let snapshot = null, receivedAt = 0, pollTimer, controller, fetching = false, disposed = false, resumeAfterFetch = false;
 let refreshSeconds = Math.max(5, Number(document.querySelector('meta[name="hall-refresh-seconds"]').content) || 15);
 let paused = reducedMotion || window.matchMedia('(pointer: coarse)').matches, moving = false, selectedKey = null, visibleSlots = 4, flights = [], lastServerEventId = null;
 let arrivingKeys = new Set();
@@ -291,7 +291,7 @@ async function applySnapshot(next) {
         byId('event-text').textContent = event ? `سند ${event.number} · ${event.label}${event.at ? ` · ${dateFormat.format(new Date(event.at))} ${timeFormat.format(new Date(event.at))}` : ''}` : 'اطلاعات سفارش‌ها دریافت شد.';
     }
     lastServerEventId = next.events[0]?.id ?? lastServerEventId;
-    if (!reducedMotion && origins.size && typeof document.documentElement.animate === 'function') {
+    if (root.dataset.activeTab !== 'correspondence' && !reducedMotion && origins.size && typeof document.documentElement.animate === 'function') {
         moving = true;
         await Promise.allSettled(moves.slice(0, 3).map(async move => {
             const origin = origins.get(move.document.key);
@@ -334,7 +334,7 @@ function clearPrivateScreen() {
 }
 
 async function poll() {
-    if (disposed || fetching || document.hidden) return;
+    if (disposed || fetching || document.hidden || root.dataset.activeTab === 'correspondence') return;
     fetching = true; controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
@@ -346,21 +346,23 @@ async function poll() {
         }
         if (!response.ok) throw new Error('Dashboard unavailable');
         const next = normalizeSnapshot(await response.json());
+        if (controller.signal.aborted || root.dataset.activeTab === 'correspondence') return;
         if (snapshot && Date.parse(next.updated_at) < Date.parse(snapshot.updated_at)) throw new Error('Stale snapshot');
         await applySnapshot(next);
         connection('live', 'متصل · به‌روز');
         byId('last-updated').textContent = `آخرین دریافت ${timeFormat.format(new Date(next.updated_at))}`;
         refreshSeconds = Math.max(5, Number(next.refresh_seconds) || refreshSeconds);
     } catch (error) {
-        if (!disposed && !document.hidden) connection('stale', snapshot ? 'ارتباط قطع است' : 'دریافت اطلاعات ناموفق بود');
+        if (!disposed && !document.hidden && root.dataset.activeTab !== 'correspondence') connection('stale', snapshot ? 'ارتباط قطع است' : 'دریافت اطلاعات ناموفق بود');
     } finally {
         clearTimeout(timeout); fetching = false;
-        if (!disposed && !document.hidden) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, refreshSeconds * 1000); }
+        if (!disposed && !document.hidden && root.dataset.activeTab !== 'correspondence') { clearTimeout(pollTimer); pollTimer = setTimeout(poll, resumeAfterFetch ? 0 : refreshSeconds * 1000); }
+        resumeAfterFetch = false;
     }
 }
 
 function rotate(manual = false) {
-    if (!snapshot || isTabletLayout() || moving || detail.open || reportDialog?.open || (!manual && (paused || document.hidden))) return;
+    if (root.dataset.activeTab === 'correspondence' || !snapshot || isTabletLayout() || moving || detail.open || reportDialog?.open || (!manual && (paused || document.hidden))) return;
     for (const key of stageKeys) {
         const lane = lanes.get(key), docs = queueDocuments(key);
         if (docs.length <= visibleSlots || (!manual && (lane.matches(':hover') || lane.contains(document.activeElement)))) continue;
@@ -375,7 +377,7 @@ function rotate(manual = false) {
 }
 
 function measure() {
-    if (moving) return;
+    if (moving || root.dataset.activeTab === 'correspondence') return;
     const win = lanes.get(stageKeys[0]).querySelector('.lane-window');
     const style = getComputedStyle(document.documentElement), height = parseFloat(style.getPropertyValue('--card-height')), gap = parseFloat(style.getPropertyValue('--card-gap'));
     const count = Math.max(1, Math.floor((win.clientHeight + gap) / (height + gap)));
@@ -413,7 +415,7 @@ window.addEventListener('resize', measure);
 document.fonts?.ready.then(measure);
 setInterval(() => {
     byId('wall-clock').textContent = `${dateFormat.format(new Date())} · ${timeFormat.format(new Date())}`;
-    if (!snapshot || document.hidden) return;
+    if (!snapshot || document.hidden || root.dataset.activeTab === 'correspondence') return;
     for (const node of root.querySelectorAll('.order-card')) { const doc = snapshot.documents.find(d => d.key === node.dataset.key); if (doc) updateCardTimer(node, doc); }
     for (const key of stageKeys) updateAverage(key);
     if (detail.open) renderDetail();
@@ -422,4 +424,6 @@ setInterval(() => {
 setInterval(() => rotate(), 2000);
 window.addEventListener('pagehide', () => { disposed = true; clearTimeout(pollTimer); controller?.abort(); observer.disconnect(); });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+window.addEventListener('hall:tabchange',()=>{clearTimeout(pollTimer);if(root.dataset.activeTab==='correspondence'){controller?.abort();historyController?.abort();if(detail.open)detail.close();if(reportDialog?.open)reportDialog.close();for(const node of flights){for(const animation of node.getAnimations())animation.cancel();node.remove();}flights=[];moving=false;}else{measure();if(fetching)resumeAfterFetch=true;else poll();}});
+window.addEventListener('hall:locked',clearPrivateScreen);
 measure(); poll();

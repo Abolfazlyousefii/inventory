@@ -75,6 +75,8 @@ Route::prefix('hall')->name('hall.')->middleware([\App\Http\Middleware\EnsureHal
     Route::get('/', [\App\Http\Controllers\Tracking\HallTrackingController::class, 'show'])->name('show');
     Route::get('/data', [\App\Http\Controllers\Tracking\HallTrackingController::class, 'data'])->name('data');
     Route::get('/history', [\App\Http\Controllers\Tracking\HallTrackingController::class, 'history'])->name('history');
+    Route::get('/correspondence', [\App\Http\Controllers\Tracking\HallCorrespondenceController::class, 'data'])->name('correspondence');
+    Route::get('/correspondence/{letter}/history', [\App\Http\Controllers\Tracking\HallCorrespondenceController::class, 'history'])->whereNumber('letter')->name('correspondence.history');
 });
 
 Route::prefix('portal')->name('portal.')->group(function () {
