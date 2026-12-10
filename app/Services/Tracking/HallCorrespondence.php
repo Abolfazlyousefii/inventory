@@ -5,6 +5,7 @@ namespace App\Services\Tracking;
 use App\Models\Letter;
 use App\Support\JalaliDate;
 use App\Support\ProductFinderSearchNormalizer;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /** Company-wide management metadata, intentionally separate from personal letter content access. */
@@ -31,7 +32,7 @@ final class HallCorrespondence
     {
         return DB::transaction(function () use ($filters) {
             $base = $this->flow();
-            $summary = (clone $base)->selectRaw("COUNT(*) total, COALESCE(SUM(CASE WHEN closed_at IS NULL THEN 1 ELSE 0 END),0) open, COALESCE(SUM(CASE WHEN state='pending' THEN 1 ELSE 0 END),0) pending, COALESCE(SUM(CASE WHEN state='answered' THEN 1 ELSE 0 END),0) answered, COALESCE(SUM(overdue),0) overdue")->first();
+            $summary = (clone $base)->selectRaw("COUNT(*) total, COALESCE(SUM(CASE WHEN closed_at IS NOT NULL THEN 1 ELSE 0 END),0) closed, COALESCE(SUM(CASE WHEN closed_at IS NULL THEN 1 ELSE 0 END),0) open, COALESCE(SUM(CASE WHEN state='pending' THEN 1 ELSE 0 END),0) pending, COALESCE(SUM(CASE WHEN state='answered' THEN 1 ELSE 0 END),0) answered, COALESCE(SUM(overdue),0) overdue")->first();
             $query = clone $base;
             if ($filters['status'] === 'open') {
                 $query->whereNull('closed_at');
@@ -42,6 +43,9 @@ final class HallCorrespondence
             }
             if (! empty($filters['priority'])) {
                 $query->where('priority', $filters['priority']);
+            }
+            if (! empty($filters['owner'])) {
+                $query->whereIn('id', DB::query()->fromSub($this->assignments(), 'work')->where('user_id', $filters['owner'])->select('letter_id'));
             }
             $search = ProductFinderSearchNormalizer::normalize($filters['q'] ?? '');
             foreach (array_filter(explode(' ', $search)) as $word) {
@@ -54,24 +58,72 @@ final class HallCorrespondence
                 });
             }
             $page = $query->orderByDesc('activity_at')->orderByDesc('id')->paginate(20, ['*'], 'page', $filters['page'] ?? 1);
-            $ids = $page->getCollection()->pluck('id');
-            $people = DB::table('letter_mailboxes as m')->leftJoin('users as u', 'u.id', '=', 'm.user_id')->whereIn('m.letter_id', $ids)->orderBy('m.id')->get(['m.letter_id', 'm.user_id', 'm.status', 'u.name'])->groupBy('letter_id');
-            $assigned = DB::table('letter_referrals as r')->leftJoin('users as u', 'u.id', '=', 'r.to_user_id')->whereIn('r.letter_id', $ids)->whereIn('r.status', ['pending', 'reviewing'])->orderBy('r.id')->get(['r.letter_id', 'r.to_user_id as user_id', 'u.name'])->groupBy('letter_id');
-            $items = $page->getCollection()->map(function ($row) use ($people, $assigned) {
-                $participants = $people->get($row->id, collect());
-                $waiting = $participants->filter(fn ($p) => (int) $p->user_id !== (int) $row->sender_id && in_array($p->status, ['pending', 'reviewing'], true))
-                    ->concat($assigned->get($row->id, collect()))->unique('user_id')->map(fn ($p) => $p->name ?: 'کاربر حذف‌شده')->values()->all();
-
-                return ['id' => (int) $row->id, 'number' => $row->number, 'subject' => $row->subject, 'sender' => $row->sender ?: 'کاربر حذف‌شده',
-                    'state' => $row->state, 'state_label' => Letter::STATUSES[$row->state] ?? 'ارسال شده', 'priority' => $row->priority, 'priority_label' => Letter::PRIORITIES[$row->priority] ?? 'عادی',
-                    'sent_at' => JalaliDate::dateTime($row->sent_at), 'due_at' => $row->due_at ? JalaliDate::dateTime($row->due_at) : null, 'overdue' => (bool) $row->overdue,
-                    'activity_at' => JalaliDate::dateTime($row->activity_at), 'activity' => Letter::EVENTS[$row->event_type] ?? 'ارسال نامه', 'actor' => $row->event_actor ?: $row->sender,
-                    'waiting_on' => $row->closed_at ? [] : $waiting, 'participants' => $participants->map(fn ($p) => ['name' => $p->name ?: 'کاربر حذف‌شده', 'state' => Letter::STATUSES[$p->status] ?? 'ارسال شده'])->values()->all()];
-            })->all();
+            $items = $this->present($page->getCollection());
 
             return ['updated_at' => now()->toIso8601String(), 'scope' => 'company', 'summary_scope' => 'تمام نامه‌های ارسال‌شده شرکت؛ مستقل از فیلترها',
-                'summary' => array_map('intval', (array) $summary), 'items' => $items, 'total' => $page->total(), 'page' => $page->currentPage(), 'has_more' => $page->hasMorePages()];
+                'overview' => $this->overview(), 'summary' => array_map('intval', (array) $summary), 'items' => $items, 'total' => $page->total(), 'page' => $page->currentPage(), 'has_more' => $page->hasMorePages()];
         });
+    }
+
+    private function present($rows): array
+    {
+        $ids = $rows->pluck('id');
+        $people = DB::table('letter_mailboxes as m')->leftJoin('users as u', 'u.id', '=', 'm.user_id')->whereIn('m.letter_id', $ids)->orderBy('m.id')->get(['m.letter_id', 'm.user_id', 'm.status', 'u.name'])->groupBy('letter_id');
+        $assigned = DB::table('letter_referrals as r')->leftJoin('users as u', 'u.id', '=', 'r.to_user_id')->whereIn('r.letter_id', $ids)->whereIn('r.status', ['pending', 'reviewing'])->orderBy('r.id')->get(['r.letter_id', 'r.to_user_id as user_id', 'u.name'])->groupBy('letter_id');
+
+        return $rows->map(function ($row) use ($people, $assigned) {
+            $participants = $people->get($row->id, collect());
+            $waiting = $participants->filter(fn ($p) => (int) $p->user_id !== (int) $row->sender_id && in_array($p->status, ['pending', 'reviewing'], true))
+                ->concat($assigned->get($row->id, collect()))->unique('user_id')->map(fn ($p) => $p->name ?: 'کاربر حذف‌شده')->values()->all();
+
+            return ['id' => (int) $row->id, 'number' => $row->number, 'subject' => $row->subject, 'sender' => $row->sender ?: 'کاربر حذف‌شده',
+                'state' => $row->state, 'state_label' => Letter::STATUSES[$row->state] ?? 'ارسال شده', 'priority' => $row->priority, 'priority_label' => Letter::PRIORITIES[$row->priority] ?? 'عادی',
+                'sent_at' => JalaliDate::dateTime($row->sent_at), 'due_at' => $row->due_at ? JalaliDate::dateTime($row->due_at) : null, 'overdue' => (bool) $row->overdue,
+                'activity_at' => JalaliDate::dateTime($row->activity_at), 'activity' => Letter::EVENTS[$row->event_type] ?? 'ارسال نامه', 'actor' => $row->event_actor ?: $row->sender,
+                'waiting_on' => $row->closed_at ? [] : $waiting, 'participants' => $participants->map(fn ($p) => ['name' => $p->name ?: 'کاربر حذف‌شده', 'state' => Letter::STATUSES[$p->status] ?? 'ارسال شده'])->values()->all()];
+        })->all();
+
+    }
+
+    /** One open assignment per letter and person, even when both mailbox and referrals exist. */
+    private function assignments()
+    {
+        $mail = DB::table('letter_mailboxes as m')->join('letters as l', 'l.id', '=', 'm.letter_id')
+            ->whereNotNull('l.sent_at')->whereNull('l.closed_at')->whereColumn('m.user_id', '!=', 'l.sender_id')
+            ->whereIn('m.status', ['pending', 'reviewing'])->select('m.letter_id', 'm.user_id')
+            ->selectRaw('CASE WHEN l.due_at < ? THEN 1 ELSE 0 END late', [now()]);
+        $referrals = DB::table('letter_referrals as r')->join('letters as l', 'l.id', '=', 'r.letter_id')
+            ->whereNotNull('l.sent_at')->whereNull('l.closed_at')->whereIn('r.status', ['pending', 'reviewing'])
+            ->select('r.letter_id', 'r.to_user_id as user_id')
+            ->selectRaw('CASE WHEN r.due_at < ? OR l.due_at < ? THEN 1 ELSE 0 END late', [now(), now()]);
+
+        return DB::query()->fromSub($mail->unionAll($referrals), 'assignments')->groupBy('letter_id', 'user_id')
+            ->select('letter_id', 'user_id')->selectRaw('MAX(late) late');
+    }
+
+    private function overview(): array
+    {
+        $distribution = $this->flow()->groupBy('state')->select('state')->selectRaw('COUNT(*) count')->get()
+            ->map(fn ($r) => ['state' => $r->state, 'label' => Letter::STATUSES[$r->state] ?? 'ارسال شده', 'count' => (int) $r->count])->all();
+        $owners = DB::query()->fromSub($this->assignments(), 'work')->leftJoin('users as u', 'u.id', '=', 'work.user_id')
+            ->groupBy('work.user_id', 'u.name')->select('work.user_id as id', 'u.name')->selectRaw('COUNT(*) count, SUM(work.late) overdue')
+            ->orderByDesc('count')->orderByDesc('overdue')->orderBy('work.user_id')->limit(8)->get()
+            ->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name ?: 'کاربر حذف‌شده', 'count' => (int) $r->count, 'overdue' => (int) $r->overdue])->all();
+        $attentionRows = $this->flow()->whereIn('state', ['pending', 'reviewing'])->orderByDesc('overdue')
+            ->orderByRaw("CASE WHEN priority='urgent' THEN 0 WHEN priority='directive' THEN 1 WHEN priority='important' THEN 2 ELSE 3 END")
+            ->orderBy('sent_at')->orderBy('id')->limit(5)->get();
+        $letters = $this->present($attentionRows);
+        $attention = $attentionRows->values()->map(fn ($r, $i) => ['letter' => $letters[$i],
+            'age_days' => max(0, (int) Carbon::parse($r->sent_at)->diffInDays(now(), false))])->all();
+        $events = DB::table('letter_events as e')->join('letters as l', 'l.id', '=', 'e.letter_id')
+            ->leftJoin('users as u', 'u.id', '=', 'e.user_id')->whereNotNull('l.sent_at')
+            ->whereIn('e.type', ['sent', 'referred', 'referral_status', 'reply', 'status', 'closed'])
+            ->orderByDesc('e.created_at')->orderByDesc('e.id')->limit(6)->get(['e.letter_id', 'e.type', 'e.created_at', 'u.name']);
+        $recentLetters = collect($this->present($this->flow()->whereIn('id', $events->pluck('letter_id')->unique())->get()))->keyBy('id');
+        $recent = $events->map(fn ($e) => ['letter' => $recentLetters[$e->letter_id], 'action' => Letter::EVENTS[$e->type] ?? 'رویداد ثبت‌شده',
+            'actor' => $e->name ?: 'کاربر حذف‌شده', 'at' => JalaliDate::dateTime($e->created_at)])->all();
+
+        return compact('distribution', 'owners', 'attention', 'recent');
     }
 
     public function history(int $id, int $page): array
@@ -97,7 +149,7 @@ final class HallCorrespondence
                 $detail[] = Letter::STATUSES[$safe['status']];
             }
 
-            return ['id' => $e->id, 'action' => Letter::EVENTS[$e->type] ?? 'رویداد ثبت‌شده', 'detail' => implode(' · ',$detail), 'actor' => $e->name ?: 'کاربر حذف‌شده', 'at' => JalaliDate::dateTime($e->created_at)];
+            return ['id' => $e->id, 'action' => Letter::EVENTS[$e->type] ?? 'رویداد ثبت‌شده', 'detail' => implode(' · ', $detail), 'actor' => $e->name ?: 'کاربر حذف‌شده', 'at' => JalaliDate::dateTime($e->created_at)];
         }), 'page' => $events->currentPage(), 'has_more' => $events->hasMorePages(), 'total' => $events->total()];
     }
 }

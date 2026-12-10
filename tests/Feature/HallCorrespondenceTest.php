@@ -14,6 +14,39 @@ class HallCorrespondenceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_overview_handles_an_empty_company_and_attributes_late_referrals_only_to_their_owner(): void
+    {
+        $this->unlock()->getJson('/hall/correspondence')->assertOk()->assertJsonPath('summary.total', 0)->assertJsonCount(0, 'overview.distribution')->assertJsonCount(0, 'overview.owners')->assertJsonCount(0, 'overview.attention')->assertJsonCount(0, 'overview.recent');
+        $letter = $this->letter();
+        $assignee = User::factory()->create();
+        $letter->referrals()->create(['from_user_id' => $this->recipient->id, 'to_user_id' => $assignee->id, 'status' => 'pending', 'note' => 'PRIVATE-NOTE', 'due_at' => now()->subHour()]);
+        $data = $this->getJson('/hall/correspondence')->assertOk()->json('overview.owners');
+        $byId = collect($data)->keyBy('id');
+        $this->assertSame(0, $byId[$this->recipient->id]['overdue']);
+        $this->assertSame(1, $byId[$assignee->id]['overdue']);
+        $this->assertSame(2, array_sum(array_column($data, 'count')));
+    }
+
+    public function test_management_overview_uses_all_letters_and_deduplicates_open_work_per_person(): void
+    {
+        $late = $this->letter('نامه قدیمی', 'pending', ['sent_at' => now()->subDays(5), 'due_at' => now()->subDay()]);
+        $late->referrals()->create(['from_user_id' => $this->sender->id, 'to_user_id' => $this->recipient->id, 'status' => 'pending', 'note' => 'PRIVATE-NOTE', 'due_at' => now()->subDay()]);
+        $closed = $this->letter('مختومه', 'pending', ['closed_at' => now()]);
+        $this->letter('پاسخ', 'answered');
+        $this->letter('PRIVATE-DRAFT', 'pending', ['sent_at' => null]);
+        $before = $this->fingerprint();
+        $data = $this->unlock()->getJson('/hall/correspondence?q=ناموجود')->assertOk()->assertJsonPath('total', 0)
+            ->assertJsonPath('summary.closed', 1)->assertDontSee('PRIVATE-NOTE')->assertDontSee('PRIVATE-BODY')->assertDontSee('PRIVATE-DRAFT')->json();
+        $this->assertSame(3, array_sum(array_column($data['overview']['distribution'], 'count')));
+        $this->assertSame(1, $data['overview']['owners'][0]['count']);
+        $this->assertSame(1, $data['overview']['owners'][0]['overdue']);
+        $this->assertSame($late->id, $data['overview']['attention'][0]['letter']['id']);
+        $this->assertSame(5, $data['overview']['attention'][0]['age_days']);
+        $this->assertSame($before, $this->fingerprint());
+        $this->getJson('/hall/correspondence?status=all&owner='.$this->recipient->id)->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.id', $late->id);
+        $this->getJson('/hall/correspondence?owner=-1')->assertUnprocessable();
+    }
+
     private User $sender;
 
     private User $recipient;
@@ -135,7 +168,7 @@ class HallCorrespondenceTest extends TestCase
         $letter->events()->create(['user_id' => $this->sender->id, 'type' => 'referred', 'data' => ['target_id' => $this->recipient->id, 'note' => 'PRIVATE-NOTE'], 'created_at' => now()->subMinute()]);
         $letter->events()->create(['user_id' => $this->recipient->id, 'type' => 'referral_status', 'data' => ['referral_id' => $referral->id, 'status' => 'answered', 'result' => 'PRIVATE-RESULT'], 'created_at' => now()]);
         $this->unlock()->getJson('/hall/correspondence/'.$letter->id.'/history')->assertOk()
-            ->assertJsonPath('items.0.detail','ارجاع مربوط به گیرنده تست · پاسخ داده شده')
-            ->assertJsonPath('items.1.detail','ارجاع به گیرنده تست')->assertDontSee('PRIVATE-NOTE')->assertDontSee('PRIVATE-RESULT');
+            ->assertJsonPath('items.0.detail', 'ارجاع مربوط به گیرنده تست · پاسخ داده شده')
+            ->assertJsonPath('items.1.detail', 'ارجاع به گیرنده تست')->assertDontSee('PRIVATE-NOTE')->assertDontSee('PRIVATE-RESULT');
     }
 }

@@ -39,8 +39,19 @@
         $("letters-feed").replaceChildren();
         $("letter-flow-events").replaceChildren();
         $("letter-flow-summary").replaceChildren();
-        for (const key of ["open", "pending", "overdue", "answered"])
+        for (const key of ["open", "pending", "overdue", "closed"])
             $("letters-" + key).textContent = "—";
+        for (const id of [
+            "letters-distribution",
+            "letters-owners",
+            "letters-attention",
+            "letters-recent",
+        ])
+            $(id).replaceChildren();
+        $("letters-total").textContent = "—";
+        $("letters-donut-total").textContent = "—";
+        $("letters-donut").style.background = "";
+        $("letter-flow-title").textContent = "";
         if ($("letter-flow-dialog").open) $("letter-flow-dialog").close();
     }
     async function request(target, signal) {
@@ -107,10 +118,218 @@
         card.append(foot);
         return card;
     }
+    const statusColors = {
+        pending: "#dda246",
+        reviewing: "#647cda",
+        answered: "#26a18d",
+        completed: "#558c6a",
+        closed: "#9aa9be",
+        sent: "#a183cc",
+    };
+    function showView(list) {
+        $("letters-list").hidden = !list;
+        $("letters-overview").hidden = list;
+        $("letters-show-list").setAttribute("aria-pressed", String(list));
+        $("letters-show-overview").setAttribute("aria-pressed", String(!list));
+    }
+    function filterLetters(status = "all", owner = "", name = "") {
+        $("letters-search").value = "";
+        $("letters-priority").value = "";
+        $("letters-status").value = status;
+        $("letters-owner").value = owner;
+        $("letters-owner-label").hidden = !owner;
+        $("letters-owner-label").textContent = owner
+            ? "مسئول اقدام: " + name
+            : "";
+        showView(true);
+        load(true);
+    }
+    function emptyOverview(text) {
+        return node("p", "overview-empty", text);
+    }
+    function compactLetter(letter, detail, badge, key) {
+        const button = node("button", "overview-letter");
+        button.type = "button";
+        button.dataset.overviewKey = key;
+        const content = node("span", "overview-letter-content");
+        content.append(
+            node("strong", "", letter.subject),
+            node("span", "", detail),
+        );
+        button.append(
+            content,
+            node(
+                "span",
+                "overview-letter-badge" +
+                    (key.startsWith("attention-") && letter.overdue
+                        ? " is-late"
+                        : ""),
+                badge,
+            ),
+            node("span", "overview-chevron", "←"),
+        );
+        button.title = [
+            letter.number,
+            letter.subject,
+            "فرستنده: " + letter.sender,
+            ...letter.waiting_on,
+        ].join(" · ");
+        button.onclick = () => openFlow(letter);
+        return button;
+    }
+    function paintOverview(data) {
+        const overview = data.overview,
+            total = data.summary.total || 0,
+            focused = document.activeElement?.dataset.overviewKey;
+        $("letters-total").textContent = nf.format(total);
+        $("letters-donut-total").textContent = nf.format(total);
+        const states = [
+            "pending",
+            "reviewing",
+            "answered",
+            "completed",
+            "closed",
+            "sent",
+        ];
+        const rows = states
+            .map((state) =>
+                overview.distribution.find((r) => r.state === state),
+            )
+            .filter(Boolean);
+        let start = 0;
+        const segments = rows.map((row) => {
+            const end = start + (row.count / Math.max(1, total)) * 100;
+            const part = `${statusColors[row.state]} ${start}% ${end}%`;
+            start = end;
+            return part;
+        });
+        $("letters-donut").style.background = total
+            ? `conic-gradient(${segments.join(",")})`
+            : "#e8edf5";
+        $("letters-donut").setAttribute(
+            "aria-label",
+            rows
+                .map((r) => `${r.label}: ${nf.format(r.count)} نامه`)
+                .join("، ") || "نامه‌ای ارسال نشده است",
+        );
+        $("letters-distribution").replaceChildren(
+            ...(rows.length
+                ? rows.map((row) => {
+                      const button = node("button", "distribution-row");
+                      button.type = "button";
+                      button.dataset.overviewKey = "state-" + row.state;
+                      const marker = node("i");
+                      marker.style.background = statusColors[row.state];
+                      marker.setAttribute("aria-hidden", "true");
+                      button.append(
+                          marker,
+                          node("span", "", row.label),
+                          node("strong", "", nf.format(row.count)),
+                          node(
+                              "small",
+                              "",
+                              nf.format(
+                                  Math.round(
+                                      (row.count / Math.max(1, total)) * 100,
+                                  ),
+                              ) + "٪",
+                          ),
+                      );
+                      button.onclick = () => filterLetters(row.state);
+                      return button;
+                  })
+                : [emptyOverview("هنوز نامه‌ای ارسال نشده است.")]),
+        );
+        const max = Math.max(1, ...overview.owners.map((r) => r.count));
+        $("letters-owners").replaceChildren(
+            ...(overview.owners.length
+                ? overview.owners.map((person) => {
+                      const button = node("button", "owner-row");
+                      button.type = "button";
+                      button.dataset.overviewKey = "owner-" + person.id;
+                      const heading = node("span", "owner-row-heading");
+                      heading.append(node("span", "", person.name));
+                      if (person.overdue)
+                          heading.append(
+                              node(
+                                  "small",
+                                  "owner-overdue-count",
+                                  nf.format(person.overdue) + " مهلت گذشته",
+                              ),
+                          );
+                      heading.append(
+                          node("strong", "", nf.format(person.count)),
+                      );
+                      const track = node("span", "owner-track"),
+                          bar = node("span", "owner-fill"),
+                          late = node("span", "owner-late");
+                      bar.style.width = (person.count / max) * 100 + "%";
+                      late.style.width = (person.overdue / max) * 100 + "%";
+                      track.append(bar, late);
+                      button.append(heading, track);
+                      button.title =
+                          nf.format(person.count) +
+                          " نامهٔ باز؛ " +
+                          nf.format(person.overdue) +
+                          " مهلت گذشته";
+                      button.setAttribute(
+                          "aria-label",
+                          person.name + "، " + button.title,
+                      );
+                      button.onclick = () =>
+                          filterLetters("open", person.id, person.name);
+                      return button;
+                  })
+                : [emptyOverview("اقدام بازی برای مسئولان ثبت نشده است.")]),
+        );
+        $("letters-attention").replaceChildren(
+            ...(overview.attention.length
+                ? overview.attention.map((entry) =>
+                      compactLetter(
+                          entry.letter,
+                          (entry.letter.waiting_on.join("، ") ||
+                              "مسئول مشخص نشده") +
+                              " · " +
+                              (entry.age_days
+                                  ? nf.format(entry.age_days) + " روز از ارسال"
+                                  : "کمتر از یک روز از ارسال"),
+                          entry.letter.overdue
+                              ? "مهلت گذشته"
+                              : entry.letter.priority_label,
+                          "attention-" + entry.letter.id,
+                      ),
+                  )
+                : [emptyOverview("نامه‌ای در انتظار اقدام یا بررسی نیست.")]),
+        );
+        $("letters-recent").replaceChildren(
+            ...(overview.recent.length
+                ? overview.recent.map((entry, i) =>
+                      compactLetter(
+                          entry.letter,
+                          entry.actor + " · " + entry.at,
+                          entry.action,
+                          "recent-" + i,
+                      ),
+                  )
+                : [emptyOverview("هنوز گردشی ثبت نشده است.")]),
+        );
+        if (focused)
+            root.querySelector('[data-overview-key="' + focused + '"]')?.focus({
+                preventScroll: true,
+            });
+    }
+    $("letters-show-overview").onclick = () => showView(false);
+    $("letters-show-list").onclick = () => filterLetters();
+    $("letters-clear-filters").onclick = () => filterLetters();
+    root.querySelectorAll("[data-letter-filter]").forEach(
+        (button) =>
+            (button.onclick = () => filterLetters(button.dataset.letterFilter)),
+    );
     function paint(data) {
         items = data.items;
-        for (const key of ["open", "pending", "overdue", "answered"])
+        for (const key of ["open", "pending", "overdue", "closed"])
             $("letters-" + key).textContent = nf.format(data.summary[key] ?? 0);
+        paintOverview(data);
         const focused = document.activeElement?.dataset.letterId;
         $("letters-feed").replaceChildren(
             ...(items.length
@@ -156,6 +375,7 @@
                 q: $("letters-search").value,
                 status: $("letters-status").value,
                 priority: $("letters-priority").value,
+                owner: $("letters-owner").value,
                 page: String(page),
             });
             const data = await request(target, current.signal);

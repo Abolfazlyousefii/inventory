@@ -76,14 +76,31 @@ const fs = require("fs"),
     await page.locator(".order-card").first().waitFor();
     assert.equal(requests.length, 0);
     await page.locator("#hall-tab-letters").click();
-    await page.locator(".letter-card").first().waitFor();
-    assert.equal(await page.locator(".letter-card").count(), 20);
+    await page.locator(".distribution-row").first().waitFor();
+    assert.equal(await page.locator("#letters-list").isVisible(), false);
+    assert.equal(await page.locator("#letters-donut-total").innerText(), "۲۳");
+    await page.locator('[data-letter-filter="closed"]').click();
+    await page.locator('.letters-empty').waitFor();
+    assert(requests.at(-1).includes('status=closed'));
+    assert.equal(await page.locator('#letters-donut-total').innerText(),'۲۳');
+    await page.locator('#letters-show-overview').click();
+    await page.screenshot({ path: "tmp/hall-overview-desktop.png" });
     assert.equal(await page.locator("#hall-orders-panel").isVisible(), false);
-    const ordersBefore = orderRequests, lettersBefore = requests.length;
+    const ordersBefore = orderRequests,
+        lettersBefore = requests.length;
     await page.waitForTimeout(16000);
-    assert.equal(orderRequests, ordersBefore, 'hidden order tab must not poll');
-    assert(requests.length > lettersBefore, 'active letter tab must refresh');
-    await page.locator(".letter-open").first().click();
+    assert.equal(orderRequests, ordersBefore, "hidden order tab must not poll");
+    assert(requests.length > lettersBefore, "active letter tab must refresh");
+    await page.locator(".owner-row").first().click();
+    await page.locator(".letter-card").first().waitFor();
+    assert(requests.at(-1).includes("owner="));
+    await page.locator("#letters-show-overview").click();
+    for (const width of [1280,1024]) {
+        await page.setViewportSize({width,height:800});
+        await page.screenshot({path:'tmp/hall-overview-'+width+'.png'});
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow at '+width);
+    }
+    await page.locator(".overview-letter").first().click();
     await page.locator(".letter-flow-event").first().waitFor();
     assert.equal(await page.locator(".letter-flow-event").count(), 20);
     await page.locator("#letter-flow-more").click();
@@ -92,6 +109,8 @@ const fs = require("fs"),
     );
     assert(!(await page.locator("body").innerText()).includes("PRIVATE-"));
     await page.locator("#letter-flow-close").click();
+    await page.locator("#letters-show-list").click();
+    await page.locator(".letter-card").first().waitFor();
     await page.screenshot({ path: "tmp/hall-letters-desktop.png" });
     await page.locator("#letters-next").click();
     await page.waitForFunction(
@@ -119,6 +138,7 @@ const fs = require("fs"),
     assert(await page.locator("#hall-orders-panel").isVisible());
     await page.locator("#hall-tab-letters").click();
     await page.locator(".letter-card").first().waitFor();
+    await page.locator("#letters-show-overview").click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({
         path: "tmp/hall-letters-mobile.png",

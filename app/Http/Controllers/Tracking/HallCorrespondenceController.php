@@ -26,7 +26,7 @@ final class HallCorrespondenceController extends Controller
     {
         abort_unless(config('hall_display.correspondence_enabled'), 404);
         $d = $request->validate(['status' => ['sometimes', Rule::in(['all', 'open', 'pending', 'reviewing', 'answered', 'completed', 'sent', 'closed', 'overdue'])],
-            'q' => ['nullable', 'string', 'max:100'], 'priority' => ['nullable', Rule::in(['normal', 'important', 'urgent', 'directive'])], 'page' => ['sometimes', 'integer', 'between:1,10000']]);
+            'q' => ['nullable', 'string', 'max:100'], 'owner' => ['nullable', 'integer', 'min:1'], 'priority' => ['nullable', Rule::in(['normal', 'important', 'urgent', 'directive'])], 'page' => ['sometimes', 'integer', 'between:1,10000']]);
 
         return $this->response($service->snapshot($d + ['status' => 'open', 'page' => 1]));
     }
