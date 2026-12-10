@@ -42,15 +42,50 @@ class WarehouseSalesLimitRequest extends FormRequest
         return ['percent'=>'درصد موجودی','fixed'=>'حداکثر تعداد','minimum'=>'حداقل سفارش','target_id'=>'محدوده قانون','version'=>'نسخه قانون'];
     }
 
+    public function messages(): array
+    {
+        return [
+            'percent.required'=>'درصد موجودی را وارد کنید؛ مثلاً ۱۰ برای ده درصد.',
+            'percent.regex'=>'درصد را با حداکثر دو رقم اعشار وارد کنید؛ مثلاً ۱۲٫۵۰.',
+            'percent.numeric'=>'درصد موجودی باید عدد باشد؛ مثلاً ۱۰.',
+            'percent.gt'=>'درصد موجودی باید بیشتر از صفر باشد.',
+            'percent.lte'=>'درصد موجودی نمی‌تواند بیشتر از ۱۰۰ باشد.',
+            'fixed.required'=>'حداکثر تعداد فروش را وارد کنید؛ مثلاً ۲۰ عدد.',
+            'fixed.integer'=>'حداکثر تعداد باید عدد صحیح باشد؛ مثلاً ۲۰، بدون اعشار.',
+            'fixed.min'=>'حداکثر تعداد باید حداقل ۱ عدد باشد.',
+            'fixed.max'=>'حداکثر تعداد نمی‌تواند بیشتر از ۱۰۰٬۰۰۰٬۰۰۰ عدد باشد.',
+            'minimum.required'=>'حداقل سفارش را وارد کنید؛ اگر حداقل ندارید، صفر بنویسید.',
+            'minimum.integer'=>'حداقل سفارش باید عدد صحیح باشد؛ مثلاً ۱، بدون اعشار.',
+            'minimum.min'=>'حداقل سفارش نمی‌تواند منفی باشد؛ صفر یعنی بدون حداقل.',
+            'minimum.max'=>'حداقل سفارش نمی‌تواند بیشتر از ۱۰۰٬۰۰۰٬۰۰۰ عدد باشد.',
+            'target_id.required'=>'ابتدا دسته، کالا یا تنوع را از نتایج جستجو انتخاب کنید.',
+            'target_id.integer'=>'محدوده انتخاب‌شده معتبر نیست؛ دوباره از نتایج جستجو انتخاب کنید.',
+            'target_id.min'=>'محدوده انتخاب‌شده معتبر نیست؛ دوباره از نتایج جستجو انتخاب کنید.',
+            'level.*'=>'نوع محدوده را از گزینه‌های دسته اصلی، زیر‌دسته، کالا یا تنوع انتخاب کنید.',
+            'allocation.*'=>'سهمیه جدا برای هر تنوع یا سهمیه مشترک را انتخاب کنید.',
+            'mode.*'=>'نوع سقف را از درصد موجودی، تعداد ثابت یا درصد + تعداد انتخاب کنید.',
+            'scope.*'=>'مشخص کنید سهمیه برای هر پیش‌فاکتور، فروشنده، مشتری یا کل مجموعه است.',
+            'date_from.*'=>'تاریخ شروع را از تقویم شمسی انتخاب کنید یا کادر را خالی بگذارید.',
+            'date_to.*'=>'تاریخ پایان را از تقویم شمسی انتخاب کنید یا کادر را خالی بگذارید.',
+            'version.*'=>'نسخه این قانون معتبر نیست؛ آن را دوباره از فهرست قوانین باز کنید.',
+            'request_key.*'=>'شناسه ثبت معتبر نیست؛ صفحه را تازه‌سازی و دوباره تلاش کنید.',
+            'status.prohibited'=>'فعال‌سازی محدودیت فروش هنوز در این مرحله مجاز نیست.',
+            'enforced.prohibited'=>'فعال‌سازی محدودیت فروش هنوز در این مرحله مجاز نیست.',
+            'active.prohibited'=>'فعال‌سازی محدودیت فروش هنوز در این مرحله مجاز نیست.',
+        ];
+    }
+
     public function settings(): array
     {
         $d=$this->validated();
         $parts=explode('.',(string)($d['percent']??'0'));
         $from=empty($d['date_from'])?null:JalaliDate::toGregorianDate($d['date_from']);
         $to=empty($d['date_to'])?null:JalaliDate::toGregorianDate($d['date_to']);
-        if((!empty($d['date_from'])&&!$from)||(!empty($d['date_to'])&&!$to)||($from&&$to&&$from>$to)){
-            throw \Illuminate\Validation\ValidationException::withMessages(['date_from'=>'بازه اعتبار شمسی معتبر وارد کنید؛ شروع باید پیش از پایان باشد.']);
-        }
+        $errors=[];
+        if(!empty($d['date_from'])&&!$from)$errors['date_from']='تاریخ شروع معتبر نیست؛ آن را از تقویم شمسی انتخاب کنید.';
+        if(!empty($d['date_to'])&&!$to)$errors['date_to']='تاریخ پایان معتبر نیست؛ آن را از تقویم شمسی انتخاب کنید.';
+        if($from&&$to&&$from>$to)$errors['date_to']='تاریخ پایان نباید قبل از تاریخ شروع باشد؛ تاریخ پایان را اصلاح کنید.';
+        if($errors)throw \Illuminate\Validation\ValidationException::withMessages($errors);
         return [
             'level'=>$d['level'],'target_id'=>(int)$d['target_id'],
             'allocation'=>$d['level']==='variant'?'each':$d['allocation'],'mode'=>$d['mode'],

@@ -102,7 +102,14 @@ class WarehouseSalesLimits
             }
             $snapshot=$this->preview($settings);
             if(!$snapshot['count'])throw ValidationException::withMessages(['target_id'=>'در این محدوده کالا یا تنوع فیزیکی قابل فروش وجود ندارد.']);
-            if($snapshot['conflicts'])throw ValidationException::withMessages(['minimum'=>'حداقل سفارش از سقف برخی اقلام بیشتر است؛ پیش از ذخیره اصلاح کنید.']);
+            if($snapshot['conflicts']){
+                $fa=fn($n)=>strtr(number_format($n),['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
+                $messages=['حداقل سفارش '.$fa($settings['minimum']).' عدد با سقف فروش سازگار نیست؛ قانون ذخیره نشد.'];
+                if($settings['allocation']==='shared')$messages[]='موجودی محدوده '.$fa($snapshot['stock']).' عدد است و سقف مشترک فقط '.$fa($snapshot['limit']).' عدد محاسبه شده است.';
+                else foreach(array_slice(array_values(array_filter($snapshot['rows'],fn($r)=>$r['stock']>0&&$settings['minimum']>$r['limit'])),0,5) as $row)$messages[]=$row['product'].($row['variant_id']?' · '.$row['variant']:'').'؛ موجودی '.$fa($row['stock']).' عدد، سقف مجاز '.$fa($row['limit']).' عدد.';
+                $messages[]='حداقل سفارش را کاهش دهید یا سقف فروش را افزایش دهید؛ اگر حداقل از موجودی بیشتر است، تأمین موجودی لازم است.';
+                throw ValidationException::withMessages(['minimum'=>$messages]);
+            }
             $action=$rule?'updated':'created';
             $rule??=new WarehouseSalesLimitRule(['request_key'=>$key,'created_by'=>$actor,'version'=>0]);
             $rule->fill(['target_name'=>mb_substr($snapshot['target_name'],0,255),'settings'=>$settings,'snapshot'=>$snapshot,'updated_by'=>$actor,'version'=>$rule->version+1])->save();

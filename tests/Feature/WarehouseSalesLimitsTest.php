@@ -76,6 +76,17 @@ class WarehouseSalesLimitsTest extends TestCase
         }
     }
 
+    public function test_validation_errors_explain_the_field_and_conflicting_stock_in_persian(): void
+    {
+        $this->postJson($this->base.'/preview',$this->input(['percent'=>101]))->assertUnprocessable()->assertJsonPath('errors.percent.0','درصد موجودی نمی‌تواند بیشتر از ۱۰۰ باشد.');
+        $this->postJson($this->base.'/preview',$this->input(['minimum'=>'1.5']))->assertUnprocessable()->assertJsonPath('errors.minimum.0','حداقل سفارش باید عدد صحیح باشد؛ مثلاً ۱، بدون اعشار.');
+        $this->postJson($this->base.'/preview',$this->input(['date_from'=>'1405/10/01','date_to'=>'1405/09/01']))->assertUnprocessable()->assertJsonPath('errors.date_to.0','تاریخ پایان نباید قبل از تاریخ شروع باشد؛ تاریخ پایان را اصلاح کنید.');
+        $errors=$this->postJson($this->base.'/rules',$this->input(['request_key'=>(string)Str::uuid(),'minimum'=>1]))->assertUnprocessable()->json('errors.minimum');
+        $this->assertStringContainsString('قانون ذخیره نشد',$errors[0]);
+        $this->assertStringContainsString('موجودی ۷ عدد، سقف مجاز ۰ عدد',$errors[1]);
+        $this->assertSame(0,WarehouseSalesLimitRule::count());
+    }
+
     public function test_stock_filter_uses_only_sellable_central_variant_rows_and_is_read_only(): void
     {
         $before=$this->stockFingerprint();
