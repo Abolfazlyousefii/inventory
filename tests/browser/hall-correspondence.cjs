@@ -78,13 +78,49 @@ const fs = require("fs"),
     await page.locator("#hall-tab-letters").click();
     await page.locator(".distribution-row").first().waitFor();
     assert.equal(await page.locator("#letters-list").isVisible(), false);
+    assert.equal(await page.locator(".attention-panel").isVisible(), false);
+    const fonts = await page
+        .locator(".owner-row-heading")
+        .first()
+        .evaluate((e) => ({
+            size: parseFloat(getComputedStyle(e).fontSize),
+            weight: Number(getComputedStyle(e).fontWeight),
+            family: getComputedStyle(e).fontFamily,
+        }));
+    assert(
+        fonts.size >= 17 &&
+            fonts.weight >= 700 &&
+            fonts.family.includes("Vazirmatn"),
+        "TV readable typography",
+    );
     assert.equal(await page.locator("#letters-donut-total").innerText(), "۲۳");
     await page.locator('[data-letter-filter="closed"]').click();
-    await page.locator('.letters-empty').waitFor();
-    assert(requests.at(-1).includes('status=closed'));
-    assert.equal(await page.locator('#letters-donut-total').innerText(),'۲۳');
-    await page.locator('#letters-show-overview').click();
+    await page.locator(".letters-empty").waitFor();
+    assert(requests.at(-1).includes("status=closed"));
+    assert.equal(await page.locator("#letters-donut-total").innerText(), "۲۳");
+    await page.locator("#letters-show-overview").click();
     await page.screenshot({ path: "tmp/hall-overview-desktop.png" });
+    await page.setViewportSize({ width: 1920, height: 850 });
+    await page.screenshot({ path: "tmp/hall-overview-tv.png" });
+    assert(
+        await page
+            .locator(".owners-panel")
+            .evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight),
+        "eight owners fit TV viewport: " +
+            JSON.stringify(
+                await page
+                    .locator(".owners-panel")
+                    .evaluate((e) => ({
+                        bottom: e.getBoundingClientRect().bottom,
+                        top: e.getBoundingClientRect().top,
+                        height: e.clientHeight,
+                        rows: [...e.querySelectorAll(".owner-row")].map(
+                            (r) => r.clientHeight,
+                        ),
+                    })),
+            ),
+    );
+    await page.setViewportSize({ width: 1600, height: 1000 });
     assert.equal(await page.locator("#hall-orders-panel").isVisible(), false);
     const ordersBefore = orderRequests,
         lettersBefore = requests.length;
@@ -95,11 +131,20 @@ const fs = require("fs"),
     await page.locator(".letter-card").first().waitFor();
     assert(requests.at(-1).includes("owner="));
     await page.locator("#letters-show-overview").click();
-    for (const width of [1280,1024]) {
-        await page.setViewportSize({width,height:800});
-        await page.screenshot({path:'tmp/hall-overview-'+width+'.png'});
-        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow at '+width);
+    for (const width of [1280, 1024]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.screenshot({ path: "tmp/hall-overview-" + width + ".png" });
+        assert(
+            await page.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+            "overflow at " + width,
+        );
     }
+    await page.locator("#letters-show-followup").click();
+    assert.equal(await page.locator(".distribution-panel").isVisible(), false);
+    assert.equal(await page.locator(".attention-panel").isVisible(), true);
+    await page.screenshot({ path: "tmp/hall-followup-tv.png" });
     await page.locator(".overview-letter").first().click();
     await page.locator(".letter-flow-event").first().waitFor();
     assert.equal(await page.locator(".letter-flow-event").count(), 20);

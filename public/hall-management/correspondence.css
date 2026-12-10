@@ -947,3 +947,364 @@
         height: 100px;
     }
 }
+
+/* Match the invoice wallboard: Vazirmatn, bold names, high-contrast TV typography. */
+.hall-letters {
+    --letter-ink: #192b43;
+    --letter-secondary: #455b77;
+}
+.letters-heading {
+    min-height: 64px;
+    padding: 10px 18px;
+}
+.letters-heading h2 {
+    font-size: clamp(23px, 1.55vw, 32px);
+    font-weight: 800;
+    color: var(--letter-ink);
+}
+.letters-view-nav button {
+    font-size: clamp(15px, 1vw, 20px);
+    font-weight: 750;
+    min-height: 46px;
+}
+.letters-stats > button {
+    min-height: 90px;
+    padding: 12px 18px;
+}
+.letters-stats span {
+    font-size: clamp(16px, 1vw, 21px);
+    font-weight: 700;
+    color: var(--letter-secondary);
+}
+.letters-stats strong {
+    font-size: clamp(32px, 2.4vw, 48px);
+    font-weight: 800;
+    line-height: 1.15;
+}
+.letters-stats small {
+    display: none;
+}
+.overview-panel {
+    padding: 18px 22px;
+}
+.overview-panel h3 {
+    font-size: clamp(18px, 1.2vw, 25px);
+    font-weight: 800;
+    color: var(--letter-ink);
+}
+.panel-eyebrow {
+    display: none;
+}
+.panel-tag,
+.owner-legend,
+.panel-note,
+.letters-scope {
+    font-size: clamp(12px, 0.8vw, 16px);
+    color: var(--letter-secondary);
+}
+.distribution-layout {
+    min-height: 300px;
+    gap: 20px;
+}
+.letter-donut {
+    width: clamp(190px, 15vw, 285px);
+    height: clamp(190px, 15vw, 285px);
+}
+.letter-donut > div {
+    width: 76%;
+    height: 76%;
+}
+.letter-donut strong {
+    font-size: clamp(42px, 3vw, 64px);
+    font-weight: 800;
+}
+.letter-donut span {
+    font-size: clamp(13px, 0.9vw, 18px);
+    font-weight: 600;
+    color: var(--letter-secondary);
+}
+.letter-legend {
+    max-width: none;
+    gap: 8px;
+}
+.distribution-row {
+    font-size: clamp(16px, 1vw, 21px);
+    font-weight: 700;
+    color: var(--letter-ink);
+    grid-template-columns: 10px minmax(0, 1fr) auto 42px;
+    gap: 10px;
+    min-height: 48px;
+}
+.distribution-row strong {
+    font-size: clamp(20px, 1.45vw, 29px);
+    font-weight: 800;
+    color: var(--letter-ink);
+}
+.distribution-row small {
+    display: block;
+    font-size: clamp(13px, 0.85vw, 17px);
+    font-weight: 650;
+    color: var(--letter-secondary);
+}
+.distribution-row i {
+    width: 10px;
+    height: 10px;
+}
+.owner-row {
+    min-height: 48px;
+    padding: 6px 0;
+}
+.owner-row-heading {
+    font-size: clamp(17px, 1.1vw, 23px);
+    font-weight: 750;
+    color: var(--letter-ink);
+    margin-bottom: 7px;
+}
+.owner-row-heading strong {
+    font-size: clamp(20px, 1.3vw, 27px);
+    font-weight: 800;
+}
+.owner-overdue-count {
+    font-size: clamp(12px, 0.8vw, 16px);
+    font-weight: 650;
+    color: #a8354d;
+}
+.owner-track {
+    height: 8px;
+    background: #e2e8f1;
+}
+.owner-fill {
+    background: #6681ca;
+}
+.owner-late {
+    background: #c64f65;
+}
+.overview-letter {
+    min-height: 78px;
+    padding: 12px 0;
+}
+.overview-letter-content strong {
+    font-size: clamp(17px, 1.15vw, 24px);
+    font-weight: 800;
+    color: var(--letter-ink);
+}
+.overview-letter-content > span {
+    font-size: clamp(13px, 0.9vw, 18px);
+    color: var(--letter-secondary);
+    font-weight: 600;
+}
+.overview-letter-badge {
+    font-size: clamp(12px, 0.8vw, 16px);
+    font-weight: 700;
+    padding: 7px 10px;
+}
+.panel-link {
+    font-size: clamp(14px, 0.9vw, 18px);
+    font-weight: 700;
+}
+.letter-subject {
+    font-size: clamp(19px, 1.25vw, 26px);
+    font-weight: 800;
+    color: var(--letter-ink);
+}
+.letter-sender,
+.letter-waiting,
+.letter-due {
+    font-size: clamp(15px, 1vw, 20px);
+    color: var(--letter-secondary);
+    font-weight: 600;
+}
+.letter-number,
+.letter-activity {
+    font-size: clamp(13px, 0.9vw, 18px);
+    color: var(--letter-secondary);
+}
+.letter-tags > span,
+.letter-open {
+    font-size: clamp(13px, 0.9vw, 18px);
+    font-weight: 650;
+}
+@media (min-width: 1100px) and (max-width: 1450px) {
+    .distribution-layout {
+        flex-direction: column;
+        min-height: 0;
+        gap: 12px;
+    }
+    .letter-legend {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+    .distribution-row {
+        font-size: 15px;
+        grid-template-columns: 8px minmax(0, 1fr) auto 30px;
+        gap: 6px;
+    }
+    .distribution-row strong {
+        font-size: 20px;
+    }
+    .distribution-row small {
+        font-size: 12px;
+    }
+    .letter-donut {
+        width: 175px;
+        height: 175px;
+    }
+    .letter-donut strong {
+        font-size: 40px;
+    }
+    .overview-panel {
+        padding: 16px;
+    }
+    .owner-row-heading {
+        font-size: 17px;
+    }
+}
+@media (max-width: 900px) {
+    .distribution-layout {
+        min-height: 0;
+    }
+    .letters-view-nav > div {
+        flex-wrap: wrap;
+        width: 100%;
+    }
+    .letters-view-nav button {
+        flex: 1;
+        white-space: nowrap;
+    }
+    .letters-stats span {
+        font-size: 16px;
+    }
+    .letters-stats strong {
+        font-size: 34px;
+    }
+    .overview-panel h3 {
+        font-size: 19px;
+    }
+    .letter-legend {
+        max-width: 320px;
+    }
+    .panel-note {
+        font-size: 12px;
+    }
+}
+@media (max-width: 480px) {
+    .distribution-layout {
+        flex-direction: column;
+    }
+    .letter-legend {
+        width: 100%;
+        grid-template-columns: 1fr;
+    }
+    .distribution-row {
+        font-size: 17px;
+        grid-template-columns: 10px minmax(0, 1fr) auto 40px;
+    }
+    .distribution-row strong {
+        font-size: 23px;
+    }
+    .distribution-row small {
+        font-size: 14px;
+    }
+    .letter-donut {
+        width: 205px;
+        height: 205px;
+    }
+    .owner-row-heading {
+        font-size: 17px;
+    }
+    .overview-letter {
+        align-items: flex-start;
+    }
+    .overview-letter-content strong {
+        white-space: normal;
+    }
+    .overview-letter-content > span {
+        white-space: normal;
+    }
+    .overview-letter-badge {
+        font-size: 11px;
+        max-width: 85px;
+    }
+    .letters-view-nav button {
+        font-size: 14px;
+    }
+    .letter-subject {
+        font-size: 20px;
+    }
+}
+
+@media (min-width: 1100px) {
+    .owner-row-heading {
+        line-height: 1.25;
+        margin-bottom: 6px;
+    }
+    .owner-row {
+        padding: 5px 0;
+    }
+    .owner-track {
+        height: 6px;
+    }
+    .overview-letter {
+        padding: 7px 0;
+        min-height: 68px;
+    }
+    .overview-letter-content {
+        gap: 4px;
+    }
+    .overview-letter-content strong,
+    .overview-letter-content > span {
+        line-height: 1.4;
+    }
+}
+
+@media (min-width: 1100px) {
+    .letters-heading {
+        padding: 7px 18px;
+        min-height: 56px;
+    }
+    .letters-heading h2 {
+        line-height: 1.3;
+        margin: 2px 0 0;
+    }
+    .letters-view-nav button {
+        line-height: 1.4;
+        padding: 8px 18px;
+    }
+    .letters-stats span {
+        line-height: 1.3;
+    }
+    .letters-stats strong {
+        font-size: clamp(32px, 2.2vw, 44px);
+        line-height: 1.05;
+    }
+    .overview-panel h3 {
+        line-height: 1.4;
+    }
+    .owner-row-heading strong {
+        line-height: 1;
+    }
+}
+
+@media (min-width: 1100px) {
+    .hall-letters {
+        gap: 12px;
+    }
+    .overview-panel {
+        padding: 14px 20px;
+    }
+    .overview-panel > header {
+        margin-bottom: 10px;
+    }
+    .panel-note {
+        margin-top: 8px;
+        line-height: 1.5;
+    }
+    .owner-legend {
+        margin-bottom: 3px;
+    }
+    .letters-stats > button {
+        padding-top: 8px;
+        padding-bottom: 8px;
+    }
+}

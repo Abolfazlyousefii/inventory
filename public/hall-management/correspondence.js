@@ -126,11 +126,26 @@
         closed: "#9aa9be",
         sent: "#a183cc",
     };
-    function showView(list) {
+    function showView(view) {
+        const list = view === true || view === "list",
+            followup = view === "followup";
         $("letters-list").hidden = !list;
         $("letters-overview").hidden = list;
         $("letters-show-list").setAttribute("aria-pressed", String(list));
-        $("letters-show-overview").setAttribute("aria-pressed", String(!list));
+        $("letters-show-overview").setAttribute(
+            "aria-pressed",
+            String(!list && !followup),
+        );
+        $("letters-show-followup").setAttribute(
+            "aria-pressed",
+            String(followup),
+        );
+        root.querySelectorAll(".distribution-panel,.owners-panel").forEach(
+            (panel) => (panel.hidden = followup),
+        );
+        root.querySelectorAll(".attention-panel,.recent-panel").forEach(
+            (panel) => (panel.hidden = !followup),
+        );
     }
     function filterLetters(status = "all", owner = "", name = "") {
         $("letters-search").value = "";
@@ -319,6 +334,7 @@
             });
     }
     $("letters-show-overview").onclick = () => showView(false);
+    $("letters-show-followup").onclick = () => showView("followup");
     $("letters-show-list").onclick = () => filterLetters();
     $("letters-clear-filters").onclick = () => filterLetters();
     root.querySelectorAll("[data-letter-filter]").forEach(

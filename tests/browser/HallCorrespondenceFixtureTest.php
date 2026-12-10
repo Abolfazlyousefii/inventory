@@ -23,6 +23,10 @@ class HallCorrespondenceFixtureTest extends TestCase
                 $letter->events()->create(['user_id' => $sender->id, 'type' => 'status', 'data' => ['status' => 'reviewing', 'note' => 'PRIVATE-NOTE'], 'created_at' => now()->subMinutes($j)]);
             }
         }
+        for ($i = 1; $i <= 7; $i++) {
+            $person = User::factory()->create(['name' => 'مسئول پیگیری واحد شماره '.$i]);
+            Letter::find(1)->mailboxes()->create(['user_id' => $person->id, 'status' => 'pending']);
+        }
         $this->withCredentials()->withCookie('hall_management_access', hash_hmac('sha256', 'hall-management-v1', 'browser-fixture'));
         file_put_contents(base_path('tmp/hall-letters.html'), $this->get('/hall')->assertOk()->getContent());
         foreach (['default' => '', 'page2' => '?page=2', 'empty' => '?q=ناموجود', 'urgent' => '?priority=urgent', 'closed' => '?status=closed'] as $name => $query) {
