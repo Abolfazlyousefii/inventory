@@ -44,7 +44,18 @@ class FinanceReportViewTest extends TestCase
         $response=$this->actingAs($this->owner())->get(route('finance.reports.top-products',['ranking'=>'least']));
         $response->assertOk()->assertSee('۲۰۰٬۰۰۰')->assertSee('id="tp-bars"',false)
             ->assertDontSee('<table',false)->assertDontSee('tp-optional-chart',false)
-            ->assertSee('۱۰ کالای کم‌فروش')->assertSee('data-chart-mode="least"',false);
+            ->assertSee('کم‌فروش')->assertSee('data-chart-mode="least"',false);
+    }
+
+    public function test_chart_contains_all_ranked_products_for_progressive_loading(): void
+    {
+        $rows=[];
+        for($i=1;$i<=45;$i++)$rows[]=['product_id'=>$i,'variant_id'=>0,'name'=>'کالا '.$i,'variant_name'=>'','image_path'=>null,'quantity'=>$i,'revenue'=>$i*1000,'stock'=>1,'share'=>1];
+        $this->mock(\App\Services\TopProductsReportService::class,function($mock)use($rows){$mock->shouldReceive('report')->once()->andReturn(['rows'=>$rows,'summary'=>['quantity'=>1035,'revenue'=>1035000,'invoices'=>1,'items'=>45],'trend'=>[],'invoices'=>[],'stock_available'=>true,'undated_invoices'=>0]);});
+        $response=$this->actingAs($this->owner())->get(route('finance.reports.top-products',['ranking'=>'least']));
+        $response->assertOk()->assertSee('id="tp-load-more"',false)->assertSee('id="tp-chart-search"',false);
+        $this->assertCount(45,$response->viewData('chart')['bars']);
+        $this->assertSame(45,$response->viewData('chart')['bars']->last()['product_id']);
     }
 
     private function owner(): User

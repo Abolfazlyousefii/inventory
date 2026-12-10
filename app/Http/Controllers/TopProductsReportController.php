@@ -49,7 +49,7 @@ class TopProductsReportController extends Controller
         $filters=$this->filters($request); $report=$service->report($filters);
         $all=collect($report['rows']); $page=(int)$request->input('page',1);
         $rows=new LengthAwarePaginator($all->forPage($page,30)->values(),$all->count(),30,$page,['path'=>$request->url(),'query'=>$request->query()]);
-        $chart=['bars'=>$all->take(10)->values(),'slices'=>$all->take(5)->values(),'total'=>$report['summary'][$filters['metric']],'metric'=>$filters['metric']];
+        $chart=['bars'=>$all->values(),'total'=>$report['summary'][$filters['metric']],'metric'=>$filters['metric']];
         return view('finance.top-products.index', compact('filters','report','rows','chart')+[
             'categories'=>DB::table('categories')->orderBy('name')->get(['id','name','parent_id']),
             'sellers'=>DB::table('users')->orderBy('name')->get(['id','name'])]);

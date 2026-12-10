@@ -20,11 +20,17 @@ function wire(target,r,details=true){target.setAttribute('aria-describedby','tp-
  const activate=()=>{if(details&&r.product_id)openDetail(r.product_id,r.name);else showTooltip(r,null,target);};target.addEventListener('click',activate);
  if(target.tagName.toLowerCase()==='circle')target.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate();}});
 }
-const bars=document.getElementById('tp-bars');if(bars){const max=Math.max(0,...d.bars.map(r=>r[d.metric]));
- bars.innerHTML=d.bars.map((r,i)=>`<button type="button" class="tp-chart-bar" aria-label="${esc(label(r))}، ${number(r[d.metric])}"><span class="tp-bar-rank">${number(i+1)}</span><span class="tp-bar-content"><span class="tp-bar-top"><span class="tp-bar-name">${esc(label(r))}</span><strong class="tp-bar-value">${number(r[d.metric])}</strong></span><span class="tp-bar-track"><span class="tp-bar-fill" style="width:${max?r[d.metric]/max*100:0}%"></span></span></span></button>`).join('');
- bars.querySelectorAll('.tp-chart-bar').forEach((el,i)=>wire(el,d.bars[i]));
-
+const bars=document.getElementById('tp-bars');if(bars){
+ const search=document.getElementById('tp-chart-search'),size=document.getElementById('tp-chart-size'),more=document.getElementById('tp-load-more'),count=document.getElementById('tp-chart-count');
+ const normalize=s=>String(s??'').toLowerCase().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[\u200c\s]+/g,' ').trim();
+ const ranked=d.bars.map((r,i)=>({...r,rank:i+1}));let shown=Number(size.value);let matches=ranked;
+ function render(){hideTooltip();const query=normalize(search.value);matches=ranked.filter(r=>normalize(label(r)).includes(query));const visible=matches.slice(0,shown),max=Math.max(0,...visible.map(r=>r[d.metric]));
+ bars.innerHTML=visible.map(r=>`<button type="button" class="tp-chart-bar" aria-label="${esc(label(r))}، ${number(r[d.metric])}"><span class="tp-bar-rank">${number(r.rank)}</span><span class="tp-bar-content"><span class="tp-bar-top"><span class="tp-bar-name">${esc(label(r))}</span><strong class="tp-bar-value">${number(r[d.metric])}</strong></span><span class="tp-bar-track"><span class="tp-bar-fill" style="width:${max?r[d.metric]/max*100:0}%"></span></span></span></button>`).join('')||'<p class="tp-empty">کالایی پیدا نشد.</p>';
+ bars.querySelectorAll('.tp-chart-bar').forEach((el,i)=>wire(el,visible[i]));count.textContent=`${number(visible.length)} از ${number(matches.length)} کالا`;more.hidden=visible.length>=matches.length;
+ }
+ more.addEventListener('click',()=>{shown+=Number(size.value);render();});size.addEventListener('change',()=>{shown=Number(size.value);render();});search.addEventListener('input',()=>{shown=Number(size.value);render();});render();
 }
+
 function outsideClose(dialog){dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const b=dialog.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dialog.close();});}
 const filter=document.getElementById('tp-filter-dialog');document.getElementById('tp-filter-open').addEventListener('click',()=>{hideTooltip();filter.showModal();});root.querySelector('[data-close-filters]').addEventListener('click',()=>filter.close());outsideClose(filter);outsideClose(modal);
 document.getElementById('tp-close').addEventListener('click',()=>modal.close());modal.addEventListener('close',()=>pending?.abort());
