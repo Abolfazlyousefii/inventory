@@ -59,6 +59,25 @@ class CorrespondenceRecipientPolicyTest extends TestCase
         );
     }
 
+    public function test_explicit_recipient_exception_does_not_open_other_users_or_inactive_accounts(): void
+    {
+        $staff=$this->person('staff','');
+        $executive=$this->person('executive_manager','مدیریت');
+        $other=$this->person('staff','مالی');
+        config(['correspondence.recipient_exceptions'=>[$staff->id=>[$executive->id]]]);
+        $policy=app(RecipientPolicy::class);
+        $this->assertSame([$executive->id],$policy->availableTo($staff)->modelKeys());
+        $this->assertSame([],$policy->invalidRecipientNames($staff,[$executive->id]));
+        $this->assertNotEmpty($policy->invalidRecipientNames($staff,[$other->id]));
+        $this->assertNotEmpty($policy->invalidRecipientNames($other,[$executive->id]));
+        $this->actingAs($staff)->get('/correspondence/create')->assertOk()->assertViewHas('people',fn($people)=>$people->contains('id',$executive->id));
+        $this->post('/correspondence',$this->payload([$executive->id]))->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('letter_recipients',['letter_id'=>Letter::sole()->id,'user_id'=>$executive->id,'kind'=>'to']);
+        $executive->update(['is_active'=>false]);
+        $this->assertSame([],$policy->availableTo($staff)->modelKeys());
+        $this->assertNotEmpty($policy->invalidRecipientNames($staff,[$executive->id]));
+    }
+
 
     public function test_active_erp_administrator_outside_chart_can_select_directive_without_bypassing_recipient_policy(): void
     {

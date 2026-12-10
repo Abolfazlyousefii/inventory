@@ -96,6 +96,11 @@ final class RecipientPolicy
         $senderLevel = (string) $sender->organization_level;
         $recipientLevel = (string) $recipient->organization_level;
 
+        $exceptions = config('correspondence.recipient_exceptions', []);
+        if (in_array((int) $recipient->id, array_map('intval', $exceptions[(int) $sender->id] ?? []), true)) {
+            return true;
+        }
+
         // Managers and supervisors may communicate with each other, regardless of unit.
         if ($this->isManagement($senderLevel) && $this->isManagement($recipientLevel)) {
             return true;
