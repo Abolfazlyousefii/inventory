@@ -12,7 +12,7 @@
     $isSalesReturnRoute = $isRoute('vouchers.return-from-sale.*') || $isPath('vouchers/section/return-from-sale', 'vouchers/section/return-from-sale/*');
 
     $warehouseActive = ! $isSalesReturnRoute && (
-        $isRoute('warehouse.daily-sales.*', 'vouchers.*', 'sales-returns.*', 'warehouse.shipping.*', 'warehouse.inbound.*', 'warehouse-reservations.*', 'stocktake.*', 'stocktake.index', 'asset.*')
+        $isRoute('warehouse.sales-limits.*','warehouse.daily-sales.*', 'vouchers.*', 'sales-returns.*', 'warehouse.shipping.*', 'warehouse.inbound.*', 'warehouse-reservations.*', 'stocktake.*', 'stocktake.index', 'asset.*')
         || $isPath('vouchers', 'vouchers/*', 'sales-returns', 'sales-returns/*', 'warehouse/shipping', 'warehouse/shipping/*', 'warehouse/inbound-queue', 'warehouse/inbound-queue/*', 'warehouse-reservations', 'warehouse-reservations/*', 'warehouse/asset-trustee', 'warehouse/asset-trustee/*', 'stocktake', 'stocktake/*')
     );
 
@@ -148,7 +148,7 @@
             </div>
         @endcanAnyPermission
 
-        @canAnyPermission(['page.warehouse.daily_sales','issues.view','warehouse.collection.queue.view','warehouse.shipping.queue.view','warehouse_reservations.view','page.warehouse.inbound_queue','inventory.count.view','assets.view','warehouse_map.view'])
+        @canAnyPermission(['page.warehouse.sales_limits','page.warehouse.daily_sales','issues.view','warehouse.collection.queue.view','warehouse.shipping.queue.view','warehouse_reservations.view','page.warehouse.inbound_queue','inventory.count.view','assets.view','warehouse_map.view'])
             <div class="sidebar-accordion-item {{ $warehouseActive ? 'is-open' : '' }}" data-accordion-section="warehouse">
                 <button type="button"
                         class="sidebar-section-title sidebar-accordion-trigger {{ $warehouseActive ? 'is-active' : '' }}"
@@ -179,6 +179,9 @@
                         @endcanPermission
                         @canPermission('warehouse_reservations.view')
                             <a class="sidebar-sublink {{ $is('warehouse-reservations.*') ?: $pathActive('warehouse-reservations', 'warehouse-reservations/*') }}" href="{{ route('warehouse-reservations.index') }}">مدیریت رزرو موجودی</a>
+                        @endcanPermission
+                        @canPermission('page.warehouse.sales_limits')
+                            <a class="sidebar-sublink {{ $is('warehouse.sales-limits.*') }}" href="{{ route('warehouse.sales-limits.index') }}">سهمیه و حدود فروش کالا</a>
                         @endcanPermission
                         @canPermission('page.warehouse.daily_sales')
                             <a class="sidebar-sublink {{ $is('warehouse.daily-sales.*') }}" href="{{ route('warehouse.daily-sales.index') }}">گزارش فروش روز</a>

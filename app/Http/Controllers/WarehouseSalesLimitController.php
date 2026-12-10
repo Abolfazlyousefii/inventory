@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\WarehouseSalesLimitRequest;
+use App\Models\WarehouseSalesLimitRule;
+use App\Services\WarehouseSalesLimits;
+use App\Support\JalaliDate;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class WarehouseSalesLimitController extends Controller
+{
+    public function index()
+    {
+        return view('warehouse.sales-limits.index',['categories'=>DB::table('categories')->orderBy('name')->get(['id','name','parent_id'])]);
+    }
+
+    public function lookup(Request $request,WarehouseSalesLimits $service)
+    {
+        $d=$request->validate(['level'=>['required',Rule::in(['product','variant'])],'q'=>['nullable','string','max:100'],'category_id'=>['nullable','integer','exists:categories,id'],'page'=>['nullable','integer','between:1,10000']]);
+        return response()->json($service->lookup($d['level'],$d['q']??'',isset($d['category_id'])?(int)$d['category_id']:null,(int)($d['page']??1)));
+    }
+
+    public function preview(WarehouseSalesLimitRequest $request,WarehouseSalesLimits $service)
+    {
+        return response()->json($service->preview($request->settings()));
+    }
+
+    public function rules(Request $request,WarehouseSalesLimits $service)
+    {
+        $d=$request->validate(['archive'=>['nullable','boolean'],'page'=>['nullable','integer','between:1,10000']]);
+        $query=WarehouseSalesLimitRule::query();($d['archive']??false)?$query->whereNotNull('archived_at'):$query->whereNull('archived_at');
+        $rows=$query->orderByDesc('updated_at')->orderByDesc('id')->paginate(20);
+        return response()->json(['data'=>$rows->getCollection()->map(fn($r)=>$service->payload($r)),'total'=>$rows->total(),'has_more'=>$rows->hasMorePages(),'page'=>$rows->currentPage()]);
+    }
+
+    public function show(WarehouseSalesLimitRule $rule,WarehouseSalesLimits $service)
+    {
+        $history=DB::table('warehouse_sales_limit_revisions as r')->leftJoin('users as u','u.id','=','r.actor_id')->where('r.rule_id',$rule->id)
+            ->orderByDesc('r.version')->limit(30)->get(['r.version','r.action','r.created_at','u.name']);
+        return response()->json($service->payload($rule,true)+['history'=>$history->map(fn($r)=>['version'=>$r->version,'action'=>$r->action,'at'=>JalaliDate::dateTime($r->created_at),'actor'=>$r->name?:'کاربر حذف‌شده'])]);
+    }
+
+    public function store(WarehouseSalesLimitRequest $request,WarehouseSalesLimits $service)
+    {
+        $request->validate(['request_key'=>['required','uuid']]);
+        return response()->json($service->payload($service->save($request->settings(),$request->request_key,(int)$request->user()->id),true),201);
+    }
+
+    public function update(WarehouseSalesLimitRequest $request,WarehouseSalesLimitRule $rule,WarehouseSalesLimits $service)
+    {
+        $request->validate(['version'=>['required','integer','min:1']]);
+        return response()->json($service->payload($service->save($request->settings(),$rule->request_key,(int)$request->user()->id,$rule,(int)$request->version),true));
+    }
+
+    public function archive(Request $request,WarehouseSalesLimitRule $rule,WarehouseSalesLimits $service)
+    {
+        $d=$request->validate(['version'=>['required','integer','min:1'],'archive'=>['required','boolean']]);
+        return response()->json($service->payload($service->archive($rule,(int)$request->user()->id,(int)$d['version'],(bool)$d['archive'])));
+    }
+}
