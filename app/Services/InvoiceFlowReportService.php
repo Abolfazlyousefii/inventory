@@ -76,7 +76,7 @@ final class InvoiceFlowReportService
                     $row['revisions'] = [];
                     foreach ($revisions->get($invoice->id, collect()) as $revision) {
                         // Revisions are shared with other editors: attach only a matching collection event.
-                        $match = collect($row['referrals'])->first(fn ($e) => $e['action'] === 'collection_items_updated' && (int)$e['actor_id'] === (int)$revision->changed_by && abs(strtotime($e['at']) - strtotime($revision->created_at)) <= 2);
+                        $match = collect($row['events'])->first(fn ($e) => $e['action'] === 'collection_items_updated' && $e['to']==='pending_finance_reapproval' && in_array($e['from'],array_merge(self::WAREHOUSE,['ready_to_ship','pending_finance_reapproval']),true) && (int)$e['actor_id'] === (int)$revision->changed_by && abs(strtotime($e['at']) - strtotime($revision->created_at)) <= 2);
                         if (!$match) continue;
                         $row['revisions'][] = ['id'=>$revision->id,'at'=>$revision->created_at,'actor_id'=>$revision->changed_by,'actor'=>$actors[$revision->changed_by] ?? 'ثبت نشده','reason'=>array_key_exists($revision->reason_type ?? '', self::REASONS) ? $revision->reason_type : 'unrecorded','note'=>$revision->reason_note,'old_total'=>(int)$revision->old_total,'new_total'=>(int)$revision->new_total,'items'=>$items->get($revision->id, collect())->map(fn ($i)=>(array)$i)->all()];
                     }
@@ -151,7 +151,7 @@ final class InvoiceFlowReportService
     public function classify(array $invoice, array $events): array
     {
         $events=array_values(array_filter($events,fn($e)=>strtotime($e['at']) >= strtotime($invoice['entered_at'])));
-        $referrals=array_values(array_filter($events,fn($e)=>$e['to']==='pending_finance_reapproval' && in_array($e['from'],array_merge(self::WAREHOUSE,['ready_to_ship','pending_finance_reapproval']),true)));
+        $referrals=array_values(array_filter($events,fn($e)=>$e['to']==='pending_finance_reapproval' && in_array($e['from'],array_merge(self::WAREHOUSE,['ready_to_ship']),true)));
         $ready=collect($events)->first(fn($e)=>$e['to']==='ready_to_ship');
         $last=$events ? $events[array_key_last($events)] : null;
         $cancelled=in_array($invoice['status'],Invoice::cancelledStatuses(),true);

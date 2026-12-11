@@ -28,8 +28,9 @@ The main referral KPI counts all invoices with documented post-entry collection
 referrals, including later cancellation/unknown routes. A separate exclusive
 distribution uses: unknown, cancelled, reapproval, open warehouse, direct.
 Groups reconcile to total; the referral KPI overlaps groups and is not added to
-their sum. Repeat collection edits while still awaiting reapproval count as
-separate documented referral/edit rounds; observer duplicates do not.
+their sum. Repeat collection edits while still awaiting reapproval remain in
+item history, but do not create a new referral round. Observer duplicates are
+also deduplicated. A new transition back into reapproval is a new round.
 
 Actor and reason filters must match the SAME referral event. They select invoices,
 then retain their full histories. Primary denominator is the filtered cohort;

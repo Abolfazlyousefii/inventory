@@ -37,7 +37,7 @@ class InvoiceFlowReportTest extends TestCase
         $this->event($id,'ready_to_ship','pending_collection','2026-12-05 08:00:00');
         $this->assertSame(0,app(InvoiceFlowReportService::class)->report($this->filters(['from'=>'2026-12-05']))['total']);
     }
-    public function test_duplicate_observer_and_history_are_one_referral_but_repeat_edits_are_preserved(): void
+    public function test_duplicate_observer_and_same_queue_edits_do_not_inflate_referral_rounds(): void
     {
         $id=$this->invoice('pending_finance_reapproval');
         $this->event($id,null,'pending_collection','2026-12-01 08:00:00');
@@ -45,7 +45,11 @@ class InvoiceFlowReportTest extends TestCase
         $this->event($id,'pending_finance_reapproval','pending_finance_reapproval','2026-12-01 10:00:00','collection_items_updated');
         DB::table('hall_queue_transitions')->insert(['workflow_key'=>'invoice:'.$id,'source_type'=>'invoice','source_id'=>$id,'document_number'=>'test','status_from'=>'pending_collection','status_to'=>'pending_finance_reapproval','entered_at'=>'2026-12-01 09:00:01']);
         $r=app(InvoiceFlowReportService::class)->report($this->filters());
-        $this->assertSame(1,$r['referred']); $this->assertSame(2,$r['rounds']);
+        $this->assertSame(1,$r['referred']); $this->assertSame(1,$r['rounds']);
+        $this->event($id,'pending_finance_reapproval','ready_to_ship','2026-12-01 11:00:00');
+        $this->event($id,'ready_to_ship','pending_finance_reapproval','2026-12-01 12:00:00','collection_items_updated');
+        $again=app(InvoiceFlowReportService::class)->report($this->filters());
+        $this->assertSame(1,$again['referred']);$this->assertSame(2,$again['rounds']);
     }
     public function test_direct_open_cancelled_and_missing_traces_are_separate_and_reconcile(): void
     {
@@ -122,7 +126,7 @@ class InvoiceFlowReportTest extends TestCase
             DB::table('invoice_collection_revision_items')->insert(['invoice_collection_revision_id'=>$rid,'change_type'=>'quantity_changed','product_name_snapshot'=>'گارد تست','old_quantity'=>$old,'new_quantity'=>$new,'old_price'=>10000,'new_price'=>10000]);
         }
         $r=app(InvoiceFlowReportService::class)->report($this->filters());
-        $this->assertCount(2,$r['products']);$this->assertCount(0,$r['net_products']);$this->assertSame(2,$r['rounds']);
+        $this->assertCount(2,$r['products']);$this->assertCount(0,$r['net_products']);$this->assertSame(1,$r['rounds']);
     }
 
     public function test_export_is_real_xlsx_with_same_selected_cohort_and_text_safe_cells(): void
