@@ -11,7 +11,7 @@
     $personalCards = collect($workspaceLayout['selected'])->map(fn ($id) => $cardsByRoute->get($id))->filter();
 @endphp
 <div class="workspace workspace-personal" id="personal-workspace" data-preferences-url="{{ route('dashboard.preferences.update') }}">
-    <header class="workspace-heading"><div><span>هر روز، یک شروع مرتب</span><h1>سلام، {{ $userName }}<span class="wp-dot">.</span></h1><p>همه‌چیز برای شروع کار، همین‌جاست.</p></div><time>{{ $fa($todayDateLabel) }}</time></header>
+    <header class="workspace-heading"><div><h1>سلام، {{ $userName }}</h1></div><time>{{ $fa($todayDateLabel) }}</time></header>
     @include('dashboard.partials.correspondence-popup', ['popup' => $correspondencePopup])
     @if(auth()->user()?->isAdministrator())
     <details class="wp-stock-control"><summary>کنترل انبارگردانی <span>جزئیات</span></summary><p><a href="{{ route('inventory-count-freeze.index') }}">{{ app(\App\Services\InventoryCountFreezeService::class)->state()?->enabled ? 'فعال — مدیریت و پایان شمارش' : 'انتخاب گروه کالا و توقف فروش برای شمارش' }} ←</a></p></details>
