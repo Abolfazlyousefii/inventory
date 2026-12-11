@@ -31,6 +31,8 @@ class InvoiceFlowFixtureTest extends TestCase
         $query=['period'=>'custom','date_from'=>'1405/09/10','date_to'=>'1405/09/20'];
         $response=$this->actingAs($owner)->get(route('finance.reports.invoice-flow',$query))->assertOk();
         file_put_contents(base_path('tmp/invoice-flow-fixture.html'),$response->getContent());
+        $directory=$this->get(route('finance.reports.index'))->assertOk();
+        file_put_contents(base_path('tmp/finance-directory-fixture.html'),$directory->getContent());
         $report=app(InvoiceFlowReportService::class)->report(['from'=>'2026-12-01','to'=>'2026-12-11','reason'=>'','actor_id'=>null]);
         file_put_contents(base_path('tmp/invoice-flow-fixture.json'),json_encode($report,JSON_UNESCAPED_UNICODE));
         $this->assertSame(42,$report['total']);
