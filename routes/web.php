@@ -412,6 +412,9 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::prefix('finance/reports')
         ->name('finance.reports.')
         ->group(function () {
+            Route::get('/invoice-flow', [\App\Http\Controllers\InvoiceFlowReportController::class, 'index'])->name('invoice-flow');
+            Route::get('/invoice-flow/detail', [\App\Http\Controllers\InvoiceFlowReportController::class, 'detail'])->name('invoice-flow.detail');
+            Route::get('/invoice-flow/export', [\App\Http\Controllers\InvoiceFlowReportController::class, 'export'])->name('invoice-flow.export');
             Route::get('/payment-calculator', [\App\Http\Controllers\FinancePaymentCalculatorController::class, 'index'])->name('payment-calculator.index');
             Route::post('/payment-calculator/calculate', [\App\Http\Controllers\FinancePaymentCalculatorController::class, 'calculate'])->middleware('throttle:60,1')->name('payment-calculator.calculate');
             Route::post('/payment-calculator/print', [\App\Http\Controllers\FinancePaymentCalculatorController::class, 'printReport'])->middleware('throttle:20,1')->name('payment-calculator.print');

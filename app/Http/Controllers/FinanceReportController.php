@@ -28,6 +28,10 @@ class FinanceReportController extends Controller
                 'title' => 'کالاهای پرفروش و کم‌فروش',
                 'description' => 'رتبه‌بندی کالا و تنوع بر اساس تاریخ ارسال، تعداد و مبلغ فروش',
                 'url' => route('finance.reports.top-products'),
+            ], [
+                'title' => 'تحلیل مسیر فاکتورها در انبار',
+                'description' => 'ارسال مستقیم، تأیید مجدد مالی و دلایل تغییر اقلام در جمع‌آوری',
+                'url' => route('finance.reports.invoice-flow'),
             ]],
         ]);
     }

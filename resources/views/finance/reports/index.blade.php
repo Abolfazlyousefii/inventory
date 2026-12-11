@@ -14,7 +14,7 @@
         </div>
         <div class="finance-reports-grid">
             @foreach($reports as $report)
-                @php $isReceipts = str_contains($report['url'], '/receipts'); $isSalesChart = $isReceipts || str_contains($report['url'], '/top-products'); @endphp
+                @php $isReceipts = str_contains($report['url'], '/receipts'); $isFlow = str_contains($report['url'], '/invoice-flow'); $isSalesChart = $isReceipts || $isFlow || str_contains($report['url'], '/top-products'); @endphp
                 <a class="finance-report-directory-card {{ $isReceipts ? 'is-receipts' : ($isSalesChart ? 'is-sales' : 'is-commission') }}" href="{{ $report['url'] }}">
                     <div class="finance-directory-card-top">
                         <span class="finance-directory-icon" aria-hidden="true">
@@ -26,7 +26,7 @@
                                 <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5h13l4 4v15a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Z"/><path d="M22 5v5h5M12 13h8M12 18h5M12 23h3"/><circle cx="23" cy="22" r="4"/><path d="m21.5 22 1 1 2-2"/></svg>
                             @endif
                         </span>
-                        <span class="finance-directory-tag">{{ $isReceipts ? 'تحلیل دریافت‌ها' : ($isSalesChart ? 'تحلیل فروش' : 'اسناد پورسانت') }}</span>
+                        <span class="finance-directory-tag">{{ $isReceipts ? 'تحلیل دریافت‌ها' : ($isFlow ? 'تحلیل جمع‌آوری' : ($isSalesChart ? 'تحلیل فروش' : 'اسناد پورسانت')) }}</span>
                     </div>
                     <div><h2>{{ $report['title'] }}</h2><p>{{ $report['description'] }}</p></div>
                     <span class="finance-directory-card-link">{{ $isSalesChart ? 'مشاهده گزارش' : 'مشاهده اسناد' }} <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10H5m5-5-5 5 5 5"/></svg></span>
