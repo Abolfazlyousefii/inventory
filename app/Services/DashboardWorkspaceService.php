@@ -6,9 +6,56 @@ use App\Models\User;
 use App\Services\Correspondence\Eligibility;
 use App\Support\PageAccessCatalog;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\DB;
 
 class DashboardWorkspaceService
 {
+    /** A catalog contains only destinations the current user can actually open. */
+    public function catalog(User $user): array
+    {
+        $cards = $this->cards($user);
+        $extra = [
+            ['finance.operations.index', 'عملیات مالی', 'مالی', 'document'],
+            ['finance.reports.payment-calculator.index', 'ماشین‌حساب فروش شرایطی', 'مالی', 'calculator'],
+            ['warehouse.sales-limits.index', 'سهمیه و حدود فروش', 'انبارداری', 'settings'],
+        ];
+        foreach ($extra as [$route, $title, $group, $icon]) {
+            if (Route::has($route) && PageAccessCatalog::userCanRoute($user, $route)) {
+                $cards[] = compact('route', 'title', 'group', 'icon') + ['url' => route($route), 'primary' => false];
+            }
+        }
+        // These two modules use their own authorization, rather than page ownership.
+        if (Route::has('finance.saeidian-cheques.index')
+            && ($user->hasAnyRole(['admin', 'finance']) || $user->can('finance.approve'))) {
+            $cards[] = ['route' => 'finance.saeidian-cheques.index', 'title' => 'تقویم مالی آریا',
+                'group' => 'مالی', 'icon' => 'calendar', 'primary' => false, 'url' => route('finance.saeidian-cheques.index')];
+        }
+        $personnel = app(\App\Services\Personnel\PersonnelAccess::class);
+        if (Route::has('personnel.leaves.index') && ($personnel->canUse($user, 'leave') || $personnel->canReview($user, 'leave'))) {
+            $cards[] = ['route' => 'personnel.leaves.index', 'title' => 'مرخصی‌های پرسنل',
+                'group' => 'پرسنل و همکاری', 'icon' => 'calendar', 'primary' => false, 'url' => route('personnel.leaves.index')];
+        }
+        $tones = ['فروش' => 'blue', 'مالی' => 'mint', 'انبارداری' => 'orange', 'کالاها' => 'violet',
+            'پرسنل و همکاری' => 'rose', 'مدیریت' => 'indigo', 'پیکربندی' => 'indigo'];
+
+        return array_map(static function (array $card) use ($tones): array {
+            $card['tone'] = $tones[$card['group']] ?? 'indigo';
+            return $card;
+        }, $cards);
+    }
+
+    public function layout(User $user, ?array $catalog = null): array
+    {
+        $catalog ??= $this->catalog($user);
+        $defaults = array_values(array_column(array_filter($catalog, fn ($card) => $card['primary']), 'route'));
+        $stored = DB::table('user_dashboard_preferences')->where('user_id', $user->id)->value('shortcuts');
+        $selection = $stored === null ? $defaults : json_decode($stored, true);
+        $allowed = array_column($catalog, 'route');
+
+        return ['selected' => array_values(array_unique(array_filter(is_array($selection) ? $selection : $defaults,
+            fn ($id) => is_string($id) && in_array($id, $allowed, true)))), 'defaults' => $defaults];
+    }
+
     /** Every shortcut uses the same page authorization as the sidebar and routes. */
     public function cards(User $user): array
     {

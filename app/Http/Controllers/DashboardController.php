@@ -32,12 +32,15 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $workspace = app(\App\Services\DashboardWorkspaceService::class);
+        $catalog = $workspace->catalog($user);
+        $layout = $workspace->layout($user, $catalog);
         $correspondence = $this->correspondencePopup($request, $user);
 
         return view('dashboard.index', [
             'userName' => $user->name,
             'todayDateLabel' => Jalalian::fromDateTime(now())->format('Y/m/d'),
-            'workspaceCards' => $workspace->cards($user),
+            'workspaceCards' => $catalog,
+            'workspaceLayout' => $layout,
             'workspaceAttention' => $workspace->attention($user),
             'correspondencePopup' => $correspondence,
             'sellerMonthSummary' => $user->is_seller

@@ -1,37 +1,43 @@
 @extends('layouts.app')
 @section('title', 'میز کار من')
 @push('styles')
-@php
-    // Keep static dashboard styles in sync with deployments (including seller widgets).
-    $dashboardCssFile = public_path('css/dashboard-workspace.css');
-    $dashboardCssVersion = is_file($dashboardCssFile) ? filemtime($dashboardCssFile) : '20261119';
-@endphp
-<link rel="stylesheet" href="{{ asset('css/dashboard-workspace.css') }}?v={{ $dashboardCssVersion }}">
+<link rel="stylesheet" href="{{ asset('css/dashboard-workspace.css') }}?v={{ filemtime(public_path('css/dashboard-workspace.css')) }}">
+<link rel="stylesheet" href="{{ asset('css/dashboard-personal.css') }}?v={{ filemtime(public_path('css/dashboard-personal.css')) }}">
 @endpush
 @section('content')
-<div class="workspace">
+@php
+    $fa = static fn ($value) => strtr((string) $value, array_combine(range(0, 9), preg_split('//u', '۰۱۲۳۴۵۶۷۸۹', -1, PREG_SPLIT_NO_EMPTY)));
+    $cardsByRoute = collect($workspaceCards)->keyBy('route');
+    $personalCards = collect($workspaceLayout['selected'])->map(fn ($id) => $cardsByRoute->get($id))->filter();
+@endphp
+<div class="workspace workspace-personal" id="personal-workspace" data-preferences-url="{{ route('dashboard.preferences.update') }}">
+    <header class="workspace-heading"><div><span>هر روز، یک شروع مرتب</span><h1>سلام، {{ $userName }}<span class="wp-dot">.</span></h1><p>همه‌چیز برای شروع کار، همین‌جاست.</p></div><time>{{ $fa($todayDateLabel) }}</time></header>
     @include('dashboard.partials.correspondence-popup', ['popup' => $correspondencePopup])
     @if(auth()->user()?->isAdministrator())
-    <section class="workspace-attention" style="border-right:4px solid #c98b37;padding:18px;border-radius:12px;margin-bottom:18px"><strong>کنترل انبارگردانی</strong><a href="{{ route('inventory-count-freeze.index') }}">{{app(\App\Services\InventoryCountFreezeService::class)->state()?->enabled?'🟠 فعال — مدیریت و پایان شمارش':'انتخاب گروه کالا و توقف فروش برای شمارش'}} <span>←</span></a></section>
-    @endif
-    <header class="workspace-heading"><div><span>سلام، {{ $userName }}</span><h1>میز کار من</h1></div><time>{{ $todayDateLabel }}</time></header>
-    @if($sellerMonthSummary)
-        @include('dashboard.partials.seller-monthly-sales')
+    <details class="wp-stock-control"><summary>کنترل انبارگردانی <span>جزئیات</span></summary><p><a href="{{ route('inventory-count-freeze.index') }}">{{ app(\App\Services\InventoryCountFreezeService::class)->state()?->enabled ? 'فعال — مدیریت و پایان شمارش' : 'انتخاب گروه کالا و توقف فروش برای شمارش' }} ←</a></p></details>
     @endif
     @if(count($workspaceAttention))
-    <section class="workspace-attention" aria-label="کارهای نیازمند اقدام"><strong>نیازمند اقدام</strong>@foreach($workspaceAttention as $item)<a href="{{ $item['url'] }}">{{ $item['title'] }} <b>{{ number_format($item['count']) }}</b><span aria-hidden="true">←</span></a>@endforeach</section>
+    <section class="workspace-attention" aria-label="کارهای نیازمند اقدام"><strong>نیازمند اقدام</strong>@foreach($workspaceAttention as $item)<a href="{{ $item['url'] }}">{{ $item['title'] }} <b>{{ $fa(number_format($item['count'])) }}</b><span aria-hidden="true">←</span></a>@endforeach</section>
     @endif
-    @php $primaryCards = collect($workspaceCards)->where('primary', true); $otherCards = collect($workspaceCards)->where('primary', false); @endphp
-    @if($primaryCards->isNotEmpty())
-    <nav class="workspace-grid" aria-label="دسترسی‌های من">
-        @foreach($primaryCards as $card)@include('dashboard.partials.workspace-card', ['card' => $card])@endforeach
-    </nav>
-    @elseif($otherCards->isEmpty())
-    <div class="workspace-empty">هنوز بخشی برای حساب شما فعال نشده است. برای تعیین دسترسی با مدیر نرم‌افزار هماهنگ کنید.</div>
-    @endif
-    @if($otherCards->isNotEmpty())
-    <details class="workspace-other"><summary>سایر دسترسی‌های من <span>{{ $otherCards->count() }}</span></summary><nav class="workspace-grid" aria-label="سایر دسترسی‌های من">@foreach($otherCards as $card)@include('dashboard.partials.workspace-card', ['card' => $card])@endforeach</nav></details>
+    <section class="wp-shortcuts"><div class="wp-section-heading"><div><span>برای کارهای هر روز شما</span><h2>دسترسی‌های سریع من <small id="wp-count">{{ $fa($personalCards->count()) }}</small></h2></div><button type="button" class="wp-button" data-wp-open="edit"><span aria-hidden="true">☷</span> شخصی‌سازی</button></div>
+    <nav class="workspace-grid" id="wp-grid" aria-label="دسترسی‌های من">@foreach($personalCards as $card)@include('dashboard.partials.workspace-card', ['card' => $card])@endforeach</nav>
+    <div class="wp-empty" id="wp-empty" @if($personalCards->isNotEmpty()) hidden @endif><p>میانبرهای دلخواهتان را برای این میز کار انتخاب کنید.</p><button type="button" class="wp-button" data-wp-open="edit">افزودن میانبر</button></div>
+    <div class="wp-section-foot"><span>میز کار شما، با چیدمان دلخواه شما</span><button type="button" class="wp-text-button" data-wp-open="tools">مشاهدهٔ همهٔ ابزارها ←</button></div></section>
+    @if($sellerMonthSummary)
+    <details class="wp-sales"><summary>عملکرد فروش من <span>نمایش جزئیات</span></summary>@include('dashboard.partials.seller-monthly-sales')</details>
     @endif
     @include('stock-thresholds.widget')
+    <footer class="wp-foot">آریا گستر · میز کار شخصی</footer>
+    <template id="wp-card-templates">@foreach($workspaceCards as $card)@include('dashboard.partials.workspace-card', ['card' => $card])@endforeach</template>
+    <script id="wp-data" type="application/json">{!! json_encode(['catalog' => $workspaceCards, 'selected' => $workspaceLayout['selected'], 'defaults' => $workspaceLayout['defaults']], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!}</script>
+    <dialog id="wp-drawer" class="wp-drawer" aria-labelledby="wp-drawer-title"><header class="wp-drawer-head"><div><small>میز کار، به سلیقهٔ شما</small><h2 id="wp-drawer-title">شخصی‌سازی میانبرها</h2></div><button type="button" class="wp-icon-button" id="wp-close" aria-label="بستن بدون ذخیره" autofocus>×</button></header>
+        <div class="wp-drawer-scroll"><p class="wp-help" id="wp-help">میانبرها را انتخاب کنید و ترتیبشان را تغییر دهید.</p>
+            <section id="wp-chosen-section"><h3>میانبرهای انتخاب‌شده <span id="wp-chosen-count"></span></h3><div id="wp-chosen"></div><p class="wp-help">با کشیدن یا دکمه‌های بالا و پایین مرتب کنید.</p></section>
+            <h3 id="wp-catalog-title">افزودن ابزار</h3><label class="wp-search"><span class="visually-hidden">جستجوی ابزار</span><input id="wp-search" type="search" placeholder="نام ابزار را جستجو کنید…" autocomplete="off"></label><div class="wp-filters" id="wp-filters" aria-label="دسته‌بندی ابزارها"></div><div id="wp-catalog"></div>
+        </div><footer class="wp-drawer-footer"><p id="wp-error" class="wp-error" role="alert" hidden></p><div id="wp-edit-actions"><button type="button" class="wp-text-button" id="wp-reset">چیدمان پیش‌فرض</button><div><button type="button" class="wp-button" id="wp-cancel">انصراف</button><button type="button" class="wp-button wp-primary" id="wp-save">ذخیرهٔ چیدمان</button></div></div><small id="wp-storage-note">چیدمان در حساب شما و روی همهٔ دستگاه‌ها نگه داشته می‌شود.</small></footer>
+    </dialog><div class="wp-toast" id="wp-toast" role="status" hidden></div>
 </div>
 @endsection
+@push('scripts')
+<script src="{{ asset('js/dashboard-personal.js') }}?v={{ filemtime(public_path('js/dashboard-personal.js')) }}" defer></script>
+@endpush

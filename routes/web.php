@@ -188,6 +188,8 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
 
     // Dashboard + profile
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::put('/dashboard/preferences', [\App\Http\Controllers\DashboardPreferenceController::class, 'update'])
+        ->middleware('throttle:30,1')->name('dashboard.preferences.update');
     Route::get('/dashboard/monthly-report', [DashboardController::class, 'monthlyReport'])->name('dashboard.monthly-report');
     Route::get('/global-search', [DashboardController::class, 'globalSearch'])->name('global-search');
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

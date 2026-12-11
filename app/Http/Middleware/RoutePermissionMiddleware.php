@@ -42,7 +42,7 @@ class RoutePermissionMiddleware
 
         $routeName = $request->route()?->getName();
 
-        if ($routeName === 'dashboard') {
+        if (in_array($routeName, ['dashboard', 'dashboard.preferences.update'], true)) {
             return app(CheckPermission::class)->handle($request, $next, 'dashboard.view');
         }
 

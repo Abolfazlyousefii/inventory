@@ -32,6 +32,7 @@ class PageAccessCatalog
     /** Explicit runtime ownership. Legacy permissions are migration metadata only. */
     private const ROUTE_OWNERS = [
         'dashboard' => ['dashboard'],
+        'dashboard.preferences.update' => ['dashboard'],
         'dashboard.monthly-report' => ['dashboard'],
         'global-search' => ['dashboard'],
         'commercial.invoice-reassignments.index' => ['commercial.invoice_reassignments'],
