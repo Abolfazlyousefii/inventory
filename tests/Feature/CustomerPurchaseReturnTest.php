@@ -5,6 +5,18 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 uses(RefreshDatabase::class);
+function purchaseFormPayload(int $customer, int $warehouse, array $items, string $action = 'draft'): array
+{
+ return [
+  'submission_token'=>(string)Str::uuid(), 'source_type'=>'internal_invoice', 'customer_id'=>$customer,
+  'purchase_selection'=>true, 'default_destination_warehouse_id'=>$warehouse, 'action'=>$action,
+  'items'=>array_map(fn ($item) => [
+   'item_source'=>'invoice_item', 'invoice_item_id'=>$item['invoice_item_id'] ?? null,
+   'return_quantity'=>$item['quantity'], 'item_condition'=>$item['condition'],
+   'destination_warehouse_id'=>$item['warehouse_id'],
+  ], $items),
+ ];
+}
 beforeEach(function(){
  $this->user=User::factory()->create();$this->actingAs($this->user);$this->user->assignRole(Spatie\Permission\Models\Role::findOrCreate('Admin','web'));
  $this->customer=Customer::create(['name'=>'خریدار تست','mobile'=>'09121111111']);
@@ -23,8 +35,11 @@ it('uses the selected lines and posts the correct credit only once across invoic
  expect($p['groups'][0]['items'][0]['return_quantity'])->toBe(2)->and($p['groups'][1]['items'][0]['return_quantity'])->toBe(5);
  $olderPurchase = [array_replace($this->selection[0], ['quantity'=>3])];
  expect($this->service->allocate($this->customer->id,$olderPurchase)['amount'])->toBe(300);
- $data=['items'=>$this->selection,'request_key'=>(string)Str::uuid(),'version'=>$p['version'],'action'=>'apply'];$docs=$this->service->save($this->customer->id,$data,$this->user->id);$retry=$this->service->save($this->customer->id,$data,$this->user->id);
- expect($retry)->toBe($docs)->and(SalesReturnDocument::count())->toBe(1)
+ $data = purchaseFormPayload($this->customer->id,$this->warehouse->id,$this->selection,'apply');
+ $url = route('vouchers.return-from-sale.store');
+ $response = $this->postJson($url,$data)->assertOk();
+ $this->postJson($url,$data)->assertOk()->assertJsonPath('redirect_url',$response->json('redirect_url'));
+ expect(SalesReturnDocument::count())->toBe(1)
   ->and(SalesReturnDocument::sole()->items()->count())->toBe(2)
   ->and(CustomerLedger::where('type','credit')->count())->toBe(1)
   ->and((int)CustomerLedger::where('type','credit')->sum('amount'))->toBe(1200)
@@ -34,13 +49,12 @@ it('uses the selected lines and posts the correct credit only once across invoic
 it('uses one real document and one receipt for multiple invoices with a central destination',function(){
  $items = $this->selection;
  $items[1]['warehouse_id'] = WarehouseStockService::centralWarehouseId();
- $preview = $this->service->allocate($this->customer->id, $items);
- $stored = $this->service->save($this->customer->id, [
-  'items'=>$items,'request_key'=>(string) Str::uuid(),'version'=>$preview['version'],'action'=>'apply',
- ],$this->user->id);
+ $stored = $this->postJson(route('vouchers.return-from-sale.store'),
+  purchaseFormPayload($this->customer->id,$this->warehouse->id,$items,'apply'))->assertOk();
  $doc = SalesReturnDocument::sole();
  $receipt = WarehouseInboundReceipt::sole();
- expect($stored)->toHaveCount(1)->and($receipt->source_id)->toBe($doc->id)
+ $stored->assertJsonPath('redirect_url',route('vouchers.return-from-sale.show',$doc));
+ expect($receipt->source_id)->toBe($doc->id)
   ->and($receipt->expected_quantity)->toBe(7)->and($doc->isPendingWarehouse())->toBeTrue()
   ->and(CustomerLedger::count())->toBe(0);
  $line = $receipt->reviewItems()->sole();
@@ -102,10 +116,9 @@ it('gives an old batch one numbered historical document without reposting stock 
   ->and($reports->getPaginatedRows(['customer_id'=>$this->customer->id])->total())->toBe(1);
 });
 it('edits a multi-invoice draft through its edit page without creating another document',function(){
- $preview = $this->service->allocate($this->customer->id,$this->selection);
  $url = '/sales-return-purchases/'.$this->customer->id;
- $this->postJson($url, ['items'=>$this->selection,'request_key'=>(string)Str::uuid(),'version'=>$preview['version'],'action'=>'draft'])
-  ->assertOk()->assertJsonCount(1,'documents');
+ $this->postJson(route('vouchers.return-from-sale.store'),
+  purchaseFormPayload($this->customer->id,$this->warehouse->id,$this->selection))->assertOk();
  $doc = SalesReturnDocument::sole();
  $this->withoutVite()->get(route('vouchers.return-from-sale.edit',$doc))->assertOk()->assertSee('CPR-2');
  $newItems = $this->selection;
@@ -120,31 +133,39 @@ it('rejects another customer, excessive quantity and damaged central destination
  $data=$this->selection;$data[0]['quantity']=11;expect(fn()=>$this->service->allocate($this->customer->id,$data))->toThrow(ValidationException::class);
  $data=$this->selection;$data[0]['condition']='damaged';$data[0]['warehouse_id']=WarehouseStockService::centralWarehouseId();expect(fn()=>$this->service->allocate($this->customer->id,$data))->toThrow(ValidationException::class);
 });
-it('keeps drafts inert and rejects a stale allocation after a purchase changes',function(){
- $p=$this->service->allocate($this->customer->id,$this->selection);$data=['items'=>$this->selection,'request_key'=>(string)Str::uuid(),'version'=>$p['version'],'action'=>'draft'];
- $this->invoices[1]->items()->first()->update(['price'=>250]);expect(fn()=>$this->service->save($this->customer->id,$data,$this->user->id))->toThrow(ValidationException::class);expect(SalesReturnDocument::count())->toBe(0);
- $data['version']=$this->service->allocate($this->customer->id,$this->selection)['version'];$this->service->save($this->customer->id,$data,$this->user->id);expect(CustomerLedger::count())->toBe(0)->and(SalesReturnDocument::where('status','draft')->count())->toBe(1);
+it('keeps drafts inert and rechecks the available quantities at form submission',function(){
+ $data = purchaseFormPayload($this->customer->id,$this->warehouse->id,$this->selection);
+ $this->invoices[1]->items()->first()->update(['quantity'=>4]);
+ $this->postJson(route('vouchers.return-from-sale.store'),$data)->assertUnprocessable();
+ expect(SalesReturnDocument::count())->toBe(0);
+ $data['items'][1]['return_quantity']=4;
+ $this->postJson(route('vouchers.return-from-sale.store'),$data)->assertOk();
+ expect(CustomerLedger::count())->toBe(0)->and(SalesReturnDocument::where('status','draft')->count())->toBe(1);
 });
 it('rolls back the entire document if an item cannot be stored',function(){
- $p=$this->service->allocate($this->customer->id,$this->selection);$data=['items'=>$this->selection,'request_key'=>(string)Str::uuid(),'version'=>$p['version'],'action'=>'apply'];$count=0;
+ $data = purchaseFormPayload($this->customer->id,$this->warehouse->id,$this->selection,'apply');
+ $count=0;
  App\Models\SalesReturnDocumentItem::creating(function()use(&$count){if(++$count===2)throw new RuntimeException('second item failure');});
- try{expect(fn()=>$this->service->save($this->customer->id,$data,$this->user->id))->toThrow(RuntimeException::class);expect(SalesReturnDocument::count())->toBe(0)->and(CustomerLedger::count())->toBe(0)->and(WarehouseStockService::available($this->warehouse->id,$this->product->id,$this->variant->id))->toBe(0);}finally{App\Models\SalesReturnDocumentItem::flushEventListeners();}
+ try{$this->postJson(route('vouchers.return-from-sale.store'),$data)->assertStatus(500);expect(SalesReturnDocument::count())->toBe(0)->and(CustomerLedger::count())->toBe(0)->and(WarehouseStockService::available($this->warehouse->id,$this->product->id,$this->variant->id))->toBe(0);}finally{App\Models\SalesReturnDocumentItem::flushEventListeners();}
 });
 it('filters catalogue and denies unauthorized access',function(){
  expect($this->service->catalogue($this->customer->id,['q'=>'BUY-V1'])['total'])->toBe(1)->and($this->service->catalogue($this->customer->id,['q'=>'ناموجود'])['total'])->toBe(0);
  $user=User::factory()->create();$this->actingAs($user);$this->getJson('/sales-return-purchases/'.$this->customer->id)->assertForbidden();
 });
-it('serves the live catalogue and preview over authenticated ajax',function(){
+it('serves a selection-only catalogue and keeps both save buttons in the main form',function(){
  $url='/sales-return-purchases/'.$this->customer->id;
  $this->getJson($url.'?q=BUY-V1')->assertOk()->assertJsonPath('total',1)->assertJsonPath('data.0.available',10)
   ->assertJsonPath('data.0.sources.0.invoice_number','CPR-2')->assertJsonPath('data.0.sources.0.unit_price',200)
   ->assertJsonPath('data.0.sources.1.invoice_number','CPR-1')->assertJsonPath('data.0.sources.1.unit_price',100);
- $this->postJson($url.'/preview',['items'=>$this->selection])->assertOk()->assertJsonPath('amount',1200)->assertJsonCount(2,'groups');
- $this->postJson($url.'/preview',['items'=>[array_diff_key($this->selection[0],['invoice_item_id'=>true])]])
+ $this->postJson($url,['items'=>$this->selection])->assertStatus(405);
+ $this->postJson(route('vouchers.return-from-sale.store'),
+  purchaseFormPayload($this->customer->id,$this->warehouse->id,[array_diff_key($this->selection[0],['invoice_item_id'=>true])]))
   ->assertUnprocessable()->assertJsonValidationErrors('items.0.invoice_item_id');
+ expect(SalesReturnDocument::count())->toBe(0);
  $this->withoutVite();view()->share('errors',new Illuminate\Support\ViewErrorBag);
  $html=app(App\Http\Controllers\VoucherSalesReturnController::class)->create()->render();
  expect($html)->toContain('openCustomerPurchases')->toContain('customerPurchasesDialog');
+ expect(substr($html,strpos($html,'<dialog id="customerPurchasesDialog"')))->toContain('cprAddItems')->not->toContain('id="cprSave"','id="cprDraft"');
  if(getenv('PURCHASE_RETURN_PREVIEW'))file_put_contents(base_path('tmp/customer-purchase-return-live.html'),$html);
 });
 
@@ -172,15 +193,16 @@ it('searches optional barcodes when those columns exist',function(){
 
 it('validates selected row quantities and destinations on the server',function($quantity){
  $items=$this->selection;$items[0]['quantity']=$quantity;
- $this->postJson('/sales-return-purchases/'.$this->customer->id.'/preview',['items'=>$items])
-  ->assertUnprocessable()->assertJsonValidationErrors('items.0.quantity');
+ $this->postJson(route('vouchers.return-from-sale.store'),purchaseFormPayload($this->customer->id,$this->warehouse->id,$items))
+  ->assertUnprocessable()->assertJsonValidationErrors('items.0.return_quantity');
 })->with([0,-1,1.5,'not-a-number']);
 
 it('rejects duplicate selections and invalid item conditions',function(){
- $url='/sales-return-purchases/'.$this->customer->id.'/preview';
- $this->postJson($url,['items'=>[$this->selection[0],$this->selection[0]]])->assertUnprocessable();
+ $url=route('vouchers.return-from-sale.store');
+ $payload=fn ($items)=>purchaseFormPayload($this->customer->id,$this->warehouse->id,$items);
+ $this->postJson($url,$payload([$this->selection[0],$this->selection[0]]))->assertUnprocessable();
  $items=$this->selection;$items[0]['condition']='invented';
- $this->postJson($url,['items'=>$items])->assertUnprocessable()->assertJsonValidationErrors('items.0.condition');
+ $this->postJson($url,$payload($items))->assertUnprocessable()->assertJsonValidationErrors('items.0.item_condition');
  $items=$this->selection;$items[0]['warehouse_id']=999999;
- $this->postJson($url,['items'=>$items])->assertUnprocessable()->assertJsonValidationErrors('items.0.warehouse_id');
+ $this->postJson($url,$payload($items))->assertUnprocessable();
 });

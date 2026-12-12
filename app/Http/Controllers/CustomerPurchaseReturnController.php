@@ -28,17 +28,6 @@ class CustomerPurchaseReturnController extends Controller
     {
         $this->authorizeAccess($r);$filters=$r->validate(['q'=>'nullable|string|max:100','category_id'=>'nullable|integer|exists:categories,id','page'=>'nullable|integer|min:1']);return response()->json($service->catalogue($customer->id,$filters));
     }
-    public function preview(Customer $customer,Request $r,CustomerPurchaseReturnService $service)
-    {
-        $this->authorizeAccess($r);$data=$this->selections($r);return response()->json($service->allocate($customer->id,$data['items']));
-    }
-    public function store(Customer $customer,Request $r,CustomerPurchaseReturnService $service)
-    {
-        $this->authorizeAccess($r,true);$data=$this->selections($r)+$r->validate(['request_key'=>'required|uuid','version'=>'required|string|size:64','action'=>'required|in:draft,apply']);
-        if($data['action']==='apply')abort_unless(PermissionCatalog::userHasPermission($r->user(),'sales_returns.apply'),403);
-        return response()->json(['documents'=>$service->save($customer->id,$data,$r->user()->id)]);
-    }
-
     public function update(Customer $customer, SalesReturnDocument $document, Request $request, CustomerPurchaseReturnService $purchases, SalesReturnService $returns)
     {
         $this->authorizeAccess($request, true);

@@ -14,7 +14,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     .replace(/data-url="[^"]*"/,'data-url="https://return-test.local/purchases"')
     .replace(/data-categories="[^"]*"/,'data-categories="https://return-test.local/categories"')
     .replace(/data-warehouses="[^"]*"/,`data-warehouses='[{"id":2,"name":"مرجوعی","type":"return"}]'`);
-   await page.setContent('<html dir="rtl"><style>'+fs.readFileSync('public/css/customer-purchase-return.css','utf8')+'</style><input id="customerId" value="1"><div id="selectedCustomerLabel">مشتری</div><button id="openCustomerPurchases">انتخاب</button><div class="modal" style="display:none">'+dialog+'</div></html>');
+   await page.setContent('<html dir="rtl"><style>'+fs.readFileSync('public/css/customer-purchase-return.css','utf8')+'</style><form id="salesReturnForm"><input id="customerId" value="1"><div id="selectedCustomerLabel">مشتری</div><button type="button" id="openCustomerPurchases">انتخاب</button></form><div class="modal" style="display:none">'+dialog+'</div></html>');
    await page.addScriptTag({path:'public/js/customer-purchase-return.js'});
    await page.locator('#openCustomerPurchases').click();
    await page.locator('.cpr-row').waitFor({state:'visible'});

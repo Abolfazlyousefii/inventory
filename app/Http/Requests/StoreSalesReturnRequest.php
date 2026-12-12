@@ -31,7 +31,9 @@ class StoreSalesReturnRequest extends FormRequest
             'items_payload' => ['nullable', 'string', 'max:8388608'],
             'source_type' => ['required', Rule::in([SalesReturnDocument::SOURCE_INTERNAL_INVOICE, SalesReturnDocument::SOURCE_SAZEH_HESAB])],
             'customer_id' => ['required', 'exists:customers,id'],
-            'invoice_id' => ['required_if:source_type,'.SalesReturnDocument::SOURCE_INTERNAL_INVOICE, 'nullable', 'exists:invoices,id'],
+            'purchase_selection' => ['nullable', 'boolean'],
+            'invoice_id' => [Rule::requiredIf($this->input('source_type') === SalesReturnDocument::SOURCE_INTERNAL_INVOICE
+                && ! $this->usesPurchaseSelection()), 'nullable', 'exists:invoices,id'],
             'external_invoice_number' => ['required_if:source_type,'.SalesReturnDocument::SOURCE_SAZEH_HESAB, 'nullable', 'string', 'max:100'],
             'external_invoice_date' => ['required_if:source_type,'.SalesReturnDocument::SOURCE_SAZEH_HESAB, 'nullable', 'date_format:Y-m-d'],
             'default_destination_warehouse_id' => ['required', Rule::exists('warehouses', 'id')->where(fn ($query) => $query->where('is_active', true)->whereIn('type', ['central', 'return']))],
@@ -40,7 +42,7 @@ class StoreSalesReturnRequest extends FormRequest
             'description' => ['required_if:return_reason,other', 'nullable', 'string'],
             'action' => ['nullable', Rule::in(['draft', 'apply'])],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.invoice_item_id' => ['nullable', 'exists:invoice_items,id'],
+            'items.*.invoice_item_id' => [$this->usesPurchaseSelection() ? 'required' : 'nullable', 'exists:invoice_items,id'],
             'items.*.item_source' => ['required', Rule::in([SalesReturnDocumentItem::SOURCE_INVOICE_ITEM, SalesReturnDocumentItem::SOURCE_EXISTING_PRODUCT, SalesReturnDocumentItem::SOURCE_NEW_PRODUCT])],
             'items.*.product_variant_id' => ['nullable', 'exists:product_variants,id'],
             'items.*.return_quantity' => ['required', 'integer', 'min:1'],
@@ -82,6 +84,13 @@ class StoreSalesReturnRequest extends FormRequest
             'items.*.new_product_payload.selected_variants.*.display_name' => ['nullable', 'string', 'max:255'],
             'items.*.new_product_payload.selected_variants.*.preview_code' => ['nullable', 'string', 'max:30'],
         ];
+    }
+
+    public function usesPurchaseSelection(): bool
+    {
+        return $this->route()?->named('vouchers.return-from-sale.store')
+            && $this->input('source_type') === SalesReturnDocument::SOURCE_INTERNAL_INVOICE
+            && $this->boolean('purchase_selection');
     }
 
     protected function prepareForValidation(): void
@@ -150,6 +159,17 @@ class StoreSalesReturnRequest extends FormRequest
             $source = $this->input('source_type');
             $items = collect($this->input('items', []));
             if ($source === SalesReturnDocument::SOURCE_INTERNAL_INVOICE) {
+                if ($this->usesPurchaseSelection()) {
+                    foreach ($items as $index => $row) {
+                        if (($row['item_source'] ?? null) !== SalesReturnDocumentItem::SOURCE_INVOICE_ITEM) {
+                            $validator->errors()->add("items.$index.item_source", 'هر قلم باید به یک ردیف خرید مشتری مرتبط باشد.');
+                        }
+                    }
+
+                    // This form carries the invoice item for each row. Ownership, prices,
+                    // eligibility and quantities are rechecked under lock when persisting.
+                    return;
+                }
                 $invoice = Invoice::find((int) $this->input('invoice_id'));
                 if (! $invoice) {
                     return;
@@ -261,7 +281,7 @@ class StoreSalesReturnRequest extends FormRequest
         return [
             'customer_id.required' => 'مشتری را انتخاب کنید.',
             'customer_id.exists' => 'مشتری انتخاب‌شده دیگر موجود نیست.',
-            'invoice_id.required_if' => 'فاکتور مرجع را انتخاب کنید.',
+            'invoice_id.required' => 'فاکتور مرجع را انتخاب کنید.',
             'external_invoice_number.required_if' => 'شماره فاکتور سازه‌حساب را وارد کنید.',
             'external_invoice_date.required_if' => 'تاریخ فاکتور سازه‌حساب را وارد کنید.',
             'external_invoice_date.date_format' => 'تاریخ فاکتور نامعتبر است؛ تاریخ شمسی را دوباره بررسی کنید.',

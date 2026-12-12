@@ -17,6 +17,7 @@ use App\Models\SalesReturnDocument;
 use App\Models\SalesReturnDocumentItem;
 use App\Models\Warehouse;
 use App\Models\WarehouseTransfer;
+use App\Services\CustomerPurchaseReturnService;
 use App\Services\SalesDocumentAccessService;
 use App\Services\SalesReturnAppliedAdjustmentService;
 use App\Services\SalesReturnCorrectionService;
@@ -24,7 +25,9 @@ use App\Services\SalesReturnReportService;
 use App\Services\SalesReturnService;
 use App\Services\ReceivedSalesReturnPriceCorrectionService;
 use App\Support\PageAccessCatalog;
+use App\Support\PermissionCatalog;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -92,9 +95,23 @@ class VoucherSalesReturnController extends Controller
     public function store(StoreSalesReturnRequest $request)
     {
         $data = $this->enrich($request);
-        $doc = $this->service->createSimpleDraft($data, auth()->id());
-        if ($request->input('action') === 'apply') {
-            $doc = $this->service->apply($doc, auth()->id());
+        $apply = $request->input('action') === 'apply';
+        if ($request->usesPurchaseSelection()) {
+            $user = $request->user();
+            abort_unless(PermissionCatalog::userHasPermission($user, 'sales_returns.create')
+                && (! $apply || PermissionCatalog::userHasPermission($user, 'sales_returns.apply')), 403);
+            $doc = DB::transaction(function () use ($data, $user, $apply) {
+                Customer::query()->lockForUpdate()->findOrFail($data['customer_id']);
+                $sources = app(CustomerPurchaseReturnService::class)->lockFormSources((int) $data['customer_id'], $data['items']);
+                $document = $this->service->createSimpleDraft(array_replace($data, $sources), $user->id);
+
+                return $apply ? $this->service->apply($document, $user->id) : $document;
+            }, 3);
+        } else {
+            $doc = $this->service->createSimpleDraft($data, auth()->id());
+            if ($apply) {
+                $doc = $this->service->apply($doc, auth()->id());
+            }
         }
 
         $message = $doc->isPendingWarehouse() ? 'برگشت از فروش ثبت شد و برای تأیید دریافت به صف انبار ارسال شد.' : 'برگشت از فروش با موفقیت ثبت شد.';

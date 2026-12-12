@@ -1,9 +1,7 @@
 <?php
 namespace App\Services;
 
-use App\Models\{ActivityLog, Customer, Invoice, InvoiceItem, SalesReturnDocument};
-use App\Support\ActivityLogger;
-use Illuminate\Support\Facades\DB;
+use App\Models\{Invoice, InvoiceItem, SalesReturnDocument};
 use Illuminate\Validation\ValidationException;
 use Morilog\Jalali\Jalalian;
 
@@ -50,6 +48,7 @@ class CustomerPurchaseReturnService
                 })->orderByDesc('invoice_id')->orderBy('id')->get();
             $calculator = app(SalesReturnCalculationService::class);
             $previous = $calculator->previouslyReturnedQuantities($items->modelKeys());
+            $previousAmounts = $calculator->previouslyReturnedAmounts($items->modelKeys());
             $byProduct = $items->groupBy(fn (InvoiceItem $item) => $this->productKey($item));
             $prices = [];
 
@@ -60,21 +59,28 @@ class CustomerPurchaseReturnService
                 if (! $first) {
                     continue;
                 }
-                $sources = $purchases->map(function (InvoiceItem $item) use ($calculator, $previous, &$prices) {
+                $sources = $purchases->map(function (InvoiceItem $item) use ($calculator, $previous, $previousAmounts, &$prices) {
                     $invoice = $item->invoice;
                     $prices[$invoice->id] ??= $calculator->invoiceItemBreakdowns($invoice);
                     $date = $invoice->display_document_date;
                     $sold = (int) $item->quantity;
                     $returned = (int) ($previous[$item->id] ?? 0);
+                    $basis = $prices[$invoice->id][$item->id];
 
                     return [
                         'invoice_item_id' => $item->id,
+                        'invoice_id' => $invoice->id,
                         'invoice_number' => $invoice->uuid,
                         'date' => $date ? Jalalian::fromDateTime($date)->format('Y/m/d') : null,
                         'sold' => $sold,
                         'returned' => $returned,
+                        'previously_returned_amount' => (int) ($previousAmounts[$item->id] ?? 0),
                         'available' => max($sold - $returned, 0),
-                        'unit_price' => $prices[$invoice->id][$item->id]['net_refund_unit_price'],
+                        'unit_price' => $basis['net_refund_unit_price'],
+                        'historical_unit_price' => $basis['historical_unit_price'],
+                        'line_discount' => $basis['line_discount_total'],
+                        'allocated_invoice_discount' => $basis['allocated_invoice_discount_total'],
+                        'net_refund_total' => $basis['net_refund_total'],
                     ];
                 });
                 $rows[] = [
@@ -93,6 +99,18 @@ class CustomerPurchaseReturnService
         }
 
         return ['data' => $rows, 'page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()];
+    }
+
+    public function lockFormSources(int $customer, array $rows): array
+    {
+        $groups = app(SalesReturnCalculationService::class)->partitionRowsByInvoice($rows);
+        $ids = $groups->keys();
+        $sources = $this->invoices($customer)->whereKey($ids->all())->orderBy('id')->lockForUpdate()->get(['id']);
+        if ($sources->count() !== $ids->count()) {
+            throw ValidationException::withMessages(['items' => 'یک یا چند قلم دیگر از خریدهای قابل برگشت این مشتری نیست.']);
+        }
+
+        return ['invoice_id' => $ids->count() === 1 ? $ids->first() : null, 'multiple_source_invoices' => $ids->count() > 1];
     }
 
     private function productKey(InvoiceItem $item): string
@@ -143,48 +161,6 @@ class CustomerPurchaseReturnService
             'amount' => $groups->sum(fn ($group) => array_sum(array_column($group['lines'], 'amount'))),
             'version' => hash('sha256', json_encode($groups, JSON_UNESCAPED_UNICODE)),
         ];
-    }
-
-    public function save(int $customer, array $data, int $actor): array
-    {
-        return DB::transaction(function () use ($customer, $data, $actor) {
-            $customerRecord = Customer::lockForUpdate()->findOrFail($customer);
-            $hash = hash('sha256', json_encode([$customer, $data['items'], $data['action'], $data['version']]));
-            $old = ActivityLog::where('action', 'sales_return.purchase_batch')->where('subject_type', Customer::class)
-                ->where('subject_id', $customer)->get()
-                ->first(fn ($log) => ($log->properties['request_key'] ?? null) === $data['request_key']);
-            if ($old) {
-                if (($old->properties['request_hash'] ?? null) !== $hash) {
-                    throw ValidationException::withMessages(['request_key' => 'این درخواست قبلاً با اطلاعات دیگری ثبت شده است.']);
-                }
-
-                return $old->properties['documents'];
-            }
-
-            $this->invoices($customer)->orderBy('id')->lockForUpdate()->get(['id']);
-            $allocation = $this->allocate($customer, $data['items']);
-            if (! hash_equals($allocation['version'], $data['version'])) {
-                throw ValidationException::withMessages(['version' => 'سوابق خرید یا برگشت تغییر کرده است؛ پیش‌نمایش را دوباره بررسی کنید.']);
-            }
-
-            $service = app(SalesReturnService::class);
-            $groups = $allocation['groups'];
-            $singleInvoice = count($groups) === 1;
-            $doc = $service->createSimpleDraft([
-                'submission_token' => $data['request_key'],
-            ] + $this->draftData($customer, $groups), $actor);
-            if ($data['action'] === 'apply') {
-                $doc = $service->apply($doc, $actor);
-            }
-            $docs = [[
-                'id' => $doc->id, 'number' => $doc->document_number, 'invoice' => $singleInvoice ? $groups[0]['number'] : null,
-                'status' => $doc->status, 'url' => route('vouchers.return-from-sale.show', $doc),
-            ]];
-            ActivityLogger::logForActor($actor, 'sales_return.purchase_batch', $customerRecord, 'ثبت یک سند برگشت از خریدهای مشتری',
-                ['request_key' => $data['request_key'], 'request_hash' => $hash, 'documents' => $docs]);
-
-            return $docs;
-        }, 3);
     }
 
     public function draftData(int $customer, array $groups): array

@@ -9,8 +9,6 @@
     --cpr-green: #126045;
     --cpr-green-bg: #e4f6ed;
     --cpr-green-line: #90bca8;
-    --cpr-amber: #704300;
-    --cpr-amber-bg: #fff1d2;
     --cpr-error: #a52b40;
     --cpr-error-bg: #fff0f2;
     --cpr-focus: #336cda;
@@ -39,7 +37,6 @@
     height: min(790px, calc(100dvh - 34px));
     max-height: min(860px, calc(100dvh - 34px));
 }
-.cpr:is([data-stage=review], [data-stage=done]) .cpr-layout { height: auto; }
 .cpr-head, .cpr-tools, .cpr-message, .cpr-foot { flex-shrink: 0; }
 
 .cpr-head {
@@ -233,21 +230,6 @@
 .cpr .cpr-pick:has(input:disabled) span, .cpr-checked, .cpr-pick input:checked ~ .cpr-unchecked { display: none; }
 .cpr-pick input:checked ~ .cpr-checked { display: inline; }
 
-.cpr-settings {
-    display: grid;
-    grid-template-columns: minmax(136px, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px;
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--cpr-green-line);
-    color: var(--cpr-green);
-}
-.cpr-stepper { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
-.cpr-stepper button { flex: 0 0 44px; width: 44px; padding: 0; font-size: 20px; }
-.cpr .cpr-qty { min-width: 0; text-align: center; }
-.cpr [aria-invalid=true] { border-color: var(--cpr-error); background: var(--cpr-error-bg); }
-.cpr [data-quantity-error] { margin-top: 4px; color: var(--cpr-error); }
-.cpr [data-quantity-error]:empty { display: none; }
 
 .cpr-foot {
     display: flex;
@@ -259,23 +241,13 @@
     border-top: 1px solid var(--cpr-line);
 }
 .cpr-total { min-width: 0; font-size: 13px; }
-.cpr-total small { color: var(--cpr-green); font-size: 15px; font-weight: 800; }
-.cpr-total small:empty { display: none; }
 .cpr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cpr button.cpr-quiet { border-color: transparent; background: none; color: var(--cpr-muted); }
 .cpr button.cpr-primary { background: #1d50a6; border-color: #1d50a6; color: #fff; }
-.cpr button.cpr-confirm { background: #126045; border-color: #126045; }
 .cpr button:not(:disabled):hover { filter: brightness(.94); }
 .cpr-empty { padding: 25px 12px; color: var(--cpr-muted); text-align: center; }
 .cpr-empty button { margin-top: 8px; }
 .cpr-page { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--cpr-muted); }
-.cpr-review { display: grid; gap: 10px; padding: 4px 0; }
-.cpr-review article, .cpr-review a { border: 1px solid var(--cpr-line); border-radius: 12px; background: var(--cpr-surface); color: var(--cpr-ink); }
-.cpr-review h3 { margin: 0; padding: 10px 12px; font-size: 15px; color: var(--cpr-blue); }
-.cpr-review-line { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 10px 12px; border-top: 1px solid var(--cpr-line); }
-.cpr-review-line > strong { color: var(--cpr-green); white-space: nowrap; }
-.cpr-review a { display: block; padding: 10px 12px; min-height: 44px; }
-.cpr-note { margin: 0; padding: 9px 12px; border-radius: 10px; background: var(--cpr-amber-bg); color: var(--cpr-amber); font-size: 13px; }
 
 @media (max-width: 600px) {
     .cpr {
@@ -287,7 +259,7 @@
         border: 0;
         border-radius: 0;
     }
-    .cpr-layout, .cpr:is([data-stage=review], [data-stage=done]) .cpr-layout { height: 100%; max-height: 100%; }
+    .cpr-layout { height: 100%; max-height: 100%; }
     .cpr-head, .cpr-tools, .cpr-message, .cpr-scroll, .cpr-foot { padding-inline: 12px; }
     .cpr-head, .cpr-tools { padding-block: 9px; }
     .cpr h2 { font-size: 19px; }
@@ -295,8 +267,6 @@
     .cpr-source-main, .cpr-product-group > summary { gap: 7px; }
     .cpr .cpr-pick { min-width: 72px; padding-inline: 6px; gap: 4px; font-size: 12px; }
     .cpr-filter-menu summary, .cpr-disclosure { padding-inline: 8px; gap: 7px; font-size: 12px; }
-    .cpr-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .cpr-settings > div:first-child { grid-column: 1 / -1; }
     .cpr-foot { flex-direction: column; align-items: stretch; gap: 6px; padding-block: 8px max(8px, env(safe-area-inset-bottom)); }
     .cpr-actions { flex-wrap: nowrap; }
     .cpr-actions button { padding-inline: 8px; font-size: 12px; }
@@ -314,8 +284,6 @@
     --cpr-green: #a6e8c7;
     --cpr-green-bg: #193d35;
     --cpr-green-line: #547f70;
-    --cpr-amber: #ffdb9a;
-    --cpr-amber-bg: #433216;
     --cpr-error: #ffbeca;
     --cpr-error-bg: #522b37;
     --cpr-focus: #91b9ff;

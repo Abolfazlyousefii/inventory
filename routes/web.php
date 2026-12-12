@@ -496,7 +496,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
             Route::get('/', [VoucherSalesReturnController::class, 'index'])->name('index');
             Route::get('/data', [VoucherSalesReturnController::class, 'data'])->name('data');
             Route::get('/create', [VoucherSalesReturnController::class, 'create'])->name('create');
-            Route::post('/', [VoucherSalesReturnController::class, 'store'])->name('store');
+            Route::post('/', [VoucherSalesReturnController::class, 'store'])->middleware(\App\Http\Middleware\ProtectPersonnelCsrf::class)->name('store');
             Route::get('/customers/search', [SalesReturnLookupController::class, 'customers'])->name('customers.search');
             Route::get('/customers/{customer}/invoices', [SalesReturnLookupController::class, 'customerInvoices'])->whereNumber('customer')->name('customers.invoices');
             Route::get('/invoices/{invoice}/items', [SalesReturnLookupController::class, 'invoiceItems'])->whereNumber('invoice')->name('invoices.items');

@@ -87,13 +87,15 @@ class SalesReturnLookupController extends Controller
         $prevAmounts = $this->calculator->previouslyReturnedAmounts($ids, $excludeId);
         $breakdowns = $this->calculator->invoiceItemBreakdowns($invoice);
 
-        return ['items' => $invoice->items->map(function ($item) use ($prev, $prevAmounts, $breakdowns) {
+        return ['items' => $invoice->items->map(function ($item) use ($invoice, $prev, $prevAmounts, $breakdowns) {
             $sold = (int) $item->quantity;
             $returned = (int) ($prev[$item->id] ?? 0);
             $returnable = max($sold - $returned, 0);
             $breakdown = $breakdowns[$item->id];
             return [
                 'invoice_item_id' => $item->id,
+                'invoice_id' => $invoice->id,
+                'invoice_number' => $invoice->uuid,
                 'product_id' => $item->product_id,
                 'product_name' => $item->product?->name,
                 'variant_id' => $item->variant_id,

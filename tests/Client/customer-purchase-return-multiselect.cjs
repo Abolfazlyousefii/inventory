@@ -1,20 +1,152 @@
-const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});let checks=0;
-try{for(const width of [1366,390,320]){const page=await browser.newPage({viewport:{width,height:width===320?568:900}});let sent=[],saved=[],fail=false;const errors=[];page.on('pageerror',e=>errors.push(e.message));
-const source=(id,available=5,price=100)=>({invoice_item_id:id,invoice_number:`CPR-${id}`,date:'1405/09/21',sold:8,returned:8-available,available,unit_price:price});
-const row=(id,available=5)=>({key:`${id}:${id}`,product_id:id,variant_id:id,name:`کالا ${id}`,variant:'مدل',sku:`SKU${id}`,available,sources:id===4?[source(4),source(14,3,200)]:[source(id,available)]});
-await page.route('https://return-test.local/**',async r=>{const u=new URL(r.request().url());if(u.pathname.endsWith('/preview')){sent=JSON.parse(r.request().postData()).items;return r.fulfill({json:{groups:[{number:'CPR-1',lines:[{name:'کالا ۱',variant:'مدل',quantity:1,amount:100,invoice_item_id:1}]}],amount:100,version:'a'.repeat(64)}})}if(r.request().method()==='POST'){saved=JSON.parse(r.request().postData()).items;return r.fulfill({json:{documents:[{number:'554',status:'applied',url:'/returns/554'}]}})}if(u.pathname.includes('categories'))return r.fulfill({json:{data:[]}});if(fail){fail=false;return r.fulfill({status:503,json:{message:'خطای شبکه'}})}const q=u.searchParams.get('q');if(q==='slow')await new Promise(r=>setTimeout(r,500));const p=Number(u.searchParams.get('page')||1);return r.fulfill({json:{data:q==='new'?[row(4)]:p===2?[row(3)]:[row(1),row(2),row(9,0)],page:p,last_page:2,total:4}})});
-await page.goto('https://return-test.local/test');
-const blade=fs.readFileSync('resources/views/vouchers/return-from-sale/partials/customer-purchases-dialog.blade.php','utf8');const dialog=blade.slice(blade.indexOf('<dialog'),blade.indexOf('</dialog>')+9).replace(/data-url="[^"]*"/,'data-url="https://return-test.local/purchases"').replace(/data-categories="[^"]*"/,'data-categories="https://return-test.local/categories"').replace(/data-warehouses="[^"]*"/,`data-warehouses='[{"id":1,"name":"مرکزی","type":"central"},{"id":2,"name":"مرجوعی","type":"return"}]'`);
-const font=fs.readFileSync('public/fonts/vazirmatn/Vazirmatn-Regular.woff2').toString('base64');await page.setContent('<html dir="rtl"><style>@font-face{font-family:Vazirmatn;src:url(data:font/woff2;base64,'+font+')}body{font-family:Vazirmatn,sans-serif}'+fs.readFileSync('public/css/customer-purchase-return.css','utf8')+'</style><input id="customerId" value="1"><div id="selectedCustomerLabel">مشتری آزمایشی</div><button id="openCustomerPurchases">انتخاب</button>'+dialog+'</html>');await page.addScriptTag({path:'public/js/customer-purchase-return.js'});await page.locator('#openCustomerPurchases').click();await page.locator('.cpr-row').first().waitFor();const filter=page.locator('.cpr-filter-menu');assert.equal(await filter.evaluate(e=>e.open),false);
-const first=page.locator('[data-key="1"]'),second=page.locator('[data-key="2"]');assert.equal(await first.locator('.cpr-settings').isVisible(),false);await first.getByText('انتخاب',{exact:true}).click();assert(await first.getByText('انتخاب شد',{exact:true}).isVisible());assert.equal(await first.locator('[data-field=quantity]').inputValue(),'1');assert(await first.locator('.cpr-settings').isVisible());checks++;
-await first.locator('[data-field=quantity]').fill('۳');await first.locator('[data-field=condition]').selectOption('healthy');await first.locator('[data-field=warehouse_id]').selectOption('1');await filter.locator('summary').click();await page.locator('#cprSelectPage').check();assert.equal(await first.locator('[data-field=quantity]').inputValue(),'3');assert.equal(await second.locator('[data-field=quantity]').inputValue(),'1');assert(await page.locator('[data-key="9"] [data-pick]').isDisabled());checks++;
-await second.locator('[data-field=condition]').selectOption('damaged');assert.equal(await first.locator('[data-field=condition]').inputValue(),'healthy');assert.equal(await second.locator('[data-field=warehouse_id]').inputValue(),'2');await filter.locator('summary').click();await page.screenshot({path:`tmp/ret001-selected-${width}.png`});await second.locator('[data-pick]').uncheck();assert(await page.locator('#cprSelectPage').evaluate(e=>e.indeterminate));await page.locator('[data-page="2"]').click();await page.locator('[data-key="3"]').waitFor();await filter.locator('summary').click();await page.locator('#cprSelectPage').check();await filter.locator('summary').click();await page.locator('[data-page="1"]').click();await first.waitFor();assert.equal(await first.locator('[data-field=condition]').inputValue(),'healthy');assert.equal(await first.locator('[data-field=warehouse_id]').inputValue(),'1');assert.equal(await second.locator('[data-pick]').isChecked(),false);checks++;
-for(const bad of ['0','-1','1.5','6','abc']){await first.locator('[data-field=quantity]').fill(bad);assert(await page.locator('#cprPreview').isDisabled());}await first.locator('[data-field=quantity]').fill('۳');await first.locator('[data-step="1"]').click();assert.equal(await first.locator('[data-field=quantity]').inputValue(),'4');checks++;
-await page.locator('#cprSearch').fill('new');const multi=page.locator('[data-product-key="4:4"]');await multi.waitFor();assert(await page.locator('#cprSelectPage').isDisabled());assert.equal(await multi.locator('[data-pick]:checked').count(),0);await multi.getByText('انتخاب فاکتور',{exact:true}).click();assert(await multi.getByText('فاکتور CPR-۱۴',{exact:true}).isVisible());await multi.locator('[data-key="4"] [data-pick]').check();await multi.locator('[data-key="14"] [data-pick]').check();await page.locator('#cprPreview').click();await page.locator('#cprBack').waitFor({state:'visible'});assert(await page.getByRole('heading',{name:'بررسی برگشت'}).isVisible());assert(await page.locator('.cpr-note').isVisible());await page.screenshot({path:`tmp/ret001-review-${width}.png`});assert.deepEqual(sent.map(x=>x.invoice_item_id),[1,3,4,14]);assert.equal(sent[0].quantity,4);assert.equal(sent[0].condition,'healthy');assert.equal(sent[0].warehouse_id,1);assert.equal(sent[1].condition,'healthy');checks++;
-await page.locator('#cprBack').click();await page.locator('[data-key="4"]').waitFor();await page.locator('#cprClearSelections').click();assert(await page.locator('#cprPreview').isDisabled());await page.locator('#cprSearch').fill('slow');await page.waitForTimeout(280);await page.locator('#cprSearch').fill('new');await page.waitForTimeout(800);assert.equal(await page.locator('.cpr-row').count(),1);assert(await page.locator('[data-product-key="4:4"]').isVisible());checks++;
-fail=true;await page.locator('#cprSearch').fill('failure');await page.locator('#cprRetry').waitFor();await page.locator('#cprRetry').click();await page.locator('.cpr-row').first().waitFor();checks++;
-await page.locator('[data-pick]').first().check();await page.locator('#cprClose').click();await page.locator('#customerId').evaluate(e=>{e.value='2';e.dispatchEvent(new Event('change',{bubbles:true}))});await page.locator('#openCustomerPurchases').click();await page.locator('.cpr-row').first().waitFor();assert.equal(await page.locator('[data-pick]:checked').count(),0);assert(await page.locator('#cprPreview').isDisabled());await page.locator('[data-key="1"] [data-pick]').check();await page.locator('#cprPreview').click();await page.locator('#cprSave').click();await page.getByRole('heading',{name:'نتیجه ثبت برگشت'}).waitFor();assert.deepEqual(saved.map(item=>item.invoice_item_id),[1]);assert(await page.getByRole('link',{name:/554/}).isVisible());checks++;
-await page.locator('#cprClose').click();await page.locator('#openCustomerPurchases').click();await page.locator('.cpr-row').first().waitFor();await page.locator('html').evaluate(e=>e.setAttribute('data-bs-theme','dark'));assert.equal(await page.locator('.cpr').evaluate(e=>e.scrollWidth>e.clientWidth),false);await page.waitForTimeout(200);await page.screenshot({path:`tmp/ret-001-${width}.png`});assert.equal(errors.length,0);checks++;await page.close();}console.log(`PASS RET-001: ${checks} grouped scenarios, desktop/mobile, zero page errors`);}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+
+// Render the actual Blade fixture with PURCHASE_RETURN_PREVIEW=1 in CustomerPurchaseReturnTest.
+const html = fs.readFileSync('tmp/customer-purchase-return-live.html', 'utf8');
+const base = '/vouchers/section/return-from-sale';
+const fixtureCustomer = {id:1, name:'مشتری آزمایشی'};
+const source = (id, invoice, available = 5, price = 100) => ({
+    invoice_item_id:id, invoice_id:invoice, invoice_number:'CPR-'+invoice, date:'1405/09/21',
+    sold:available, returned:0, available, unit_price:price, historical_unit_price:price,
+    net_refund_total:available*price, previously_returned_amount:0, line_discount:0, allocated_invoice_discount:0,
+});
+const product = (id, sources) => ({
+    key:id+':'+id, product_id:id, variant_id:id, name:'کالا '+id, variant:'مدل', sku:'SKU'+id,
+    available:sources.reduce((sum, item)=>sum+item.available,0), sources,
+});
+const first = product(1,[source(1,10)]);
+const second = product(2,[source(2,20),source(3,30,3,200)]);
+const unavailable = product(4,[source(4,40,0)]);
+const contentTypes = {'.js':'text/javascript','.css':'text/css','.woff2':'font/woff2'};
+
+async function run(browser, width) {
+    const page = await browser.newPage({viewport:{width,height:width===320?568:900}});
+    const posts = [];
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('dialog', dialog => dialog.accept());
+    await page.route('http://localhost:8081/**', async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() !== 'GET') {
+            posts.push({path:url.pathname, body:request.postDataJSON()});
+            return route.fulfill({json:{ok:true,message:'سند آزمایشی ثبت شد.'}});
+        }
+        if (url.pathname === base+'/create') return route.fulfill({body:html, contentType:'text/html'});
+        if (url.pathname.endsWith('/customers/search')) return route.fulfill({json:{data:[fixtureCustomer]}});
+        if (url.pathname.endsWith('/customers/1/invoices')) {
+            return route.fulfill({json:{invoices:[{id:10,uuid:'CPR-10',items_count:1,total:500}]}});
+        }
+        if (url.pathname.endsWith('/invoices/10/items')) {
+            return route.fulfill({json:{items:[{
+                ...source(1,10), product_id:1, variant_id:1, product_name:'کالا ۱', variant_name:'مدل',
+                quantity:5, previously_returned:0, returnable:5, net_refund_unit_price:100,
+            }]}});
+        }
+        if (url.pathname.endsWith('/categories')) return route.fulfill({json:{data:[]}});
+        if (url.pathname === '/sales-return-purchases/1') {
+            const query = url.searchParams.get('q');
+            if (query === 'slow') await new Promise(resolve=>setTimeout(resolve,450));
+            if (query === 'error') return route.fulfill({status:503,json:{}});
+            const current = Number(url.searchParams.get('page') || 1);
+            const data = query === 'multi' ? [second] : current === 2 ? [second] : [first, unavailable];
+            return route.fulfill({json:{data,page:current,last_page:query==='multi'?1:2,total:data.length}});
+        }
+        const file = path.resolve('public','.'+url.pathname);
+        if (file.startsWith(path.resolve('public')+path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+            return route.fulfill({path:file,contentType:contentTypes[path.extname(file)]});
+        }
+        return route.fulfill({json:{}});
+    });
+
+    await page.goto('http://localhost:8081'+base+'/create');
+    await page.locator('#customerSearch').fill('آزمایشی');
+    await page.getByRole('option',{name:/مشتری آزمایشی/}).click();
+    await page.locator('#openAddItem').click();
+    const modal = page.locator('#customerPurchasesDialog');
+    const filters = modal.locator('.cpr-filter-menu');
+    const add = modal.locator('#cprAddItems');
+    await modal.locator('[data-key="1"]').waitFor();
+    assert.equal(await filters.evaluate(element=>element.open),false);
+    assert(await add.isDisabled());
+    assert(await modal.locator('[data-key="4"] [data-pick]').isDisabled());
+    assert.equal(await modal.getByRole('button',{name:/ثبت نهایی|ذخیره پیش/}).count(),0);
+    assert.equal(await modal.getByRole('textbox',{name:'تعداد برگشت'}).count(),0);
+
+    await filters.locator('summary').click();
+    await modal.locator('#cprSelectPage').check();
+    await filters.locator('summary').click();
+    await modal.getByRole('button',{name:'بعدی'}).click();
+    await modal.getByText('انتخاب فاکتور',{exact:true}).click();
+    await modal.locator('[data-key="2"] [data-pick]').check();
+    await modal.locator('[data-key="3"] [data-pick]').check();
+    assert.match(await modal.locator('#cprCount').textContent(),/۳ قلم/);
+    await add.click();
+    assert.equal(posts.length,0);
+    assert.equal(await modal.isVisible(),false);
+    assert.equal(await page.locator('#itemsTable tbody tr').count(),3);
+    assert.equal(await page.locator('#invoiceId').inputValue(),'');
+    assert.equal(await page.locator('#purchaseSelection').inputValue(),'1');
+    assert.match(await page.locator('#itemsTable tbody').textContent(),/CPR-۳۰/);
+
+    await page.locator('#openCustomerPurchases').click();
+    await modal.getByText('در فرم است',{exact:true}).waitFor();
+    const search=modal.locator('#cprSearch');
+    await search.fill('slow');
+    await page.waitForTimeout(280);
+    await search.fill('multi');
+    await modal.locator('[data-product-key="2:2"]').waitFor();
+    await modal.getByText('انتخاب فاکتور',{exact:true}).click();
+    assert.equal(await modal.getByText('در فرم است',{exact:true}).count(),2);
+    assert(await add.isDisabled());
+    await search.fill('error');
+    await modal.locator('#cprRetry').waitFor();
+    assert.equal(await modal.evaluate(element=>element.scrollWidth>element.clientWidth),false);
+    await modal.locator('#cprClose').click();
+
+    const quantity = width < 600 ? page.locator('#mobileItems [data-i="0"].qty') : page.locator('#itemsTable [data-i="0"].qty');
+    await quantity.fill('2');
+    assert.match(await page.locator('[data-sum=qty]').textContent(),/۴/);
+    await Promise.all([
+        page.waitForResponse(response=>response.request().method()==='POST' && response.url().endsWith(base)),
+        page.locator('#applyButton').click(),
+    ]);
+    assert.equal(posts.length,1);
+    assert.equal(posts[0].path,base);
+    assert.equal(posts[0].body.action,'apply');
+    assert.equal(posts[0].body.purchase_selection,'1');
+    const saved=JSON.parse(posts[0].body.items_payload).items;
+    assert.deepEqual(saved.map(item=>item.invoice_item_id),[1,2,3]);
+    assert.deepEqual(saved.map(item=>item.return_quantity),[2,1,1]);
+
+    if (width === 1366) {
+        await page.goto('http://localhost:8081'+base+'/create');
+        await page.locator('#customerSearch').fill('آزمایشی');
+        await page.getByRole('option',{name:/مشتری آزمایشی/}).click();
+        await page.locator('#invoiceSelect').selectOption('10');
+        await page.locator('#openAddItem').click();
+        await page.locator('#internalItemsModal .invoice-pick').check();
+        await page.locator('#addSelectedInvoiceItems').click();
+        assert.equal(await page.locator('#itemsTable tbody tr').count(),1);
+        assert.equal(await page.locator('#purchaseSelection').inputValue(),'0');
+        assert.equal(await page.locator('#invoiceId').inputValue(),'10');
+        await page.locator('#openCustomerPurchases').click();
+        await page.locator('#customerPurchasesDialog').getByText('در فرم است',{exact:true}).waitFor();
+        assert.equal(posts.length,1);
+    }
+
+    assert.deepEqual(errors,[]);
+    await page.close();
+}
+
+(async () => {
+    const browser = await chromium.launch({channel:'chrome',headless:true});
+    try {
+        for (const width of [1366,390,320]) await run(browser,width);
+        console.log('PASS selection-only popup and real main form in three viewport sizes');
+    } finally {
+        await browser.close();
+    }
+})().catch(error=>{console.error(error);process.exitCode=1;});

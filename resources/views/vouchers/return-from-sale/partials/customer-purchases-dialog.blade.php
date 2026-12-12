@@ -36,16 +36,10 @@
         <div id="cprMessage" class="cpr-message" role="status"></div>
         <div class="cpr-scroll" id="cprResults"></div>
         <footer class="cpr-foot">
-            <div class="cpr-total">
-                <strong id="cprCount" aria-live="polite">کالایی انتخاب نشده</strong>
-                <small id="cprAmount"></small>
-            </div>
+            <strong class="cpr-total" id="cprCount" aria-live="polite">کالایی انتخاب نشده</strong>
             <div class="cpr-actions">
                 <button type="button" id="cprClearSelections" class="cpr-quiet" disabled>پاک کردن انتخاب‌ها</button>
-                <button type="button" id="cprBack" hidden>بازگشت به کالاها</button>
-                <button type="button" id="cprPreview" class="cpr-primary" disabled>بررسی و ادامه</button>
-                <button type="button" id="cprDraft" class="cpr-quiet" hidden>ذخیره پیش‌نویس</button>
-                <button type="button" id="cprSave" class="cpr-primary cpr-confirm" hidden>ثبت برگشت</button>
+                <button type="button" id="cprAddItems" class="cpr-primary" disabled>افزودن به اقلام برگشت</button>
             </div>
         </footer>
     </div>
