@@ -36,7 +36,9 @@ class WarehouseInboundService
 
     private function queueSalesReturnLocked(SalesReturnDocument $document, ?int $actorId, string $operationKey): ?WarehouseInboundReceipt
     {
-        if ($document->isInternal()) Invoice::findOrFail($document->invoice_id)->assertStockDeducted();
+        if ($document->isInternal()) {
+            $document->sourceInvoices()->get()->each->assertStockDeducted();
+        }
         $existing = WarehouseInboundReceipt::query()
             ->where('source_type', WarehouseInboundReceipt::SOURCE_SALES_RETURN)
             ->where('source_id', $document->id)
@@ -289,15 +291,18 @@ class WarehouseInboundService
             $freeze->fence();
             // Lock source invoice before receipt, preserving the existing lock order.
             $sourceInvoice = null;
+            $salesSourceInvoices = collect();
             if ($receipt->source_type === WarehouseInboundReceipt::SOURCE_SALES_RETURN) {
                 $source = SalesReturnDocument::whereKey($receipt->source_id)->lockForUpdate()->firstOrFail();
                 \App\Models\Customer::whereKey($source->customer_id)->lockForUpdate()->firstOrFail();
                 if ($source->isInternal()) {
-                    $sourceInvoice = Invoice::whereKey($source->invoice_id)->lockForUpdate()->firstOrFail();
-                    if ($source->isSimpleWorkflow()) {
-                        $sourceInvoice->assertNotCancelled();
-                        if ($sourceInvoice->status !== Invoice::STATUS_SHIPPED) {
-                            throw ValidationException::withMessages(['receipt' => 'فاکتور مرجع دیگر ارسال‌شده نیست؛ دریافت انجام نشد.']);
+                    $salesSourceInvoices = $source->sourceInvoices()->lockForUpdate()->get();
+                    foreach ($salesSourceInvoices as $invoice) {
+                        if ($source->isSimpleWorkflow()) {
+                            $invoice->assertNotCancelled();
+                            if ($invoice->status !== Invoice::STATUS_SHIPPED) {
+                                throw ValidationException::withMessages(['receipt' => 'فاکتور مرجع دیگر ارسال‌شده نیست؛ دریافت انجام نشد.']);
+                            }
                         }
                     }
                 }
@@ -407,9 +412,9 @@ class WarehouseInboundService
 
             // Do not increase stock from an invoice whose original deduction
             // cannot be verified. Financial-only/zero-quantity operations are unchanged.
-            if ($sourceInvoice !== null
-                && collect($normalized)->contains(fn (array $row): bool => (int) $row['accepted_quantity'] > 0)) {
-                $sourceInvoice->assertStockDeducted();
+            if (collect($normalized)->contains(fn (array $row): bool => (int) $row['accepted_quantity'] > 0)) {
+                $sourceInvoice?->assertStockDeducted();
+                $salesSourceInvoices->each->assertStockDeducted();
             }
 
             if ($locked->source_type === WarehouseInboundReceipt::SOURCE_SALES_RETURN) {
@@ -661,14 +666,8 @@ class WarehouseInboundService
 
         $previewByInvoiceItem = collect();
         if ($document->isInternal()) {
-            $invoice = Invoice::query()->whereKey($document->invoice_id)->lockForUpdate()->firstOrFail();
-            $lockedInvoiceItems = $invoice->items()->with(['product', 'variant'])->orderBy('id')->lockForUpdate()->get();
-            $invoice->setRelation('items', $lockedInvoiceItems);
-            $previewByInvoiceItem = collect($this->salesReturnCalculator->{($document->isSimpleWorkflow() ? 'calculatePartitionedPreview' : 'calculateInternalPreview')}(
-                $invoice,
-                $acceptedRows,
-                (int) $document->id
-            ))->keyBy(fn(array $row) => (int) ($document->isSimpleWorkflow() ? $row['return_item_id'] : $row['invoice_item']->id));
+            $previewByInvoiceItem = $this->salesReturnCalculator->calculateDocumentPreview($document, $acceptedRows)
+                ->keyBy(fn(array $row) => (int) ($document->isSimpleWorkflow() ? $row['return_item_id'] : $row['invoice_item']->id));
         }
 
         foreach ($receiptItems as $receiptItem) {
@@ -836,19 +835,18 @@ class WarehouseInboundService
         }
 
         if ($document->isInternal()) {
-            $invoice = Invoice::query()->whereKey($document->invoice_id)->lockForUpdate()->firstOrFail();
-            $invoiceItems = $invoice->items()->lockForUpdate()->get()->keyBy('id');
             if ($document->isSimpleWorkflow()) {
-                $invoice->setRelation('items', $invoiceItems->values());
                 $rows = [];
                 foreach ($receiptItems as $receiptItem) {
                     $sourceItem = $documentItems->get((int) $receiptItem->source_item_id);
                     $accepted = (int) $normalized[(int) $receiptItem->id]['accepted_quantity'];
                     if ($accepted > 0) $rows[] = ['invoice_item_id' => $sourceItem->invoice_item_id, 'return_item_id' => $sourceItem->id, 'destination_warehouse_id' => $sourceItem->destination_warehouse_id, 'return_quantity' => $accepted];
                 }
-                if ($rows) $this->salesReturnCalculator->calculatePartitionedPreview($invoice, $rows, (int) $document->id);
+                $this->salesReturnCalculator->calculateDocumentPreview($document, $rows);
                 return;
             }
+            $invoice = Invoice::query()->whereKey($document->invoice_id)->lockForUpdate()->firstOrFail();
+            $invoiceItems = $invoice->items()->lockForUpdate()->get()->keyBy('id');
             $previous = $this->salesReturnCalculator->previouslyReturnedQuantities(
                 $invoiceItems->keys()->all(),
                 (int) $document->id

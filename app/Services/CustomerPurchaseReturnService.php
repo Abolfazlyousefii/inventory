@@ -100,7 +100,7 @@ class CustomerPurchaseReturnService
         return $item->product_id.':'.($item->variant_id ?? 0);
     }
 
-    public function allocate(int $customer,array $selections): array
+    public function allocate(int $customer, array $selections, ?int $excludeDocumentId = null): array
     {
         $selected = collect($selections)->keyBy(fn ($row) => (int) ($row['invoice_item_id'] ?? 0));
         $items = InvoiceItem::with('invoice.items', 'product', 'variant')
@@ -112,7 +112,7 @@ class CustomerPurchaseReturnService
 
         $calculator = app(SalesReturnCalculationService::class);
         $workflow = app(SimpleSalesReturnWorkflow::class);
-        $groups = $items->groupBy('invoice_id')->map(function ($items) use ($selected, $calculator, $workflow) {
+        $groups = $items->groupBy('invoice_id')->map(function ($items) use ($selected, $calculator, $workflow, $excludeDocumentId) {
             $invoice = $items->first()->invoice;
             $rows = $items->map(function (InvoiceItem $item) use ($selected) {
                 $selection = $selected[$item->id];
@@ -126,7 +126,7 @@ class CustomerPurchaseReturnService
                 ];
             })->all();
             $workflow->normalize(['default_destination_warehouse_id' => $rows[0]['destination_warehouse_id'], 'items' => $rows]);
-            $prices = $calculator->calculatePartitionedPreview($invoice, $rows);
+            $prices = $calculator->calculatePartitionedPreview($invoice, $rows, $excludeDocumentId);
             $lines = $items->values()->map(fn (InvoiceItem $item, int $index) => [
                 'name' => $item->product?->name,
                 'variant' => $item->variant?->variant_name,
@@ -167,36 +167,38 @@ class CustomerPurchaseReturnService
                 throw ValidationException::withMessages(['version' => 'سوابق خرید یا برگشت تغییر کرده است؛ پیش‌نمایش را دوباره بررسی کنید.']);
             }
 
-            $docs = [];
             $service = app(SalesReturnService::class);
-            foreach ($allocation['groups'] as $group) {
-                $token = hash('sha256', $data['request_key'].':'.$group['invoice_id']);
-                $token = substr($token, 0, 8).'-'.substr($token, 8, 4).'-4'.substr($token, 13, 3).'-8'.substr($token, 17, 3).'-'.substr($token, 20, 12);
-                $doc = $service->createSimpleDraft([
-                    'submission_token' => $token,
-                    'source_type' => SalesReturnDocument::SOURCE_INTERNAL_INVOICE,
-                    'customer_id' => $customer,
-                    'invoice_id' => $group['invoice_id'],
-                    'items' => $group['items'],
-                    'default_destination_warehouse_id' => $group['items'][0]['destination_warehouse_id'],
-                ], $actor);
-                if ($data['action'] === 'apply') {
-                    $doc = $service->apply($doc, $actor);
-                }
-                $docs[] = [
-                    'id' => $doc->id, 'number' => $doc->document_number, 'invoice' => $group['number'],
-                    'status' => $doc->status, 'url' => route('vouchers.return-from-sale.show', $doc),
-                ];
+            $groups = $allocation['groups'];
+            $singleInvoice = count($groups) === 1;
+            $doc = $service->createSimpleDraft([
+                'submission_token' => $data['request_key'],
+            ] + $this->draftData($customer, $groups), $actor);
+            if ($data['action'] === 'apply') {
+                $doc = $service->apply($doc, $actor);
             }
-            if (count($docs) > 1) {
-                SalesReturnDocument::whereKey(array_column($docs, 'id'))->toBase()
-                    ->update(['purchase_batch_id' => $docs[0]['id']]);
-            }
-            ActivityLogger::logForActor($actor, 'sales_return.purchase_batch', $customerRecord,
-                'ثبت برگشت از خریدهای مشتری با فاکتورهای مرجع انتخاب‌شده',
+            $docs = [[
+                'id' => $doc->id, 'number' => $doc->document_number, 'invoice' => $singleInvoice ? $groups[0]['number'] : null,
+                'status' => $doc->status, 'url' => route('vouchers.return-from-sale.show', $doc),
+            ]];
+            ActivityLogger::logForActor($actor, 'sales_return.purchase_batch', $customerRecord, 'ثبت یک سند برگشت از خریدهای مشتری',
                 ['request_key' => $data['request_key'], 'request_hash' => $hash, 'documents' => $docs]);
 
             return $docs;
         }, 3);
+    }
+
+    public function draftData(int $customer, array $groups): array
+    {
+        $items = array_merge(...array_column($groups, 'items'));
+        $singleInvoice = count($groups) === 1;
+
+        return [
+            'source_type' => SalesReturnDocument::SOURCE_INTERNAL_INVOICE,
+            'customer_id' => $customer,
+            'invoice_id' => $singleInvoice ? $groups[0]['invoice_id'] : null,
+            'multiple_source_invoices' => ! $singleInvoice,
+            'items' => $items,
+            'default_destination_warehouse_id' => $items[0]['destination_warehouse_id'],
+        ];
     }
 }

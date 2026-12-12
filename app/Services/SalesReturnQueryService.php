@@ -44,11 +44,15 @@ class SalesReturnQueryService
     private function applyDocumentOnlyFilters(Builder $query, array $filters): Builder
     {
         return $query
+            ->where('source_type', '!=', SalesReturnDocument::SOURCE_CONSOLIDATED_HISTORY)
             ->when(($filters['status'] ?? 'all') !== 'all', fn ($q) => $q->where('status', $filters['status']))
             ->when(($filters['source_type'] ?? 'all') !== 'all', fn ($q) => $q->where('source_type', $filters['source_type']))
             ->when($filters['document_number'] ?? null, fn ($q, $v) => $q->where('document_number', 'like', "%{$v}%"))
             ->when($filters['customer_id'] ?? null, fn ($q, $v) => $q->where('customer_id', $v))
-            ->when($filters['invoice_number'] ?? null, fn ($q, $v) => $q->whereHas('invoice', fn ($i) => $i->where('uuid', 'like', "%{$v}%")))
+            ->when($filters['invoice_number'] ?? null, fn ($q, $v) => $q->where(fn ($query) => $query
+                ->whereHas('invoice', fn ($i) => $i->where('uuid', 'like', "%{$v}%"))
+                ->orWhere(fn ($lines) => $lines->whereNull('invoice_id')
+                    ->whereHas('items.invoiceItem.invoice', fn ($i) => $i->where('uuid', 'like', "%{$v}%")))))
             ->when($filters['external_invoice_number'] ?? null, fn ($q, $v) => $q->where('external_invoice_number', 'like', "%{$v}%"))
             ->when($filters['reference_number'] ?? null, fn ($q, $v) => $q->where('reference_number', 'like', "%{$v}%"))
             ->when($filters['return_reason'] ?? null, fn ($q, $v) => $q->where('return_reason', 'like', "%{$v}%"))

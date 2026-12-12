@@ -92,10 +92,17 @@ class SalesReturnReportService extends SalesReturnQueryService
 
     private function normalizePurchaseBatch(Collection $documents): array
     {
+        $consolidated = $documents->first(fn ($document) => $document->isConsolidatedHistory());
+        $documents = $documents->reject(fn ($document) => $document->isConsolidatedHistory())->values();
+        if ($documents->isEmpty()) {
+            return array_replace($this->normalizeNewRow($consolidated), [
+                'status' => SalesReturnDocument::STATUS_CANCELLED, 'status_label' => 'لغوشده', 'condition_label' => '—',
+            ]);
+        }
         $children = $documents->map(fn (SalesReturnDocument $document) => $this->normalizeNewRow($document) + [
             'invoice_number' => $document->invoice?->uuid,
         ]);
-        if ($children->count() === 1) {
+        if ($children->count() === 1 && ! $consolidated) {
             return $children->first();
         }
 
@@ -108,13 +115,16 @@ class SalesReturnReportService extends SalesReturnQueryService
             ]);
 
         return [
-            'source' => 'batch',
-            'source_id' => $documents->first()->purchase_batch_id,
-            'document_number' => number_format($children->count()).' سند',
+            'source' => $consolidated ? 'new' : 'batch',
+            'source_id' => $consolidated?->id ?? $documents->first()->purchase_batch_id,
+            'document_number' => $consolidated?->document_number ?? number_format($children->count()).' سند',
+            'show_url' => $consolidated ? route('vouchers.return-from-sale.show', $consolidated) : null,
             'returned_at_display' => $first['returned_at_display'],
             'customer_name' => $first['customer_name'],
             'status' => $statuses->count() === 1 ? $statuses->keys()->first() : SalesReturnDocument::STATUS_PENDING_WAREHOUSE,
-            'status_label' => $statuses->map(fn ($count, $status) => number_format($count).' '.(SalesReturnDocument::statusLabels()[$status] ?? $status))->implode('، '),
+            'status_label' => $consolidated
+                ? ($statuses->has(SalesReturnDocument::STATUS_PENDING_WAREHOUSE) ? 'بخشی در انتظار دریافت انبار' : 'ثبت نهایی')
+                : $statuses->map(fn ($count, $status) => number_format($count).' '.(SalesReturnDocument::statusLabels()[$status] ?? $status))->implode('، '),
             'items_summary' => $children->pluck('items_summary')->implode('، '),
             'quantity' => $children->sum('quantity'),
             'total_amount' => $children->sum('total_amount'),
@@ -122,6 +132,28 @@ class SalesReturnReportService extends SalesReturnQueryService
             'destination_warehouse_name' => $destinations->count() > 1 ? 'چند انبار' : ($destinations->keys()->first() ?? '—'),
             'destination_warehouse_details' => $destinations->map(fn ($quantity, $name) => $name.': '.number_format($quantity))->implode('، '),
             'documents' => $children,
+        ];
+    }
+
+    public function consolidatedHistoryData(SalesReturnDocument $document): array
+    {
+        $sources = SalesReturnDocument::with('invoice:id,uuid', 'items.invoiceItem.invoice:id,uuid', 'items.destinationWarehouse', 'items.product', 'items.variant')
+            ->where('customer_id', $document->customer_id)->where('purchase_batch_id', $document->purchase_batch_id)
+            ->where('source_type', SalesReturnDocument::SOURCE_INTERNAL_INVOICE)->orderBy('id')->get();
+        $active = $sources->reject->isCancelled();
+        $items = $active->flatMap(fn ($source) => $source->items->each(fn ($item) => $item->setRelation('document', $source)));
+        $document->loadMissing('customer');
+        $document->setRelation('items', $items);
+        $document->total_quantity = $items->sum('return_quantity');
+        $document->total_refund_amount = $items->sum('refund_amount');
+
+        return [
+            'document' => $document,
+            'historicalSources' => $sources,
+            'historicalBreakdown' => [
+                'credited' => $active->where('status', SalesReturnDocument::STATUS_APPLIED)->sum('total_refund_amount'),
+                'pending' => $active->where('status', SalesReturnDocument::STATUS_PENDING_WAREHOUSE)->sum('total_refund_amount'),
+            ],
         ];
     }
 

@@ -104,7 +104,10 @@ class VoucherSalesReturnController extends Controller
 
     public function show(SalesReturnDocument $document, SalesDocumentAccessService $accessService, ReceivedSalesReturnPriceCorrectionService $priceCorrections)
     {
-        $document->load('customer', 'invoice', 'items.destinationWarehouse', 'items.product', 'items.variant', 'creator', 'applier');
+        if ($document->isConsolidatedHistory()) {
+            return view('vouchers.return-from-sale.consolidated-history', $this->reports->consolidatedHistoryData($document));
+        }
+        $document->load('customer', 'invoice', 'items.invoiceItem.invoice:id,uuid', 'items.destinationWarehouse', 'items.product', 'items.variant', 'creator', 'applier');
         $healthCheck = $this->reports->appliedHealthCheck($document);
         $user = auth()->user();
         $canViewSourceInvoice = $document->invoice && $user && PageAccessCatalog::userCanRoute($user, 'vouchers.sales.show') && $accessService->canViewInvoiceReadonly($document->invoice, $user);
@@ -131,7 +134,11 @@ class VoucherSalesReturnController extends Controller
         }
         if (! $document->isDraft() && ! $document->isPendingWarehouse()) {
             abort(403);
-        } $document->load('items.product', 'items.variant', 'customer', 'invoice');
+        }
+        if ($document->hasMultipleSourceInvoices()) {
+            return $this->editPurchaseSources($document);
+        }
+        $document->load('items.product', 'items.variant', 'customer', 'invoice');
 
         return view('vouchers.return-from-sale.create', $this->formData() + ['document' => $document]);
     }
@@ -147,6 +154,9 @@ class VoucherSalesReturnController extends Controller
         if ($document->isSimpleWorkflow()) {
             abort_unless(auth()->user() && PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.return-from-sale.applied.edit') && \App\Support\SalesReturnVoidAccess::allowed(auth()->user(), false) && PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.return-from-sale.create'), 403);
             abort_unless($document->isApplied(), 403);
+            if ($document->hasMultipleSourceInvoices()) {
+                return $this->editPurchaseSources($document);
+            }
             $document->load('items.product', 'items.variant', 'customer', 'invoice');
             return view('vouchers.return-from-sale.create', $this->formData() + ['document'=>$document, 'isAppliedEdit'=>true, 'warehouseMode'=>false]);
         }
@@ -225,6 +235,7 @@ class VoucherSalesReturnController extends Controller
 
     public function update(UpdateSalesReturnRequest $request, SalesReturnDocument $document)
     {
+        abort_if($document->hasMultipleSourceInvoices(), 422, 'ویرایش از فرم اقلام همین سند انجام می‌شود.');
         if ($document->isSimpleWorkflow() && $document->isPendingWarehouse()) {
             abort_unless(PageAccessCatalog::userCanRoute($request->user(), 'vouchers.return-from-sale.cancel') && PageAccessCatalog::userCanRoute($request->user(), 'vouchers.return-from-sale.create'), 403);
             $doc = app(\App\Services\SimpleSalesReturnEditService::class)->replace($document, $this->enrich($request) + $request->validated(), (int) auth()->id(), $request->validated('adjustment_reason'), $request->validated('document_version'));
@@ -286,9 +297,19 @@ class VoucherSalesReturnController extends Controller
 
     public function print(SalesReturnDocument $document)
     {
-        $document->load('customer', 'invoice', 'items.destinationWarehouse', 'items.product', 'items.variant', 'creator', 'applier');
+        if ($document->isConsolidatedHistory()) {
+            return view('vouchers.return-from-sale.print', $this->reports->consolidatedHistoryData($document));
+        }
+        $document->load('customer', 'invoice', 'items.invoiceItem.invoice:id,uuid', 'items.destinationWarehouse', 'items.product', 'items.variant', 'creator', 'applier');
 
         return view('vouchers.return-from-sale.print', compact('document'));
+    }
+
+    private function editPurchaseSources(SalesReturnDocument $document)
+    {
+        $document->load('customer', 'items.invoiceItem.invoice:id,uuid');
+
+        return view('vouchers.return-from-sale.edit-purchase-sources', $this->formData() + ['document' => $document]);
     }
 
     public function printLegacy(WarehouseTransfer $transfer)

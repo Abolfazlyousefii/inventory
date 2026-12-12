@@ -1,9 +1,12 @@
 <?php
 namespace App\Http\Controllers;
-use App\Models\Customer;
-use App\Services\CustomerPurchaseReturnService;
+use App\Models\{Customer, SalesReturnDocument};
+use App\Services\{CustomerPurchaseReturnService, SalesReturnService, SimpleSalesReturnEditService};
+use App\Support\{InboundReviewVersion, SalesReturnVoidAccess};
 use App\Support\{PageAccessCatalog,PermissionCatalog};
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CustomerPurchaseReturnController extends Controller
 {
@@ -34,5 +37,36 @@ class CustomerPurchaseReturnController extends Controller
         $this->authorizeAccess($r,true);$data=$this->selections($r)+$r->validate(['request_key'=>'required|uuid','version'=>'required|string|size:64','action'=>'required|in:draft,apply']);
         if($data['action']==='apply')abort_unless(PermissionCatalog::userHasPermission($r->user(),'sales_returns.apply'),403);
         return response()->json(['documents'=>$service->save($customer->id,$data,$r->user()->id)]);
+    }
+
+    public function update(Customer $customer, SalesReturnDocument $document, Request $request, CustomerPurchaseReturnService $purchases, SalesReturnService $returns)
+    {
+        $this->authorizeAccess($request, true);
+        $user = $request->user();
+        abort_unless($document->hasMultipleSourceInvoices() && (int) $document->customer_id === (int) $customer->id, 404);
+        $draft = $document->isDraft();
+        $route = $document->isApplied() ? 'vouchers.return-from-sale.applied.update' : 'vouchers.return-from-sale.update';
+        abort_unless(PageAccessCatalog::userCanRoute($user, $route)
+            && ($draft || ($document->isPendingWarehouse() && PageAccessCatalog::userCanRoute($user, 'vouchers.return-from-sale.cancel'))
+                || ($document->isApplied() && SalesReturnVoidAccess::allowed($user, false))), 403);
+        $inputs = $this->selections($request) + $request->validate([
+            'document_version' => 'required|string|size:64',
+            'adjustment_reason' => $draft ? 'nullable|string|max:1000' : 'required|string|min:3|max:1000',
+        ]);
+        $saved = DB::transaction(function () use ($document, $customer, $inputs, $user, $draft, $purchases, $returns) {
+            $locked = SalesReturnDocument::lockForUpdate()->findOrFail($document->id);
+            if (! hash_equals(InboundReviewVersion::token($locked), $inputs['document_version'])) {
+                throw ValidationException::withMessages(['document_version' => 'سند تغییر کرده است. صفحه را تازه کنید.']);
+            }
+            Customer::lockForUpdate()->findOrFail($customer->id);
+            $allocation = $purchases->allocate($customer->id, $inputs['items'], $locked->id);
+            $data = $purchases->draftData($customer->id, $allocation['groups']);
+
+            return $draft
+                ? $returns->updateDraft($locked, $data + ['return_flow' => $locked->return_flow], $user->id)
+                : app(SimpleSalesReturnEditService::class)->replace($locked, $data, $user->id, $inputs['adjustment_reason'], $inputs['document_version']);
+        }, 3);
+
+        return redirect()->route('vouchers.return-from-sale.show', $saved)->with('success', 'تغییرات سند برگشت ذخیره شد.');
     }
 }

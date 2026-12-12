@@ -30,6 +30,7 @@ class SalesReturnDocument extends Model
     public const SOURCE_INTERNAL_INVOICE = 'internal_invoice';
 
     public const SOURCE_SAZEH_HESAB = 'sazeh_hesab';
+    public const SOURCE_CONSOLIDATED_HISTORY = 'consolidated_history';
 
     public const STATUS_DRAFT = 'draft';
 
@@ -38,6 +39,7 @@ class SalesReturnDocument extends Model
     public const STATUS_PENDING_WAREHOUSE = 'pending_warehouse';
 
     public const STATUS_CANCELLED = 'cancelled';
+    public const STATUS_CONSOLIDATED = 'consolidated';
 
     public const COMMISSION_COMMERCIAL = 'commercial';
 
@@ -119,6 +121,26 @@ class SalesReturnDocument extends Model
     public function isInternal(): bool
     {
         return $this->source_type === self::SOURCE_INTERNAL_INVOICE;
+    }
+
+    public function hasMultipleSourceInvoices(): bool
+    {
+        return $this->isInternal() && $this->isSimpleWorkflow() && $this->invoice_id === null;
+    }
+
+    public function isConsolidatedHistory(): bool
+    {
+        return $this->source_type === self::SOURCE_CONSOLIDATED_HISTORY;
+    }
+
+    public function sourceInvoices()
+    {
+        if (! $this->hasMultipleSourceInvoices()) {
+            return Invoice::whereKey($this->invoice_id);
+        }
+
+        return Invoice::whereIn('id', InvoiceItem::whereIn('id', $this->items()->reorder()
+            ->select('invoice_item_id'))->select('invoice_id'))->orderBy('id');
     }
 
     public function isSazehHesab(): bool

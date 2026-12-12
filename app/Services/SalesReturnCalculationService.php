@@ -11,6 +11,43 @@ use Illuminate\Support\Facades\DB;
 
 class SalesReturnCalculationService
 {
+    public function partitionRowsByInvoice(array $rows): Collection
+    {
+        $ids = array_column($rows, 'invoice_item_id');
+        $sources = \App\Models\InvoiceItem::whereIn('id', $ids)->pluck('invoice_id', 'id');
+        if ($sources->count() !== count(array_unique($ids))) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'items' => 'یکی از اقلام برگشت دیگر فاکتور مرجع معتبر ندارد.',
+            ]);
+        }
+
+        return collect($rows)->groupBy(fn (array $row) => $sources[$row['invoice_item_id']])->sortKeys();
+    }
+
+    public function calculateDocumentPreview(SalesReturnDocument $document, array $rows): Collection
+    {
+        if ($document->hasMultipleSourceInvoices()) {
+            $invoices = $document->sourceInvoices()->with(['items' => fn ($items) => $items->orderBy('id')->lockForUpdate()])
+                ->lockForUpdate()->get()->keyBy('id');
+
+            return $this->partitionRowsByInvoice($rows)->flatMap(function ($group, $invoiceId) use ($document, $invoices) {
+                $invoice = $invoices->get($invoiceId);
+                if (! $invoice || (int) $invoice->customer_id !== (int) $document->customer_id) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['items' => 'فاکتور مرجع متعلق به مشتری سند نیست.']);
+                }
+
+                return $this->calculatePartitionedPreview($invoice, $group->values()->all(), (int) $document->id);
+            });
+        }
+
+        $invoice = $document->sourceInvoices()->lockForUpdate()->firstOrFail();
+        $invoice->setRelation('items', $invoice->items()->orderBy('id')->lockForUpdate()->get());
+
+        return collect($document->isSimpleWorkflow()
+            ? $this->calculatePartitionedPreview($invoice, $rows, (int) $document->id)
+            : $this->calculateInternalPreview($invoice, $rows, (int) $document->id));
+    }
+
     public function allocateInvoiceDiscount(Invoice $invoice): array
     {
         $items = $this->invoiceItems($invoice);

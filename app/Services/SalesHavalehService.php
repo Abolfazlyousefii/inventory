@@ -882,7 +882,10 @@ class SalesHavalehService
             }
 
             $hasAppliedReturn = SalesReturnDocument::query()
-                ->where('invoice_id', (int) $invoice->id)
+                ->where(fn ($query) => $query->where('invoice_id', $invoice->id)
+                    ->orWhere(fn ($fromPurchases) => $fromPurchases->whereNull('invoice_id')
+                        ->whereHas('items', fn ($rows) => $rows->where('return_quantity', '>', 0)
+                            ->whereHas('invoiceItem', fn ($item) => $item->where('invoice_id', $invoice->id)))))
                 ->whereIn('status', [SalesReturnDocument::STATUS_APPLIED, SalesReturnDocument::STATUS_PENDING_WAREHOUSE])
                 ->lockForUpdate()
                 ->exists();

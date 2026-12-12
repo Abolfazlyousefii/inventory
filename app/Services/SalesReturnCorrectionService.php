@@ -253,7 +253,7 @@ class SalesReturnCorrectionService
         \App\Support\SalesReturnFinalization::assertMutable($doc);
         Customer::whereKey($doc->customer_id)->lockForUpdate()->firstOrFail();
         if ($doc->isInternal()) {
-            Invoice::whereKey($doc->invoice_id)->lockForUpdate()->firstOrFail();
+            $doc->sourceInvoices()->lockForUpdate()->get();
         }
 
         return $doc->load('items');

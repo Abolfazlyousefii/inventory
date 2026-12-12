@@ -8,14 +8,18 @@
 <div class="actions"><button class="btn" onclick="window.print()">چاپ</button> <a class="btn" href="{{ $backUrl ?? route('vouchers.return-from-sale.show',$document) }}">بازگشت</a></div>
 <h1>سند برگشت از فروش</h1>
 @php($destinations = $document->items->pluck('destinationWarehouse.name')->filter()->unique())
+@php($showItemInvoice = $document->hasMultipleSourceInvoices() || $document->isConsolidatedHistory())
 <div class="grid">
  <div class="box">شماره سند یا حواله: {{ $document->document_number }}</div><div class="box">تاریخ: {{ $document->created_at ? Morilog\Jalali\Jalalian::fromDateTime($document->created_at)->format('Y/m/d H:i') : '—' }}</div>
- <div class="box">مشتری: {{ $document->customer?->display_name ?: '—' }}</div><div class="box">فاکتور مرجع: {{ $document->invoice?->uuid ?: ($document->external_invoice_number ?: '—') }}</div>
+ <div class="box">مشتری: {{ $document->customer?->display_name ?: '—' }}</div><div class="box">فاکتور مرجع: {{ $showItemInvoice ? 'در ردیف هر کالا' : ($document->invoice?->uuid ?: ($document->external_invoice_number ?: '—')) }}</div>
  <div class="box">انبار مقصد: {{ $destinations->count() > 1 ? 'چند انبار' : ($destinations->first() ?: '—') }}</div><div class="box">علت برگشت: {{ App\Models\SalesReturnDocument::returnReasonLabels()[$document->return_reason] ?? ($document->return_reason ?: '—') }}</div>
 </div>
-<table><thead><tr><th>ردیف</th><th>کالا</th><th>تنوع</th><th>تعداد</th><th>مبلغ واحد</th><th>مبلغ کل</th></tr></thead><tbody>
-@foreach($document->items as $item)<tr><td>{{ $loop->iteration }}</td><td>{{ $item->product_name_snapshot ?: $item->product?->name ?: '—' }}</td><td>{{ $item->variant_name_snapshot ?: $item->variant?->variant_name ?: '—' }}</td><td>{{ number_format($item->return_quantity) }}</td><td>{{ number_format($item->refund_unit_price) }}</td><td>{{ number_format($item->refund_amount) }}</td></tr>@endforeach
-</tbody><tfoot><tr><th colspan="5">جمع مبلغ</th><th>{{ number_format($document->total_refund_amount) }}</th></tr></tfoot></table>
+@isset($historicalBreakdown)
+<div class="box">بستانکارشده {{ number_format($historicalBreakdown['credited']) }} ریال · در انتظار دریافت {{ number_format($historicalBreakdown['pending']) }} ریال</div>
+@endisset
+<table><thead><tr><th>ردیف</th><th>کالا</th><th>تنوع</th>@if($showItemInvoice)<th>فاکتور مرجع</th>@endif<th>تعداد</th><th>مبلغ واحد</th><th>مبلغ کل</th></tr></thead><tbody>
+@foreach($document->items as $item)<tr><td>{{ $loop->iteration }}</td><td>{{ $item->product_name_snapshot ?: $item->product?->name ?: '—' }}</td><td>{{ $item->variant_name_snapshot ?: $item->variant?->variant_name ?: '—' }}</td>@if($showItemInvoice)<td><bdi>{{ $item->invoiceItem?->invoice?->uuid ?? '—' }}</bdi></td>@endif<td>{{ number_format($item->return_quantity) }}</td><td>{{ number_format($item->refund_unit_price) }}</td><td>{{ number_format($item->refund_amount) }}</td></tr>@endforeach
+</tbody><tfoot><tr><th colspan="{{ $showItemInvoice ? 6 : 5 }}">جمع مبلغ</th><th>{{ number_format($document->total_refund_amount) }}</th></tr></tfoot></table>
 <div class="box" style="margin-top:12px">توضیحات: {{ $document->description ?: '—' }}</div>
 <div class="signatures"><div class="sig">امضای فروش</div><div class="sig">امضای مالی</div><div class="sig">امضای انبار</div><div class="sig">امضای مشتری</div></div>
 </body></html>

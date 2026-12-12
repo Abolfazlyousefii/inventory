@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\CustomerLedger;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\ModelList;
@@ -12,9 +13,11 @@ use App\Models\ProductVariant;
 use App\Models\SalesReturnDocument;
 use App\Models\SalesReturnDocumentItem;
 use App\Models\SalesReturnDocumentRevision;
+use App\Models\StockMovement;
 use App\Models\Warehouse;
 use App\Models\WarehouseInboundReceipt;
 use App\Support\InboundReviewVersion;
+use App\Support\ActivityLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -39,6 +42,82 @@ class SalesReturnService
     public function createSimpleDraft(array $data, ?int $actorId): SalesReturnDocument
     {
         return $this->createDraft(app(SimpleSalesReturnWorkflow::class)->normalize($data), $actorId);
+    }
+
+    public function consolidatePurchaseHistory(int $customerId, int $batchId, array $numbers, ?int $actorId = null): SalesReturnDocument
+    {
+        return DB::transaction(function () use ($customerId, $batchId, $numbers, $actorId) {
+            $group = SalesReturnDocument::where('customer_id', $customerId)->where('purchase_batch_id', $batchId)
+                ->orderBy('id')->lockForUpdate()->get();
+            $customer = Customer::lockForUpdate()->findOrFail($customerId);
+            $sources = $group->reject->isConsolidatedHistory()->values();
+            if ($sources->count() < 2 || $sources->pluck('document_number')->map(fn ($number) => (string) $number)->sort()->values()->all()
+                !== collect($numbers)->map(fn ($number) => (string) $number)->sort()->values()->all()) {
+                throw ValidationException::withMessages(['document' => 'اسناد ثبت قبلی با فهرست تأییدشده هم‌خوان نیستند.']);
+            }
+            if ($existing = $group->first(fn ($document) => $document->isConsolidatedHistory())) {
+                return $existing;
+            }
+
+            $sources->load('items.invoiceItem');
+            $credits = CustomerLedger::where('customer_id', $customerId)->where('reference_type', SalesReturnDocument::class)
+                ->whereIn('reference_id', $sources->pluck('id'))->get()->groupBy('reference_id');
+            $receipts = WarehouseInboundReceipt::with('items')->where('source_type', WarehouseInboundReceipt::SOURCE_SALES_RETURN)
+                ->whereIn('source_id', $sources->pluck('id'))->get()->groupBy('source_id');
+            $moves = StockMovement::where('reference_type', SalesReturnDocumentItem::class)
+                ->whereIn('reference_id', $sources->flatMap(fn ($document) => $document->items->modelKeys()))
+                ->get()->groupBy('reference_id');
+            foreach ($sources as $source) {
+                $entries = $credits->get($source->id, collect());
+                $sourceReceipts = $receipts->get($source->id, collect());
+                $posted = $source->isApplied();
+                $expectedCredit = $posted && $source->total_refund_amount > 0 ? 1 : 0;
+                $receipt = $sourceReceipts->first(fn ($receipt) => $receipt->isPending());
+                if (! $source->isInternal() || (! $posted && ! $source->isPendingWarehouse())
+                    || $source->total_quantity !== (int) $source->items->sum('return_quantity')
+                    || $source->total_refund_amount !== (int) $source->items->sum('refund_amount')
+                    || $entries->count() !== $expectedCredit || $entries->contains(fn ($entry) => $entry->type !== 'credit')
+                    || (int) $entries->sum('amount') !== ($posted ? $source->total_refund_amount : 0)
+                    || ($posted && $sourceReceipts->isNotEmpty())
+                    || (! $posted && ($sourceReceipts->count() !== 1 || ! $receipt || $receipt->accepted_quantity !== 0
+                        || $receipt->expected_quantity !== $source->total_quantity || $receipt->items->count() !== $source->items->count()))) {
+                    throw ValidationException::withMessages(['document' => 'گردش انبار یا حساب سند '.$source->document_number.' نیازمند تطبیق دوباره است.']);
+                }
+                $receiptLines = $receipt?->items->keyBy('source_item_id') ?? collect();
+                foreach ($source->items as $item) {
+                    $movements = $moves->get($item->id, collect());
+                    $movement = $movements->first();
+                    $line = $receiptLines->get($item->id);
+                    if ((int) $item->invoiceItem?->invoice_id !== (int) $source->invoice_id
+                        || ($posted && ($movements->count() !== 1 || $movement->type !== 'in'
+                            || (int) $movement->quantity !== (int) $item->return_quantity
+                            || (int) $movement->warehouse_id !== (int) $item->destination_warehouse_id))
+                        || (! $posted && ($movements->isNotEmpty() || ! $line || (int) $line->accepted_quantity !== 0
+                            || (int) $line->expected_quantity !== (int) $item->return_quantity))) {
+                        throw ValidationException::withMessages(['document' => 'سوابق یکی از اقلام سند '.$source->document_number.' نیازمند تطبیق است.']);
+                    }
+                }
+            }
+
+            // This numbered header links the original item and posting records without booking them again.
+            $first = $sources->first();
+            $document = new SalesReturnDocument([
+                'source_type' => SalesReturnDocument::SOURCE_CONSOLIDATED_HISTORY,
+                'status' => SalesReturnDocument::STATUS_CONSOLIDATED,
+                'document_number' => $this->nextDocumentNumber(),
+                'customer_id' => $customerId,
+                'default_destination_warehouse_id' => $first->default_destination_warehouse_id,
+                'created_by' => $actorId,
+            ]);
+            $document->purchase_batch_id = $batchId;
+            $document->created_at = $first->created_at;
+            $document->save();
+            ActivityLogger::logForActor($actorId, 'sales_return.history_consolidated', $document,
+                'ثبت شماره اصلی برای برگشت ثبت‌شده با حفظ سوابق انبار و حساب',
+                ['customer_id' => $customer->id, 'source_documents' => $sources->pluck('document_number')->all()]);
+
+            return $document;
+        }, 3);
     }
 
     public function createDraft(array $data, ?int $actorId): SalesReturnDocument
@@ -225,7 +304,8 @@ class SalesReturnService
         $doc->fill([
             'source_type' => $source,
             'customer_id' => (int) $data['customer_id'],
-            'invoice_id' => $source === SalesReturnDocument::SOURCE_INTERNAL_INVOICE ? (int) ($data['invoice_id'] ?? 0) : null,
+            'invoice_id' => $source === SalesReturnDocument::SOURCE_INTERNAL_INVOICE && empty($data['multiple_source_invoices'])
+                ? (int) ($data['invoice_id'] ?? 0) : null,
             'external_invoice_number' => $source === SalesReturnDocument::SOURCE_SAZEH_HESAB ? ($data['external_invoice_number'] ?? null) : null,
             'external_invoice_date' => $source === SalesReturnDocument::SOURCE_SAZEH_HESAB ? ($data['external_invoice_date'] ?? null) : null,
             'default_destination_warehouse_id' => (int) ($data['default_destination_warehouse_id'] ?? 0),
@@ -302,12 +382,13 @@ class SalesReturnService
 
             Customer::query()->whereKey($doc->customer_id)->lockForUpdate()->firstOrFail();
             if ($doc->isInternal()) {
-                $sourceInvoice = Invoice::query()->whereKey($doc->invoice_id)->lockForUpdate()->firstOrFail();
-                if ($doc->isSimpleWorkflow()) {
-                    $sourceInvoice->assertNotCancelled();
-                    $sourceInvoice->assertStockDeducted();
-                    if ($sourceInvoice->status !== Invoice::STATUS_SHIPPED) {
-                        throw ValidationException::withMessages(['invoice_id' => 'فاکتور مرجع دیگر ارسال‌شده نیست؛ برگشت ثبت نشد.']);
+                foreach ($doc->sourceInvoices()->lockForUpdate()->get() as $sourceInvoice) {
+                    if ($doc->isSimpleWorkflow()) {
+                        $sourceInvoice->assertNotCancelled();
+                        $sourceInvoice->assertStockDeducted();
+                        if ($sourceInvoice->status !== Invoice::STATUS_SHIPPED) {
+                            throw ValidationException::withMessages(['invoice_id' => 'فاکتور مرجع دیگر ارسال‌شده نیست؛ برگشت ثبت نشد.']);
+                        }
                     }
                 }
             }
@@ -410,6 +491,14 @@ class SalesReturnService
 
     public function prepareInternalItems(SalesReturnDocument $doc, array $data): array
     {
+        if ($doc->hasMultipleSourceInvoices() && ! isset($data['invoice_id'])) {
+            return $this->calculator->partitionRowsByInvoice($data['items'])->flatMap(
+                fn ($items, $invoiceId) => $this->prepareInternalItems($doc, array_replace($data, [
+                    'invoice_id' => $invoiceId, 'items' => $items->values()->all(),
+                ]))
+            )->all();
+        }
+
         $invoice = Invoice::with('items.product', 'items.variant')->findOrFail((int) $data['invoice_id']);
         $invoice->assertStockDeducted();
         if ((int) $invoice->customer_id !== (int) $data['customer_id']) {
@@ -580,14 +669,12 @@ class SalesReturnService
             'destination_warehouse_id' => $item->destination_warehouse_id,
             'return_quantity' => $item->return_quantity,
         ])->all();
-        $invoice = Invoice::with('items')->findOrFail((int) $doc->invoice_id);
-
-        if ((int) $invoice->customer_id !== (int) $doc->customer_id) {
+        if (! $doc->hasMultipleSourceInvoices() && ! $doc->sourceInvoices()->where('customer_id', $doc->customer_id)->exists()) {
             throw ValidationException::withMessages(['invoice_id' => 'فاکتور متعلق به مشتری سند نیست.']);
         }
 
-        $rows = $doc->isSimpleWorkflow() ? $this->calculator->calculatePartitionedPreview($invoice, $previewRows, (int) $doc->id) : $this->calculator->calculateInternalPreview($invoice, $previewRows, (int) $doc->id);
-        $byId = collect($rows)->keyBy(fn ($row) => $doc->isSimpleWorkflow() ? (int) $row['return_item_id'] : (int) $row['invoice_item']->id);
+        $byId = $this->calculator->calculateDocumentPreview($doc, $previewRows)
+            ->keyBy(fn ($row) => $doc->isSimpleWorkflow() ? (int) $row['return_item_id'] : (int) $row['invoice_item']->id);
 
         foreach ($doc->items as $idx => $item) {
             $row = $byId->get($doc->isSimpleWorkflow() ? (int) $item->id : (int) $item->invoice_item_id);
