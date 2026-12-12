@@ -12,6 +12,7 @@ use App\Services\StocktakeLegacyArchiveService;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class StocktakeController extends Controller
 {
@@ -131,9 +132,14 @@ class StocktakeController extends Controller
         return view('stocktake.index', compact('documents','summary','filters','warehouses'));
     }
 
-    public function create()
+    public function create(Request $request)
     {
-        return view('stocktake.form', ['mode'=>'create','document'=>null,'centralWarehouse'=>$this->service->centralWarehouse(),'rootCategories'=>Category::query()->whereNull('parent_id')->orderBy('name')->get()]);
+        $previousProductId = $request->old('product_id');
+        $previousProduct = is_scalar($previousProductId) && ctype_digit((string) $previousProductId)
+            ? Product::query()->find((int) $previousProductId, ['id', 'name'])
+            : null;
+
+        return view('stocktake.form', ['mode'=>'create','document'=>null,'previousProduct'=>$previousProduct,'centralWarehouse'=>$this->service->centralWarehouse(),'rootCategories'=>Category::query()->whereNull('parent_id')->orderBy('name')->get()]);
     }
 
     /**
@@ -464,6 +470,19 @@ class StocktakeController extends Controller
 
     private function validatedPayload(Request $request, bool $editing): array
     {
+        // Keep large product counts within the host's limit on form fields.
+        if ($request->has('actual_quantities_json')) {
+            $encoded = $request->input('actual_quantities_json');
+            $quantities = is_string($encoded) ? json_decode($encoded) : null;
+            if (! $quantities instanceof \stdClass) {
+                throw ValidationException::withMessages([
+                    'actual_quantities' => 'ارسال شمارش کامل نشد. دوباره برای ذخیره تلاش کنید.',
+                ]);
+            }
+            $request->merge(['actual_quantities' => (array) $quantities]);
+            $request->request->remove('actual_quantities_json');
+        }
+
         \App\Support\StocktakeCountInput::request($request);
         if (! $editing) $request->merge(['document_date' => now('Asia/Tehran')->toDateString()]);
         return $request->validate([
@@ -472,6 +491,9 @@ class StocktakeController extends Controller
             'expected_review_token' => ['sometimes', 'required', 'string', 'size:64'],
             'actual_quantities' => ['nullable','array'], 'actual_quantities.*' => ['nullable','integer','min:0','max:2147483647'],
             'notes' => ['nullable','array'], 'notes.*' => ['nullable','string','max:1000'],
-        ], \App\Support\StocktakeCountInput::messages());
+        ], \App\Support\StocktakeCountInput::messages() + [
+            'product_id.required' => 'کالا به همراه شمارش ارسال نشد. کالا را انتخاب کنید و دوباره پیش‌نویس را ذخیره کنید.',
+            'product_id.exists' => 'کالای انتخاب‌شده پیدا نشد. کالا را دوباره انتخاب کنید.',
+        ]);
     }
 }

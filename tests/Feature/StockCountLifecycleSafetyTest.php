@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Exceptions\StockCountFinalizeValidationException;
+use App\Http\Controllers\StocktakeController;
 use App\Models\{Product, ProductVariant, StockCountDocument, StockCountDocumentHistory, StockCountDocumentItem, StockMovement, Warehouse, WarehouseStock};
 use App\Services\{ReservationQueryService, StockCountDocumentService, WarehouseStockService};
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Event, Http, Log, Schema};
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -73,6 +76,53 @@ class StockCountLifecycleSafetyTest extends TestCase
         $this->assertSame($expected,(int)DB::table('warehouse_stocks')->value('quantity'));
         $this->assertSame($expected,(int)DB::table('product_variants')->value('stock'));
         $this->assertSame($expected,(int)DB::table('products')->value('stock'));
+    }
+
+    public function test_product_form_stores_counts_past_the_host_form_field_limit(): void
+    {
+        $variants = array_map(fn (int $id) => ['id' => $id, 'product_id' => 1], range(2, 650));
+        DB::table('product_variants')->insert($variants);
+        $counts = array_fill_keys(range(1, 650), '1');
+        $counts[1] = '۸';
+        $counts[649] = '۰';
+        $counts[650] = '';
+
+        $request = Request::create('/stock-count-documents', 'POST', [
+            'product_id' => 1,
+            'actual_quantities_json' => json_encode((object) $counts, JSON_THROW_ON_ERROR),
+        ], server: ['HTTP_ACCEPT' => 'application/json']);
+        $this->actingAs((new \App\Models\User(['name' => 'Warehouse user']))->forceFill(['id' => 1]));
+
+        $response = app(StocktakeController::class)->store($request);
+
+        $this->assertSame(201, $response->getStatusCode());
+        $draft = StockCountDocument::sole();
+        $this->assertSame('draft', $draft->status);
+        $this->assertEquals(650, $draft->variants_count);
+        $this->assertEquals(649, $draft->counted_count);
+        $this->assertDatabaseHas('stock_count_document_items', ['document_id' => $draft->id, 'product_variant_id' => 649, 'actual_quantity' => 0]);
+        $this->assertDatabaseHas('stock_count_document_items', ['document_id' => $draft->id, 'product_variant_id' => 650, 'actual_quantity' => null]);
+        $this->assertDatabaseHas('warehouse_stocks', ['product_variant_id' => 1, 'quantity' => 10]);
+        $this->assertSame(0, StockMovement::count());
+    }
+
+    public function test_product_form_rejects_an_invalid_count_payload_without_creating_a_document(): void
+    {
+        $request = Request::create('/stock-count-documents', 'POST', [
+            'product_id' => 1,
+            'actual_quantities_json' => '{"1":',
+            'actual_quantities' => [1 => 8],
+        ]);
+
+        try {
+            app(StocktakeController::class)->store($request);
+            $this->fail('Invalid encoded counts must prevent saving the draft.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('actual_quantities', $exception->errors());
+        }
+
+        $this->assertSame(0, StockCountDocument::count());
+        $this->unchangedStock(10);
     }
 
     public function test_finalizing_count_can_adjust_central_stock_without_lifting_freeze(): void
