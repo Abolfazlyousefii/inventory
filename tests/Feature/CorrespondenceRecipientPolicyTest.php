@@ -79,6 +79,37 @@ class CorrespondenceRecipientPolicyTest extends TestCase
     }
 
 
+    public function test_dastamooz_can_send_new_letters_and_reply_to_asgari(): void
+    {
+        $dastamooz = $this->person('executive_manager', 'مدیریت', null, ['id' => 152]);
+        $asgari = $this->person('staff', 'مالی', null, ['id' => 161]);
+        $other = $this->person('staff', 'مالی');
+
+        $this->actingAs($asgari)->post('/correspondence', $this->payload([$dastamooz->id]))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $original = Letter::sole();
+
+        $this->actingAs($dastamooz)->get('/correspondence/create')->assertOk()
+            ->assertViewHas('people', fn ($people) => $people->contains('id', $asgari->id)
+                && ! $people->contains('id', $other->id));
+        $this->post('/correspondence', $this->payload([$asgari->id], ['subject' => 'نامه جدید']))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $newLetter = Letter::where('subject', 'نامه جدید')->sole();
+        $this->assertDatabaseHas('letter_recipients', [
+            'letter_id' => $newLetter->id, 'user_id' => $asgari->id, 'kind' => 'to',
+        ]);
+
+        $this->get('/correspondence/create?related='.$original->id.'&type=reply')
+            ->assertOk()->assertSee('data-co-fixed-recipient', false);
+        $this->post('/correspondence', $this->payload([$asgari->id], [
+            'related_letter_id' => $original->id, 'relation_type' => 'reply',
+        ]))->assertRedirect()->assertSessionHasNoErrors();
+        $reply = Letter::where('related_letter_id', $original->id)->sole();
+        $this->assertDatabaseHas('letter_recipients', [
+            'letter_id' => $reply->id, 'user_id' => $asgari->id, 'kind' => 'to',
+        ]);
+    }
+
     public function test_active_erp_administrator_outside_chart_can_select_directive_without_bypassing_recipient_policy(): void
     {
         $chart = $this->chart();
