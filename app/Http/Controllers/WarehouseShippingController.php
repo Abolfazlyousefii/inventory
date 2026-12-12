@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Invoice;
 use App\Models\ShippingMethod;
+use App\Services\InventoryCountFreezeService;
 use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -94,6 +95,8 @@ class WarehouseShippingController extends Controller
         $shippingMethod = null;
 
         DB::transaction(function () use ($uuid, $validated, &$invoice, &$shippingMethod): void {
+            $freeze = app(InventoryCountFreezeService::class);
+            $freeze->fence();
             $invoice = Invoice::query()->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
             $invoice->assertStockDeducted();
 
@@ -101,8 +104,7 @@ class WarehouseShippingController extends Controller
                 abort(422, 'این فاکتور در وضعیت آماده ارسال نیست.');
             }
 
-            // Never dispatch website invoices whose original stock debit is unverified.
-            $invoice->assertStockDeducted();
+            $freeze->assertDispatchFromCentral($invoice);
 
             $shippingMethod = ShippingMethod::query()->whereKey($validated['shipping_method_id'])->firstOrFail();
 

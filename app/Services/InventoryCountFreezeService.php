@@ -11,6 +11,7 @@ use App\Models\ProductVariant;
 use App\Models\SiteStockHold;
 use App\Models\User;
 use App\Support\ActivityLogger;
+use App\Support\InventoryCountFreezeAccess;
 use App\Support\ReservationSideEffects;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -19,6 +20,13 @@ use Illuminate\Validation\ValidationException;
 /** Central-stock count boundary. No public HTTP parameter can bypass this guard. */
 class InventoryCountFreezeService
 {
+    private const RELEASABLE_RESERVATION_STATES = [
+        ReservationClassificationService::STATE_ACTIVE_VALID,
+        ReservationClassificationService::STATE_TEMPORARY_ACTIVE,
+        ReservationClassificationService::STATE_TEMPORARY_STALE_RELEASABLE,
+        ReservationClassificationService::STATE_OFFICIAL_ACTIVE,
+    ];
+
     private int $internalDepth = 0;
 
     private int $stocktakeDepth = 0;
@@ -51,6 +59,24 @@ class InventoryCountFreezeService
     {
         foreach ($invoice->items()->pluck('product_id')->unique() as $id) {
             $this->assertProduct((int) $id);
+        }
+    }
+
+    public function assertDispatchFromCentral(Invoice $invoice): void
+    {
+        if (! $this->state()?->enabled) {
+            return;
+        }
+
+        $centralId = WarehouseStockService::centralWarehouseId();
+        // Older invoice lines without a recorded source were fulfilled from central stock.
+        $items = $invoice->items()->where(fn ($query) => $query
+            ->where('source_warehouse_id', $centralId)
+            ->orWhereNull('source_warehouse_id')
+            ->orWhere('source_warehouse_id', 0));
+
+        foreach ($items->distinct()->pluck('product_id') as $productId) {
+            $this->assertProduct((int) $productId, $centralId);
         }
     }
 
@@ -105,11 +131,22 @@ class InventoryCountFreezeService
         return $query;
     }
 
-    public function scopeLabel(): string
+    public function scopeLabel(?object $state = null): string
     {
-        $state = $this->state();
+        $state ??= $this->state();
         if (! $state?->enabled) return '';
-        return $state->all_products ? 'تمام کالاهای انبار مرکزی' : Category::whereIn('id', json_decode($state->category_ids ?? '[]', true))->orderBy('name')->pluck('name')->join('، ');
+        return $this->describeScope(json_decode($state->category_ids ?? '[]', true), (bool) $state->all_products);
+    }
+
+    private function describeScope(array $categories, bool $all): string
+    {
+        if ($all) {
+            return 'تمام کالاهای انبار مرکزی';
+        }
+
+        return $categories
+            ? Category::whereIn('id', $categories)->orderBy('name')->pluck('name')->join('، ')
+            : 'کالاهای انتخاب‌شده';
     }
 
     public function productMessage(int $productId): string
@@ -151,7 +188,11 @@ class InventoryCountFreezeService
             return;
         }
         if ($this->blocked($productId)) {
-            throw ValidationException::withMessages(['stocktake' => $this->productMessage($productId)]);
+            $message = $warehouseId === null
+                ? $this->productMessage($productId)
+                : 'ورود و خروج کالای «'.(Product::find($productId)?->name ?? $productId).'» در انبار مرکزی تا پایان انبارگردانی متوقف است.';
+
+            throw ValidationException::withMessages(['stocktake' => $message]);
         }
     }
 
@@ -188,13 +229,17 @@ class InventoryCountFreezeService
         ])->whereDoesntHave('invoice')->whereHas('items', fn ($q) => $q->whereIn('product_id', $productIds));
     }
 
-    public function preview(array $categoryIds, bool $all): array
+    public function preview(array $categoryIds, bool $all, array $productIds = []): array
     {
         $categories = [];
         foreach ($categoryIds as $id) {
             $categories = array_merge($categories, Category::selfAndDescendantIds((int) $id));
         }
-        $ids = Product::query()->when(! $all, fn ($q) => $q->whereIn('category_id', $categories))->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $ids = Product::query()
+            ->when(! $all, fn ($q) => $q->where(fn ($scope) => $scope
+                ->whereIn('category_id', $categories)->orWhereIn('id', $productIds)))
+            ->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $scopeCount = count($ids);
         // Include bundles containing these products; never mutate the other categories' ordinary stock.
         $bundleIds = DB::table('product_bundle_components as r')->join('product_variants as part', 'part.id', '=', 'r.component_variant_id')->join('product_variants as bundle', 'bundle.id', '=', 'r.bundle_variant_id')->whereIn('part.product_id', $ids)->pluck('bundle.product_id')->map(fn ($id) => (int) $id)->all();
         $ids = array_values(array_unique(array_merge($ids, $bundleIds)));
@@ -205,7 +250,21 @@ class InventoryCountFreezeService
             ->merge($this->submittedOrders($ids)->pluck('id'))->unique();
         $releaseRows = PreinvoiceDraftReservation::where(fn ($q) => $q->whereIn('product_id', $ids)->orWhereIn('preinvoice_order_id', $orderIds))->whereNull('released_at')->whereNull('converted_at')->whereNull('release_reason')->where('quantity', '>', 0);
         $classificationRows = (clone $releaseRows)->with(['order.invoice', 'activeDrafts'])->get();
-        $historical = $classificationRows->filter(fn ($row) => app(ReservationClassificationService::class)->classify($row)['state'] === ReservationClassificationService::STATE_HISTORICAL_AMBIGUOUS)->count();
+        $releasable = collect();
+        $historical = 0;
+        $invalid = 0;
+        $classifier = app(ReservationClassificationService::class);
+        $now = now();
+        foreach ($classificationRows as $row) {
+            $classification = $classifier->classify($row, $now)['state'];
+            if ($classification === ReservationClassificationService::STATE_HISTORICAL_AMBIGUOUS) {
+                $historical++;
+            } elseif (in_array($classification, self::RELEASABLE_RESERVATION_STATES, true)) {
+                $releasable->push($row);
+            } else {
+                $invalid++;
+            }
+        }
 
         $siteOrders = Schema::hasTable('site_stock_holds')
             ? SiteStockHold::whereIn('status', ['held', 'payment_confirmed'])
@@ -213,17 +272,38 @@ class InventoryCountFreezeService
                 ->distinct()->orderBy('site_order_id')->pluck('site_order_id')->map(fn ($id) => (int) $id)->all()
             : [];
 
-        return ['site_hold_count' => count($siteOrders), 'site_order_ids' => $siteOrders, 'can_activate' => $ids !== [] && $siteOrders === [], 'product_ids' => $ids, 'products' => count($ids), 'reservation_rows' => $classificationRows->count(), 'reservation_quantity' => (int) $classificationRows->sum('quantity'), 'orders' => $orderIds->count(), 'historical_rows' => $historical];
+        $converted = PreinvoiceOrder::whereKey($orderIds->all())
+            ->where(fn ($query) => $query->where('status', PreinvoiceOrder::STATUS_CONVERTED_TO_INVOICE)->orWhereHas('invoice'))
+            ->exists();
+
+        return [
+            'site_hold_count' => count($siteOrders),
+            'site_order_ids' => $siteOrders,
+            'can_activate' => $ids !== [] && $siteOrders === [] && $invalid === 0 && ! $converted,
+            'product_ids' => $ids,
+            'products' => count($ids),
+            'scope_count' => $scopeCount,
+            'dependent_bundle_count' => count($ids) - $scopeCount,
+            'reservation_rows' => $classificationRows->count(),
+            'reservation_quantity' => (int) $classificationRows->sum('quantity'),
+            'release_rows' => $releasable->count(),
+            'release_rows_by_order' => $releasable->whereNotNull('preinvoice_order_id')->countBy('preinvoice_order_id')->all(),
+            'orders' => $orderIds->count(),
+            'affected_order_ids' => $orderIds->sort()->values()->all(),
+            'historical_rows' => $historical,
+            'invalid_rows' => $invalid,
+            'has_converted_orders' => $converted,
+        ];
     }
 
-    public function activate(array $categories, bool $all, User $actor, ?int $expectedVersion = null): array
+    public function activate(array $categories, bool $all, User $actor, ?int $expectedVersion = null, array $productIds = []): array
     {
-        abort_unless($actor->isAdministrator(), 403);
-        if (! $all && ! $categories) {
-            throw ValidationException::withMessages(['category_ids' => 'حداقل یک دسته را انتخاب کنید.']);
+        abort_unless(InventoryCountFreezeAccess::allows($actor), 403);
+        if (! $all && ! $categories && ! $productIds) {
+            throw ValidationException::withMessages(['scope' => 'حداقل یک دسته یا کالا را انتخاب کنید.']);
         }
 
-        return $this->internally(fn () => ReservationSideEffects::transaction(function () use ($categories, $all, $actor, $expectedVersion) {
+        return $this->internally(fn () => ReservationSideEffects::transaction(function () use ($categories, $all, $actor, $expectedVersion, $productIds) {
             DB::table('inventory_count_freezes')->insertOrIgnore(['id' => 1, 'enabled' => false, 'all_products' => false, 'created_at' => now(), 'updated_at' => now()]);
             $before = $this->state(true);
             if ($expectedVersion !== null && (int) $before->version !== $expectedVersion) {
@@ -232,8 +312,11 @@ class InventoryCountFreezeService
             if ($before->enabled) {
                 throw ValidationException::withMessages(['enabled' => 'انبارگردانی فعال است؛ برای تغییر محدوده ابتدا آن را پایان دهید.']);
             }
-            $preview = $this->preview($categories, $all);
+            $preview = $this->preview($categories, $all, $productIds);
             $ids = $preview['product_ids'];
+            if ($ids === []) {
+                throw ValidationException::withMessages(['scope' => 'در محدودهٔ انتخابی کالایی پیدا نشد.']);
+            }
             // Paid/external orders must never be silently cancelled or refunded by an ERP stocktake switch.
             if (Schema::hasTable('site_stock_holds') && SiteStockHold::whereIn('status', ['held', 'payment_confirmed'])->whereHas('lines', fn ($q) => $q->whereIn('product_id', $ids))->exists()) {
                 throw ValidationException::withMessages(['stocktake' => 'سفارش سایت با رزرو فعال در این گروه وجود دارد (شماره سفارش: '.implode('، ', $preview['site_order_ids']).'). ابتدا سفارش‌های پرداخت‌شده را به انبار وارد کنید یا محدوده کوچک‌تری انتخاب کنید. هیچ رزروی آزاد نشد.']);
@@ -253,7 +336,7 @@ class InventoryCountFreezeService
             })->whereNull('released_at')->whereNull('converted_at')->whereNull('release_reason')->where('quantity', '>', 0)->orderBy('id')->lockForUpdate()->get();
             $released = 0;
             $archived = 0;
-            $scopeLabel = $all ? 'تمام کالاهای انبار مرکزی' : Category::whereIn('id', $categories)->orderBy('name')->pluck('name')->join('، ');
+            $scopeLabel = $this->describeScope($categories, $all);
             $this->internally(function () use ($rows, $orders, $actor, $scopeLabel, $before, &$released, &$archived) {
                 foreach ($rows as $row) {
                     $classification = app(ReservationClassificationService::class)->classify($row, now());
@@ -267,7 +350,7 @@ class InventoryCountFreezeService
 
                         continue;
                     }
-                    if (! in_array($classification['state'], [ReservationClassificationService::STATE_ACTIVE_VALID, ReservationClassificationService::STATE_TEMPORARY_ACTIVE, ReservationClassificationService::STATE_TEMPORARY_STALE_RELEASABLE, ReservationClassificationService::STATE_OFFICIAL_ACTIVE], true)) {
+                    if (! in_array($classification['state'], self::RELEASABLE_RESERVATION_STATES, true)) {
                         throw ValidationException::withMessages(['stocktake' => 'رزرو شماره '.$row->id.' سابقهٔ مبهم یا نامعتبر دارد؛ ابتدا بررسی شود. هیچ موجودی آزاد نشد.']);
                     }
                     app(PreinvoiceBundleStockService::class)->release((int) $row->product_id, (int) $row->variant_id, (int) $row->quantity);
@@ -312,7 +395,7 @@ class InventoryCountFreezeService
             }
             DB::table('inventory_count_freezes')->where('id', 1)->update(['enabled' => true, 'version' => (int) $before->version + 1, 'all_products' => $all, 'category_ids' => json_encode(array_values(array_map('intval', $categories))), 'product_ids' => json_encode($ids), 'changed_by' => $actor->id, 'updated_at' => now()]);
             $result = $preview + ['released_quantity' => $released, 'released_rows' => $rows->count() - $archived, 'archived_rows' => $archived, 'reservation_ids' => $rows->pluck('id')->all(), 'order_ids' => $orderIds->values()->all()];
-            ActivityLogger::logForActor($actor->id, 'inventory_count_freeze.enabled', $actor, 'شروع انبارگردانی و توقف عملیات موجودی مرکزی', $result + ['category_ids' => $categories, 'all_products' => $all]);
+            ActivityLogger::logForActor($actor->id, 'inventory_count_freeze.enabled', $actor, 'شروع انبارگردانی و توقف عملیات موجودی مرکزی', $result + ['category_ids' => $categories, 'all_products' => $all, 'selected_product_ids' => array_map('intval', $productIds)]);
 
             return $result;
         }));
@@ -320,7 +403,7 @@ class InventoryCountFreezeService
 
     public function deactivate(User $actor, ?int $expectedVersion = null): void
     {
-        abort_unless($actor->isAdministrator(), 403);
+        abort_unless(InventoryCountFreezeAccess::allows($actor), 403);
         DB::transaction(function () use ($actor, $expectedVersion) {
             $before = $this->state(true);
             if ($before && $expectedVersion !== null && (int) $before->version !== $expectedVersion) {

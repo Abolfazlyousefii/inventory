@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SiteStockHold;
 use App\Models\WarehouseStock;
+use App\Services\InventoryCountFreezeService;
 use App\Services\SiteOrderStockHoldService;
 use App\Services\WarehouseStockService;
 use Illuminate\Database\Schema\Blueprint;
@@ -88,6 +89,21 @@ class SiteStockHoldStocktakeRegressionTest extends TestCase
         $service->release(99102, (int) $hold->id);
         $this->assertSame('released', $hold->fresh()->status);
         $this->assertSame(10, $this->quantity($warehouseId, (int) $variant->id));
+    }
+
+    public function test_selected_product_preview_reports_a_site_order_with_an_active_hold(): void
+    {
+        [$product, $variant, $warehouseId] = $this->catalog(10);
+        $hold = app(SiteOrderStockHoldService::class)->reserve(99103, [
+            ['variant_id' => (int) $variant->id, 'quantity' => 3],
+        ], 60);
+
+        $preview = app(InventoryCountFreezeService::class)->preview([], false, [$product->id]);
+
+        $this->assertFalse($preview['can_activate']);
+        $this->assertSame([99103], $preview['site_order_ids']);
+        $this->assertSame('held', $hold->fresh()->status);
+        $this->assertSame(7, $this->quantity($warehouseId, (int) $variant->id));
     }
 
     private function freezeProduct(int $productId): void

@@ -912,6 +912,10 @@ class PageAccessCatalog
             return false;
         }
 
+        if ($routeName === 'stocktake.index' && InventoryCountFreezeAccess::allows($user)) {
+            return true;
+        }
+
         $actionPermission = $routeName
             ? (PermissionCatalog::routePermissions()[$routeName] ?? null)
             : null;

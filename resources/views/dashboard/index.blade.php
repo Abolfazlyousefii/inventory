@@ -13,9 +13,6 @@
 <div class="workspace workspace-personal" id="personal-workspace" data-preferences-url="{{ route('dashboard.preferences.update') }}">
     <header class="workspace-heading"><div><h1>سلام، {{ $userName }}</h1></div><time>{{ $fa($todayDateLabel) }}</time></header>
     @include('dashboard.partials.correspondence-popup', ['popup' => $correspondencePopup])
-    @if(auth()->user()?->isAdministrator())
-    <details class="wp-stock-control"><summary>کنترل انبارگردانی <span>جزئیات</span></summary><p><a href="{{ route('inventory-count-freeze.index') }}">{{ app(\App\Services\InventoryCountFreezeService::class)->state()?->enabled ? 'فعال — مدیریت و پایان شمارش' : 'انتخاب گروه کالا و توقف فروش برای شمارش' }} ←</a></p></details>
-    @endif
     @if(count($workspaceAttention))
     <section class="workspace-attention" aria-label="کارهای نیازمند اقدام"><strong>نیازمند اقدام</strong>@foreach($workspaceAttention as $item)<a href="{{ $item['url'] }}">{{ $item['title'] }} <b>{{ $fa(number_format($item['count'])) }}</b><span aria-hidden="true">←</span></a>@endforeach</section>
     @endif

@@ -75,6 +75,23 @@ class StockCountLifecycleSafetyTest extends TestCase
         $this->assertSame($expected,(int)DB::table('products')->value('stock'));
     }
 
+    public function test_finalizing_count_can_adjust_central_stock_without_lifting_freeze(): void
+    {
+        $migration = require database_path('migrations/2026_10_28_000001_create_inventory_count_freezes.php');
+        $migration->up();
+        DB::table('inventory_count_freezes')->insert([
+            'id' => 1, 'enabled' => true, 'all_products' => false,
+            'category_ids' => '[]', 'product_ids' => '[1]',
+        ]);
+        $draft = $this->draft(8);
+
+        app(StockCountDocumentService::class)->finalize($draft, 1, true);
+
+        $this->unchangedStock(8);
+        $this->assertDatabaseHas('stock_movements', ['transaction_type' => 'stocktake_adjustment', 'quantity' => 2]);
+        $this->assertTrue(app(\App\Services\InventoryCountFreezeService::class)->blocked(1));
+    }
+
     private function makeAllocatedBundle(int $remaining): void
     {
         DB::table('products')->insert(['id'=>2,'name'=>'Bundle','is_bundle'=>1,'bundle_stock_mode'=>'automatic']);

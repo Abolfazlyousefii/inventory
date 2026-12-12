@@ -285,6 +285,8 @@ class WarehouseInboundService
     public function receive(WarehouseInboundReceipt $receipt, array $submittedItems, int $actorId, ?string $reviewNote = null, ?string $expectedVersion = null): WarehouseInboundReceipt
     {
         return DB::transaction(function () use ($receipt, $submittedItems, $actorId, $reviewNote, $expectedVersion) {
+            $freeze = app(InventoryCountFreezeService::class);
+            $freeze->fence();
             // Lock source invoice before receipt, preserving the existing lock order.
             $sourceInvoice = null;
             if ($receipt->source_type === WarehouseInboundReceipt::SOURCE_SALES_RETURN) {
@@ -394,6 +396,13 @@ class WarehouseInboundService
                 throw ValidationException::withMessages([
                     'review_note' => 'برای ثبت دریافت با مغایرت، توضیح مدیر انبار الزامی است.',
                 ]);
+            }
+
+            foreach ($items as $item) {
+                $row = $normalized[(int) $item->id];
+                if ($row['accepted_quantity'] > 0) {
+                    $freeze->assertProduct((int) $item->product_id, $row['received_warehouse_id']);
+                }
             }
 
             // Do not increase stock from an invoice whose original deduction

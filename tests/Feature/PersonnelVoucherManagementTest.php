@@ -9,15 +9,55 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseStock;
 use App\Models\WarehouseTransfer;
+use App\Services\InventoryCountFreezeService;
 use App\Services\WarehouseStockService;
 use App\Support\JalaliDate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
+use Tests\Support\InventorySqliteTestSchema;
 use Tests\TestCase;
 
 class PersonnelVoucherManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_product_and_parent_category_count_block_central_outbound_vouchers(): void
+    {
+        InventorySqliteTestSchema::forReservationProductLookup();
+        [$admin, $receiver, $central, $personnel, $category, $product, $variant] = $this->fixture();
+        $freeze = app(InventoryCountFreezeService::class);
+        $payload = [
+            'receiver_user_id' => $receiver->id,
+            'reference' => 'PER-COUNT-BLOCK',
+            'transferred_at_jalali' => '1405/06/04',
+            'items' => [[
+                'category_id' => $category->id,
+                'product_id' => $product->id,
+                'variant_id' => $variant->id,
+                'quantity' => 2,
+                'personnel_asset_code' => '2039',
+            ]],
+        ];
+        $route = route('vouchers.section.store', 'personnel');
+        $this->actingAs($admin);
+        foreach ([
+            ['categories' => [], 'products' => [$product->id]],
+            ['categories' => [$category->parent_id], 'products' => []],
+        ] as $index => $scope) {
+            $version = $index * 2;
+            $freeze->activate($scope['categories'], false, $admin, $version, $scope['products']);
+            $this->post($route, $payload)->assertSessionHasErrors('stocktake');
+            $this->assertDatabaseMissing('warehouse_transfers', ['reference' => 'PER-COUNT-BLOCK']);
+            $this->assertSame(0, \App\Models\StockMovement::count());
+            $this->assertSame(10, $this->stock($central, $product, $variant));
+            $this->assertSame(0, $this->stock($personnel, $product, $variant));
+            $freeze->deactivate($admin, $version + 1);
+        }
+
+        $this->post($route, $payload)->assertRedirect(route('vouchers.section.index', 'personnel'))->assertSessionHasNoErrors();
+        $this->assertSame(8, $this->stock($central, $product, $variant));
+        $this->assertSame(2, $this->stock($personnel, $product, $variant));
+    }
 
     public function test_personnel_voucher_store_uses_default_warehouses_jalali_date_and_moves_stock(): void
     {

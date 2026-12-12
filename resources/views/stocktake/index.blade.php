@@ -8,7 +8,10 @@
     $statuses = ['draft'=>'پیش‌نویس','finalized'=>'اعمال‌شده','cancelled'=>'لغوشده'];
 @endphp
 <div class="stocktake-archive" dir="rtl">
-    <header class="sa-header"><div class="sa-heading"><span class="sa-icon" aria-hidden="true">▤</span><div><span class="sa-eyebrow">کنترل و تطبیق موجودی انبار</span><h1>آرشیو انبارگردانی</h1><p>سوابق شمارش و تغییرات موجودی کالاها</p></div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-outline-primary" href="{{ route('warehouse.stock-flow.index') }}">موجودی در جریان / چاپ گزارش</a><a class="btn btn-primary" href="{{ route('stock-count-documents.create') }}">+ ثبت انبارگردانی</a></div></header>
+    <header class="sa-header"><div class="sa-heading"><span class="sa-icon" aria-hidden="true">▤</span><div><span class="sa-eyebrow">کنترل و تطبیق موجودی انبار</span><h1>آرشیو انبارگردانی</h1><p>سوابق شمارش و تغییرات موجودی کالاها</p></div></div><div style="display:flex;gap:8px;flex-wrap:wrap">@if(\App\Support\InventoryCountFreezeAccess::allows(auth()->user()))
+        @php $freezeEnabled = app(\App\Services\InventoryCountFreezeService::class)->state()?->enabled; @endphp
+        <a class="btn btn-outline-primary" href="{{ route('inventory-count-freeze.index') }}">کنترل انبارگردانی · {{ $freezeEnabled ? 'فعال' : 'غیرفعال' }}</a>
+        @endif<a class="btn btn-outline-primary" href="{{ route('warehouse.stock-flow.index') }}">موجودی در جریان / چاپ گزارش</a><a class="btn btn-primary" href="{{ route('stock-count-documents.create') }}">+ ثبت انبارگردانی</a></div></header>
     @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
     <nav class="d-flex align-items-center flex-wrap gap-2 mb-3" aria-label="فیلتر سریع وضعیت اسناد">

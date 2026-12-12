@@ -189,9 +189,9 @@
                         @canPermission('assets.view')
                             <a class="sidebar-sublink {{ $is('asset.*') ?: $pathActive('warehouse/asset-trustee', 'warehouse/asset-trustee/*') }}" href="{{ route('asset.hub') }}">امین اموال</a>
                         @endcanPermission
-                        @canPermission('inventory.count.view')
-                            <a class="sidebar-sublink {{ $is('stocktake.*', 'stocktake.index') ?: $pathActive('stocktake', 'stocktake/*') }}" href="{{ route('stocktake.index') }}">انبارگردانی</a>
-                        @endcanPermission
+                        @if(auth()->user() && \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'stocktake.index'))
+                            <a class="sidebar-sublink {{ $is('stocktake.*', 'inventory-count-freeze.*') ?: $pathActive('stocktake', 'stocktake/*') }}" href="{{ route('stocktake.index') }}">انبارگردانی</a>
+                        @endif
                     </div>
                 </div>
             </div>

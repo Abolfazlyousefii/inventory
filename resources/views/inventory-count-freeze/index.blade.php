@@ -1,29 +1,129 @@
 @extends('layouts.app')
-@section('title','کنترل انبارگردانی')
+@section('title', 'کنترل انبارگردانی')
+@push('styles')
+<link rel="stylesheet" href="{{ asset('css/inventory-count-freeze.css') }}?v={{ filemtime(public_path('css/inventory-count-freeze.css')) }}">
+@endpush
 @section('content')
+@php
+    $active = (bool) ($state?->enabled);
+    $fa = static fn ($value) => strtr((string) $value, array_combine(range(0, 9), preg_split('//u', '۰۱۲۳۴۵۶۷۸۹', -1, PREG_SPLIT_NO_EMPTY)));
+    $previousCategoryIds = array_map('intval', array_filter((array) old('category_ids', []), 'is_numeric'));
+    $initialScope = old('all_products') === '1' ? 'all' : ($previousCategoryIds ? 'category' : 'product');
+@endphp
 <div class="count-freeze" dir="rtl">
- <header><span>کنترل موجودی انبار مرکزی</span><h1>بستن دسته برای شمارش</h1><p>دسته‌های موردنظر را مستقل از ثبت سند شمارش ببندید؛ سایر دسته‌ها به کار خود ادامه می‌دهند.</p></header>
- @if(session('success'))<div class="cf-notice">{{session('success')}}</div>@endif
- @if($errors->any())<div class="cf-error">@foreach($errors->all() as $error)<p>{{$error}}</p>@endforeach</div>@endif
- @if($state?->enabled)
- <section><h2>🟠 انبارگردانی فعال است</h2><p>{{$state->all_products?'تمام کالاها':$categories->whereIn('id',json_decode($state->category_ids??'[]',true))->pluck('name')->join('، ')}}</p><p>رزرو جدید، تأیید مالی و تغییر موجودی مرکزی این محدوده بسته است. ثبت پیش‌نویس و ثبت شمارش ادامه دارد. حتی پس از ثبت نهایی شمارش، فروش بسته می‌ماند تا خودتان دکمهٔ بازکردن را بزنید.</p><p>فعال‌سازی: {{\Morilog\Jalali\Jalalian::fromDateTime($state->updated_at)->format('Y/m/d H:i')}}</p>
- <form method="POST" action="{{route('inventory-count-freeze.update')}}">@csrf<input type="hidden" name="version" value="{{ $state?->version ?? 0 }}"><input type="hidden" name="enabled" value="0"><button class="cf-end">پایان انبارگردانی و بازکردن فروش دسته</button></form><small>پس از پایان، هیچ سند یا رزروی خودکار تأیید یا فعال نمی‌شود.</small></section>
- @else
- <form id="freeze-form" method="POST" action="{{route('inventory-count-freeze.update')}}">@csrf<input type="hidden" name="version" value="{{ $state?->version ?? 0 }}"><input type="hidden" name="enabled" value="1">
- <section><h2>۱. محدودهٔ شمارش</h2><label class="cf-check"><input id="cf-all" type="checkbox" name="all_products" value="1"> تمام کالاهای انبار مرکزی</label><input id="cf-search" type="search" placeholder="جست‌وجوی دسته‌بندی…" aria-label="جست‌وجوی دسته‌بندی"><div class="cf-categories">@foreach($categories as $category)<label data-category="{{$category->name}} {{$category->parent?->name}}"><input type="checkbox" name="category_ids[]" value="{{$category->id}}"> <span>{{$category->name}}<small>{{$category->parent?->name??'دستهٔ اصلی'}}</small></span></label>@endforeach</div><small>انتخاب دستهٔ اصلی، تمام زیردسته‌های آن را هم شامل می‌شود. بسته‌های دارای قطعات این گروه نیز بسته می‌شوند.</small></section>
- <section><h2>۲. بررسی و فعال‌سازی</h2><p>رزرو پیش‌فاکتورهای درگیر آزاد و کل سند به پیش‌نویس فروشنده برمی‌گردد؛ حتی اگر اقلامی از دسته‌های دیگر داشته باشد. برای فروشنده و مالی، اعلان درون برنامه با نام دسته ثبت می‌شود. فاکتور صادرشده تغییر نمی‌کند. رزروهای تاریخی بدون تغییر موجودی بایگانی می‌شوند. رزرو فعال سفارش سایت باید ابتدا تعیین تکلیف شود.</p><button id="cf-preview" type="button">بررسی محدوده و رزروها</button><p id="cf-result" role="status" aria-live="polite"></p><label class="cf-check"><input id="cf-confirm" name="acknowledge" value="1" type="checkbox" disabled> محدوده و آزادسازی رزروها را بررسی کردم.</label><button id="cf-enable" disabled>فعال‌کردن انبارگردانی</button></section>
- </form>
- @endif
- <a href="{{route('dashboard')}}">بازگشت به میز کار</a>
+    <header class="cf-hero">
+        <div>
+            <a href="{{ route('stocktake.index') }}" class="cf-crumb">آرشیو انبارگردانی <span aria-hidden="true">‹</span> انبار مرکزی</a>
+            <h1>کنترل انبارگردانی</h1>
+            <p>{{ $active ? 'محدودهٔ فعال و وضعیت عملیات انبار مرکزی' : 'محدودهٔ شمارش و اثر آن بر رزروها را پیش از شروع بررسی کنید.' }}</p>
+        </div>
+        <span class="cf-state {{ $active ? 'is-active' : '' }}">{{ $active ? 'فعال' : 'غیرفعال' }}</span>
+    </header>
+    @if($errors->any())
+        <div class="cf-error" role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>
+    @endif
+    @if($active)
+        @include('inventory-count-freeze.active')
+    @else
+        <form data-preview="{{ route('inventory-count-freeze.preview', [], false) }}" data-selected="{{ $previousProducts->toJson() }}" id="freeze-form" method="POST" action="{{ route('inventory-count-freeze.update') }}">
+            @csrf
+            <input type="hidden" name="version" value="{{ $state?->version ?? 0 }}">
+            <input type="hidden" name="enabled" value="1">
+            <input type="hidden" name="return_to" value="control">
+            <input id="cf-all" type="hidden" name="all_products" value="0">
+            <ol class="cf-steps" aria-label="مراحل شروع انبارگردانی">
+                <li id="cf-step-scope" aria-current="step"><span>۱</span> انتخاب محدوده</li>
+                <li id="cf-step-review"><span>۲</span> بررسی اثر و شروع</li>
+            </ol>
+            <div class="cf-panel" id="cf-choose">
+                <div class="cf-heading"><h2 id="cf-choose-heading" tabindex="-1">کدام کالاها را می‌شمارید؟</h2></div>
+                <div class="cf-modes" id="cf-scope" role="group" aria-label="نوع محدوده">
+                    @foreach(['product' => 'کالاهای مشخص', 'category' => 'دسته و زیردسته', 'all' => 'تمام انبار مرکزی'] as $mode => $text)
+                        <button type="button" data-mode="{{ $mode }}" aria-pressed="{{ $initialScope === $mode ? 'true' : 'false' }}">{{ $text }}</button>
+                    @endforeach
+                </div>
+ <fieldset id="cf-category-panel" hidden disabled><input id="cf-search" type="search" placeholder="جست‌وجوی دسته‌بندی…" aria-label="جست‌وجوی دسته‌بندی"><div class="cf-categories">@foreach($categories as $category)<label data-category="{{$category->name}} {{$category->parent?->name}}"><input type="checkbox" name="category_ids[]" value="{{$category->id}}" @checked(in_array($category->id, $previousCategoryIds, true))> <span>{{$category->name}}<small>{{$category->parent?->name??'دستهٔ اصلی'}}</small></span></label>@endforeach</div><small>انتخاب دستهٔ اصلی، تمام زیردسته‌های آن را هم شامل می‌شود. </small></fieldset>
+ <fieldset id="cf-product-panel" hidden disabled>
+ <div class="cf-product-picker">
+ <div class="cf-product-filters">
+     <label for="cf-product-category">دسته‌بندی
+         <select id="cf-product-category">
+             <option value="">همه دسته‌ها</option>
+             @foreach($categories as $category)
+                 <option value="{{ $category->id }}">{{ $category->parent ? $category->parent->name.' / ' : '' }}{{ $category->name }}</option>
+             @endforeach
+         </select>
+     </label>
+     <label for="cf-product-search">نام یا کد کالا
+         <input id="cf-product-search" type="search" maxlength="100" placeholder="نام یا کد را بنویسید…" autocomplete="off" data-url="{{ route('inventory-count-freeze.products', [], false) }}">
+     </label>
+ </div>
+ <div class="cf-product-workspace">
+     <div class="cf-product-pane">
+         <div class="cf-product-pane-heading"><h3>نتایج جست‌وجو</h3></div>
+         <p id="cf-product-status" class="cf-product-status" role="status">یک دسته انتخاب کنید یا نام یا کد کالا را بنویسید.</p>
+         <div id="cf-product-results" class="cf-product-results" aria-label="نتایج جست‌وجوی کالا"></div>
+         <div class="cf-product-actions" id="cf-product-actions" hidden>
+             <button id="cf-product-more" type="button" hidden>نمایش کالاهای بیشتر</button>
+         </div>
+     </div>
+     <div class="cf-product-pane cf-selection-pane">
+         <div class="cf-product-pane-heading">
+             <h3>کالاهای انتخاب‌شده <span id="cf-product-count" aria-live="polite"></span></h3>
+             <button id="cf-product-clear" type="button" hidden>پاک کردن همه</button>
+         </div>
+         <div id="cf-product-selected" class="cf-product-list"></div>
+     </div>
+ </div>
+ </div>
+ </fieldset>
+
+                <p id="cf-all-panel" class="cf-info" hidden>همهٔ کالاهای انبار مرکزی در محدودهٔ شمارش قرار می‌گیرند.</p>
+                <div class="cf-actions cf-choose-actions">
+                    <p id="cf-result" role="status" aria-live="polite"></p>
+                    <button class="cf-button cf-primary" id="cf-preview" type="button">بررسی اثر</button>
+                </div>
+            </div>
+            <div class="cf-panel" id="cf-review" hidden>
+                <div class="cf-heading"><div><h2 id="cf-review-heading" tabindex="-1">اثر انبارگردانی</h2><p id="cf-review-scope"></p></div><button class="cf-button cf-quiet" id="cf-edit-scope" type="button">ویرایش محدوده</button></div>
+                <dl class="cf-metadata cf-impact">
+                    <div><dt>کالاهای محدوده</dt><dd id="cf-impact-products"></dd></div>
+                    <div><dt>بسته‌های وابسته</dt><dd id="cf-impact-bundles"></dd></div>
+                    <div><dt>پیش‌فاکتورهای درگیر</dt><dd id="cf-impact-orders"></dd></div>
+                </dl>
+                <div id="cf-site-block" class="cf-error" hidden><strong>شروع مسدود است</strong><p id="cf-site-orders"></p></div>
+                <p id="cf-data-block" class="cf-error" hidden></p>
+                <details class="cf-detail" open>
+                    <summary>جزئیات رزروها و پیش‌فاکتورها</summary>
+                    <p id="cf-impact-note"></p>
+                    <div class="cf-table-wrap" id="cf-order-table" hidden>
+                        <table class="cf-table">
+                            <thead><tr><th scope="col">شمارهٔ پیش‌فاکتور</th><th scope="col">اثر پس از شروع</th></tr></thead>
+                            <tbody id="cf-order-rows"></tbody>
+                        </table>
+                    </div>
+                    <p id="cf-order-limit" hidden>نمایش ۳۰ پیش‌فاکتور اول.</p>
+                </details>
+                <div id="cf-start-controls" hidden>
+                    <label class="cf-check"><input id="cf-confirm" name="acknowledge" value="1" type="checkbox" disabled> محدوده و اثر آزادسازی رزروها را بررسی کردم.</label>
+                    <div class="cf-actions"><button class="cf-button cf-primary" id="cf-enable" disabled>شروع انبارگردانی</button></div>
+                </div>
+            </div>
+        </form>
+    @endif
+    <details class="cf-panel cf-secondary">
+        <summary>سوابق اخیر انبارگردانی</summary>
+        @forelse($history as $entry)
+            <div class="cf-history-row">
+                <strong>{{ $entry->action === 'inventory_count_freeze.enabled' ? 'شروع انبارگردانی' : 'پایان انبارگردانی' }}</strong>
+                <span>{{ $entry->user?->name ?? '—' }} · {{ $entry->occurred_at ? \Morilog\Jalali\Jalalian::fromDateTime($entry->occurred_at)->format('Y/m/d H:i') : '—' }}</span>
+            </div>
+        @empty
+            <p>هنوز سابقه‌ای ثبت نشده است.</p>
+        @endforelse
+    </details>
 </div>
 @endsection
-@push('styles')
-<style>
-.count-freeze{max-width:1050px;margin:24px auto;color:var(--app-text,#17364d)}.count-freeze header,.count-freeze section{background:var(--app-surface,#fff);border:1px solid #cbddeb;border-radius:16px;padding:24px;margin-bottom:18px}.count-freeze header{border-right:5px solid #cc8733;background:var(--app-surface,#fff8ef)}.count-freeze h1{font-size:24px;font-weight:800}.count-freeze h2{font-size:18px;font-weight:700;margin-bottom:15px}.count-freeze p,.count-freeze small{line-height:2}.count-freeze small{display:block;opacity:.8}.count-freeze button{border-radius:9px;background:#204b63;color:#fff;padding:11px 20px;margin:10px 0}.count-freeze button:disabled{opacity:.45;cursor:not-allowed}.count-freeze .cf-end{background:#168166}.cf-categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-height:360px;overflow:auto;gap:10px;margin:14px 0}.cf-categories label[hidden]{display:none}.cf-categories label,.cf-check{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid #cbddeb;border-radius:9px}.count-freeze input[type=checkbox]{width:19px;height:19px;flex:none;accent-color:#168166}.count-freeze input[type=search]{width:100%;margin-top:14px;border-radius:9px}.cf-notice{background:#e9f8f0;color:#155941;padding:15px;border-radius:10px;margin-bottom:15px}.cf-error{background:#fff0f0;color:#982d36;padding:15px;border-radius:10px}html[data-app-theme=dark] .count-freeze header,html[data-app-theme=dark] .count-freeze section{background:#1d3344;color:#e4edf4}html[data-app-theme=dark] .count-freeze input[type=search]{background:#142635;color:#e4edf4}@media(max-width:640px){.cf-categories{grid-template-columns:1fr}.count-freeze header,.count-freeze section{padding:16px}.count-freeze{margin:12px 0}}
-</style>
-@endpush
 @push('scripts')
-<script>
-(()=>{const f=document.getElementById('freeze-form');if(!f)return;const all=document.getElementById('cf-all'),confirm=document.getElementById('cf-confirm'),enable=document.getElementById('cf-enable'),result=document.getElementById('cf-result');let version=0;f.addEventListener('change',e=>{if(e.target===confirm){enable.disabled=!confirm.checked;return;}version++;confirm.checked=false;confirm.disabled=true;enable.disabled=true;result.textContent='';});document.getElementById('cf-search').addEventListener('input',e=>{const norm=s=>s.replace(/[يى]/g,'ی').replace(/ك/g,'ک');const q=norm(e.target.value.trim());f.querySelectorAll('[data-category]').forEach(el=>el.hidden=!norm(el.dataset.category).includes(q));});document.getElementById('cf-preview').addEventListener('click',async()=>{const v=version;result.textContent='در حال بررسی…';try{const response=await fetch(@json(route('inventory-count-freeze.preview')),{method:'POST',headers:{Accept:'application/json','X-CSRF-TOKEN':f.querySelector('[name=_token]').value},body:new FormData(f)});const data=await response.json();if(v!==version)return;if(!response.ok)throw new Error(data.message||'بررسی انجام نشد.');result.textContent=`${data.products.toLocaleString('fa-IR')} کالا و بسته، ${data.reservation_rows.toLocaleString('fa-IR')} ردیف رزرو و ${data.orders.toLocaleString('fa-IR')} پیش‌فاکتور درگیر است. از این تعداد، ${data.historical_rows.toLocaleString('fa-IR')} ردیف تاریخی بدون تغییر موجودی بایگانی می‌شود. شمارش نهایی هنگام فعال‌سازی دوباره کنترل می‌شود.`;if(data.site_hold_count>0){result.textContent+=' سفارش‌های سایت مانع شروع: '+data.site_order_ids.map(n=>n.toLocaleString('fa-IR')).join('، ')+'؛ ابتدا سفارش پرداخت‌شده را به انبار وارد کنید یا دسته کوچک‌تری انتخاب کنید. هیچ سفارش سایت لغو نمی‌شود.';}confirm.disabled=!data.can_activate;}catch(e){result.textContent=e.message;confirm.disabled=true;}});f.addEventListener('submit',()=>{enable.disabled=true;enable.textContent='در حال فعال‌سازی و آزادسازی رزروها…';});})();
-</script>
+<script src="{{ asset('js/inventory-count-freeze.js') }}?v={{ filemtime(public_path('js/inventory-count-freeze.js')) }}" defer></script>
 @endpush

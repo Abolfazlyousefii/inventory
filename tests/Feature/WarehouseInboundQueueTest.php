@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SalesReturnDocument;
 use App\Models\SalesReturnDocumentItem;
+use App\Models\ShippingMethod;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -19,9 +20,11 @@ use App\Models\WarehouseStock;
 use App\Services\WarehouseInboundService;
 use App\Services\WarehouseStockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class WarehouseInboundQueueTest extends TestCase
@@ -149,6 +152,65 @@ class WarehouseInboundQueueTest extends TestCase
         $this->assertSame(2, (int) Product::query()->findOrFail($item->product_id)->stock);
         $this->assertSame(WarehouseInboundReceipt::STATUS_RECEIVED, $receipt->fresh()->status);
         $this->assertSame(1, StockMovement::query()->where('transaction_type', WarehouseInboundService::TRANSACTION_TYPE)->count());
+    }
+
+    public function test_central_receipt_for_a_counted_product_stays_pending_until_reopened(): void
+    {
+        [$invoice, $item, $central] = $this->invoiceFixture(5);
+        $receipt = $this->queueAdjustment($invoice, $item, 2, 'quantity_decreased');
+        $categoryId = (int) Product::findOrFail($item->product_id)->category_id;
+        foreach ([
+            ['category_ids' => '[]', 'product_ids' => json_encode([(int) $item->product_id])],
+            ['category_ids' => json_encode([$categoryId]), 'product_ids' => '[]'],
+        ] as $scope) {
+            DB::table('inventory_count_freezes')->updateOrInsert(['id' => 1], $scope + [
+                'enabled' => true,
+                'all_products' => false,
+            ]);
+
+            try {
+                $this->receive($receipt, 2, $central);
+                $this->fail('Central receipt should have been blocked.');
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('stocktake', $exception->errors());
+            }
+
+            $this->assertSame(WarehouseInboundReceipt::STATUS_PENDING, $receipt->fresh()->status);
+            $this->assertStock($central, $item, 0);
+            $this->assertSame(0, StockMovement::count());
+        }
+
+        DB::table('inventory_count_freezes')->where('id', 1)->update(['enabled' => false]);
+        $this->receive($receipt, 2, $central);
+        $this->assertStock($central, $item, 2);
+    }
+
+    public function test_ready_invoice_cannot_dispatch_central_stock_under_count(): void
+    {
+        [$invoice, $item, $central] = $this->invoiceFixture(2);
+        $item->update(['source_warehouse_id' => $central->id]);
+        $invoice->update(['status' => Invoice::STATUS_READY_TO_SHIP, 'stock_deduction_status' => Invoice::STOCK_DEDUCTED]);
+        $operator = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        $operator->assignRole(Role::findOrCreate('Owner', 'web'));
+        $method = ShippingMethod::create(['name' => 'ارسال تست', 'price' => 0]);
+        DB::table('inventory_count_freezes')->updateOrInsert(['id' => 1], [
+            'enabled' => true,
+            'all_products' => false,
+            'category_ids' => '[]',
+            'product_ids' => json_encode([(int) $item->product_id]),
+        ]);
+
+        $url = route('warehouse.shipping.ship', $invoice->uuid);
+        $payload = ['shipping_method_id' => $method->id, 'shipping_cost' => 0];
+        $this->actingAs($operator)->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('stocktake');
+        $this->assertSame(Invoice::STATUS_READY_TO_SHIP, $invoice->fresh()->status);
+        $this->assertNull($invoice->fresh()->shipped_at);
+        $this->assertDatabaseMissing('activity_logs', ['action' => 'invoice_shipped', 'subject_id' => $invoice->id]);
+
+        DB::table('inventory_count_freezes')->where('id', 1)->update(['enabled' => false]);
+        $this->post($url, $payload)->assertRedirect(route('warehouse.shipping.index'))->assertSessionHasNoErrors();
+        $this->assertSame(Invoice::STATUS_SHIPPED, $invoice->fresh()->status);
+        $this->assertSame(0, StockMovement::count());
     }
 
     public function test_same_source_operation_key_does_not_create_duplicate_receipt(): void
