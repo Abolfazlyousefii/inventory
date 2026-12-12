@@ -35,11 +35,23 @@ class InventoryCountFreezeController extends Controller
             'previousProducts' => $previousProductIds
                 ? Product::whereKey($previousProductIds)->orderBy('name')->get(['id', 'name', 'code'])
                 : collect(),
-            'history' => Schema::hasTable('activity_logs')
-                ? ActivityLog::with('user:id,name')->whereIn('action', ['inventory_count_freeze.enabled', 'inventory_count_freeze.disabled'])
-                    ->latest('occurred_at')->latest('id')->limit(6)->get()
-                : collect(),
+            'history' => $this->recentHistory(),
         ]);
+    }
+
+    private function recentHistory()
+    {
+        if (! Schema::hasTable('activity_logs')) {
+            return collect();
+        }
+
+        // Keep this summary bounded on installations that have no index on action.
+        $latestId = (int) ActivityLog::max('id');
+
+        return ActivityLog::with('user:id,name')
+            ->where('id', '>', max(0, $latestId - 20_000))
+            ->whereIn('action', ['inventory_count_freeze.enabled', 'inventory_count_freeze.disabled'])
+            ->latest('id')->limit(6)->get();
     }
 
     public function products(Request $request)

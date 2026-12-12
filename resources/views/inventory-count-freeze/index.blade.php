@@ -119,7 +119,7 @@
                 <span>{{ $entry->user?->name ?? '—' }} · {{ $entry->occurred_at ? \Morilog\Jalali\Jalalian::fromDateTime($entry->occurred_at)->format('Y/m/d H:i') : '—' }}</span>
             </div>
         @empty
-            <p>هنوز سابقه‌ای ثبت نشده است.</p>
+            <p>در سوابق اخیر، شروع یا پایانی ثبت نشده است.</p>
         @endforelse
     </details>
 </div>
