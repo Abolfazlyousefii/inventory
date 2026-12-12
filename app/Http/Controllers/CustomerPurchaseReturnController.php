@@ -13,7 +13,13 @@ class CustomerPurchaseReturnController extends Controller
     }
     private function selections(Request $r): array
     {
-        return $r->validate(['items'=>'required|array|min:1|max:100','items.*.product_id'=>'required|integer|min:1','items.*.variant_id'=>'nullable|integer|min:1','items.*.quantity'=>'required|integer|min:1|max:1000000','items.*.condition'=>'required|in:healthy,damaged','items.*.warehouse_id'=>'required|integer|exists:warehouses,id']);
+        return $r->validate([
+            'items' => 'required|array|min:1|max:100',
+            'items.*.invoice_item_id' => 'required|integer|min:1|distinct',
+            'items.*.quantity' => 'required|integer|min:1|max:1000000',
+            'items.*.condition' => 'required|in:healthy,damaged',
+            'items.*.warehouse_id' => 'required|integer|exists:warehouses,id',
+        ], ['items.*.invoice_item_id.required' => 'فاکتور مرجع هر قلم را انتخاب کنید. اگر فرم از قبل باز بوده، صفحه را تازه کنید.']);
     }
     public function index(Customer $customer,Request $r,CustomerPurchaseReturnService $service)
     {

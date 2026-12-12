@@ -25,11 +25,11 @@ class SalesReturnReportService extends SalesReturnQueryService
         $like = $docTerm !== '' ? '%'.str_replace(['\\','%','_'], ['\\\\','\\%','\\_'], $docTerm).'%' : null;
         $from = $this->dateBoundary($filters['date_from'] ?? null);
         $to = $this->dateBoundary($filters['date_to'] ?? null, true);
+        $groupPurchases = ! ($filters['official_only'] ?? false);
 
         $new = DB::table('sales_return_documents as d')
             ->leftJoin('customers as c', 'c.id', '=', 'd.customer_id')
             ->where('d.status', '!=', SalesReturnDocument::STATUS_CANCELLED)
-            ->selectRaw("'new' as source, d.id as source_id, d.document_number, d.customer_id, '' as customer_name, COALESCE(d.created_at, d.applied_at) as canonical_date, d.status, d.total_quantity, d.total_refund_amount as total_amount, CASE WHEN d.document_number = ? THEN 1 ELSE 0 END as exact_rank", [$docTerm])
             ->when($like, fn($q) => $q->where('d.document_number', 'like', $like))
             ->when(($filters['status'] ?? null) && ($filters['status'] ?? 'all') !== 'all', fn($q) => $q->where('d.status', $filters['status']))
             ->when(($filters['official_only'] ?? false), fn($q) => $q->where('d.status', SalesReturnDocument::STATUS_APPLIED)->whereNotExists(function($sub){ $sub->selectRaw('1')->from('warehouse_transfers as dup')->whereColumn('dup.reference', 'd.reference_number')->whereNotNull('d.reference_number')->where('dup.voucher_type', WarehouseTransfer::TYPE_CUSTOMER_RETURN); }))
@@ -38,27 +38,91 @@ class SalesReturnReportService extends SalesReturnQueryService
             ->when($from, fn($q,$d) => $q->whereRaw('COALESCE(d.created_at, d.applied_at) >= ?', [$d]))
             ->when($to, fn($q,$d) => $q->whereRaw('COALESCE(d.created_at, d.applied_at) <= ?', [$d]));
 
+        if ($groupPurchases) {
+            $new->selectRaw("'new' as source, MAX(d.id) as source_id, d.purchase_batch_id,
+                MAX(COALESCE(d.created_at, d.applied_at)) as canonical_date,
+                MAX(CASE WHEN d.document_number = ? THEN 1 ELSE 0 END) as exact_rank", [$docTerm])
+                ->groupByRaw('COALESCE(d.purchase_batch_id, d.id), d.purchase_batch_id');
+        } else {
+            $new->selectRaw("'new' as source, d.id as source_id, NULL as purchase_batch_id,
+                COALESCE(d.created_at, d.applied_at) as canonical_date,
+                CASE WHEN d.document_number = ? THEN 1 ELSE 0 END as exact_rank", [$docTerm]);
+        }
+
         $legacy = DB::table('warehouse_transfers as w')
             ->leftJoin('customers as c', 'c.id', '=', 'w.customer_id')
-            ->leftJoin('warehouse_transfer_items as wi', 'wi.warehouse_transfer_id', '=', 'w.id')
             ->where('w.voucher_type', WarehouseTransfer::TYPE_CUSTOMER_RETURN)
-            ->selectRaw("'legacy' as source, w.id as source_id, COALESCE(w.reference, CAST(w.id as CHAR)) as document_number, w.customer_id, COALESCE(w.beneficiary_name, '') as customer_name, COALESCE(w.created_at, w.transferred_at) as canonical_date, 'legacy' as status, COALESCE(SUM(wi.quantity),0) as total_quantity, COALESCE(w.total_amount, SUM(wi.line_total),0) as total_amount, CASE WHEN w.reference = ? OR CAST(w.id as CHAR) = ? THEN 1 ELSE 0 END as exact_rank", [$docTerm, $docTerm])
+            ->selectRaw("'legacy' as source, w.id as source_id, NULL as purchase_batch_id,
+                COALESCE(w.created_at, w.transferred_at) as canonical_date,
+                CASE WHEN w.reference = ? OR CAST(w.id as CHAR) = ? THEN 1 ELSE 0 END as exact_rank", [$docTerm, $docTerm])
             ->when($like, fn($q) => $q->where(function($qq) use ($like) { $qq->where('w.reference', 'like', $like)->orWhere('w.id', 'like', $like); }))
             ->when($filters['customer_id'] ?? null, fn($q,$v) => $q->where('w.customer_id', $v))
             ->when($filters['customer_name'] ?? null, fn($q,$v) => $q->where(fn($name) => $name->where('c.first_name', 'like', "%{$v}%")->orWhere('c.last_name', 'like', "%{$v}%")->orWhere('w.beneficiary_name', 'like', "%{$v}%")))
             ->when($from, fn($q,$d) => $q->whereRaw('COALESCE(w.created_at, w.transferred_at) >= ?', [$d]))
-            ->when($to, fn($q,$d) => $q->whereRaw('COALESCE(w.created_at, w.transferred_at) <= ?', [$d]))
-            ->groupBy('w.id','w.reference','w.customer_id','w.beneficiary_name','w.transferred_at','w.created_at','w.total_amount');
+            ->when($to, fn($q,$d) => $q->whereRaw('COALESCE(w.created_at, w.transferred_at) <= ?', [$d]));
 
         $union = $new->unionAll($legacy);
         $page = DB::query()->fromSub($union, 'sr_rows')->orderByDesc('exact_rank')->orderByDesc('canonical_date')->orderByDesc('source_id')->paginate($perPage)->withQueryString();
         $rows = collect($page->items());
-        $newIds = $rows->where('source','new')->pluck('source_id')->all();
+        $newRows = $rows->where('source', 'new');
+        $newIds = $newRows->whereNull('purchase_batch_id')->pluck('source_id');
+        $batchIds = $newRows->whereNotNull('purchase_batch_id')->pluck('purchase_batch_id');
         $legacyIds = $rows->where('source','legacy')->pluck('source_id')->all();
-        $docs = SalesReturnDocument::with(['items.destinationWarehouse:id,name,type','items.product','items.variant','customer','creator'])->whereIn('id',$newIds)->get()->keyBy('id');
+        $documents = SalesReturnDocument::with(['items.destinationWarehouse:id,name,type','items.product','items.variant','customer','creator','invoice:id,uuid'])
+            ->where('status', '!=', SalesReturnDocument::STATUS_CANCELLED)
+            ->where(fn ($query) => $query->whereIn('id', $newIds)->orWhereIn('purchase_batch_id', $batchIds))
+            ->orderBy('id')->get();
+        $docs = $documents->keyBy('id');
+        $batches = $documents->whereNotNull('purchase_batch_id')->groupBy('purchase_batch_id');
         $legacyModels = WarehouseTransfer::with(['items.product','items.variant','toWarehouse','customer','user'])->whereIn('id',$legacyIds)->get()->keyBy('id');
-        $mapped = $rows->map(fn($r) => $r->source === 'new' ? $this->normalizeNewRow($docs[(int)$r->source_id]) : $this->normalizeLegacyRow($legacyModels[(int)$r->source_id]))->values();
+        $mapped = $rows->map(function ($row) use ($docs, $batches, $legacyModels) {
+            if ($row->source === 'legacy') {
+                return isset($legacyModels[$row->source_id]) ? $this->normalizeLegacyRow($legacyModels[$row->source_id]) : null;
+            }
+            if ($row->purchase_batch_id !== null) {
+                $batch = $batches->get($row->purchase_batch_id, collect());
+
+                return $batch->isEmpty() ? null : $this->normalizePurchaseBatch($batch);
+            }
+
+            return isset($docs[$row->source_id]) ? $this->normalizeNewRow($docs[$row->source_id]) : null;
+        })->filter()->values();
         return new LengthAwarePaginator($mapped, $page->total(), $page->perPage(), $page->currentPage(), ['path' => request()->url(), 'query' => request()->query()]);
+    }
+
+    private function normalizePurchaseBatch(Collection $documents): array
+    {
+        $children = $documents->map(fn (SalesReturnDocument $document) => $this->normalizeNewRow($document) + [
+            'invoice_number' => $document->invoice?->uuid,
+        ]);
+        if ($children->count() === 1) {
+            return $children->first();
+        }
+
+        $first = $children->first();
+        $statuses = $children->countBy('status');
+        $conditions = $children->pluck('condition_label')->unique();
+        $destinations = $documents->flatMap(fn ($document) => $document->items)
+            ->groupBy('destination_warehouse_id')->mapWithKeys(fn ($items) => [
+                $items->first()->destinationWarehouse?->name ?: '—' => $items->sum('return_quantity'),
+            ]);
+
+        return [
+            'source' => 'batch',
+            'source_id' => $documents->first()->purchase_batch_id,
+            'document_number' => number_format($children->count()).' سند',
+            'returned_at_display' => $first['returned_at_display'],
+            'customer_name' => $first['customer_name'],
+            'status' => $statuses->count() === 1 ? $statuses->keys()->first() : SalesReturnDocument::STATUS_PENDING_WAREHOUSE,
+            'status_label' => $statuses->map(fn ($count, $status) => number_format($count).' '.(SalesReturnDocument::statusLabels()[$status] ?? $status))->implode('، '),
+            'items_summary' => $children->pluck('items_summary')->implode('، '),
+            'quantity' => $children->sum('quantity'),
+            'total_amount' => $children->sum('total_amount'),
+            'condition_label' => $conditions->count() === 1 ? $conditions->first() : 'ترکیبی',
+            'destination_warehouse_name' => $destinations->count() > 1 ? 'چند انبار' : ($destinations->keys()->first() ?? '—'),
+            'destination_warehouse_details' => $destinations->map(fn ($quantity, $name) => $name.': '.number_format($quantity))->implode('، '),
+            'documents' => $children,
+        ];
     }
 
     public function getIndexRows(array $filters): Collection

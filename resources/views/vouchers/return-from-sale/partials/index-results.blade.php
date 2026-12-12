@@ -29,19 +29,39 @@
                     <td><span>{{ $row['destination_warehouse_name'] }}</span><div class="small text-muted sr-destination-detail" title="{{ $row['destination_warehouse_details'] ?? '' }}">{{ $row['destination_warehouse_details'] ?? '' }}</div></td>
                     <td class="sr-ltr sr-amount">{{ number_format($row['total_amount']) }}</td>
                     <td>
-                        <div class="sr-row-actions">
-                            <a class="btn btn-sm btn-outline-primary" href="{{ $row['show_url'] }}">مشاهده</a>
-                            @if($row['can_edit'] ?? false)<a class="btn btn-sm btn-outline-dark" href="{{ $row['edit_url'] }}">{{ $row['edit_label'] ?? 'ویرایش' }}</a>@endif
-                            @if($row['can_cancel'] ?? false)
-                                @if(($row['status'] ?? null) !== \App\Models\SalesReturnDocument::STATUS_DRAFT)
-                                    <button class="btn btn-sm btn-outline-danger" type="button" data-bs-toggle="modal" data-bs-target="#voidSalesReturnModal" data-status="{{ $row['status'] }}" data-version="{{ $row['document_version'] ?? '' }}" data-void-url="{{ $row['cancel_url'] }}" data-doc="{{ $row['document_number'] }}" data-customer="{{ $row['customer_name'] }}" data-amount="{{ number_format($row['total_amount']) }}" data-qty="{{ number_format($row['quantity']) }}">حذف</button>
-                                @else
-                                    <form class="d-inline" method="POST" action="{{ $row['cancel_url'] }}" onsubmit="return confirm('این پیش‌نویس هنوز روی موجودی و حساب مشتری اثری ندارد. حذف شود؟')">@csrf<button class="btn btn-sm btn-outline-danger">حذف</button></form>
-                                @endif
-                            @endif
-                        </div>
+                        @if($row['source'] === 'batch')
+                            <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse"
+                                data-bs-target="#sr-batch-{{ $row['source_id'] }}" aria-expanded="false"
+                                aria-controls="sr-batch-{{ $row['source_id'] }}">جزئیات برگشت</button>
+                        @else
+                            @include('vouchers.return-from-sale.partials.row-actions', ['row' => $row])
+                        @endif
                     </td>
                 </tr>
+                @if($row['source'] === 'batch')
+                    <tr class="collapse" id="sr-batch-{{ $row['source_id'] }}">
+                        <td colspan="11" class="p-3">
+                            <div class="table-responsive border rounded">
+                                <table class="table table-sm align-middle mb-0">
+                                    <thead><tr><th>سند برگشت</th><th>فاکتور مرجع</th><th>وضعیت</th><th>اقلام</th><th>تعداد</th><th>مبلغ (ریال)</th><th>عملیات</th></tr></thead>
+                                    <tbody>
+                                    @foreach($row['documents'] as $document)
+                                        <tr>
+                                            <td><bdi>{{ $document['document_number'] }}</bdi></td>
+                                            <td><bdi>{{ $document['invoice_number'] ?? '—' }}</bdi></td>
+                                            <td>{{ $document['status_label'] }}</td>
+                                            <td>{{ $document['items_summary'] }}</td>
+                                            <td>{{ number_format($document['quantity']) }}</td>
+                                            <td>{{ number_format($document['total_amount']) }}</td>
+                                            <td>@include('vouchers.return-from-sale.partials.row-actions', ['row' => $document])</td>
+                                        </tr>
+                                    @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </td>
+                    </tr>
+                @endif
             @empty
                 <tr><td colspan="11" class="text-center text-muted py-4">سندی مطابق فیلترهای انتخاب‌شده پیدا نشد.</td></tr>
             @endforelse

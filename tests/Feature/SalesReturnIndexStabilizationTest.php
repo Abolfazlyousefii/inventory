@@ -56,14 +56,13 @@ class SalesReturnIndexStabilizationTest extends TestCase
 
     public function test_draft_row_has_edit_and_cancel_actions(): void
     {
-        $service = file_get_contents(app_path('Services/SalesReturnReportService.php'));
-        $partial = file_get_contents(resource_path('views/vouchers/return-from-sale/partials/index-results.blade.php'));
         $row = $this->returnRow('draft');
         $this->assertTrue($row['can_edit']);
         $this->assertTrue($row['can_cancel']);
         $this->assertSame(route('vouchers.return-from-sale.edit', 42), $row['edit_url']);
-        $this->assertStringContainsString('ویرایش', $partial);
-        $this->assertStringContainsString('>حذف</button>', $partial);
+        $actions = file_get_contents(resource_path('views/vouchers/return-from-sale/partials/row-actions.blade.php'));
+        $this->assertStringContainsString('ویرایش', $actions);
+        $this->assertStringContainsString('>حذف</button>', $actions);
     }
 
     public function test_applied_row_does_not_have_draft_actions(): void
