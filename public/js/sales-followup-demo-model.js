@@ -18,6 +18,27 @@
         no_answer: {label: 'پاسخ نداد', color: '#9da9b8', description: 'برای ارتباط با مشتری اقدام شده، اما پاسخی دریافت نشده است. تصمیم خرید مشتری هنوز مشخص نیست.'},
         legacy: {label: 'فاقد نتیجه ساختاریافته', color: '#75808d', description: 'برای گزارش، نتیجهٔ دسته‌بندی‌شده ثبت نشده است؛ ممکن است شرح یا متن آزاد داشته باشد. نتیجه حدس زده نمی‌شود و خارج از مخرج نمودار حلقه‌ای است.'}
     };
+    const documentStages = {
+        no_document: {label: 'فاقد سند مرتبط', color: '#75808d', description: 'برای مشتریِ این ارتباط، پیش‌فاکتور یا فاکتور فعالی در دادهٔ نمونه وجود ندارد.'},
+        preinvoice_draft: {label: 'پیش‌نویس پیش‌فاکتور', color: '#6f8be8', description: 'پیش‌فاکتور ایجاد شده اما هنوز وارد گردش تأیید انبار یا مالی نشده است.'},
+        preinvoice_warehouse: {label: 'در انتظار انبار', color: '#4278df', description: 'پیش‌فاکتور در رزرو یا بررسی انبار است.'},
+        preinvoice_finance: {label: 'در انتظار مالی', color: '#e5aa43', description: 'پیش‌فاکتور از انبار عبور کرده و در بررسی یا انتظار تأیید مالی است.'},
+        converted_invoice: {label: 'تبدیل‌شده به فاکتور', color: '#239e88', description: 'پیش‌فاکتور به فاکتور تبدیل شده است؛ اما وضعیت پردازش و ارسال فاکتور جداگانه دنبال می‌شود.'},
+        invoice_processing: {label: 'فاکتور در حال پردازش', color: '#8d64c5', description: 'فاکتور در مراحل دریافت انبار، جمع‌آوری، بررسی، بسته‌بندی یا آماده‌سازی ارسال است.'},
+        shipped: {label: 'ارسال شده', color: '#167d69', description: 'فاکتور مرتبط ارسال شده است.'},
+        cancelled: {label: 'لغوشده / منقضی', color: '#d46b8b', description: 'پیش‌فاکتور یا فاکتور لغو شده، منقضی شده یا به فروش برگشته است.'}
+    };
+    const preinvoiceStatusLabels = {
+        draft: 'پیش‌نویس', reserved_waiting_warehouse: 'رزرو شده و در انتظار تایید انبار', warehouse_reviewing: 'در حال بررسی توسط انبار',
+        warehouse_approved_waiting_finance: 'تایید انبار و در انتظار مالی', finance_reviewing: 'در حال بررسی توسط مالی', pending_finance: 'در انتظار تایید مالی',
+        returned_to_sales: 'عودت به فروش', reservation_expired: 'رزرو منقضی شده', converted_to_invoice: 'تبدیل‌شده به فاکتور', cancelled_by_warehouse: 'لغوشده توسط انبار',
+        cancelled_by_finance: 'لغوشده توسط مالی', returned_to_warehouse: 'عودت به انبار'
+    };
+    const invoiceStatusLabels = {
+        pending_warehouse_approval: 'در انتظار تایید انبار', warehouse_received: 'دریافت‌شده توسط انبار', pending_collection: 'در صف جمع‌آوری', collecting: 'در حال جمع‌آوری',
+        checking_discrepancy: 'در حال مغایرت و بررسی', final_check: 'در حال چک نهایی', packing: 'در حال بسته‌بندی', ready_to_ship: 'آماده ارسال', shipped: 'ارسال شده',
+        not_shipped: 'ارسال‌نشده', pending_finance_reapproval: 'در انتظار تایید مجدد مالی', returned_to_sales_after_collection: 'عودت به فروش پس از جمع‌آوری'
+    };
     const reviews = {pending: 'منتظر تأیید', clarification: 'نیازمند توضیح', approved: 'تأییدشده', legacy: 'بدون سابقه تأیید'};
     const kinds = {call: 'تماس', message: 'پیام', visit: 'مراجعه', note: 'یادداشت'};
     const priorities = {normal: 'عادی', high: 'زیاد', low: 'کم'};
@@ -110,31 +131,58 @@
         rows.forEach(r=>counts[current(r).review.status]++);
         return counts;
     }
+    function preinvoiceStage(status) {
+        if (status === 'draft') return 'preinvoice_draft';
+        if (['reserved_waiting_warehouse','warehouse_reviewing','returned_to_warehouse'].includes(status)) return 'preinvoice_warehouse';
+        if (['warehouse_approved_waiting_finance','finance_reviewing','pending_finance'].includes(status)) return 'preinvoice_finance';
+        if (status === 'converted_to_invoice') return 'converted_invoice';
+        if (['returned_to_sales','reservation_expired','cancelled_by_warehouse','cancelled_by_finance'].includes(status)) return 'cancelled';
+        return 'no_document';
+    }
+    function invoiceStage(status) {
+        if (status === 'shipped') return 'shipped';
+        if (['pending_warehouse_approval','warehouse_received','pending_collection','collecting','checking_discrepancy','final_check','packing','ready_to_ship','not_shipped','pending_finance_reapproval'].includes(status)) return 'invoice_processing';
+        if (['returned_to_sales_after_collection'].includes(status)) return 'cancelled';
+        return 'no_document';
+    }
+    function salesDocument(s, customerId) {
+        const doc = (s.salesDocuments || []).find(d => d.customerId === customerId);
+        if (!doc) return {key:'no_document', kind:null, status:null, statusLabel:null, stageLabel:documentStages.no_document.label};
+        const key = doc.kind === 'preinvoice' ? preinvoiceStage(doc.status) : invoiceStage(doc.status);
+        const statusLabel = doc.kind === 'preinvoice' ? (preinvoiceStatusLabels[doc.status] || doc.status) : (invoiceStatusLabels[doc.status] || doc.status);
+        return {...doc, key, statusLabel, stageLabel: documentStages[key]?.label || key};
+    }
+    function countDocumentStages(rows) {
+        const counts = Object.fromEntries(Object.keys(documentStages).map(k=>[k,0]));
+        rows.forEach(r=>counts[r._documentStage || 'no_document']++);
+        return counts;
+    }
     // A slice always starts from the already authorized, date-filtered reports.
     // Counts, unique customer groups and detail records share this selection.
-    function reportSlice(reports,{day,outcome,seller}={}) {
+    function reportSlice(reports,{day,outcome,seller,docStage}={}) {
         const rows=reports.filter(r=>{
             const v=current(r);
-            return (day===undefined||v.activityDay===day) && (outcome===undefined||(v.outcome||'legacy')===outcome) && (seller===undefined||r.authorId===seller);
+            return (day===undefined||v.activityDay===day) && (outcome===undefined||(v.outcome||'legacy')===outcome) && (seller===undefined||r.authorId===seller) && (docStage===undefined||(r._documentStage||'no_document')===docStage);
         });
         const groups=new Map();
         for(const row of rows){
             if(!groups.has(row.customerId))groups.set(row.customerId,[]);
             groups.get(row.customerId).push(row);
         }
-        return {rows,total:rows.length,customers:groups.size,outcomes:countOutcomes(rows),reviews:countReviews(rows),customerGroups:Array.from(groups,([customerId,rows])=>({customerId,rows}))};
+        return {rows,total:rows.length,customers:groups.size,outcomes:countOutcomes(rows),documentStages:countDocumentStages(rows),reviews:countReviews(rows),customerGroups:Array.from(groups,([customerId,rows])=>({customerId,rows}))};
     }
     function dashboard(s,actor,filter) {
         const reports = reportList(s,actor,filter);
+        reports.forEach(r=>{ const doc=salesDocument(s,r.customerId); r._document=doc; r._documentStage=doc.key; });
         const registered = reportList(s,actor,{...filter,dateField:'recordedDay'});
         const tasks = taskList(s,actor,filter);
         const pending = registered.filter(waiting);
         const overdue = tasks.filter(t=>taskStatus(t)==='overdue');
         const oldOverdue=taskList(s,actor,{seller:filter.seller,end:filter.start-1}).filter(t=>taskStatus(t)==='overdue');
-        const activity=reportSlice(reports),counts=activity.outcomes;
+        const activity=reportSlice(reports),counts=activity.outcomes,documentCounts=activity.documentStages;
         const days = daysBetween(filter.start,filter.end).map(day=>{
-            const {total,customers,outcomes,reviews}=reportSlice(reports,{day});
-            return {day,total,customers,outcomes,reviews};
+            const {total,customers,outcomes,documentStages,reviews}=reportSlice(reports,{day});
+            return {day,total,customers,outcomes,documentStages,reviews};
         });
         const members=team(s,actor).filter(p=>filter.seller==='all'||!filter.seller||p.id===filter.seller).map(p=>({
             ...p, customers:reportSlice(reports,{seller:p.id}).customers, pending:pending.filter(r=>r.authorId===p.id).length,
@@ -142,7 +190,7 @@
         }));
         return {reports,registered,tasks,pendingRows:pending,overdueRows:overdue,oldOverdue,
             customers:activity.customers,pending:pending.length,overdue:overdue.length,orders:unique(reports.filter(r=>orderValid(s,r))),
-            structured:reports.length-counts.legacy,legacy:counts.legacy,outcomes:counts,days,team:members,reviewCounts:activity.reviews};
+            structured:reports.length-counts.legacy,legacy:counts.legacy,outcomes:counts,documentStages:documentCounts,days,team:members,reviewCounts:activity.reviews};
     }
     function required(value,max=1500) {
         const v=String(value??'').trim();if(!v||v.length>max)fail('متن الزامی است و باید در محدودهٔ مجاز باشد.');return v;
@@ -224,6 +272,7 @@
         const customers=sizes.flatMap((size,i)=>Array.from({length:size},(_,j)=>({id:`s${i+1}-c${j+1}`,name:`مشتری نمونه ${letters[j]} · ${fa(i+1)}`,ownerId:'s'+(i+1)})));
         customers.push({id:'outside-c1',name:'مشتری خارج از تیم نمونه',ownerId:'outside'});
         const orders=customers.filter(c=>['s1-c1','s1-c2','s1-c3','s1-c4','s2-c1','s2-c2','s2-c3','s3-c1','s4-c1'].includes(c.id)).map((c,i)=>({id:'O'+(i+1),customerId:c.id,valid:true}));
+        const salesDocuments=[{id:'PI1',customerId:'s1-c1',kind:'preinvoice',status:'draft'},{id:'PI2',customerId:'s1-c2',kind:'preinvoice',status:'reserved_waiting_warehouse'},{id:'PI3',customerId:'s1-c3',kind:'preinvoice',status:'warehouse_reviewing'},{id:'PI4',customerId:'s1-c4',kind:'preinvoice',status:'pending_finance'},{id:'PI5',customerId:'s2-c1',kind:'preinvoice',status:'warehouse_approved_waiting_finance'},{id:'PI6',customerId:'s2-c2',kind:'preinvoice',status:'converted_to_invoice'},{id:'I1',customerId:'s2-c3',kind:'invoice',status:'pending_warehouse_approval'},{id:'I2',customerId:'s3-c1',kind:'invoice',status:'collecting'},{id:'I3',customerId:'s3-c2',kind:'invoice',status:'packing'},{id:'I4',customerId:'s3-c3',kind:'invoice',status:'ready_to_ship'},{id:'I5',customerId:'s4-c1',kind:'invoice',status:'shipped'},{id:'PI7',customerId:'s4-c2',kind:'preinvoice',status:'reservation_expired'},{id:'PI8',customerId:'s1-c5',kind:'preinvoice',status:'cancelled_by_finance'},{id:'I6',customerId:'s2-c4',kind:'invoice',status:'returned_to_sales_after_collection'}];
         const distribution=Object.entries({negotiation:30,agreed:20,quote:16,declined:8,no_answer:6}).flatMap(([k,n])=>Array(n).fill(k));
         const daySeries=[5,10,9,14,24,11,7].flatMap((n,i)=>Array(n).fill(TODAY-6+i));
         const titles=['پیگیری تأمین کالا','توضیح شرایط پرداخت','تماس مجدد با مشتری','بررسی درخواست قیمت','هماهنگی سفارش'];
@@ -248,7 +297,7 @@
         [2,2,2,1].forEach((n,i)=>{for(let j=0;j<n;j++)add(i,j,TODAY-j-1,'09:30');});
         for(let i=0;i<4;i++){add(i,3,TODAY-8-i,'10:00');add(i,4,TODAY,'17:30');add(i,5,TODAY+1,'10:30');add(i,6,TODAY+2,'14:00');add(i,7,TODAY-2,'11:00','done');add(i,8,TODAY-3,'12:00','cancelled');}
         tasks.push({id:'t'+taskSerial++,assignedTo:'outside',customerId:'outside-c1',title:'پیگیری خارج از تیم',kind:'call',day:TODAY,time:'09:00',priority:'high',status:'open',version:1,history:[]});
-        return {people,customers,orders,reports,tasks,nextReport:serial,nextTask:taskSerial};
+        return {people,customers,orders,salesDocuments,reports,tasks,nextReport:serial,nextTask:taskSerial};
     }
-    return {TODAY,NOW_TIME,outcomes,reviews,kinds,priorities,statuses,num,fa,dateLabel,shortLabel,longLabel,monthLabel,weekdayLabel,parseDate,parts,range,calendarDays,moveCalendar,monthInfo,current,waiting,taskStatus,orderValid,reportStamp,customer,person,isManager,team,ownCustomers,reportList,taskList,reportSlice,dashboard,createTask,createReport,updateTask,reviewReport,reviseReport,seed};
+    return {TODAY,NOW_TIME,outcomes,documentStages,preinvoiceStatusLabels,invoiceStatusLabels,reviews,kinds,priorities,statuses,num,fa,dateLabel,shortLabel,longLabel,monthLabel,weekdayLabel,parseDate,parts,range,calendarDays,moveCalendar,monthInfo,current,waiting,taskStatus,orderValid,reportStamp,salesDocument,customer,person,isManager,team,ownCustomers,reportList,taskList,reportSlice,dashboard,createTask,createReport,updateTask,reviewReport,reviseReport,seed};
 });

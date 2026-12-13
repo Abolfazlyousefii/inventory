@@ -96,16 +96,25 @@
     function renderOverview(d) {
         chartData=d;
         set('kpis',kpis.map(k=>`<button class="kpi" data-action="kpi" data-key="${k.key}" aria-label="${k.label}: ${n(d[k.key])}"><span class="kpi-icon ${k.tone}">${icon(k.icon)}</span><span class="kpi-text"><span class="kpi-label">${k.label}</span><strong>${n(d[k.key])}</strong><small>${k.sub}</small></span></button>`).join(''));
-        renderTrend(d);renderDonut(d);renderTeam(d);renderActions(d);
+        renderOutcomeGuide();renderTrend(d);renderDonut(d);renderTeam(d);renderActions(d);
     }
-    const legendDot = key => `<i class="legend-dot" style="--chart-color:${M.outcomes[key].color}" aria-hidden="true"></i>`;
+    const categoryMap = () => chartMode === 'documents' ? M.documentStages : M.outcomes;
+    const legendDot = (key, defs = categoryMap()) => `<i class="legend-dot" style="--chart-color:${defs[key].color}" aria-hidden="true"></i>`;
     function renderOutcomeGuide() {
-        set('outcome-definitions',Object.entries(M.outcomes).map(([key,outcome])=>`<div data-outcome-key="${esc(key)}"><dt data-key="${esc(key)}">${legendDot(key)}${esc(outcome.label)}</dt><dd>${esc(outcome.description)}</dd></div>`).join(''));
+        const docsMode = chartMode === 'documents';
+        const defs = docsMode ? M.documentStages : M.outcomes;
+        $('guide-title').textContent = docsMode ? 'راهنمای وضعیت اسناد فروش و منبع داده' : 'راهنمای نتیجه‌ها و منبع داده';
+        $('guide-meta').textContent = docsMode ? 'گروه‌بندی از وضعیت‌های واقعی پیش‌فاکتور و فاکتور · دادهٔ نمونه' : 'دسته‌بندی پیشنهادی · دادهٔ نمونه';
+        $('guide-intro').textContent = docsMode ? 'در این حالت، رنگ‌ها مرحلهٔ فعلی سند فروش مرتبط با مشتری را نشان می‌دهند؛ یعنی وضعیت پیش‌فاکتور یا فاکتور، نه نتیجهٔ مکالمه یا تأیید مدیر.' : 'رنگ‌ها در هر دو نمودار، نتیجهٔ هر گزارش ارتباط با مشتری را نشان می‌دهند؛ نه نوع ارتباط، وضعیت تأیید مدیر یا وضعیت مالی.';
+        $('guide-source-title').textContent = docsMode ? 'این وضعیت‌ها از کجا آمده‌اند؟' : 'این دسته‌بندی از کجا آمده است؟';
+        $('guide-source-text').textContent = docsMode ? 'این گروه‌بندی بر اساس وضعیت‌های موجود در مدل‌های پیش‌فاکتور و فاکتور نرم‌افزار است. در اجرای واقعی، هر مشتری بر پایهٔ آخرین سند فروش مرتبط در یکی از گروه‌های بالا قرار می‌گیرد. در این دمو، خودِ داده‌ها نمونه هستند، اما نام و منطق مرحله‌ها از وضعیت‌های واقعی برنامه الهام گرفته شده‌اند.' : 'در نرم‌افزار فعلی، نوع ارتباط (تماس، پیام، مراجعه و یادداشت) و شرح ارتباط ثبت می‌شوند؛ نتیجهٔ پیگیری به‌صورت متن آزاد است. پنج نتیجهٔ مشخص بالا، دسته‌بندی پیشنهادی این طرح‌اند و هنوز در ثبت ارتباط‌های نرم‌افزار به‌صورت ساختاریافته وجود ندارند. نمودارهای این دمو با داده‌های نمونه محاسبه شده‌اند، نه داده‌های واقعی نرم‌افزار.';
+        set('outcome-definitions',Object.entries(defs).map(([key,outcome])=>`<div data-outcome-key="${esc(key)}"><dt data-key="${esc(key)}">${legendDot(key, defs)}${esc(outcome.label)}</dt><dd>${esc(outcome.description)}</dd></div>`).join(''));
     }
     const positiveReviews = reviews => Object.entries(reviews).filter(([,count])=>count>0);
     const metric = (value,label,tone='') => ({value,label,tone});
     const nonzeroMetrics = metrics => metrics.filter(m=>m.value>0);
     const metricText = m => `${n(m.value)} ${m.label}`;
+    const categoryDefs = () => chartMode === 'documents' ? M.documentStages : M.outcomes;
     const reportMetrics = (slice,groups=false) => {
         const metrics=[metric(slice.total,'ارتباط'),metric(slice.customers,'مشتری یکتا')];
         return nonzeroMetrics(groups?metrics.reverse():metrics);
@@ -113,30 +122,44 @@
     const percent = (part,total) => `${n(total?Math.round(part/total*1000)/10:0)}٪`;
     const chartAttrs = (chart,attrs='') => `data-action="chart-detail" data-chart="${chart}" ${attrs}`;
     function dayDescription(day) {
-        return [M.longLabel(day.day),...reportMetrics(day).map(metricText),...positiveReviews(day.reviews).map(([k,v])=>`${M.reviews[k]}: ${n(v)}`)].join('؛ ');
+        const defs = categoryDefs();
+        const counts = chartMode === 'documents' ? day.documentStages : day.outcomes;
+        return [M.longLabel(day.day),...reportMetrics(day).map(metricText),...Object.entries(counts).filter(([k,v])=>v>0 && (chartMode==='documents' || k!=='legacy')).map(([k,v])=>`${defs[k].label}: ${n(v)}`)].join('؛ ');
     }
     function renderTrend(d) {
+        const docsMode = chartMode === 'documents';
+        const defs = categoryDefs();
+        $('trend-title').textContent = docsMode ? 'روند مرحلهٔ اسناد فروش' : 'روند ارتباط با مشتری';
+        $('trend-subtitle').textContent = docsMode ? 'مرحلهٔ فعلی پیش‌فاکتور یا فاکتور مرتبط برای مشتریانِ دارای ارتباط در هر روز' : 'نتیجهٔ ارتباط‌های ثبت‌شده بر اساس روز انجام فعالیت';
+        $('distribution-title').textContent = docsMode ? 'توزیع وضعیت اسناد فروش' : 'نتیجهٔ ارتباط‌ها';
+        $('distribution-subtitle').textContent = docsMode ? 'مرحلهٔ فعلی سند مرتبط برای ارتباط‌های ثبت‌شده در بازه' : 'توزیع نتایج ثبت‌شدهٔ تیم';
+        document.querySelectorAll('#chart-mode [data-mode]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.mode===chartMode)));
         $('trend-range').textContent=rangeText();
-        set('trend-legend',Object.keys(M.outcomes).filter(k=>k!=='legacy'||d.legacy>0).map(k=>`<span data-outcome-key="${esc(k)}" title="${esc(M.outcomes[k].description)}">${legendDot(k)}${esc(M.outcomes[k].label)}</span>`).join(''));
+        const keys = Object.keys(defs).filter(k=>docsMode || k!=='legacy' || d.legacy>0);
+        set('trend-legend',keys.map(k=>`<span data-outcome-key="${esc(k)}" title="${esc(defs[k].description)}">${legendDot(k, defs)}${esc(defs[k].label)}</span>`).join(''));
         const largest=Math.max(0,...d.days.map(x=>x.total));
         const step=largest<=5?1:largest<=20?5:largest<=60?10:Math.ceil(largest/4/10)*10;
         const intervals=Math.max(3,Math.ceil(largest/step)),max=step*intervals;
-        set('trend',`<div class="trend-plot"><div class="axis" aria-hidden="true">${Array.from({length:intervals+1},(_,i)=>`<span style="bottom:${100*i/intervals}%">${n(i*step)}</span>`).join('')}</div><div class="plot-scroll"><div class="plot" style="--days:${d.days.length}"><div class="gridlines" aria-hidden="true">${'<i></i>'.repeat(intervals+1)}</div>${d.days.map(day=>`<div class="day-bar" data-day="${day.day}"><button class="day-total" type="button" ${chartAttrs('trend',`data-day="${day.day}"`)} aria-label="${esc(dayDescription(day))}"></button><div class="bar-column">${Object.entries(day.outcomes).filter(([,v])=>v).map(([k,v])=>`<button class="bar-segment" type="button" ${chartAttrs('trend',`data-day="${day.day}" data-key="${k}"`)} aria-label="${esc(`${M.longLabel(day.day)} · ${M.outcomes[k].label} · ${n(v)} ارتباط`)}" style="height:${v/max*100}%;--chart-color:${M.outcomes[k].color}"></button>`).join('')}</div><span class="bar-label" aria-hidden="true">${esc(M.shortLabel(day.day))}</span></div>`).join('')}</div></div></div>`);
-        set('trend-foot',`واحد: تعداد ارتباط · ${n(d.reports.length)} ثبت‌شده · ${n(d.reviewCounts.approved)} تأییدشده · رنگ: جزئیات همان نتیجه؛ تاریخ: کل روز.`);
+        const dayCounts = day => docsMode ? day.documentStages : day.outcomes;
+        set('trend',`<div class="trend-plot"><div class="axis" aria-hidden="true">${Array.from({length:intervals+1},(_,i)=>`<span style="bottom:${100*i/intervals}%">${n(i*step)}</span>`).join('')}</div><div class="plot-scroll"><div class="plot" style="--days:${d.days.length}"><div class="gridlines" aria-hidden="true">${'<i></i>'.repeat(intervals+1)}</div>${d.days.map(day=>`<div class="day-bar" data-day="${day.day}"><button class="day-total" type="button" ${chartAttrs('trend',`data-day="${day.day}"`)} aria-label="${esc(dayDescription(day))}"></button><div class="bar-column">${Object.entries(dayCounts(day)).filter(([k,v])=>v && (docsMode || k!=='legacy')).map(([k,v])=>`<button class="bar-segment" type="button" ${chartAttrs('trend',`data-day="${day.day}" data-key="${k}"`)} aria-label="${esc(`${M.longLabel(day.day)} · ${defs[k].label} · ${n(v)} ارتباط`)}" style="height:${v/max*100}%;--chart-color:${defs[k].color}"></button>`).join('')}</div><span class="bar-label" aria-hidden="true">${esc(M.shortLabel(day.day))}</span></div>`).join('')}</div></div></div>`);
+        set('trend-foot',docsMode?`واحد: تعداد ارتباط · رنگ هر بخش، مرحلهٔ فعلی سند فروش مرتبط با همان ارتباط را نشان می‌دهد.`:`واحد: تعداد ارتباط · ${n(d.reports.length)} ثبت‌شده · ${n(d.reviewCounts.approved)} تأییدشده · رنگ: جزئیات همان نتیجه؛ تاریخ: کل روز.`);
     }
     function renderDonut(d) {
-        const entries=Object.entries(d.outcomes).filter(([k])=>k!=='legacy');
+        const docsMode = chartMode === 'documents';
+        const defs = categoryDefs();
+        const counts = docsMode ? d.documentStages : d.outcomes;
+        const total = docsMode ? d.reports.length : d.structured;
+        const entries=Object.entries(counts).filter(([k,v])=>docsMode ? v>0 : k!=='legacy');
         let offset=0;
         const circles=entries.filter(([,v])=>v>0).map(([k,v])=>{
-            const length=v/d.structured*100;
-            // Preserve a painted hit area even for small nonzero slices.
+            const length=total ? v/total*100 : 0;
             const painted=length-Math.min(.55,length*.18);
-            const c=`<circle class="donut-segment" cx="60" cy="60" r="47" pathLength="100" stroke="${M.outcomes[k].color}" stroke-dasharray="${painted} ${100-painted}" stroke-dashoffset="${-offset}" transform="rotate(-90 60 60)" tabindex="0" role="button" ${chartAttrs('outcome',`data-key="${k}"`)} aria-label="${M.outcomes[k].label}: ${n(v)}، ${percent(v,d.structured)}"/>`;
+            const c=`<circle class="donut-segment" cx="60" cy="60" r="47" pathLength="100" stroke="${defs[k].color}" stroke-dasharray="${painted} ${100-painted}" stroke-dashoffset="${-offset}" transform="rotate(-90 60 60)" tabindex="0" role="button" ${chartAttrs('outcome',`data-key="${k}"`)} aria-label="${defs[k].label}: ${n(v)}، ${percent(v,total)}"/>`;
             offset+=length;return c;
         }).join('');
-        set('donut',`<svg viewBox="0 0 120 120" aria-label="سهم نتایج ساختاریافته"><circle cx="60" cy="60" r="47" stroke="var(--grey-soft)" stroke-width="13" fill="none"/>${circles}</svg><div class="donut-center"><strong>${n(d.structured)}</strong><span>ارتباط</span></div>`);
-        set('outcome-legend',entries.map(([k,v])=>`<button type="button" ${chartAttrs('outcome',`data-key="${k}"`)} aria-label="${M.outcomes[k].label}: ${n(v)}، ${percent(v,d.structured)}">${legendDot(k)}<span class="result-label">${M.outcomes[k].label}</span><strong>${n(v)} <small>(${percent(v,d.structured)})</small></strong></button>`).join(''));
-        set('donut-foot',`مبنای نمودار: ارتباط‌های دارای نتیجهٔ مشخص · <button type="button" class="text-button" ${chartAttrs('outcome','data-key="legacy"')}>${n(d.legacy)} فاقد نتیجه</button>`);
+        set('donut',`<svg viewBox="0 0 120 120" aria-label="${docsMode?'توزیع وضعیت اسناد فروش':'سهم نتایج ساختاریافته'}"><circle cx="60" cy="60" r="47" stroke="var(--grey-soft)" stroke-width="13" fill="none"/>${circles}</svg><div class="donut-center"><strong>${n(total)}</strong><span>ارتباط</span></div>`);
+        set('outcome-legend',entries.map(([k,v])=>`<button type="button" ${chartAttrs('outcome',`data-key="${k}"`)} aria-label="${defs[k].label}: ${n(v)}، ${percent(v,total)}">${legendDot(k, defs)}<span class="result-label">${defs[k].label}</span><strong>${n(v)} <small>(${percent(v,total)})</small></strong></button>`).join(''));
+        set('donut-foot',docsMode?`مبنای نمودار: مرحلهٔ فعلی سند فروش برای هر ارتباط در بازه · <span class="document-pill">${legendDot('no_document', defs)}${n(counts.no_document||0)} بدون سند مرتبط</span>`:`مبنای نمودار: ارتباط‌های دارای نتیجهٔ مشخص · <button type="button" class="text-button" ${chartAttrs('outcome','data-key="legacy"')}>${n(d.legacy)} فاقد نتیجه</button>`);
     }
     function renderTeam(d) {
         hideChartTooltip();chartData=d;
@@ -151,23 +174,29 @@
         const {chart,key,id}=target.dataset;
         const day=target.dataset.day===undefined?undefined:Number(target.dataset.day);
         let slice,title,heading,context,basis,share='',note='',additional=[],groups=false,color='var(--blue)';
+        const defs = categoryDefs();
         if(chart==='trend'){
             const daily=d.days.find(x=>x.day===day);
-            if(!daily||key!==undefined&&!Object.hasOwn(M.outcomes,key))return null;
-            slice=M.reportSlice(d.reports,{day,outcome:key});
-            heading=key?M.outcomes[key].label:'همهٔ نتیجه‌ها';
+            if(!daily||key!==undefined&&!Object.hasOwn(defs,key))return null;
+            slice=M.reportSlice(d.reports, chartMode==='documents' ? {day,docStage:key} : {day,outcome:key});
+            heading=key?defs[key].label:(chartMode==='documents'?'همهٔ وضعیت‌های سند':'همهٔ نتیجه‌ها');
             context=`${M.weekdayLabel(day)}، ${M.shortLabel(day)} ${M.fa(M.parts(day).year)}`;
             title=`${M.longLabel(day)} · ${heading}`;
-            color=key?M.outcomes[key].color:color;
-            basis='بر اساس تاریخ واقعی فعالیت؛ '+(key?'فقط نتیجهٔ انتخاب‌شده.':'همهٔ ارتباط‌های روز انتخاب‌شده.');
+            color=key?defs[key].color:color;
+            basis=chartMode==='documents' ? 'بر اساس تاریخ واقعی فعالیت؛ مرحلهٔ فعلی سند فروش مرتبط با همان مشتری مبناست.' : 'بر اساس تاریخ واقعی فعالیت؛ '+(key?'فقط نتیجهٔ انتخاب‌شده.':'همهٔ ارتباط‌های روز انتخاب‌شده.');
             if(key&&slice.total)share=`${percent(slice.total,daily.total)} از ${n(daily.total)} ارتباط همان روز`;
         }else if(chart==='outcome'){
-            if(!Object.hasOwn(M.outcomes,key))return null;
-            slice=M.reportSlice(d.reports,{outcome:key});title=heading=M.outcomes[key].label;
-            context=rangeText();color=M.outcomes[key].color;
-            basis=`نتایج فعالیت در ${context} · ${key==='legacy'?'خارج از مخرج نمودار حلقه‌ای':'فقط همین نتیجه از ارتباط‌های دارای نتیجهٔ مشخص'}.`;
-            if(key==='legacy')note='جدا از نمودار حلقه‌ای';
-            else if(slice.total)share=`${percent(slice.total,d.structured)} از ${n(d.structured)} ارتباط دارای نتیجه`;
+            if(!Object.hasOwn(defs,key))return null;
+            slice=M.reportSlice(d.reports, chartMode==='documents' ? {docStage:key} : {outcome:key});title=heading=defs[key].label;
+            context=rangeText();color=defs[key].color;
+            if(chartMode==='documents'){
+                basis=`مرحلهٔ فعلی سند فروش در ${context} · هر ارتباط بر پایهٔ آخرین سند مرتبط مشتری در این گروه قرار می‌گیرد.`;
+                if(slice.total)share=`${percent(slice.total,d.reports.length)} از ${n(d.reports.length)} ارتباط بازه`;
+            }else{
+                basis=`نتایج فعالیت در ${context} · ${key==='legacy'?'خارج از مخرج نمودار حلقه‌ای':'فقط همین نتیجه از ارتباط‌های دارای نتیجهٔ مشخص'}.`;
+                if(key==='legacy')note='جدا از نمودار حلقه‌ای';
+                else if(slice.total)share=`${percent(slice.total,d.structured)} از ${n(d.structured)} ارتباط دارای نتیجه`;
+            }
         }else{
             const member=d.team.find(t=>t.id===id);if(!member)return null;
             heading=member.name;
@@ -248,8 +277,9 @@
         set('old-warning',d.oldOverdue.length?`<div class="old-warning"><span>${icon('warning')} ${n(d.oldOverdue.length)} پیگیری عقب‌افتاده قبل از بازه</span>${actionsFor('old-overdue','مشاهده','text-button')}</div>`:'');
     }
     function rowReport(r) {
-        const v=M.current(r);
-        return `<button type="button" class="record-row" data-action="report" data-id="${r.id}"><span class="action-icon ${v.review.status}">${icon('check')}</span><span class="record-main"><strong>${esc(customerName(r.customerId))} · ${esc(M.kinds[r.kind])}</strong><small>${esc(personName(r.authorId))} · ${esc(short(v.body,105))}</small><small>فعالیت: ${dateTimeLabel(v.activityDay,v.activityTime)}</small><small>ثبت: ${dateTimeLabel(v.recordedDay,v.recordedTime)} · نسخه ${n(v.version)}</small></span><span class="record-side">${reviewBadge(v)}<small>${esc(selectedOutcome(v))}</small></span></button>`;
+        const v=M.current(r), doc=M.salesDocument(store,r.customerId);
+        const docKind = doc.kind === 'preinvoice' ? 'پیش‌فاکتور' : doc.kind === 'invoice' ? 'فاکتور' : 'بدون سند';
+        return `<button type="button" class="record-row" data-action="report" data-id="${r.id}"><span class="action-icon ${v.review.status}">${icon('check')}</span><span class="record-main"><strong>${esc(customerName(r.customerId))} · ${esc(M.kinds[r.kind])}</strong><small>${esc(personName(r.authorId))} · ${esc(short(v.body,105))}</small><small>فعالیت: ${dateTimeLabel(v.activityDay,v.activityTime)}</small><small>سند فروش: ${esc(doc.stageLabel)}${doc.kind ? ' · ' + esc(docKind + ' / ' + doc.statusLabel) : ''}</small><small>ثبت: ${dateTimeLabel(v.recordedDay,v.recordedTime)} · نسخه ${n(v.version)}</small></span><span class="record-side">${reviewBadge(v)}<small>${esc(selectedOutcome(v))}</small></span></button>`;
     }
     function rowTask(t) {
         return `<button type="button" class="record-row" data-action="task" data-id="${t.id}"><span class="action-icon ${M.taskStatus(t)}">${icon('clock')}</span><span class="record-main"><strong>${esc(t.title)}</strong><small>${esc(customerName(t.customerId))} · ${esc(personName(t.assignedTo))}</small><small>موعد: ${dateTimeLabel(t.day,t.time)}</small></span><span class="record-side">${taskBadge(t)}<small>اولویت ${esc(M.priorities[t.priority])}</small></span></button>`;
@@ -330,7 +360,7 @@
     function reportDetails(r) {
         const v=M.current(r),review=v.review,prior=r.versions.slice(0,-1).reverse();
         const reviewText=review.actorId?`${M.reviews[review.status]} توسط ${personName(review.actorId)} · ${dateTimeLabel(review.at.day,review.at.time)}${review.reason?'\n'+review.reason:''}`:M.reviews[review.status];
-        return `<div class="detail-badges">${reviewBadge(v)}${r.orderId&&M.orderValid(store,r)?badge('green','دارای سفارش مرتبط نمونه'):''}</div>${summary([['مشتری',customerName(r.customerId)],['عامل تاریخی',personName(r.authorId)],['مسئول جاری مشتری',personName(M.customer(store,r.customerId)?.ownerId)],['نوع ارتباط',M.kinds[r.kind]],['زمان واقعی ارتباط',dateTimeLabel(v.activityDay,v.activityTime)],['ثبت آخرین نسخه',dateTimeLabel(v.recordedDay,v.recordedTime)],['نسخه گزارش',n(v.version)],['ثبت اولیه',dateTimeLabel(r.versions[0].recordedDay,r.versions[0].recordedTime)]])}${v.recordedDay>v.activityDay?`<p class="form-hint">${icon('clock')} ثبت گزارش پس از روز انجام ارتباط بوده است.</p>`:''}${section('شرح ارتباط',v.body)}${section('نتیجهٔ ارتباط',selectedOutcome(v))}${section('اقدام بعدی',v.nextAction)}${section('تصمیم مدیر برای همین نسخه',reviewText)}${r.orderId&&M.orderValid(store,r)?section('سند مرتبط نمونه',`سفارش ${M.fa(r.orderId)}؛ به معنای فروش قطعی نیست.`):''}${prior.length?`<details class="history"><summary>سابقهٔ ${n(prior.length)} نسخه پیشین</summary>${prior.map(p=>`<article><strong>نسخه ${n(p.version)}</strong> · ${reviewBadge(p)}<p>${esc(p.body)}</p><p>نتیجه: ${esc(selectedOutcome(p))} · اقدام: ${esc(p.nextAction||'—')}</p><small>ثبت نسخه: ${dateTimeLabel(p.recordedDay,p.recordedTime)}</small>${p.review.actorId?`<p>تصمیم: ${esc(personName(p.review.actorId))} · ${dateTimeLabel(p.review.at.day,p.review.at.time)} ${esc(p.review.reason||'')}</p>`:''}</article>`).join('')}</details>`:''}`;
+        return `<div class="detail-badges">${reviewBadge(v)}${r.orderId&&M.orderValid(store,r)?badge('green','دارای سفارش مرتبط نمونه'):''}</div>${summary([['مشتری',customerName(r.customerId)],['عامل تاریخی',personName(r.authorId)],['مسئول جاری مشتری',personName(M.customer(store,r.customerId)?.ownerId)],['نوع ارتباط',M.kinds[r.kind]],['زمان واقعی ارتباط',dateTimeLabel(v.activityDay,v.activityTime)],['ثبت آخرین نسخه',dateTimeLabel(v.recordedDay,v.recordedTime)],['نسخه گزارش',n(v.version)],['ثبت اولیه',dateTimeLabel(r.versions[0].recordedDay,r.versions[0].recordedTime)]])}${v.recordedDay>v.activityDay?`<p class="form-hint">${icon('clock')} ثبت گزارش پس از روز انجام ارتباط بوده است.</p>`:''}${section('شرح ارتباط',v.body)}${section('نتیجهٔ ارتباط',selectedOutcome(v))}${section('اقدام بعدی',v.nextAction)}${section('مرحلهٔ سند فروش مرتبط',docText)}${section('تصمیم مدیر برای همین نسخه',reviewText)}${r.orderId&&M.orderValid(store,r)?section('سند مرتبط نمونه',`سفارش ${M.fa(r.orderId)}؛ به معنای فروش قطعی نیست.`):''}${prior.length?`<details class="history"><summary>سابقهٔ ${n(prior.length)} نسخه پیشین</summary>${prior.map(p=>`<article><strong>نسخه ${n(p.version)}</strong> · ${reviewBadge(p)}<p>${esc(p.body)}</p><p>نتیجه: ${esc(selectedOutcome(p))} · اقدام: ${esc(p.nextAction||'—')}</p><small>ثبت نسخه: ${dateTimeLabel(p.recordedDay,p.recordedTime)}</small>${p.review.actorId?`<p>تصمیم: ${esc(personName(p.review.actorId))} · ${dateTimeLabel(p.review.at.day,p.review.at.time)} ${esc(p.review.reason||'')}</p>`:''}</article>`).join('')}</details>`:''}`;
     }
     function openReport(id) {
         const r=reportScope().find(x=>x.id===id);if(!r)return;
@@ -432,6 +462,7 @@
             case 'tab':switchTab(tab);break;
             case 'refresh':refresh();break;
             case 'connection':simulatedOffline=!simulatedOffline;refresh();break;
+            case 'chart-mode':chartMode=b.dataset.mode==='documents'?'documents':'outcomes';renderOverview(data());break;
             case 'edit-range':changePeriod('custom');break;
             case 'cancel-range':$('custom-range').hidden=true;$('period').value=period;break;
             case 'kpi':openKpi(key);break;

@@ -7,10 +7,10 @@
     <title>دموی مدیریت فعالیت فروش | آریا گستر</title>
     <script src="../js/app-theme.js"></script>
     <link rel="stylesheet" href="../css/Vazirmatn.css">
-    <link rel="stylesheet" href="../css/sales-followup-demo.css?v=4">
+    <link rel="stylesheet" href="../css/sales-followup-demo.css?v=5">
     <script src="../js/finance-payment-date-utils.js" defer></script>
-    <script src="../js/sales-followup-demo-model.js?v=4" defer></script>
-    <script src="../js/sales-followup-demo.js?v=4" defer></script>
+    <script src="../js/sales-followup-demo-model.js?v=5" defer></script>
+    <script src="../js/sales-followup-demo.js?v=5" defer></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -88,25 +88,25 @@
             <div id="kpis" class="kpis"></div>
             <div class="chart-grid">
                 <article class="panel trend-panel">
-                    <header class="panel-heading"><div><h2>روند ارتباط با مشتری</h2><p>نتیجهٔ ارتباط‌های ثبت‌شده بر اساس روز انجام فعالیت</p></div><span class="range-chip" id="trend-range"></span></header>
+                    <header class="panel-heading panel-heading-charts"><div><h2 id="trend-title">روند ارتباط با مشتری</h2><p id="trend-subtitle">نتیجهٔ ارتباط‌های ثبت‌شده بر اساس روز انجام فعالیت</p></div><div class="chart-header-actions"><div class="mode-switch" id="chart-mode" role="tablist" aria-label="نوع تحلیل نمودار"><button type="button" class="mode-button" data-action="chart-mode" data-mode="outcomes" aria-pressed="true">نتیجهٔ ارتباط</button><button type="button" class="mode-button" data-action="chart-mode" data-mode="documents" aria-pressed="false">وضعیت اسناد فروش</button></div><span class="range-chip" id="trend-range"></span></div></header>
                     <div class="chart-legend" id="trend-legend"></div>
                     <details class="outcome-guide" id="outcome-guide">
                         <summary>
-                            <span class="guide-title"><span class="guide-info" aria-hidden="true">؟</span>راهنمای نتیجه‌ها و منبع داده</span>
-                            <span class="guide-meta">دسته‌بندی پیشنهادی · دادهٔ نمونه</span>
+                            <span class="guide-title"><span class="guide-info" aria-hidden="true">؟</span><span id="guide-title">راهنمای نتیجه‌ها و منبع داده</span></span>
+                            <span class="guide-meta" id="guide-meta">دسته‌بندی پیشنهادی · دادهٔ نمونه</span>
                             <span class="guide-chevron" aria-hidden="true"></span>
                         </summary>
                         <div class="guide-content">
-                            <p>رنگ‌ها در هر دو نمودار، نتیجهٔ هر گزارش ارتباط با مشتری را نشان می‌دهند؛ نه نوع ارتباط، وضعیت تأیید مدیر یا وضعیت مالی.</p>
+                            <p id="guide-intro">رنگ‌ها در هر دو نمودار، نتیجهٔ هر گزارش ارتباط با مشتری را نشان می‌دهند؛ نه نوع ارتباط، وضعیت تأیید مدیر یا وضعیت مالی.</p>
                             <dl id="outcome-definitions"></dl>
-                            <div class="outcome-source"><strong>این دسته‌بندی از کجا آمده است؟</strong><p>در نرم‌افزار فعلی، نوع ارتباط (تماس، پیام، مراجعه و یادداشت) و شرح ارتباط ثبت می‌شوند؛ نتیجهٔ پیگیری به‌صورت متن آزاد است. پنج نتیجهٔ مشخص بالا، دسته‌بندی پیشنهادی این طرح‌اند و هنوز در ثبت ارتباط‌های نرم‌افزار به‌صورت ساختاریافته وجود ندارند. نمودارهای این دمو با داده‌های نمونه محاسبه شده‌اند، نه داده‌های واقعی نرم‌افزار.</p></div>
+                            <div class="outcome-source"><strong id="guide-source-title">این دسته‌بندی از کجا آمده است؟</strong><p id="guide-source-text">در نرم‌افزار فعلی، نوع ارتباط (تماس، پیام، مراجعه و یادداشت) و شرح ارتباط ثبت می‌شوند؛ نتیجهٔ پیگیری به‌صورت متن آزاد است. پنج نتیجهٔ مشخص بالا، دسته‌بندی پیشنهادی این طرح‌اند و هنوز در ثبت ارتباط‌های نرم‌افزار به‌صورت ساختاریافته وجود ندارند. نمودارهای این دمو با داده‌های نمونه محاسبه شده‌اند، نه داده‌های واقعی نرم‌افزار.</p></div>
                         </div>
                     </details>
                     <div id="trend" class="trend"></div>
                     <div class="chart-foot" id="trend-foot"></div>
                 </article>
                 <article class="panel donut-panel">
-                    <header class="panel-heading"><div><h2>نتیجهٔ ارتباط‌ها</h2><p>توزیع نتایج ثبت‌شدهٔ تیم</p></div></header>
+                    <header class="panel-heading"><div><h2 id="distribution-title">نتیجهٔ ارتباط‌ها</h2><p id="distribution-subtitle">توزیع نتایج ثبت‌شدهٔ تیم</p></div></header>
                     <div class="donut-layout"><div id="donut" class="donut"></div><div id="outcome-legend" class="outcome-legend"></div></div>
                     <div class="chart-foot" id="donut-foot"></div>
                 </article>
