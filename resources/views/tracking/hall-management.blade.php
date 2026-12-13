@@ -10,7 +10,7 @@
     <meta name="hall-unlock-url" content="{{ route('hall.unlock', absolute: false) }}">
     <meta name="hall-refresh-seconds" content="{{ $refreshSeconds }}">
     <title>نبض آریا | داشبورد مدیریتی</title>
-    <link rel="icon" href="data:,">
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}?v=arya-circle">
     <link rel="stylesheet" href="{{ asset('hall-management/dashboard.css') }}?v={{ filemtime(public_path('hall-management/dashboard.css')) }}">
     <script type="module" src="{{ asset('hall-management/dashboard.js') }}?v={{ filemtime(public_path('hall-management/dashboard.js')) }}"></script>
 @if(config('hall_display.correspondence_enabled'))

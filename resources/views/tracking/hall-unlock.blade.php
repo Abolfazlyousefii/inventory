@@ -2,7 +2,8 @@
 <html lang="fa" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive"><title>ورود مدیریت | نبض آریا</title>
-<meta name="referrer" content="no-referrer"><link rel="icon" href="data:,">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}?v=arya-circle">
 <link rel="stylesheet" href="{{ asset('hall-management/dashboard.css') }}?v={{ filemtime(public_path('hall-management/dashboard.css')) }}">
 </head><body class="unlock-page">
 <main class="unlock-box">
