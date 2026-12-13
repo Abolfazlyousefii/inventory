@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\CustomerLedger;
 use App\Models\Invoice;
 use App\Models\Province;
+use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -64,6 +65,35 @@ class AccountStatementRegressionTest extends TestCase
             ->assertOk()
             ->assertSee('Aria Gostar')
             ->assertSee('Other Customer');
+    }
+
+    public function test_search_results_label_each_customer_with_their_assigned_seller(): void
+    {
+        $this->target->update(['name' => 'علی عباسی']);
+        $this->other->update(['name' => 'علی عباسی']);
+        $unassigned = Customer::factory()->create(['name' => 'علی عباسی']);
+        $firstSeller = User::factory()->create(['name' => 'فروشنده نمونه اول']);
+        $secondSeller = User::factory()->create(['name' => 'فروشنده نمونه دوم']);
+        $this->target->assignment()->create(['seller_id' => $firstSeller->id]);
+        $this->other->assignment()->create(['seller_id' => $secondSeller->id]);
+        $supplier = new Supplier(['name' => 'علی عباسی']);
+        $supplier->id = $this->target->id;
+        $supplier->save();
+
+        $response = $this->actingAs($this->owner)
+            ->get(route('account-statements.index', ['q' => 'عباسی']), ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()
+            ->assertSee($firstSeller->name)
+            ->assertSee($secondSeller->name)
+            ->assertSee('بدون فروشنده');
+
+        $rows = $response->viewData('customers')->getCollection();
+        $this->assertCount(4, $rows);
+        $customers = $rows->where('account_role', 'customer')->keyBy('id');
+        $this->assertSame($firstSeller->name, $customers[$this->target->id]->seller_name);
+        $this->assertSame($secondSeller->name, $customers[$this->other->id]->seller_name);
+        $this->assertNull($customers[$unassigned->id]->seller_name);
+        $this->assertNull($rows->firstWhere('account_role', 'supplier')->seller_name ?? null);
     }
 
     #[DataProvider('searchProvider')]

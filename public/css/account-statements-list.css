@@ -108,3 +108,11 @@
  .as-list .as-person-row .as-action{padding-inline-start:4px}
 }
 @media(max-width:360px){.as-list h1{font-size:20px}.as-list .as-person-row .as-amount,.as-list .as-balance strong{font-size:12px}.as-list .as-open{gap:5px;padding:6px 8px}}
+
+.as-list .as-person-title{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.as-list .as-seller-badge{display:inline-flex;flex-wrap:wrap;gap:2px 5px;max-width:100%;padding:2px 7px;border:1px solid #c9e5db;border-radius:6px;background:#eaf6f1;color:#1c5f50;font-size:11px;font-weight:600;line-height:1.55}
+.as-list .as-seller-badge small{font-size:inherit;font-weight:400}
+.as-list .as-seller-badge span{min-width:0;overflow-wrap:anywhere}
+.as-list .as-seller-badge.is-unassigned{border-color:#dbe5ed;background:#f2f6f9;color:#526b7b;font-weight:400}
+[data-bs-theme=dark] .as-list .as-seller-badge{border-color:#446c62;background:#233e35;color:#a6e2ce}
+[data-bs-theme=dark] .as-list .as-seller-badge.is-unassigned{border-color:#495f72;background:#293b4b;color:#c3d6e5}
