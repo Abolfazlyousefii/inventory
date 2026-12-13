@@ -11,12 +11,12 @@
     const TODAY = dates.toGregorianDay('1405/09/20');
     const NOW_TIME = '16:00';
     const outcomes = {
-        negotiation: {label: 'مذاکره', color: '#4278df'},
-        agreed: {label: 'توافق سفارش', color: '#239e88'},
-        quote: {label: 'درخواست قیمت', color: '#e5aa43'},
-        declined: {label: 'عدم خرید', color: '#d46b8b'},
-        no_answer: {label: 'پاسخ نداد', color: '#9da9b8'},
-        legacy: {label: 'فاقد نتیجه ساختاریافته', color: '#75808d'}
+        negotiation: {label: 'مذاکره', color: '#4278df', description: 'گفت‌وگو با مشتری در جریان است و هنوز درخواست قیمت، توافق سفارش یا تصمیم نهایی ثبت نشده است.'},
+        agreed: {label: 'توافق سفارش', color: '#239e88', description: 'مشتری دربارهٔ سفارش به توافق رسیده است؛ این نتیجه به‌تنهایی به معنای ثبت سفارش معتبر، فروش قطعی یا وصول وجه نیست.'},
+        quote: {label: 'درخواست قیمت', color: '#e5aa43', description: 'مشتری قیمت یا پیش‌فاکتور خواسته است، اما هنوز دربارهٔ سفارش توافقی ثبت نشده است.'},
+        declined: {label: 'عدم خرید', color: '#d46b8b', description: 'مشتری اعلام کرده است که در این مورد قصد خرید ندارد. پاسخ ندادن به معنی عدم خرید نیست.'},
+        no_answer: {label: 'پاسخ نداد', color: '#9da9b8', description: 'برای ارتباط با مشتری اقدام شده، اما پاسخی دریافت نشده است. تصمیم خرید مشتری هنوز مشخص نیست.'},
+        legacy: {label: 'فاقد نتیجه ساختاریافته', color: '#75808d', description: 'برای گزارش، نتیجهٔ دسته‌بندی‌شده ثبت نشده است؛ ممکن است شرح یا متن آزاد داشته باشد. نتیجه حدس زده نمی‌شود و خارج از مخرج نمودار حلقه‌ای است.'}
     };
     const reviews = {pending: 'منتظر تأیید', clarification: 'نیازمند توضیح', approved: 'تأییدشده', legacy: 'بدون سابقه تأیید'};
     const kinds = {call: 'تماس', message: 'پیام', visit: 'مراجعه', note: 'یادداشت'};

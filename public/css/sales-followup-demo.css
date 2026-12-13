@@ -109,6 +109,26 @@ main { max-width: 1620px; margin-inline: auto; padding: 21px 26px 16px; }
 .chart-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 4px 18px 6px; font-size: 10px; color: var(--muted); }
 .legend-dot { width: 9px; height: 9px; display: inline-block; border-radius: 50%; flex: none; background: var(--chart-color); }
 .chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+/* One shared, keyboard- and touch-accessible definition guide for both charts. */
+.chart-legend [title] { cursor: help; }
+.outcome-guide { margin: 3px 18px 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
+.outcome-guide summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 34px; padding: 6px 10px; cursor: pointer; list-style: none; font-size: 11px; }
+.outcome-guide summary::-webkit-details-marker { display: none; }
+.outcome-guide summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+.guide-title { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; }
+.guide-info { display: inline-grid; place-items: center; flex: none; width: 15px; height: 15px; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; line-height: 1; }
+.guide-meta { margin-inline-start: auto; color: var(--muted); font-size: 10px; }
+.guide-chevron { flex: none; width: 7px; height: 7px; border-right: 1.5px solid var(--accent); border-bottom: 1.5px solid var(--accent); transform: rotate(45deg); margin: -4px 1px 0 2px; }
+.outcome-guide[open] .guide-chevron { transform: rotate(225deg); margin-top: 3px; }
+.guide-content { border-top: 1px solid var(--line); padding: 11px; color: var(--muted); font-size: 11px; line-height: 1.85; }
+#outcome-definitions { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,235px),1fr)); gap: 8px; margin: 10px 0; }
+#outcome-definitions > div { background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; min-width: 0; }
+#outcome-definitions dt { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
+#outcome-definitions dd { margin: 4px 15px 0 0; overflow-wrap: anywhere; }
+.outcome-source { border-top: 1px solid var(--line); padding-top: 8px; }
+.outcome-source strong { color: var(--ink); font-size: 11px; }
+.outcome-source p { margin-top: 3px; }
+
 .trend { margin: 4px 18px 0; position: relative; }
 .chart-tooltip { position: fixed; z-index: 35; width: 252px; max-width: calc(100vw - 16px); pointer-events: none; font-size: 12px; color: var(--muted); line-height: 1.65; padding: 12px 14px 9px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 26px #17395124, 0 2px 6px #1739510d; overflow-wrap: anywhere; direction: rtl; }
 .chart-tooltip:not([hidden]) { display: grid; gap: 7px; }
@@ -329,7 +349,7 @@ html:has(#drawer[open]) { overflow: hidden; }
     .kpi small { font-size: 10px; }
     .chart-grid, .bottom-grid { grid-template-columns: 1fr; gap: 11px; margin-bottom: 11px; }
     .panel-heading { padding: 13px 12px 8px; }
-    .chart-legend, .trend, .chart-foot { margin-inline: 12px; }
+    .chart-legend, .trend, .chart-foot, .outcome-guide { margin-inline: 12px; }
     .donut-layout { padding: 8px 13px 12px; gap: 16px; }
     .donut { width: 132px; }
     .outcome-legend button { font-size: 11px; }

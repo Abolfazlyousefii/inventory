@@ -81,6 +81,40 @@ def run(page):
     def no_overflow():
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
 
+    # The outcome guide describes both charts, distinguishes sample categories
+    # from existing ERP fields, and works without a hover-capable pointer.
+    guide = page.locator('#outcome-guide')
+    summary = guide.locator('summary')
+    expect(summary).to_be_visible()
+    expect(summary).to_contain_text('راهنمای نتیجه‌ها')
+    expect(summary).to_contain_text('دسته‌بندی پیشنهادی')
+    expect(guide.locator('dl')).not_to_be_visible()
+    summary.focus()
+    summary.press('Enter')
+    expect(guide.locator('dl')).to_be_visible()
+    categories = page.evaluate('SalesFollowupDemo.outcomes')
+    rows = guide.locator('[data-outcome-key]')
+    assert rows.count() == len(categories) == 6
+    for key, outcome in categories.items():
+        row = rows.filter(has=page.locator(f'dt[data-key="{key}"]'))
+        expect(row.locator('dt')).to_have_text(outcome['label'])
+        expect(row.locator('dd')).to_have_text(outcome['description'])
+        assert row.locator('.legend-dot').evaluate('(el)=>el.style.getPropertyValue("--chart-color")') == outcome['color']
+    expect(guide.locator('.outcome-source')).to_contain_text('داده‌های نمونه')
+    expect(guide.locator('.outcome-source')).to_contain_text('متن آزاد')
+    expect(guide.locator('.outcome-source')).to_contain_text('تماس، پیام، مراجعه و یادداشت')
+    expect(guide.locator('[data-outcome-key=agreed] dd')).to_contain_text('فروش قطعی')
+    expect(guide.locator('[data-outcome-key=legacy] dd')).to_contain_text('حدس')
+    page.select_option('#period','today')
+    expect(guide.locator('dl')).to_be_visible()
+    expect(rows).to_have_count(6)
+    page.select_option('#period','week')
+    summary.press('Space')
+    expect(guide.locator('dl')).not_to_be_visible()
+    for key, outcome in categories.items():
+        expect(page.locator(f'#trend-legend [data-outcome-key="{key}"]')).to_have_attribute('title',outcome['description'])
+    no_overflow()
+
     # Chart tooltip and exact drill-down must describe the same scoped records.
     tooltip = page.locator('#chart-tooltip')
     day = page.locator('#trend .day-bar').nth(4)
@@ -357,6 +391,12 @@ def run(page):
         expect(page.locator('html')).to_have_attribute('data-app-theme','dark')
         no_overflow()
         if width in (390, 320):
+            summary.click()
+            expect(guide.locator('dl')).to_be_visible()
+            expect(rows).to_have_count(6)
+            no_overflow()
+            summary.click()
+            expect(guide.locator('dl')).not_to_be_visible()
             legend=page.locator('#outcome-legend [data-key=negotiation]')
             legend.hover()
             expect(tooltip).to_be_visible()
@@ -373,7 +413,7 @@ def run(page):
         no_overflow()
     assert not errors, errors
     assert not requests, requests
-    print('PASS: dashboard, filters, exact nonzero chart tooltips/drill-down, review versions, calendar, drag confirmation, offline form, XSS escaping, dark mode and responsive layout; no network requests or JS errors.')
+    print('PASS: dashboard, filters, outcome definitions and provenance guide, exact nonzero chart tooltips/drill-down, review versions, calendar, drag confirmation, offline form, XSS escaping, dark mode and responsive layout; no network requests or JS errors.')
 
 
 def browser_options(chromium):

@@ -99,6 +99,9 @@
         renderTrend(d);renderDonut(d);renderTeam(d);renderActions(d);
     }
     const legendDot = key => `<i class="legend-dot" style="--chart-color:${M.outcomes[key].color}" aria-hidden="true"></i>`;
+    function renderOutcomeGuide() {
+        set('outcome-definitions',Object.entries(M.outcomes).map(([key,outcome])=>`<div data-outcome-key="${esc(key)}"><dt data-key="${esc(key)}">${legendDot(key)}${esc(outcome.label)}</dt><dd>${esc(outcome.description)}</dd></div>`).join(''));
+    }
     const positiveReviews = reviews => Object.entries(reviews).filter(([,count])=>count>0);
     const metric = (value,label,tone='') => ({value,label,tone});
     const nonzeroMetrics = metrics => metrics.filter(m=>m.value>0);
@@ -114,7 +117,7 @@
     }
     function renderTrend(d) {
         $('trend-range').textContent=rangeText();
-        set('trend-legend',Object.keys(M.outcomes).filter(k=>k!=='legacy'||d.legacy>0).map(k=>`<span>${legendDot(k)}${M.outcomes[k].label}</span>`).join(''));
+        set('trend-legend',Object.keys(M.outcomes).filter(k=>k!=='legacy'||d.legacy>0).map(k=>`<span data-outcome-key="${esc(k)}" title="${esc(M.outcomes[k].description)}">${legendDot(k)}${esc(M.outcomes[k].label)}</span>`).join(''));
         const largest=Math.max(0,...d.days.map(x=>x.total));
         const step=largest<=5?1:largest<=20?5:largest<=60?10:Math.ceil(largest/4/10)*10;
         const intervals=Math.max(3,Math.ceil(largest/step)),max=step*intervals;
@@ -485,5 +488,6 @@
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
     window.setInterval(refresh,45000);
     $('demo-date').textContent=`تاریخ مبنای نمونه: ${M.dateLabel(M.TODAY)} · ${M.fa(M.NOW_TIME)} تهران`;
+    renderOutcomeGuide();
     updateRoleControls();render();refresh();
 })();
