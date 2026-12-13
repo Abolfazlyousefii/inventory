@@ -25,7 +25,7 @@
             status.textContent=result.message;
             document.dispatchEvent(new CustomEvent('customer-followup-saved'));
             if(document.querySelector('#followupWorkspacePanel'))await refresh(location.href);
-        }catch(error){status.textContent=error.message;}
+        }catch(error){status.textContent=error instanceof TypeError?'ارتباط برقرار نشد. اطلاعات فرم حفظ شده است؛ بعد از وصل مجدد تلاش کنید.':error.message;}
         finally{form.dataset.busy='false';buttons.forEach(b=>b.disabled=false);}
     });
     document.addEventListener('click',event=>{const link=event.target.closest('[data-cf-page]');if(!link||event.ctrlKey||event.metaKey||event.shiftKey)return;event.preventDefault();refresh(link.href,true);});

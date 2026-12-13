@@ -1,0 +1,4 @@
+@php($last=$task->completionInteraction??$task->interaction)
+<a class="sf-event {{ $task->calendar_status }}" data-sf-open href="{{ route('commercial.sales-activity.task',[$task->id,'team'=>$team?1:0]) }}" @if(!$team&&$task->status==='open') draggable="true" data-sf-drag data-time="{{ $task->due_at->format('H:i') }}" @endif>
+    <span>{{ $fa($task->due_at->format('H:i')) }} · {{ $task->customer?->display_name }}</span><strong>{{ $task->title }}</strong><small>{{ $task->calendar_status==='overdue'?'عقب‌افتاده':($task->status==='open'?'برنامه‌ریزی‌شده':(\App\Models\CustomerFollowup::statuses()[$task->status]??$task->status)) }} @if($team) · {{ $task->assignee?->name }} @endif</small>@if($last)<span class="sf-badge {{ $last->review_status??'legacy' }}">{{ $last->review_label }}</span>@endif
+</a>

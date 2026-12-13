@@ -1,0 +1,8 @@
+<div data-sf-fragment><h2 class="sf-detail-title">ثبت پیگیری مشتری</h2><p class="sf-muted">این موعد یک پیگیری است؛ تا زمان ثبت نتیجه، ارتباط انجام‌شده محسوب نمی‌شود.</p>
+<form class="sf-form" data-cf-form method="post" action="{{ route('commercial.sales-activity.schedule') }}">@csrf<input type="hidden" name="request_key" value="{{ (string)\Illuminate\Support\Str::uuid() }}">
+    <div data-sf-customer-picker data-url="{{ route('commercial.sales-activity.customers') }}"><label>جستجوی مشتری<input type="search" data-sf-customer-search placeholder="نام یا کد مشتری" autocomplete="off" maxlength="100"></label><label>مشتری<select name="customer_id" required data-sf-customer-select><option value="">در حال دریافت مشتریان مجاز…</option></select></label><p data-sf-customer-status class="sf-muted" role="status"></p></div>
+    <label>عنوان<input name="title" required maxlength="200" placeholder="مثلاً پیگیری ارسال پیش‌فاکتور"></label>
+    <div class="sf-form-pair"><label>نوع ارتباط<select name="kind" required>@foreach(\App\Models\CustomerInteraction::kinds() as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label><label>اولویت<select name="priority" required>@foreach(\App\Models\CustomerFollowup::priorities() as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label></div>
+    <div class="sf-form-pair"><label>تاریخ شمسی<input name="due_date" required maxlength="10" value="{{ $date }}" data-jdp data-jdp-only-date autocomplete="off" dir="ltr"></label><label>ساعت<input name="due_time" required type="time" value="{{ $time }}"></label></div>
+    <button class="sf-button sf-primary" type="submit">ثبت پیگیری</button><p class="sf-message" data-cf-message role="status"></p>
+</form></div>

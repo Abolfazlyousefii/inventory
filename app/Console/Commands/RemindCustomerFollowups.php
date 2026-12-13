@@ -38,7 +38,7 @@ class RemindCustomerFollowups extends Command
                             return;
                         }throw $e;
                     }
-                    app(NotificationService::class)->notifyUser($owner, 'customer_followup_due', 'زمان پیگیری مشتری رسید', $customer->display_name.' — '.$task->title, route('commercial.customers.show', [$customer, 'tab' => 'activity']), [
+                    app(NotificationService::class)->notifyUser($owner, 'customer_followup_due', 'زمان پیگیری مشتری رسید', $customer->display_name.' — '.$task->title, route('commercial.sales-activity.task', $task->id), [
                         'level' => 'warning', 'priority' => 'important', 'notifiable_type' => CustomerFollowup::class, 'notifiable_id' => $task->id, 'unique_key' => 'customer-followup:'.$task->id.':'.$task->version,
                     ]);
                     $task->update(['reminded_at' => now()]);

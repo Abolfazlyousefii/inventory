@@ -107,6 +107,20 @@ Route::get('/session/csrf-token', function () {
 
 Route::middleware(['auth', \App\Http\Middleware\ProtectPersonnelCsrf::class])->prefix('commercial')->name('commercial.')->group(function () {
     Route::get('/followups', [\App\Http\Controllers\CustomerFollowupController::class,'index'])->name('followups.index');
+    // Sales supervision is independently authorized inside the controller/service;
+    // it must not inherit sell_any or financial document permissions.
+    Route::controller(\App\Http\Controllers\SalesActivityController::class)->name('sales-activity.')->group(function () {
+        Route::get('/sales-activity','index')->name('index');
+        Route::get('/followups/calendar','personal')->name('personal');
+        Route::get('/sales-activity/details','details')->name('details');
+        Route::get('/sales-activity/reports/{report}','report')->whereNumber('report')->name('report');
+        Route::post('/sales-activity/reports/{report}/review','review')->whereNumber('report')->middleware('throttle:30,1')->name('review');
+        Route::patch('/sales-activity/reports/{report}','revise')->whereNumber('report')->middleware('throttle:30,1')->name('revise');
+        Route::get('/sales-activity/tasks/{task}','task')->whereNumber('task')->name('task');
+        Route::get('/sales-activity/schedule','scheduleForm')->name('schedule-form');
+        Route::get('/sales-activity/customers','customers')->middleware('throttle:60,1')->name('customers');
+        Route::post('/sales-activity/schedule','schedule')->middleware('throttle:30,1')->name('schedule');
+    });
     Route::post('/my-customers/{customer}/interactions', [\App\Http\Controllers\CustomerFollowupController::class,'store'])->whereNumber('customer')->middleware('throttle:30,1')->name('customers.interactions.store');
     Route::patch('/my-customers/{customer}/followups/{followup}', [\App\Http\Controllers\CustomerFollowupController::class,'update'])->whereNumber(['customer','followup'])->middleware('throttle:30,1')->name('customers.followups.update');
  Route::prefix('sale-approvals')->name('sale-approvals.')->controller(\App\Http\Controllers\CustomerSaleApprovalController::class)->group(function () {
@@ -496,7 +510,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
             Route::get('/', [VoucherSalesReturnController::class, 'index'])->name('index');
             Route::get('/data', [VoucherSalesReturnController::class, 'data'])->name('data');
             Route::get('/create', [VoucherSalesReturnController::class, 'create'])->name('create');
-            Route::post('/', [VoucherSalesReturnController::class, 'store'])->middleware(\App\Http\Middleware\ProtectPersonnelCsrf::class)->name('store');
+            Route::post('/', [VoucherSalesReturnController::class, 'store'])->name('store');
             Route::get('/customers/search', [SalesReturnLookupController::class, 'customers'])->name('customers.search');
             Route::get('/customers/{customer}/invoices', [SalesReturnLookupController::class, 'customerInvoices'])->whereNumber('customer')->name('customers.invoices');
             Route::get('/invoices/{invoice}/items', [SalesReturnLookupController::class, 'invoiceItems'])->whereNumber('invoice')->name('invoices.items');

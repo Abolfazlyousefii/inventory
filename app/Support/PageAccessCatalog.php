@@ -789,6 +789,10 @@ class PageAccessCatalog
             'access.unassigned', 'session.csrf-token',
             'commercial.customers.index', 'commercial.customers.show', 'commercial.customers.document', 'commercial.customers.document.full', 'commercial.customers.transfers', 'commercial.customers.transfer',
             'commercial.followups.index','commercial.customers.interactions.store','commercial.customers.followups.update',
+            // These routes have per-report, per-task and organizational authorization in SalesActivity.
+            'commercial.sales-activity.index','commercial.sales-activity.personal','commercial.sales-activity.details',
+            'commercial.sales-activity.report','commercial.sales-activity.review','commercial.sales-activity.revise',
+            'commercial.sales-activity.task','commercial.sales-activity.schedule-form','commercial.sales-activity.customers','commercial.sales-activity.schedule',
             'commercial.sale-approvals.lookup', 'commercial.sale-approvals.request', 'commercial.sale-approvals.verify',
             'commercial.transfers.index','commercial.transfers.search','commercial.transfers.store','commercial.transfers.show','commercial.transfers.update','commercial.transfers.register','commercial.transfers.cancel','commercial.transfers.destroy',
             'locations.provinces.index', 'locations.provinces.cities',
@@ -910,10 +914,6 @@ class PageAccessCatalog
 
         if (AccountStatementAccess::deniesRoute($user, $routeName) || WarehouseVoucherAccess::deniesRoute($user, $routeName)) {
             return false;
-        }
-
-        if ($routeName === 'stocktake.index' && InventoryCountFreezeAccess::allows($user)) {
-            return true;
         }
 
         $actionPermission = $routeName

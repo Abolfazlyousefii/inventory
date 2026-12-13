@@ -238,6 +238,9 @@ class PermissionCatalog
                 'commercial.satisfaction.manage' => 'مشاهده همه مشتریان و ثبت رضایت مشتریان',
                 'commercial.customers.transfer' => 'انتقال مسئول مشتری بدون انتقال فاکتور',
                 'commercial.customers.sell_any' => 'ثبت فروش برای مشتریان همه فروشندگان',
+                'commercial.sales_activity.view' => 'مدیریت فعالیت فروش · مشاهدهٔ تیم مجاز',
+                'commercial.sales_activity.review' => 'مدیریت فعالیت فروش · تأیید و درخواست توضیح گزارش',
+                'commercial.sales_activity.all' => 'مدیریت فعالیت فروش · نظارت کل مجموعه (مستقل از فروش)',
                 'customers.view' => 'مشاهده مشتریان',
                 'customers.create' => 'ایجاد مشتری',
                 'customers.edit' => 'ویرایش مشتری',
@@ -428,9 +431,11 @@ class PermissionCatalog
             'inventory.adjust', 'stock_in.delete', 'settings.restore',
             'users.change_password', 'permissions.edit', 'permissions.sync',
             'warehouse.collection.adjust_price', 'inventory.reservation.legacy_cleanup',
-            'commercial.customers.transfer', 'commercial.customers.sell_any',
+            'commercial.customers.transfer', 'commercial.customers.sell_any', 'commercial.sales_activity.all', 'commercial.sales_activity.review',
         ];
         $dependencies = [
+            'commercial.sales_activity.review' => ['commercial.sales_activity.view'],
+            'commercial.sales_activity.all' => ['commercial.sales_activity.view'],
             'products.show' => ['products.view'],
             'products.edit' => ['products.view', 'products.show'],
             'products.delete' => ['products.view', 'products.show'],

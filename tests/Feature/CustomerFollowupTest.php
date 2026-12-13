@@ -50,7 +50,7 @@ class CustomerFollowupTest extends TestCase
 
     private function payload(): array
     {
-        return ['request_key' => (string) Str::uuid(), 'kind' => 'call', 'body' => 'تماس با مشتری و هماهنگی سفارش', 'followup_title' => 'تماس مجدد', 'due_date' => '۱۴۰۵/۰۹/۰۵', 'due_time' => '10:30'];
+        return ['request_key' => (string) Str::uuid(), 'kind' => 'call', 'outcome'=>'negotiation', 'next_action'=>'پیگیری مجدد', 'body' => 'تماس با مشتری و هماهنگی سفارش', 'followup_title' => 'تماس مجدد', 'due_date' => '۱۴۰۵/۰۹/۰۵', 'due_time' => '10:30'];
     }
 
     public function test_owner_creates_immutable_contact_and_followup_atomically_and_retry_is_safe(): void
@@ -92,7 +92,7 @@ class CustomerFollowupTest extends TestCase
         $this->actingAs($other)->patchJson($url, ['status' => 'done', 'version' => 1])->assertNotFound();
         $this->actingAs($owner)->patchJson($url, ['status' => 'done', 'version' => 0])->assertConflict();
         $this->patchJson($url, ['status' => 'cancelled', 'version' => 1])->assertUnprocessable();
-        $this->patchJson($url, ['status' => 'done', 'version' => 1, 'result' => 'هماهنگ شد'])->assertOk();
+        $this->patchJson($url, ['status' => 'done', 'version' => 1, 'result' => 'هماهنگ شد','request_key'=>(string)Str::uuid(),'outcome'=>'agreed','next_action'=>'ارسال سفارش'])->assertOk();
         $this->assertNotNull($task->fresh()->closed_at);
         $this->patchJson($url, ['status' => 'cancelled', 'version' => 2, 'result' => 'تغییر نظر'])->assertConflict();
         $this->assertDatabaseHas('activity_logs', ['action' => 'customer_followup_closed', 'subject_id' => $task->id]);

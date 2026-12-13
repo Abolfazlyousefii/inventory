@@ -16,7 +16,7 @@
         || $isPath('vouchers', 'vouchers/*', 'sales-returns', 'sales-returns/*', 'warehouse/shipping', 'warehouse/shipping/*', 'warehouse/inbound-queue', 'warehouse/inbound-queue/*', 'warehouse-reservations', 'warehouse-reservations/*', 'warehouse/asset-trustee', 'warehouse/asset-trustee/*', 'stocktake', 'stocktake/*')
     );
 
-    $salesActive = $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'customers.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.satisfaction.*');
+    $salesActive = $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'customers.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.sales-activity.*', 'commercial.satisfaction.*');
     $financeOperationsActive = $isRoute('finance.operations.*', 'finance.reports.payment-calculator.*', 'finance.saeidian-cheques.*');
     $financeReportsActive = $isRoute('finance.reports.*') && ! $financeOperationsActive;
     $financeActive = $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
@@ -189,15 +189,15 @@
                         @canPermission('assets.view')
                             <a class="sidebar-sublink {{ $is('asset.*') ?: $pathActive('warehouse/asset-trustee', 'warehouse/asset-trustee/*') }}" href="{{ route('asset.hub') }}">امین اموال</a>
                         @endcanPermission
-                        @if(auth()->user() && \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'stocktake.index'))
-                            <a class="sidebar-sublink {{ $is('stocktake.*', 'inventory-count-freeze.*') ?: $pathActive('stocktake', 'stocktake/*') }}" href="{{ route('stocktake.index') }}">انبارگردانی</a>
-                        @endif
+                        @canPermission('inventory.count.view')
+                            <a class="sidebar-sublink {{ $is('stocktake.*', 'stocktake.index') ?: $pathActive('stocktake', 'stocktake/*') }}" href="{{ route('stocktake.index') }}">انبارگردانی</a>
+                        @endcanPermission
                     </div>
                 </div>
             </div>
         @endcanAnyPermission
 
-        @canAnyPermission(['preinvoices.create','preinvoices.own.view','customers.view','page.sales.returns','page.commercial.invoice_reassignments','commercial.customers.transfer','commercial.satisfaction.manage'])
+        @canAnyPermission(['preinvoices.create','preinvoices.own.view','customers.view','page.sales.returns','page.commercial.invoice_reassignments','commercial.customers.transfer','commercial.satisfaction.manage','commercial.sales_activity.view'])
             <div class="sidebar-accordion-item {{ $salesActive ? 'is-open' : '' }}" data-accordion-section="sales">
                 <button type="button"
                         class="sidebar-section-title sidebar-accordion-trigger {{ $salesActive ? 'is-active' : '' }}"
@@ -222,8 +222,11 @@
                         @endcanPermission
                         @canAnyPermission(['preinvoices.create','preinvoices.own.view','commercial.customers.transfer'])
                             <a class="sidebar-sublink {{ $is('commercial.customers.index') }}" href="{{ route('commercial.customers.index') }}">مشتریان من</a>
-                            <a class="sidebar-sublink {{ $is('commercial.followups.*') }}" href="{{ route('commercial.followups.index') }}">پیگیری‌های من</a>
+                            <a class="sidebar-sublink {{ $is('commercial.followups.*', 'commercial.sales-activity.personal') }}" href="{{ route('commercial.sales-activity.personal') }}">پیگیری‌های من و تقویم</a>
                         @endcanAnyPermission
+                        @canPermission('commercial.sales_activity.view')
+                            <a class="sidebar-sublink {{ $is('commercial.sales-activity.index') }}" href="{{ route('commercial.sales-activity.index') }}">مدیریت فعالیت فروش</a>
+                        @endcanPermission
                         @canPermission('commercial.satisfaction.manage')
                             <a class="sidebar-sublink {{ $is('commercial.satisfaction.*') }}" href="{{ route('commercial.satisfaction.index') }}">ثبت رضایت مشتریان</a>
                         @endcanPermission
