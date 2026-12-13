@@ -111,12 +111,13 @@
 .stocktake-page .sc-table-wrap table{width:100%;min-width:860px;max-width:none;table-layout:fixed;border-collapse:collapse}
 .stocktake-page .sc-table-wrap td,.stocktake-page .sc-table-wrap th{padding:10px 11px;line-height:1.8;vertical-align:middle;overflow-wrap:anywhere}
 .stocktake-page .sc-table-wrap th{background:#f4f8fb;font-size:.76rem;white-space:normal}
-.stocktake-page .sc-table-wrap th:nth-child(1){width:29%}
-.stocktake-page .sc-table-wrap th:nth-child(2){width:12%}
-.stocktake-page .sc-table-wrap th:nth-child(3){width:10%}
-.stocktake-page .sc-table-wrap th:nth-child(4){width:21%}
-.stocktake-page .sc-table-wrap th:nth-child(5){width:18%}
-.stocktake-page .sc-table-wrap th:nth-child(6){width:10%}
+.stocktake-page .sc-table-wrap th:nth-child(1){width:27%}
+.stocktake-page .sc-table-wrap th:nth-child(2){width:11%}
+.stocktake-page .sc-table-wrap th:nth-child(3){width:9%}
+.stocktake-page .sc-table-wrap th:nth-child(4){width:15%}
+.stocktake-page .sc-table-wrap th:nth-child(5){width:16%}
+.stocktake-page .sc-table-wrap th:nth-child(6){width:14%}
+.stocktake-page .sc-table-wrap th:nth-child(7){width:8%}
 .stocktake-page .sc-variant{min-width:0;overflow-wrap:anywhere}
 .stocktake-page .sc-variant small{max-width:100%;overflow-wrap:anywhere}
 .stocktake-page .sc-actual{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:185px;min-height:42px;margin-inline:auto}
@@ -150,6 +151,24 @@
 [hidden]{display:none!important}
 </style>
 <link rel="stylesheet" href="{{ asset('css/stocktake-workspace.css') }}?v=20261030-2">
+<style>
+.stocktake-save-state{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 13px;border:1px solid var(--app-border,#dbe3ef);border-radius:11px;background:var(--app-surface,#fff);color:var(--app-text,#18364d);font-size:.84rem}
+.stocktake-save-state [role=status]{flex:1 1 200px}
+.stocktake-catalog-warnings{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.stocktake-catalog-warnings span{display:inline-block;padding:2px 6px;border-radius:6px;background:#fff2d6;color:#80520d;font-size:.73rem}
+.sc-conflict-panel{border-inline-start:3px solid #bf812d}
+.sc-conflict-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--app-border,#dce5ed)}
+.sc-conflict-row:last-child{border-bottom:0}
+.sc-conflict-row small{display:block;color:var(--app-text-muted,#607185);font-size:.76rem}
+.sc-comparison{width:min(680px,calc(100vw - 24px));max-height:85dvh;border:1px solid var(--app-border,#dce5ed);border-radius:16px;padding:0;color:var(--app-text,#18364d);background:var(--app-surface,#fff)}
+.sc-comparison::backdrop{background:#10263860}
+.sc-comparison .sc-comparison-body{padding:18px 20px}
+.stocktake-category .sc-comparison table{min-width:0;table-layout:auto;font-size:.86rem}
+.stocktake-category .sc-comparison :is(th,td){width:auto;padding:8px 10px}
+.sc-comparison .sc-comparison-table{max-height:39dvh;overflow:auto}
+.sc-comparison th{position:sticky;top:0}
+.stocktake-category .sc-comparison td:nth-child(3){font-weight:800;color:var(--st-accent,#126957);background:var(--st-accent-soft,#ebf7f3)}
+</style>
 <div class="stocktake-page stocktake-workspace" dir="rtl" id="stocktakeApp" data-document-id="{{ $document?->id }}" data-product-id="{{ $document?->product_id }}">
  <header class="stocktake-page__header mb-3">
    <div class="stocktake-page__heading">
@@ -174,17 +193,19 @@
    @endif
   </div>
  @elseif($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>@endif
- <form id="stocktakeForm" method="post" action="{{ $mode==='edit' ? route('stock-count-documents.update',$document) : route('stock-count-documents.store') }}">@csrf @if($mode==='edit') @method('PUT') @endif
+ <form id="stocktakeForm" method="post" action="{{ $mode==='edit' ? route('stock-count-documents.update',$document) : route('stock-count-documents.store') }}"
+   data-owner="{{ auth()->id() }}" data-review-token="{{ $reviewToken ?? '' }}">@csrf @if($mode==='edit') @method('PUT') @endif
   <input type="hidden" id="stocktakeQuantities" name="actual_quantities_json" value="{}">
-  <div class="card stocktake-card stocktake-compact mb-3"><div class="card-body row g-2 align-items-end"><div class="col-6 col-lg"><label class="form-label">نوع سند</label><input class="form-control form-control-sm" value="انبارگردانی محصولی" readonly></div><div class="col-6 col-lg"><label class="form-label">انبار مرکزی</label><input class="form-control form-control-sm" value="{{ $centralWarehouse->name }}" readonly></div><div class="col-6 col-lg"><label class="form-label">شماره سند</label><input class="form-control form-control-sm" value="{{ $document?->document_number ?? 'پس از ذخیره ایجاد می‌شود' }}" readonly></div><div class="col-6 col-lg"><label class="form-label">تاریخ سند</label><input type="date" name="document_date" class="form-control form-control-sm" value="{{ old('document_date', optional($document?->document_date)->format('Y-m-d') ?? now()->format('Y-m-d')) }}" required></div><div class="col-6 col-lg"><label class="form-label">وضعیت</label><input class="form-control form-control-sm" value="پیش‌نویس" readonly></div></div></div>
-  <div class="card stocktake-card mb-3"><div class="card-header bg-white">انتخاب کالا</div><div class="card-body row g-3"><div class="col-md-4"><label class="form-label">دسته‌بندی اصلی</label><select id="category" class="form-select" {{ $mode==='edit'?'disabled':'' }}><option value="">انتخاب دسته‌بندی اصلی</option>@foreach($rootCategories as $cat)<option value="{{ $cat->id }}">{{ $cat->name }}</option>@endforeach</select></div><div class="col-md-4"><label class="form-label">زیر‌دسته‌بندی</label><select id="subcategory" class="form-select" disabled><option value="">انتخاب زیر‌دسته‌بندی</option></select>@if($mode==='create')<button type="button" id="scShow" class="btn btn-sm btn-primary mt-2 w-100">شروع شمارش و ورود موجودی دسته در همین صفحه</button>@endif</div><div class="col-md-4" data-stocktake-single><label class="form-label" for="product">محصول</label><select id="product" name="product_id" class="form-select" {{ $mode==='edit'?'readonly':'' }} required><option value="">انتخاب محصول</option>@if($selectedProduct)<option value="{{ $selectedProduct->id }}" selected>{{ $selectedProduct->name }}</option>@endif</select><input id="productSearch" class="form-control mt-2" placeholder="جستجوی نام، کد، SKU یا بارکد" {{ $mode==='edit'?'disabled':'' }}></div></div></div>
+  <input type="hidden" name="expected_review_token" id="productReviewToken" value="{{ $reviewToken ?? '' }}" @disabled(empty($reviewToken))>
+  <div class="card stocktake-card stocktake-compact mb-3"><div class="card-body row g-2 align-items-end"><div class="col-6 col-lg"><label class="form-label">نوع سند</label><input id="stocktakeDocumentType" class="form-control form-control-sm" value="انبارگردانی محصولی" readonly></div><div class="col-6 col-lg"><label class="form-label">انبار مرکزی</label><input class="form-control form-control-sm" value="{{ $centralWarehouse->name }}" readonly></div><div class="col-6 col-lg"><label class="form-label">شماره سند</label><input id="productDocumentNumber" class="form-control form-control-sm" value="{{ $document?->document_number ?? 'پس از ذخیره ایجاد می‌شود' }}" readonly></div><div class="col-6 col-lg"><label class="form-label">تاریخ سند</label><input type="date" name="document_date" class="form-control form-control-sm" value="{{ old('document_date', optional($document?->document_date)->format('Y-m-d') ?? now()->format('Y-m-d')) }}" required></div><div class="col-6 col-lg"><label class="form-label">وضعیت</label><input class="form-control form-control-sm" value="پیش‌نویس" readonly></div></div></div>
+  <div class="card stocktake-card mb-3"><div class="card-header bg-white">انتخاب کالا</div><div class="card-body row g-3"><div class="col-md-4"><label class="form-label">دسته‌بندی اصلی</label><select id="category" class="form-select" {{ $mode==='edit'?'disabled':'' }}><option value="">انتخاب دسته‌بندی اصلی</option>@foreach($rootCategories as $cat)<option value="{{ $cat->id }}">{{ $cat->name }}</option>@endforeach</select></div><div class="col-md-4"><label class="form-label">زیر‌دسته‌بندی</label><select id="subcategory" class="form-select" disabled><option value="">انتخاب زیر‌دسته‌بندی</option></select>@if($mode==='create')<button type="button" id="scShow" class="btn btn-sm btn-primary mt-2 w-100">شمارش کل دسته یا زیردسته</button>@endif</div><div class="col-md-4" data-stocktake-single><label class="form-label" for="product">محصول</label><select id="product" name="product_id" class="form-select" {{ $mode==='edit'?'readonly':'' }} required><option value="">انتخاب محصول</option>@if($selectedProduct)<option value="{{ $selectedProduct->id }}" selected>{{ $selectedProduct->name }}</option>@endif</select><input id="productSearch" class="form-control mt-2" placeholder="جستجوی نام، کد، SKU یا بارکد" {{ $mode==='edit'?'disabled':'' }}></div></div></div>
   @if($mode==='create')
   <div id="scRecovery" class="alert alert-info d-flex gap-2 align-items-center flex-wrap" hidden>
     <span>یک شمارش قبلی در این مرورگر قابل بازیابی است؛ بازیابی به‌تنهایی هیچ سندی را ذخیره یا نهایی نمی‌کند.</span>
     <button type="button" id="scRestore" class="btn btn-sm btn-primary">بازیابی شمارش قبلی</button>
     <button type="button" id="scDiscardRecovery" class="btn btn-sm btn-outline-secondary">کنارگذاشتن نسخه مرورگر</button>
   </div>
-  <section class="stocktake-category" id="stocktakeCategoryApp" data-embedded="1" hidden
+  <section class="stocktake-category" id="stocktakeCategoryApp" data-embedded="1" data-autosave="1" hidden
     data-user-id="{{ auth()->id() }}"
     data-rows-url="{{ route('stock-count-documents.category-variants') }}"
     data-subcategories-url="{{ route('stock-count-documents.subcategories') }}"
@@ -192,66 +213,392 @@
     data-bulk-finalize-url="{{ route('stock-count-documents.category-finalize') }}"
     data-store-url="{{ route('stock-count-documents.store') }}">
     <div class="sc-panel"><div class="sc-top mb-2">
-      <div><h5 class="mb-1">شمارش کالاهای دسته انتخابی</h5><p class="sc-subtitle mb-0">کالاهای دسته یا زیردسته انتخابی همراه تنوع‌ها در همین فرم نمایش داده می‌شوند.</p></div>
+      <div><h5 class="mb-1">شمارش کالاهای دسته انتخابی</h5><p class="sc-subtitle mb-0">شمارش همهٔ کالاهای محدودهٔ انتخابی در انبار مرکزی</p></div>
       <button type="button" id="scClose" class="btn btn-sm btn-outline-secondary">بازگشت به شمارش یک محصول</button>
     </div>
-    <div class="sc-warning mb-2">شمارش همه کالاها را وارد و <strong>یکجا ذخیره</strong> کنید؛ پس از بررسی جمع‌بندی، با «ثبت نهایی همه» یکجا تأیید کنید. ذخیره پیش‌نویس موجودی مرکزی را تغییر نمی‌دهد. مقدار خالی یعنی شمارش‌نشده و مانع ثبت نهایی است.</div>
-    <div class="sc-live-search mb-3"><label for="scLiveSearch" class="form-label fw-bold">جستجوی لایو کالا و تنوع در همین دسته</label><input id="scLiveSearch" class="form-control" type="search" maxlength="80" autocomplete="off" placeholder="نام کالا، مدل، SKU یا کد تنوع..." aria-describedby="scSearchHint"><div id="scSearchHint" class="small text-muted mt-1">جستجو بعد از مکث کوتاه انجام می‌شود؛ شمارش‌های واردشده با تغییر جستجو حفظ می‌شوند. برای موجودی صفر، عدد ۰ را صریحاً وارد کنید.</div></div>
+    <div class="sc-warning mb-2">تعدادها خودکار در پیش‌نویس ذخیره می‌شوند. برای موجودی صفر، ۰ را وارد کنید. پس از تکمیل شمارش و بررسی جمع‌بندی، «ثبت نهایی همه» را بزنید.</div>
+    <div class="sc-live-search mb-3"><label for="scLiveSearch" class="form-label fw-bold">جستجوی کالا و تنوع در دسته</label><div class="stocktake-tools"><input id="scLiveSearch" class="form-control variant-search" type="search" maxlength="80" autocomplete="off" placeholder="نام کالا، مدل، SKU یا کد تنوع..."><select class="form-select w-auto" id="scRowFilter" aria-label="فیلتر تنوع‌های نمایش‌داده‌شده"><option value="all">همه ردیف‌ها</option><option value="uncounted">شمارش‌نشده‌ها</option><option value="diff">دارای اختلاف</option><option value="warnings">نیازمند پیگیری</option></select></div></div>
      <div id="scStatus" class="sc-status" role="status" aria-live="polite">برای نمایش کالاها دکمه کنار زیردسته‌بندی را بزنید.</div>
     <div id="scProducts"></div>
     <div id="scBulkToolbar" class="sc-bulk-toolbar" role="toolbar" aria-label="عملیات دسته‌ای شمارش" hidden>
-      <div id="scToolbarStatus" class="sc-toolbar-status" role="status" aria-live="polite">ابتدا همه کالاهای دسته را دریافت کنید؛ سپس شمارش‌ها را یکجا ذخیره کنید.</div>
+      <div id="scSaveStatus" class="sc-toolbar-status fw-bold" role="status"></div>
+      <div id="scToolbarStatus" class="sc-toolbar-status" role="status" aria-live="polite">برای شروع شمارش، منتظر دریافت اولین ردیف‌ها بمانید.</div>
+      <button type="button" id="scConflictJump" class="btn btn-outline-warning" hidden>بررسی تداخل‌ها</button>
       <button type="button" id="scMore" class="btn btn-outline-primary" hidden>دریافت ادامه کالاها</button>
       <button type="button" id="scFillExpected" class="btn btn-outline-primary" disabled>جایگزینی موجودی فعلی همه</button>
       <button type="button" id="scZeroUncounted" class="btn btn-outline-danger" disabled title="فقط مقدارهای خالیِ کل دسته صفر می‌شوند؛ عددهای واردشده حفظ می‌شوند.">صفرکردن همهٔ شمارش‌نشده‌ها</button>
-      <button type="button" id="scSaveAll" class="btn btn-success" disabled>ذخیره یکجای پیش‌نویس‌ها</button>
+      <button type="button" id="scSaveAll" class="btn btn-success" disabled>ذخیره شمارش‌ها</button>
       <button type="button" id="scReview" class="btn btn-outline-secondary" disabled>بررسی جمع‌بندی</button>
       <button type="button" id="scFinalizeAll" class="btn btn-primary" disabled>ثبت نهایی همه</button>
     </div>
+    <section class="sc-panel sc-conflict-panel mt-3" id="scConflictPanel" aria-labelledby="scConflictTitle" hidden>
+      <h6 id="scConflictTitle">کالاهای دارای پیش‌نویس قبلی</h6>
+      <p class="sc-subtitle mb-2">شمارش قبلی و فعلی را مقایسه کنید. شمارش بقیهٔ کالاها در همین صفحه ادامه دارد.</p>
+      <ul class="list-unstyled mb-0" id="scConflictList"></ul>
+    </section>
+    <dialog id="scComparison" class="sc-comparison" aria-labelledby="scComparisonTitle">
+      <div class="sc-comparison-body">
+        <h5 id="scComparisonTitle"></h5>
+        <div id="scComparisonNote" class="small mb-3"></div>
+        <div class="sc-comparison-table">
+          <table><thead><tr><th>تنوع کالا</th><th>شمارش قبلی</th><th>شمارش فعلی</th></tr></thead><tbody id="scComparisonRows"></tbody></table>
+        </div>
+        <button id="scComparisonMore" type="button" class="btn btn-sm btn-outline-secondary mt-2" hidden>تنوع‌های بیشتر</button>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button type="button" class="btn btn-primary" id="scComparisonApply">جایگزینی با شمارش فعلی</button>
+          <button type="button" class="btn btn-outline-secondary" onclick="this.closest('dialog').close()">بازگشت به شمارش</button>
+        </div>
+      </div>
+    </dialog>
     <div class="sc-panel mt-3" id="scReviewPanel"><h6>جمع‌بندی شمارش و بررسی پیش‌نویس‌ها</h6><div id="scReviewSummary" class="sc-review-summary" aria-live="polite">پس از ذخیره یکجا، جمع‌بندی اینجا نمایش داده می‌شود.</div><ul id="scDraftList" class="mb-0" aria-live="polite"></ul></div>
     <p class="sc-subtitle">موجودی مرکزی، رزرو و صف جمع‌آوری بر اساس اطلاعات فعلی سیستم است، نه Snapshot ثابت.</p>
     </div>
   </section>
   @endif
+  <div data-stocktake-single class="stocktake-save-state mb-3" id="productSavePanel">
+    <span id="productSaveStatus" role="status">ذخیره خودکار با ورود تعداد شروع می‌شود.</span>
+    <button type="button" class="btn btn-sm btn-outline-primary" id="productRestore" hidden>ادامه شمارش قبلی</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="productDiscard" hidden>کنارگذاشتن نسخه مرورگر</button>
+    <a id="productDraftLink" class="btn btn-sm btn-outline-primary" hidden>بازکردن پیش‌نویس</a>
+  </div>
   <div data-stocktake-single class="alert alert-warning py-2">ثبت نهایی پس از تکمیل شمارش همهٔ تنوع‌ها ممکن است. برای تنوعی که موجودی ندارد، عدد ۰ را وارد کنید. شمارش فیزیکی شامل قطعات اختصاص‌یافته به سبدهای خودکار، رزروهای سایت و رزروهای عادی است. کالای فروخته‌شده اما ارسال‌نشده نیز باید در محدوده شمارش تعیین تکلیف شود. قطعات خارج از محدوده شمارش باید پیش از نهایی‌سازی تعیین تکلیف شوند.</div>
-	 <div data-stocktake-single class="card stocktake-card mb-3"><div class="card-body stocktake-tools"><input id="variantSearch" class="form-control variant-search" placeholder="جستجو در تنوع‌ها"><button type="button" class="btn btn-sm btn-outline-primary" data-tool="fillExpected">جایگزینی موجودی فعلی همه</button><button type="button" class="btn btn-sm btn-outline-danger" data-tool="zeroAll">صفرکردن همه</button><button type="button" class="btn btn-sm btn-outline-secondary" data-tool="clearAll">پاک‌کردن مقدارها</button><div class="btn-group btn-group-sm" role="group"><button type="button" class="btn btn-outline-secondary active" data-filter="all">نمایش همه</button><button type="button" class="btn btn-outline-secondary" data-filter="diff">فقط اختلاف‌دارها</button><button type="button" class="btn btn-outline-secondary" data-filter="uncounted">فقط شمارش‌نشده‌ها</button></div></div></div>
-	 <div data-stocktake-single class="card stocktake-card mb-3"><div class="card-body p-0 stocktake-table-wrap" id="variantScroller"><table class="table stocktake-table align-middle"><thead><tr><th class="col-variant">تنوع کالا</th><th class="col-central text-center">موجودی انبار مرکزی</th><th class="col-reserved text-center">رزرو فعال</th><th class="text-center">سهم سبد (آزاد / رزرو)</th><th class="text-center">رزرو سایت</th><th class="col-actual text-center">موجودی واقعی</th><th class="col-diff text-center">اختلاف</th></tr></thead><tbody id="variantRows"><tr><td colspan="7" class="text-center text-muted py-4">محصول را انتخاب کنید.</td></tr></tbody></table><div id="loadState" class="text-center p-2 text-muted small"></div></div></div>
+	 <div data-stocktake-single class="card stocktake-card mb-3"><div class="card-body stocktake-tools"><input id="variantSearch" type="search" class="form-control variant-search" placeholder="نام تنوع، کد یا بارکد"><button type="button" class="btn btn-sm btn-outline-primary" data-tool="fillExpected">جایگزینی موجودی فعلی همه</button><button type="button" class="btn btn-sm btn-outline-danger" data-tool="zeroAll">صفرکردن همه</button><button type="button" class="btn btn-sm btn-outline-secondary" data-tool="clearAll">پاک‌کردن مقدارها</button><div class="btn-group btn-group-sm" role="group"><button type="button" class="btn btn-outline-secondary active" data-filter="all">نمایش همه</button><button type="button" class="btn btn-outline-secondary" data-filter="diff">فقط اختلاف‌دارها</button><button type="button" class="btn btn-outline-secondary" data-filter="uncounted">فقط شمارش‌نشده‌ها</button><button type="button" class="btn btn-outline-secondary" data-filter="warnings">نیازمند پیگیری</button></div></div></div>
+	 <div data-stocktake-single class="card stocktake-card mb-3"><div class="card-body p-0 stocktake-table-wrap" id="variantScroller"><table class="table stocktake-table align-middle"><thead><tr><th class="col-variant">تنوع کالا</th><th class="col-central text-center">موجودی انبار مرکزی</th><th class="col-reserved text-center">رزرو فعال</th><th class="text-center">سهم سبد (آزاد / رزرو)</th><th class="text-center">رزرو سایت</th><th class="col-actual text-center">موجودی واقعی</th><th class="col-diff text-center">اختلاف</th></tr></thead><tbody id="variantRows"><tr><td colspan="7" class="text-center text-muted py-4">محصول را انتخاب کنید.</td></tr></tbody></table><div id="loadState" class="text-center p-2 text-muted small"></div><button id="productMore" type="button" hidden class="btn btn-sm btn-outline-primary m-2">دریافت تنوع‌های بیشتر</button></div></div>
 	 <div data-stocktake-single class="card stocktake-card mb-3"><div class="card-body"><div class="summary-line" id="summary"></div><div class="summary-details" id="summaryDetails"></div></div></div>
   <div data-stocktake-single class="card stocktake-card mb-3"><div class="card-body"><label class="form-label fw-bold">توضیح کلی انبارگردانی</label><textarea name="description" class="form-control" rows="3" placeholder="مثلاً شمارش مجدد موجودی پس از جابه‌جایی قفسه‌ها">{{ old('description',$document?->description) }}</textarea></div></div>
   <div data-stocktake-single class="stocktake-actions"><div><a href="{{ route('stocktake.index') }}" class="btn btn-outline-secondary">بازگشت</a><button class="btn btn-primary" type="submit">ذخیره پیش‌نویس</button></div><div class="d-flex align-items-center gap-3 flex-wrap"><div class="form-check m-0"><input class="form-check-input" type="checkbox" value="1" id="confirmEmpty" name="confirm_empty_as_zero"><label class="form-check-label" for="confirmEmpty">تأیید می‌کنم شمارش همهٔ تنوع‌ها تکمیل شده است.</label></div>@if($mode==='edit')<button class="btn btn-success" id="applyBtn" formaction="{{ route('stock-count-documents.finalize',$document) }}" formmethod="post" disabled onclick="event.preventDefault();showApplyModal();">ثبت نهایی و اعمال موجودی</button>@endif</div></div>
  </form>
 </div>
+<script src="{{ asset('js/stocktake-product-draft.js') }}?v={{ filemtime(public_path('js/stocktake-product-draft.js')) }}"></script>
 <script>
 const app=document.getElementById('stocktakeApp'), docId=app.dataset.documentId||'', serverConflicts=@json($stockCountConflicts->values()), oldActuals=@json($oldActualQuantities), serverConflictsByVariant=Object.fromEntries(serverConflicts.filter(c=>c.variant_id).map(c=>[String(c.variant_id),c])), state={rows:[],page:1,hasMore:false,loading:false,actual:{...oldActuals},filter:'all',submitting:false};
 const els={rows:document.getElementById('variantRows'),search:document.getElementById('variantSearch'),summary:document.getElementById('summary'),details:document.getElementById('summaryDetails'),quantities:document.getElementById('stocktakeQuantities'),apply:document.getElementById('applyBtn')};
 function esc(s){return (s??'').toString().replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function normalizeDigits(v){return (v??'').toString().replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));}
-function sanitizeQuantity(v){v=normalizeDigits(v).trim(); if(v==='')return ''; if(!/^\d+$/.test(v))return null; return String(parseInt(v,10));}
+function sanitizeQuantity(v){v=normalizeDigits(v).trim(); if(v==='')return ''; if(!/^\d+$/.test(v)||Number(v)>2147483647)return null; return String(Number(v));}
 function actualValue(id){return String(state.actual[id] ?? '');}
 function heldQuantity(r){return r.active_reserved+(r.bundle_free||0)+(r.bundle_reserved||0)+(r.site_held||0);}
 function calc(r){let a=actualValue(r.variant_id), server=serverConflictsByVariant[String(r.variant_id)]||null,held=heldQuantity(r); if(a==='')return {diff:null,newAvailable:null,error:false,emptyReserve:held>0,server}; a=parseInt(a,10); return {diff:a-r.expected_physical,newAvailable:a-held,error:a<held,emptyReserve:false,server};}
 function diffHtml(r){const c=calc(r); if(c.diff===null)return '<span class="diff-badge diff-empty">—</span><span class="d-block small text-muted mt-1">شمارش‌نشده</span>'; let cls=(c.error||c.server)?'diff-down':(c.diff>0?'diff-up':(c.diff<0?'diff-down':'diff-zero')); let val=c.diff>0?'+'+c.diff:c.diff; return `<span class="diff-badge ${cls}">${val}</span>${c.error?'<span class="reserve-error-text">کمتر از سهم محافظت‌شده</span>':''}`;}
 function contextBadges(r){const queue=Math.max(0,Number(r.queue_total)||0),bundles=Math.max(0,Number(r.bundle_memberships)||0);if(!queue&&!bundles)return '';const queueTitle='در انتظار: '+(Number(r.pending_collection)||0)+' | تحویل انبار: '+(Number(r.warehouse_received)||0)+' | جمع‌آوری: '+(Number(r.collecting)||0);return '<div class="stocktake-row-context" aria-label="اطلاعات کمکی انبارگردانی">'+(queue?'<span class="stocktake-context-pill" title="'+esc(queueTitle)+'">در صف جمع‌آوری: '+queue+'</span>':'')+(bundles?'<span class="stocktake-context-pill is-bundle">عضو بسته ترکیبی: '+bundles+' بسته</span>':'')+'</div>';}
-function filteredRows(){let q=els.search.value.trim().toLowerCase(); return state.rows.filter(r=>!q||`${r.name} ${r.sku||''} ${r.barcode||''}`.toLowerCase().includes(q)).filter(r=>{let c=calc(r), a=actualValue(r.variant_id); if(state.filter==='diff')return c.diff!==null&&c.diff!==0; if(state.filter==='uncounted')return a===''; return true;});}
+function catalogWarnings(r, a) {
+    return Number(a === '' ? r.expected_physical : a) > 0 ? (r.catalog_warnings || []) : [];
+}
+function filteredRows(){
+    return state.rows.filter(row => {
+        const actual = actualValue(row.variant_id);
+        switch (state.filter) {
+            case 'diff': return actual !== '' && Number(actual) !== Number(row.expected_physical);
+            case 'uncounted': return actual === '';
+            case 'warnings': return catalogWarnings(row, actual).length > 0;
+            default: return true;
+        }
+    });
+}
 function rowMessage(r,c){if(c.server){let refresh=['stock_changed','reservation_changed','variant_set_changed','warehouse_stock_changed'].includes(c.server.reason_code);return `<div class="stock-count-row-message">${esc(c.server.reason||'این ردیف نیاز به بررسی دارد.')}${refresh?'<br><a class="btn btn-sm btn-outline-danger stock-count-refresh" href="'+location.pathname+'">به‌روزرسانی اطلاعات موجودی و رزرو</a>':''}</div>`} if(c.emptyReserve)return '<div class="stock-count-row-message is-warning">این تنوع سهم محافظت‌شده دارد و شمارش آن هنوز وارد نشده است.</div>'; if(c.error)return '<div class="stock-count-row-message">موجودی واقعی نمی‌تواند کمتر از مجموع رزرو و سهم محافظت‌شده باشد.</div>'; return '';}
-function render(){let rows=filteredRows(); els.rows.innerHTML=rows.map(r=>{let a=actualValue(r.variant_id), c=calc(r), reserve=r.active_reserved>0?`<span class="reserved-badge has-reserve">رزرو: ${r.active_reserved}</span>`:`<span class="reserved-badge">0</span>`, hasErr=c.error||c.server; return `<tr class="${hasErr?'has-stock-count-error':''}" data-variant-id="${r.variant_id}"><td class="col-variant"><div class="variant-title">${esc(r.name)}</div><div class="variant-meta">کد/SKU: ${esc(r.sku||r.barcode||'—')}</div><span class="sales-badge ${r.sales_enabled?'is-on':''}">${r.sales_enabled?'فعال برای فروش':'غیرفعال برای فروش'}</span>${contextBadges(r)}</td><td class="col-central text-center"><span class="stocktake-mobile-label">موجودی مرکزی</span><div class="central-qty" title="موجودی آزاد انبار مرکزی">${r.system_available}</div><span class="central-help">آزاد</span></td><td class="col-reserved text-center"><span class="stocktake-mobile-label">رزرو فعال</span>${reserve}</td><td class="text-center"><span class="stocktake-mobile-label">سهم سبد</span>${r.bundle_free||0} / ${r.bundle_reserved||0}</td><td class="text-center"><span class="stocktake-mobile-label">رزرو سایت</span>${r.site_held||0}</td><td class="col-actual"><span class="stocktake-mobile-label">موجودی واقعی</span><div class="stock-count-stepper ${hasErr?'has-error':''}"><button type="button" data-stock-decrease aria-label="کاهش">−</button><input class="actual-input" type="text" inputmode="numeric" autocomplete="off" placeholder="0" data-id="${r.variant_id}" value="${esc(a)}"><button type="button" data-stock-increase aria-label="افزایش">+</button></div>${rowMessage(r,c)}</td><td class="col-diff text-center"><span class="stocktake-mobile-label">اختلاف</span>${diffHtml(r)}</td></tr>`}).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">ردیفی یافت نشد.</td></tr>'; summary();}
-function summary(){let s={total:state.rows.length,counted:0,empty:0,diff:0,inc:0,dec:0,err:0,expected:0,actual:0}; state.rows.forEach(r=>{let a=actualValue(r.variant_id); s.expected+=r.expected_physical; if(a===''){s.empty++;return} a=parseInt(a,10); s.counted++; s.actual+=a; let d=a-r.expected_physical; if(d!==0)s.diff++; if(d>0)s.inc+=d; if(d<0)s.dec+=Math.abs(d); if(a<heldQuantity(r))s.err++;}); serverConflicts.forEach(c=>{if(c.variant_id && state.rows.some(r=>String(r.variant_id)===String(c.variant_id)) && !state.rows.some(r=>String(r.variant_id)===String(c.variant_id)&&calc(r).error))s.err++;}); state.rows.forEach(r=>{let a=actualValue(r.variant_id); if(a===''&&heldQuantity(r)>0)s.err++;}); els.summary.innerHTML=[['کل',s.total],['شمارش‌شده',s.counted],['خالی',s.empty],['دارای اختلاف',s.diff],['افزایش',s.inc],['کاهش',s.dec]].map(x=>`<span class="summary-pill">${x[0]}: <b>${x[1]}</b></span>`).join('')+`<span class="summary-pill error-pill ${s.err>0?'has-errors':'no-errors'}" data-scroll-error>خطاها: <b>${s.err}</b></span>`; els.details.textContent=`جزئیات بیشتر: جمع مورد انتظار ${s.expected} | جمع موجودی واقعی شمارش‌شده ${s.actual}`; if(els.apply)els.apply.disabled=!(document.getElementById('confirmEmpty').checked&&s.err===0&&s.total>0&&!state.submitting);}
-async function load(reset=false){let pid=document.getElementById('product').value;if(!pid)return; if(reset){state.rows=[];state.page=1;state.hasMore=false} if(state.loading)return; state.loading=true; document.getElementById('loadState').textContent='در حال دریافت...'; let u=`/stock-count-documents/products/${pid}/variants?page=${state.page}&limit=100${docId?'&document_id='+docId:''}`; let j=await (await fetch(u,{headers:{Accept:'application/json'}})).json(); j.data.forEach(r=>{state.rows.push(r); if(state.actual[r.variant_id]===undefined)state.actual[r.variant_id]=String(r.actual_physical??'');}); state.hasMore=j.meta.has_more; state.page++; state.loading=false; document.getElementById('loadState').textContent=state.hasMore?'برای دریافت ادامه اسکرول کنید.':'همه تنوع‌های دریافت‌شده نمایش داده شدند.'; render();}
-async function ensureAllLoaded(){while(state.hasMore&&!state.loading)await load(false);}
-function setActual(id,val){state.actual[id]=val; let input=els.rows.querySelector(`.actual-input[data-id="${id}"]`); if(input)input.value=val; render();}
-function prepareQuantities(){els.quantities.value=JSON.stringify(state.actual);}
-els.rows.addEventListener('click',e=>{let inc=e.target.closest('[data-stock-increase]'), dec=e.target.closest('[data-stock-decrease]'); if(!inc&&!dec)return; let input=e.target.closest('tr').querySelector('.actual-input'), id=input.dataset.id, cur=actualValue(id); let next=inc?(cur===''?1:parseInt(cur,10)+1):(cur===''?0:Math.max(0,parseInt(cur,10)-1)); setActual(id,String(next));});
-els.rows.addEventListener('input',e=>{if(!e.target.matches('.actual-input'))return; let id=e.target.dataset.id, clean=sanitizeQuantity(e.target.value); if(clean===null){e.target.value=actualValue(id);return} state.actual[id]=clean; e.target.value=clean; render(); requestAnimationFrame(()=>{let next=els.rows.querySelector(`.actual-input[data-id="${id}"]`); if(next){next.focus(); next.setSelectionRange(next.value.length,next.value.length);}});});
-els.rows.addEventListener('wheel',e=>{if(e.target.matches('.actual-input'))e.target.blur();},{passive:true});
-document.addEventListener('focusin',e=>{if(e.target.matches('.actual-input'))e.target.select()});document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.actual-input')){e.preventDefault();let a=[...document.querySelectorAll('.actual-input')],i=a.indexOf(e.target);if(a[i+1])a[i+1].focus();}});
-els.search.addEventListener('input',render);document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{state.filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));render();}));
-document.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',async()=>{await ensureAllLoaded(); if(b.dataset.tool==='fillExpected'&&!confirm('موجودی فعلی جایگزین مقدار شمارش تمام تنوع‌های این محصول شود؟ مقدارهای واردشده بازنویسی می‌شوند.'))return; if(b.dataset.tool==='zeroAll'&&!confirm('موجودی واقعی تمام تنوع‌های این محصول صفر شود؟'))return; if(b.dataset.tool==='clearAll'&&!confirm('مقدارهای واردشده پاک شوند؟'))return; state.rows.forEach(r=>{if(b.dataset.tool==='fillExpected')state.actual[r.variant_id]=String(r.expected_physical); if(b.dataset.tool==='zeroAll')state.actual[r.variant_id]='0'; if(b.dataset.tool==='clearAll')state.actual[r.variant_id]='';}); render();}));
-document.getElementById('variantScroller').addEventListener('scroll',e=>{if(state.hasMore&&e.target.scrollTop+e.target.clientHeight>e.target.scrollHeight-80)load(false)});
-document.getElementById('category').onchange=async e=>{document.getElementById('subcategory').innerHTML='<option value="">همه زیردسته‌ها</option>';document.getElementById('product').innerHTML='<option value="">انتخاب محصول</option>';state.rows=[];state.actual={};render(); if(!e.target.value)return; let j=await (await fetch(`/stock-count-documents/subcategories?category_id=${e.target.value}`)).json(); j.forEach(c=>document.getElementById('subcategory').insertAdjacentHTML('beforeend',`<option value="${c.id}">${esc(c.name)}</option>`)); document.getElementById('subcategory').disabled=false; searchProducts();};
-document.getElementById('subcategory').onchange=()=>{document.getElementById('product').innerHTML='<option value="">انتخاب محصول</option>';state.rows=[];state.actual={};render();searchProducts()}; document.getElementById('productSearch').oninput=()=>setTimeout(searchProducts,250);
-async function searchProducts(){let c=document.getElementById('category').value,sc=document.getElementById('subcategory').value,q=document.getElementById('productSearch').value; if(!c&&!q)return; let j=await (await fetch(`/stock-count-documents/products/search?category_id=${c}&subcategory_id=${sc}&q=${encodeURIComponent(q)}`)).json(); let p=document.getElementById('product'); p.innerHTML='<option value="">انتخاب محصول</option>'; j.forEach(x=>p.insertAdjacentHTML('beforeend',`<option value="${x.id}">${esc(x.name)} - ${esc(x.sku||x.code||'')}</option>`));}
-document.getElementById('product').onchange=()=>{state.rows=[];state.actual={};load(true)};document.getElementById('stocktakeForm').addEventListener('submit',()=>{prepareQuantities();state.submitting=true;summary();});document.addEventListener('click',e=>{if(e.target.closest('[data-scroll-error]'))scrollToFirstError();});function scrollToFirstError(){let el=document.querySelector('.has-stock-count-error'); if(!el)return; el.scrollIntoView({behavior:'smooth',block:'center'}); setTimeout(()=>el.querySelector('.actual-input')?.focus(),350);}function showApplyModal(){summary(); if(els.apply?.disabled)return; if(confirm('تمام تنوع‌ها تعیین تکلیف شده‌اند. پس از ثبت نهایی، موجودی انبار مرکزی براساس این شمارش اصلاح می‌شود و سند دیگر قابل ویرایش نخواهد بود. تأیید نهایی و اعمال موجودی؟')){prepareQuantities();state.submitting=true;let f=document.getElementById('stocktakeForm'), apply=document.getElementById('applyBtn'); if(apply){apply.disabled=true;apply.innerHTML='در حال ثبت...';} if(apply&&apply.formAction)f.action=apply.formAction; f.querySelector('input[name=_method]').value='PATCH'; f.submit();}}
-if(document.getElementById('product').value)load(true).then(()=>{if(serverConflicts.length)scrollToFirstError();}); else summary();
+function render(){let rows=filteredRows(); els.rows.innerHTML=rows.map(r=>{let a=actualValue(r.variant_id), c=calc(r), reserve=r.active_reserved>0?`<span class="reserved-badge has-reserve">رزرو: ${r.active_reserved}</span>`:`<span class="reserved-badge">0</span>`, hasErr=c.error||c.server; return `<tr class="${hasErr?'has-stock-count-error':''}" data-variant-id="${r.variant_id}"><td class="col-variant"><div class="variant-title">${esc(r.name)}</div><div class="variant-meta">کد/SKU: ${esc(r.sku||r.barcode||'—')}</div>${contextBadges(r)}<div class="stocktake-catalog-warnings">${catalogWarnings(r,a).map(label=>"<span>"+esc(label)+"</span>").join("")}</div></td><td class="col-central text-center"><span class="stocktake-mobile-label">موجودی مرکزی</span><div class="central-qty" title="موجودی آزاد انبار مرکزی">${r.system_available}</div><span class="central-help">آزاد</span></td><td class="col-reserved text-center"><span class="stocktake-mobile-label">رزرو فعال</span>${reserve}</td><td class="text-center"><span class="stocktake-mobile-label">سهم سبد</span>${r.bundle_free||0} / ${r.bundle_reserved||0}</td><td class="text-center"><span class="stocktake-mobile-label">رزرو سایت</span>${r.site_held||0}</td><td class="col-actual"><span class="stocktake-mobile-label">موجودی واقعی</span><div class="stock-count-stepper ${hasErr?'has-error':''}"><button type="button" data-stock-decrease aria-label="کاهش">−</button><input class="actual-input" type="text" inputmode="numeric" autocomplete="off" placeholder="0" data-id="${r.variant_id}" value="${esc(a)}"><button type="button" data-stock-increase aria-label="افزایش">+</button></div>${rowMessage(r,c)}</td><td class="col-diff text-center"><span class="stocktake-mobile-label">اختلاف</span>${diffHtml(r)}</td></tr>`}).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">ردیفی یافت نشد.</td></tr>'; summary();}
+function summary(){let s={total:state.rows.length,counted:0,empty:0,flagged:0,diff:0,inc:0,dec:0,err:0,expected:0,actual:0}; state.rows.forEach(r=>{let a=actualValue(r.variant_id); s.expected+=r.expected_physical; if(catalogWarnings(r,a).length)s.flagged++; if(a===''){s.empty++;return} a=parseInt(a,10); s.counted++; s.actual+=a; let d=a-r.expected_physical; if(d!==0)s.diff++; if(d>0)s.inc+=d; if(d<0)s.dec+=Math.abs(d); if(a<heldQuantity(r))s.err++;}); serverConflicts.forEach(c=>{if(c.variant_id && state.rows.some(r=>String(r.variant_id)===String(c.variant_id)) && !state.rows.some(r=>String(r.variant_id)===String(c.variant_id)&&calc(r).error))s.err++;}); state.rows.forEach(r=>{let a=actualValue(r.variant_id); if(a===''&&heldQuantity(r)>0)s.err++;}); els.summary.innerHTML=[['کل',s.total],['شمارش‌شده',s.counted],['خالی',s.empty],['دارای اختلاف',s.diff],['نیازمند پیگیری',s.flagged],['افزایش',s.inc],['کاهش',s.dec]].map(x=>`<span class="summary-pill">${x[0]}: <b>${x[1]}</b></span>`).join('')+`<span class="summary-pill error-pill ${s.err>0?'has-errors':'no-errors'}" data-scroll-error>خطاها: <b>${s.err}</b></span>`; els.details.textContent=`جزئیات بیشتر: جمع مورد انتظار ${s.expected} | جمع موجودی واقعی شمارش‌شده ${s.actual}`; if(els.apply)els.apply.disabled=!(document.getElementById('confirmEmpty').checked&&s.err===0&&s.total>0&&!state.submitting);}
+const form = document.getElementById('stocktakeForm');
+const product = document.getElementById('product');
+const category = document.getElementById('category');
+const subcategory = document.getElementById('subcategory');
+const productSearch = document.getElementById('productSearch');
+const more = document.getElementById('productMore');
+const loadState = document.getElementById('loadState');
+let activeProduct = product.value;
+let activeCategory = category.value;
+let activeSubcategory = subcategory.value;
+let query = '';
+let generation = 0;
+let productSearchSequence = 0;
+let productTimer = null;
+let variantTimer = null;
+
+const draft = window.stocktakeProductDraft({
+    form, product, documentId: docId,
+    number: document.getElementById('productDocumentNumber'),
+    onRestore(quantities) {
+        activeProduct = product.value;
+        state.actual = {...state.actual, ...quantities};
+        load(true);
+    },
+});
+
+async function load(reset = false) {
+    const pid = product.value;
+    if (reset) {
+        generation++;
+        state.loading = false;
+        state.rows = [];
+        state.page = 1;
+        state.hasMore = Boolean(pid);
+        render();
+    }
+    if (!pid || state.loading) return false;
+
+    const current = generation;
+    state.loading = true;
+    more.disabled = true;
+    loadState.textContent = 'در حال دریافت تنوع‌ها…';
+    try {
+        const url = new URL('/stock-count-documents/products/' + pid + '/variants', location.origin);
+        url.searchParams.set('page', state.page);
+        url.searchParams.set('limit', '100');
+        if (draft.documentId()) url.searchParams.set('document_id', draft.documentId());
+        if (query) url.searchParams.set('q', query);
+        const response = await fetch(url, {headers: {Accept: 'application/json'}});
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data.data)) throw new Error(data.message);
+        if (generation !== current || product.value !== pid) return false;
+        draft.offerExistingDraft(data.meta.draft_url);
+
+        for (const row of data.data) {
+            state.rows.push(row);
+            if (!(row.variant_id in state.actual)) state.actual[row.variant_id] = String(row.actual_physical ?? '');
+        }
+        state.hasMore = data.meta.has_more;
+        state.page++;
+        loadState.textContent = state.hasMore ? 'برای ادامه، تنوع‌های بیشتری دریافت کنید.' : '';
+        render();
+        return true;
+    } catch (error) {
+        if (generation === current) loadState.textContent = error.message || 'دریافت تنوع‌ها انجام نشد. دوباره تلاش کنید.';
+        return false;
+    } finally {
+        if (generation === current) {
+            state.loading = false;
+            more.disabled = false;
+            more.hidden = !state.hasMore;
+        }
+    }
+}
+
+async function ensureAllLoaded() {
+    if (!product.value || state.loading || !draft.canEdit()) return false;
+    clearTimeout(variantTimer);
+    if (query) {
+        query = '';
+        els.search.value = '';
+        if (!await load(true)) return false;
+    }
+    while (state.hasMore) {
+        if (!await load()) return false;
+    }
+    return true;
+}
+
+function setActual(id, value) {
+    if (!draft.canEdit()) return;
+    state.actual[id] = value;
+    draft.changed(id, value);
+    render();
+}
+els.rows.addEventListener('click',e=>{let inc=e.target.closest('[data-stock-increase]'), dec=e.target.closest('[data-stock-decrease]'); if(!inc&&!dec)return; let input=e.target.closest('tr').querySelector('.actual-input'), id=input.dataset.id, cur=actualValue(id); let next=inc?(cur===''?1:Math.min(2147483647,parseInt(cur,10)+1)):(cur===''?0:Math.max(0,parseInt(cur,10)-1)); setActual(id,String(next));});
+els.rows.addEventListener('input', event => {
+    const field = event.target;
+    if (!field.matches('.actual-input')) return;
+    const id = field.dataset.id;
+    const clean = sanitizeQuantity(field.value);
+    if (clean === null || !draft.canEdit()) {
+        field.value = actualValue(id);
+        return;
+    }
+    state.actual[id] = clean;
+    field.value = clean;
+    draft.changed(id, clean);
+    const row = state.rows.find(item => String(item.variant_id) === id);
+    const tr = field.closest('tr');
+    tr.querySelector('.col-diff').innerHTML = diffHtml(row);
+    tr.querySelector('.stocktake-catalog-warnings')?.replaceChildren(...catalogWarnings(row, clean).map(label => {
+        const chip = document.createElement('span');
+        chip.textContent = label;
+        return chip;
+    }));
+    summary();
+});
+els.rows.addEventListener('wheel', event => {
+    if (event.target.matches('.actual-input')) event.target.blur();
+}, {passive:true});
+els.rows.addEventListener('focusin', event => {
+    if (event.target.matches('.actual-input')) event.target.select();
+});
+els.rows.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || !event.target.matches('.actual-input')) return;
+    event.preventDefault();
+    const fields = [...els.rows.querySelectorAll('.actual-input')];
+    const next = fields[fields.indexOf(event.target) + 1];
+    if (next) next.focus();
+    else if (state.hasMore) load().then(ok => {
+        if (ok) els.rows.querySelectorAll('.actual-input')[fields.length]?.focus();
+    });
+});
+els.search.addEventListener('input', () => {
+    clearTimeout(variantTimer);
+    variantTimer = setTimeout(() => {
+        const search = normalizeDigits(els.search.value).trim();
+        if (search === query) return;
+        query = search;
+        load(true);
+    }, 300);
+});
+document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => {
+    state.filter = button.dataset.filter;
+    document.querySelectorAll('[data-filter]').forEach(item => item.classList.toggle('active', item === button));
+    render();
+}));
+document.querySelectorAll('[data-tool]').forEach(button => button.addEventListener('click', async () => {
+    const method = button.dataset.tool;
+    const prompts = {
+        fillExpected:'موجودی فعلی جایگزین مقدار شمارش تمام تنوع‌های این محصول شود؟ مقدارهای واردشده بازنویسی می‌شوند.',
+        zeroAll:'موجودی واقعی تمام تنوع‌های این محصول صفر شود؟',
+        clearAll:'مقدارهای واردشده پاک شوند؟',
+    };
+    if (!await ensureAllLoaded() || !confirm(prompts[method])) return;
+    for (const row of state.rows) {
+        const value = method === 'fillExpected' ? String(row.expected_physical) : (method === 'zeroAll' ? '0' : '');
+        if (actualValue(row.variant_id) === value) continue;
+        state.actual[row.variant_id] = value;
+        draft.changed(row.variant_id, value, false);
+    }
+    draft.checkpoint();
+    render();
+}));
+more.addEventListener('click', () => load());
+document.getElementById('variantScroller').addEventListener('scroll', event => {
+    const target = event.target;
+    if (state.hasMore && target.scrollTop + target.clientHeight > target.scrollHeight - 80) load();
+});
+
+async function searchProducts() {
+    const selected = product.selectedOptions[0];
+    const current = ++productSearchSequence;
+    const scope = category.value;
+    const child = subcategory.value;
+    const term = normalizeDigits(productSearch.value).trim();
+    if (!scope && !term) return;
+    try {
+        const url = new URL('/stock-count-documents/products/search', location.origin);
+        url.search = new URLSearchParams({category_id:scope,subcategory_id:child,q:term});
+        const response = await fetch(url, {headers:{Accept:'application/json'}});
+        const entries = await response.json();
+        if (current !== productSearchSequence || scope !== category.value
+            || child !== subcategory.value || term !== normalizeDigits(productSearch.value).trim()) return;
+        if (!response.ok || !Array.isArray(entries)) throw new Error(entries.message);
+        const active = product.value;
+        const activeLabel = product.selectedOptions[0]?.textContent || selected?.textContent;
+        product.replaceChildren(new Option('انتخاب محصول', ''));
+        for (const entry of entries) {
+            product.add(new Option(entry.name + (entry.sku || entry.code ? ' · ' + (entry.sku || entry.code) : ''), entry.id));
+        }
+        if (active && ![...product.options].some(option => option.value === active)) product.add(new Option(activeLabel, active));
+        product.value = active;
+    } catch (error) {
+        loadState.textContent = error.message || 'جستجوی کالا انجام نشد.';
+    }
+}
+
+function clearProduct() {
+    activeProduct = '';
+    product.replaceChildren(new Option('انتخاب محصول', ''));
+    query = '';
+    els.search.value = '';
+    state.actual = {};
+    state.rows = [];
+    state.hasMore = false;
+    state.loading = false;
+    generation++;
+    more.hidden = true;
+    render();
+}
+
+category.addEventListener('change', async () => {
+    if (form.dataset.categoryMode !== '1' && !draft.leaveProduct()) {
+        category.value = activeCategory;
+        return;
+    }
+    const selected = category.value;
+    activeCategory = selected;
+    activeSubcategory = '';
+    subcategory.replaceChildren(new Option('همه زیردسته‌ها', ''));
+    subcategory.disabled = true;
+    if (form.dataset.categoryMode !== '1') clearProduct();
+    if (!selected) return;
+
+    try {
+        const response = await fetch('/stock-count-documents/subcategories?category_id=' + encodeURIComponent(selected), {
+            headers:{Accept:'application/json'},
+        });
+        const children = await response.json();
+        if (category.value !== selected) return;
+        if (!response.ok || !Array.isArray(children)) throw new Error(children.message);
+        for (const child of children) subcategory.add(new Option(child.name, child.id));
+        subcategory.disabled = false;
+        if (form.dataset.categoryMode !== '1') searchProducts();
+    } catch (error) {
+        loadState.textContent = error.message || 'دریافت زیردسته‌ها انجام نشد.';
+    }
+});
+subcategory.addEventListener('change', () => {
+    if (form.dataset.categoryMode === '1') return;
+    if (!draft.leaveProduct()) {
+        subcategory.value = activeSubcategory;
+        return;
+    }
+    activeSubcategory = subcategory.value;
+    clearProduct();
+    searchProducts();
+});
+productSearch.addEventListener('input', () => {
+    clearTimeout(productTimer);
+    productTimer = setTimeout(searchProducts, 250);
+});
+product.addEventListener('change', () => {
+    if (!draft.leaveProduct()) {
+        product.value = activeProduct;
+        return;
+    }
+    activeProduct = product.value;
+    query = '';
+    els.search.value = '';
+    state.actual = {};
+    load(true);
+});
+
+form.addEventListener('submit', event => {
+    if (form.dataset.categoryMode === '1') return;
+    event.preventDefault();
+    draft.flush();
+});
+document.addEventListener('click', event => {
+    if (event.target.closest('[data-scroll-error]')) scrollToFirstError();
+});
+function scrollToFirstError() {
+    const row = document.querySelector('.has-stock-count-error');
+    if (!row) return;
+    row.scrollIntoView({behavior:'smooth',block:'center'});
+    setTimeout(() => row.querySelector('.actual-input')?.focus(),350);
+}
+
+async function showApplyModal() {
+    summary();
+    if (els.apply?.disabled || !draft.canEdit()) return;
+    if (!confirm('تمام تنوع‌ها تعیین تکلیف شده‌اند. پس از تأیید، موجودی انبار مرکزی براساس شمارش اصلاح می‌شود. ثبت نهایی انجام شود؟')) return;
+    state.submitting = true;
+    summary();
+    if (!await draft.flush()) {
+        state.submitting = false;
+        summary();
+        return;
+    }
+    els.quantities.value = '{}';
+    els.apply.textContent = 'در حال ثبت…';
+    form.action = els.apply.formAction;
+    form.querySelector('input[name=_method]').value = 'PATCH';
+    form.submit();
+}
+
+if (product.value) load(true).then(() => { if (serverConflicts.length) scrollToFirstError(); });
+else summary();
 </script>
 @if($mode==='create')<script>{!! file_get_contents(public_path('js/stocktake-category-workspace.js')) !!}</script>@endif
 @endsection

@@ -20,6 +20,10 @@ return [
     'collect_jobs' => env('DEBUGBAR_COLLECT_JOBS', false),
     'except' => [
         'messenger/*', // Private message bodies must not enter Debugbar storage.
+        'card/*',
+        'profile/business-card*',
+        'profile',
+        'profile/photo*',
         'telescope*',
         'horizon*',
         '_boost/browser-logs',

@@ -60,6 +60,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontFlash(['national_code']);
+
         $exceptions->report(function (TokenMismatchException $exception) {
             $request = request();
             $cookieName = (string) config('session.cookie');

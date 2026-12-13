@@ -136,49 +136,102 @@ class StockCountDocumentService
             $this->validateCounts((int) $product->id, $payload);
             // Active site holds are captured in the protected site_held snapshot.
             Warehouse::query()->whereKey($warehouse->id)->lockForUpdate()->first();
+            if (! empty($payload['prevent_duplicate_draft']) && StockCountDocument::query()
+                ->where('warehouse_id', $warehouse->id)->where('type', 'product')
+                ->where('product_id', $product->id)->whereNull('superseded_by_id')->where('status', 'draft')
+                ->lockForUpdate()->first(['id'])) {
+                abort(409, 'برای این کالا پیش‌نویس باز وجود دارد. از آرشیو «ادامه شمارش» را بزنید.');
+            }
             $document = StockCountDocument::create([
                 'document_number' => $this->nextDocumentNumber(), 'type' => 'product', 'warehouse_id' => $warehouse->id,
                 'product_id' => $product->id, 'document_date' => $payload['document_date'], 'status' => 'draft',
                 'description' => $payload['description'] ?? null, 'created_by' => $userId, 'updated_by' => $userId,
             ]);
-            $actuals = $payload['actual_quantities'] ?? [];
-            $notes = $payload['notes'] ?? [];
-            $rows = [];
-            ProductVariant::query()->where('product_id', $product->id)->orderBy('id')->chunkById(500, function ($variants) use (&$rows, $document, $warehouse, $product, $actuals, $notes) {
-                $bundleQuantities = $this->bundleStocktake->quantitiesByComponent($variants->pluck('id')->all());
-                foreach ($variants as $variant) {
-                    $stock = $this->lockOrCreateStock((int) $warehouse->id, (int) $product->id, (int) $variant->id, false);
-                    $available = (int) $stock->quantity;
-                    $reserved = $this->activeReserved($variant);
-
-                    $actual = array_key_exists($variant->id, $actuals)
-                              && $actuals[$variant->id] !== ''
-                              && $actuals[$variant->id] !== null
-                        ? (int) $actuals[$variant->id]
-                        : null;
-
-                    $rows[] = $this->itemPayload(
-                        $document,
-                        $warehouse,
-                        $product,
-                        $variant,
-                        $stock,
-                        $available,
-                        $reserved,
-                        $actual,
-                        $notes[$variant->id] ?? null,
-                        $bundleQuantities[$variant->id]['free'] ?? 0,
-                        $bundleQuantities[$variant->id]['reserved'] ?? 0,
-                        $bundleQuantities[$variant->id]['site_held'] ?? 0
-                    );
-                }
-                if (count($rows) >= 500) { StockCountDocumentItem::insert($rows); $rows = []; }
-            });
-            if ($rows) StockCountDocumentItem::insert($rows);
+            $this->snapshotProductItems($document, $warehouse, $product, $payload);
             $this->refreshSummary($document);
             $this->addHistory($document->id, 'created', null, ['status' => 'draft', 'type' => 'product'], 'ایجاد پیش‌نویس انبارگردانی محصولی', $userId);
             return $document->fresh(['warehouse','product','items.variant']);
         }));
+    }
+
+    public function recountProductDraft(StockCountDocument $document, array $payload, int $userId): StockCountDocument
+    {
+        return app(InventoryCountFreezeService::class)->forStocktake(fn () => DB::transaction(function () use ($document, $payload, $userId) {
+            app(InventoryCountFreezeService::class)->fence();
+            $document = StockCountDocument::query()->lockForUpdate()->findOrFail($document->id);
+            abort_unless($document->type === 'product' && $document->status === 'draft', 409, 'این سند دیگر پیش‌نویس قابل ویرایش نیست.');
+            $this->assertNotSuperseded($document);
+            abort_unless(! empty($payload['expected_review_token']), 422, 'ابتدا مقایسه شمارش را تأیید کنید.');
+            $this->assertExpectedReview($document, $payload);
+
+            $warehouse = $this->centralWarehouse();
+            abort_unless((int) $document->warehouse_id === (int) $warehouse->id, 422, 'این پیش‌نویس متعلق به انبار مرکزی نیست.');
+            $product = Product::query()->findOrFail($document->product_id);
+            $this->assertCountableProduct($product);
+            $this->validateCounts((int) $product->id, $payload);
+            $quantities = array_filter($payload['actual_quantities'] ?? [], fn ($value) => $value !== null && $value !== '');
+            if ($quantities === []) {
+                throw ValidationException::withMessages(['actual_quantities' => 'برای جایگزینی، دست‌کم یک تعداد از شمارش فعلی وارد کنید.']);
+            }
+
+            Warehouse::query()->whereKey($warehouse->id)->lockForUpdate()->first();
+            $previous = [
+                'document_date' => $document->document_date?->format('Y-m-d'),
+                'actual_quantities' => $document->items()->whereNotNull('actual_quantity')->pluck('actual_quantity', 'product_variant_id')->all(),
+            ];
+            $document->items()->delete();
+            $document->update(['document_date' => $payload['document_date'], 'updated_by' => $userId]);
+            $this->snapshotProductItems($document, $warehouse, $product, $payload);
+            $this->refreshSummary($document);
+            $this->addHistory($document->id, 'updated', $previous, [
+                'document_date' => $payload['document_date'],
+                'actual_quantities' => $quantities,
+            ], 'جایگزینی پیش‌نویس با شمارش جدید پس از تأیید مقایسه', $userId);
+
+            return $document->fresh(['warehouse', 'product']);
+        }));
+    }
+
+    private function snapshotProductItems(StockCountDocument $document, Warehouse $warehouse, Product $product, array $payload): void
+    {
+        $actuals = $payload['actual_quantities'] ?? [];
+        $notes = $payload['notes'] ?? [];
+        $rows = [];
+        ProductVariant::query()->where('product_id', $product->id)->orderBy('id')->chunkById(500, function ($variants) use (&$rows, $document, $warehouse, $product, $actuals, $notes) {
+            $ids = $variants->pluck('id')->all();
+            $bundleQuantities = $this->bundleStocktake->quantitiesByComponent($ids);
+            $stocks = WarehouseStock::query()->where('warehouse_id', $warehouse->id)->where('product_id', $product->id)
+                ->whereIn('product_variant_id', $ids)->get()->keyBy('product_variant_id');
+            $reservedByVariant = $this->reservations->quantitiesByVariant(productId: (int) $product->id, variantIds: $ids);
+            foreach ($variants as $variant) {
+                $stock = $stocks->get($variant->id) ?? $this->lockOrCreateStock((int) $warehouse->id, (int) $product->id, (int) $variant->id, false);
+                $available = (int) $stock->quantity;
+                $reserved = (int) $reservedByVariant->get($variant->id, 0);
+
+                $actual = array_key_exists($variant->id, $actuals)
+                          && $actuals[$variant->id] !== ''
+                          && $actuals[$variant->id] !== null
+                    ? (int) $actuals[$variant->id]
+                    : null;
+
+                $rows[] = $this->itemPayload(
+                    $document,
+                    $warehouse,
+                    $product,
+                    $variant,
+                    $stock,
+                    $available,
+                    $reserved,
+                    $actual,
+                    $notes[$variant->id] ?? null,
+                    $bundleQuantities[$variant->id]['free'] ?? 0,
+                    $bundleQuantities[$variant->id]['reserved'] ?? 0,
+                    $bundleQuantities[$variant->id]['site_held'] ?? 0
+                );
+            }
+            if (count($rows) >= 500) { StockCountDocumentItem::insert($rows); $rows = []; }
+        });
+        if ($rows) StockCountDocumentItem::insert($rows);
     }
 
     public function updateProductDraft(StockCountDocument $document, array $payload, int $userId): StockCountDocument
@@ -199,7 +252,8 @@ class StockCountDocumentService
             $actuals = $payload['actual_quantities'] ?? [];
             $notes = $payload['notes'] ?? [];
             $document->update(['document_date' => $payload['document_date'], 'description' => $payload['description'] ?? null, 'updated_by' => $userId]);
-            foreach ($document->items()->lockForUpdate()->get() as $item) {
+            $changedIds = array_unique(array_merge(array_keys($actuals), array_keys($notes)));
+            foreach ($document->items()->whereIn('product_variant_id', $changedIds)->lockForUpdate()->get() as $item) {
                 $vid = (int) $item->product_variant_id;
                 // A paginated or filtered form must not erase quantities that
                 // were saved previously but were not included in this request.
@@ -873,10 +927,16 @@ class StockCountDocumentService
         if ($q) $query->where(function($x) use($q,$document){ $cols=$document?['variant_name_snapshot','sku_snapshot']:['variant_name','variant_code','variety_name','variety_code']; foreach($cols as $c) $x->orWhere($c,'like','%'.$q.'%'); });
         $p = $query->paginate($limit, ['*'], 'page', $page);
         $warehouse = $this->centralWarehouse();
-        $bundleQuantities = $document ? [] : $this->bundleStocktake->quantitiesByComponent($p->getCollection()->pluck('id')->all());
-        $rows = $p->getCollection()->map(function($row) use($document,$warehouse,$productId,$bundleQuantities){
+        $ids = $document ? [] : $p->getCollection()->pluck('id')->all();
+        $bundleQuantities = $ids === [] ? [] : $this->bundleStocktake->quantitiesByComponent($ids);
+        $stocks = $ids === [] ? collect() : WarehouseStock::query()->where('warehouse_id', $warehouse->id)
+            ->whereIn('product_variant_id', $ids)->get()->keyBy('product_variant_id');
+        $reservedByVariant = $ids === [] ? collect() : $this->reservations->quantitiesByVariant(productId: $productId, variantIds: $ids);
+        $rows = $p->getCollection()->map(function($row) use($document,$stocks,$reservedByVariant,$bundleQuantities){
             if ($document) return $this->itemResource($row);
-            $stock = WarehouseStock::query()->where('warehouse_id',$warehouse->id)->where('product_variant_id',$row->id)->first(); $reserved=$this->activeReserved($row); $available=(int)($stock?->quantity ?? 0);
+            $stock = $stocks->get($row->id);
+            $reserved = (int) $reservedByVariant->get($row->id, 0);
+            $available = (int) ($stock?->quantity ?? 0);
             $bundleFree = $bundleQuantities[$row->id]['free'] ?? 0;
             $bundleReserved = $bundleQuantities[$row->id]['reserved'] ?? 0;
             $siteHeld = $bundleQuantities[$row->id]['site_held'] ?? 0;

@@ -124,4 +124,22 @@ class MessengerDisabledTest extends TestCase
         $this->assertNull($profile->fresh()->image_key);
         Storage::disk('messenger_s3')->assertMissing($profile->image_key);
     }
+
+    public function test_account_photo_uses_its_private_profile_disk_without_a_bucket(): void
+    {
+        config(['filesystems.disks.messenger_s3.bucket' => null]);
+        Storage::fake('profile_photos');
+        $user = $this->person();
+        $other = $this->person();
+        $this->actingAs($user)->post(route('profile.photo.update'), ['image' => UploadedFile::fake()->image('photo.png', 32, 32)])
+            ->assertRedirect(route('profile.edit').'#profile-photo');
+
+        $profile = MessengerProfile::findOrFail($user->id);
+        $this->assertStringStartsWith('profiles/', $profile->image_key);
+        Storage::disk('profile_photos')->assertExists($profile->image_key);
+        $this->get(route('profile.photo.image', $user->id))->assertOk()->assertHeader('Cross-Origin-Resource-Policy', 'same-origin');
+        $this->actingAs($other)->get(route('profile.photo.image', $user->id))->assertForbidden();
+        $this->actingAs($user)->post(route('profile.photo.update'), ['remove_image' => true])->assertRedirect();
+        Storage::disk('profile_photos')->assertMissing($profile->image_key);
+    }
 }

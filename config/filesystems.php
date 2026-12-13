@@ -60,6 +60,13 @@ return [
             'visibility'              => 'public',
         ],
 
+        'profile_photos' => [
+            'driver' => 'local',
+            'root' => env('PROFILE_PHOTOS_ROOT', storage_path('app/private/profile-photos')),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
         // Never use the public product bucket or the default local disk for chat.
         'messenger_s3' => [
             'driver' => 's3',

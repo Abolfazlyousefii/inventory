@@ -14,6 +14,7 @@
 .category-document tr:last-child td{border-bottom:0}
 .category-document th:first-child{width:30%}.category-document th:nth-child(2){width:14%}.category-document th:nth-child(3){width:11%}.category-document th:nth-child(4){width:14%}.category-document th:nth-child(5){width:20%}.category-document th:nth-child(6){width:11%}
 .category-document .cd-name strong,.category-document .cd-name span,.category-document .cd-name small{display:block;line-height:1.8}.category-document .cd-name strong{font-size:.86rem}.category-document .cd-name span{color:var(--st-muted)}.category-document .cd-name small{direction:ltr;text-align:right;font-size:.7rem;color:var(--st-muted)}
+.category-document .cd-warnings{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}.category-document .cd-warnings span{padding:1px 5px;border-radius:5px;background:#fff2d6;color:#80520d;font-size:.72rem}
 .category-document .cd-number{font-variant-numeric:tabular-nums;text-align:center}.category-document .cd-actual input{max-width:160px;margin:auto;text-align:center;min-height:44px;border:1px solid var(--st-border);border-radius:10px;background:var(--st-surface);color:var(--st-accent);font-size:1.05rem;font-weight:850}.category-document .cd-actual input:invalid{border-color:var(--app-danger,#c54b4b);color:var(--app-danger,#c54b4b)}
 .category-document .cd-diff{font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
 .category-document .cd-toolbar{position:fixed;right:280px;left:24px;bottom:max(12px,env(safe-area-inset-bottom));z-index:1035;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;padding:14px 17px;border:1px solid var(--st-border);border-top:3px solid var(--st-accent);border-radius:15px;background:var(--st-surface);color:var(--st-ink);box-shadow:var(--app-shadow-md)}
@@ -78,5 +79,5 @@
     </div>
 </div>
 <script type="application/json" id="categoryDocumentSeed">@json($categoryDocumentSeed)</script>
-<script src="{{ asset('js/stocktake-category-document.js') }}?v=20261203-1"></script>
+<script src="{{ asset('js/stocktake-category-document.js') }}?v={{ filemtime(public_path('js/stocktake-category-document.js')) }}"></script>
 @endsection

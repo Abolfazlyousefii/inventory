@@ -80,12 +80,14 @@ class StockCountLifecycleSafetyTest extends TestCase
 
     public function test_product_form_stores_counts_past_the_host_form_field_limit(): void
     {
-        $variants = array_map(fn (int $id) => ['id' => $id, 'product_id' => 1], range(2, 650));
-        DB::table('product_variants')->insert($variants);
-        $counts = array_fill_keys(range(1, 650), '1');
+        $variants = array_map(fn (int $id) => ['id' => $id, 'product_id' => 1], range(2, 4122));
+        foreach (array_chunk($variants, 500) as $chunk) {
+            DB::table('product_variants')->insert($chunk);
+        }
+        $counts = array_fill_keys(range(1, 4122), '1');
         $counts[1] = '۸';
-        $counts[649] = '۰';
-        $counts[650] = '';
+        $counts[4121] = '۰';
+        $counts[4122] = '';
 
         $request = Request::create('/stock-count-documents', 'POST', [
             'product_id' => 1,
@@ -98,10 +100,10 @@ class StockCountLifecycleSafetyTest extends TestCase
         $this->assertSame(201, $response->getStatusCode());
         $draft = StockCountDocument::sole();
         $this->assertSame('draft', $draft->status);
-        $this->assertEquals(650, $draft->variants_count);
-        $this->assertEquals(649, $draft->counted_count);
-        $this->assertDatabaseHas('stock_count_document_items', ['document_id' => $draft->id, 'product_variant_id' => 649, 'actual_quantity' => 0]);
-        $this->assertDatabaseHas('stock_count_document_items', ['document_id' => $draft->id, 'product_variant_id' => 650, 'actual_quantity' => null]);
+        $this->assertEquals(4122, $draft->variants_count);
+        $this->assertEquals(4121, $draft->counted_count);
+        $this->assertDatabaseHas('stock_count_document_items', ['document_id' => $draft->id, 'product_variant_id' => 4121, 'actual_quantity' => 0]);
+        $this->assertDatabaseHas('stock_count_document_items', ['document_id' => $draft->id, 'product_variant_id' => 4122, 'actual_quantity' => null]);
         $this->assertDatabaseHas('warehouse_stocks', ['product_variant_id' => 1, 'quantity' => 10]);
         $this->assertSame(0, StockMovement::count());
     }

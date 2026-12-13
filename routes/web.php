@@ -42,10 +42,12 @@ use App\Http\Controllers\ProductSalesLedgerController;
 use App\Http\Controllers\ProductSelectionExportController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PurchaseController;
+use App\Http\Controllers\PublicSellerBusinessCardController;
 use App\Http\Controllers\SalesHavalehController;
 use App\Http\Controllers\SalesReturnController;
 use App\Http\Controllers\SalesReturnLookupController;
 use App\Http\Controllers\SellerCommissionDocumentController;
+use App\Http\Controllers\SellerBusinessCardController;
 use App\Http\Controllers\ShippingMethodController;
 use App\Http\Controllers\StockMovementController;
 use App\Http\Controllers\StockMovementReportController;
@@ -67,6 +69,25 @@ use App\Services\Sync\InventoryProductsSyncService;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn() => redirect()->route('dashboard'));
+
+Route::prefix('card/{card}')->name('seller-card.public.')->controller(PublicSellerBusinessCardController::class)->group(function () {
+    Route::get('/', 'show')->whereUuid('card')->name('show');
+    Route::get('/contact.vcf', 'contact')->whereUuid('card')->name('contact');
+    Route::post('/request', 'store')
+        ->whereUuid('card')
+        ->middleware([\App\Http\Middleware\ProtectSalesCsrf::class, 'throttle:6,1,seller-card-request'])
+        ->name('store');
+});
+
+Route::prefix('profile/business-card')->name('seller-card.')->middleware(['auth', \App\Http\Middleware\ProtectSalesCsrf::class])
+    ->controller(SellerBusinessCardController::class)->group(function () {
+        Route::get('/', 'show')->name('show');
+        Route::post('/', 'save')->name('save');
+        Route::get('/requests', 'inbox')->name('inbox');
+        Route::get('/requests/{lead}', 'followup')->whereNumber('lead')->name('followup');
+        Route::patch('/requests/{lead}', 'updateFollowup')->whereNumber('lead')->name('update-followup');
+        Route::post('/requests/{lead}/person', 'registerPerson')->whereNumber('lead')->name('register-person');
+    });
 
 Route::get('/hall/unlock', [\App\Http\Controllers\Tracking\HallTrackingController::class, 'unlockForm'])->name('hall.unlock');
 Route::post('/hall/unlock', [\App\Http\Controllers\Tracking\HallTrackingController::class, 'unlock'])
@@ -193,8 +214,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::get('/dashboard/monthly-report', [DashboardController::class, 'monthlyReport'])->name('dashboard.monthly-report');
     Route::get('/global-search', [DashboardController::class, 'globalSearch'])->name('global-search');
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::patch('/profile', [ProfileController::class, 'update'])->middleware(\App\Http\Middleware\ProtectPersonnelCsrf::class)->name('profile.update');
 
     // Products + categories
     Route::get('/products', [ProductController::class, 'index'])->name('products.index');

@@ -3,27 +3,28 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Services\Personnel\PersonnelDates;
 use App\Support\MessengerAccess;
+use App\Support\PhoneNormalizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Redirect;
-use Illuminate\View\View;
+use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 
 class ProfileController extends Controller
 {
     /**
      * Display the user's profile form.
      */
-    public function edit(Request $request): View
+    public function edit(Request $request): Response
     {
         $user = $request->user();
         $canManageProfilePhoto = MessengerAccess::allowsProfile($user);
-        return view('profile.edit', [
+        return response()->view('profile.edit', [
             'user' => $user,
             'canManageProfilePhoto' => $canManageProfilePhoto,
-            'profilePhoto' => $canManageProfilePhoto ? $user->messengerProfile : null,
-        ]);
+            'profilePhoto' => $canManageProfilePhoto ? $user->messengerProfile()->first() : null,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     /**
@@ -31,35 +32,25 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->fill($request->safe()->only(['email']));
-
-        if ($request->user()->isDirty('email')) {
-            $request->user()->email_verified_at = null;
-        }
-
-        $request->user()->save();
-
-        return Redirect::route('profile.edit')->with('status', 'profile-updated');
-    }
-
-    /**
-     * Delete the user's account.
-     */
-    public function destroy(Request $request): RedirectResponse
-    {
-        $request->validateWithBag('userDeletion', [
-            'password' => ['required', 'current_password'],
-        ]);
-
+        $validated = $request->validated();
         $user = $request->user();
+        $fields = [];
+        if (array_key_exists('contact_phone', $validated)) {
+            $phone = $validated['contact_phone'];
+            $fields['profile_contact_phone'] = $phone === PhoneNormalizer::normalize((string) $user->phone) ? null : $phone;
+        }
+        if (array_key_exists('national_code', $validated)) {
+            $fields['profile_national_code'] = $validated['national_code'];
+        }
+        if (array_key_exists('birth_date', $validated)) {
+            $birthDate = $validated['birth_date'] ? PersonnelDates::parse($validated['birth_date'], 'birth_date') : null;
+            if ($birthDate?->isFuture()) {
+                throw ValidationException::withMessages(['birth_date' => 'تاریخ تولد نمی‌تواند در آینده باشد.']);
+            }
+            $fields['profile_birth_date'] = $birthDate;
+        }
+        $user->forceFill($fields)->save();
 
-        Auth::logout();
-
-        $user->delete();
-
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return Redirect::to('/');
+        return redirect()->route('profile.edit')->with('success', 'مشخصات شخصی ذخیره شد.');
     }
 }
