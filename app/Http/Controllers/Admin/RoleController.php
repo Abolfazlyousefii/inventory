@@ -121,7 +121,8 @@ class RoleController extends Controller
 
     private function personnelActionPermissionKeys(): array
     {
-        return ['personnel.leaves.use','personnel.leaves.review','personnel.reports.use','personnel.reports.review','personnel.reports.submit_multiple'];
+        return ['personnel.leaves.use','personnel.leaves.review','personnel.reports.use','personnel.reports.review','personnel.reports.submit_multiple',
+            'personnel.payment-requests.use', 'personnel.payment-requests.review'];
     }
 
     private function validated(Request $request, ?Role $role = null): array

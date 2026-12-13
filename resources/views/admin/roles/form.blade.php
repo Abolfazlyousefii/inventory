@@ -35,7 +35,7 @@
                 @endforeach
             </div>
             <div class="border rounded-3 p-3 mt-4" data-personnel-action-permissions>
-                <h2 class="h6">مرخصی و بررسی گزارش کار</h2>
+                <h2 class="h6">مرخصی، گزارش کار و درخواست‌های پرداخت</h2>
                 <p class="small text-muted">ثبت فقط برای خود فرد است؛ بررسی فقط به درخواست‌های ارجاع‌شده طبق ساختار سازمانی محدود می‌شود. عنوان مدیریتی به‌تنهایی دسترسی ایجاد نمی‌کند.</p>
                 <div class="row g-2">
                     @foreach($personnelActionPermissions as $permission)

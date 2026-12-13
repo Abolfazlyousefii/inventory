@@ -15,7 +15,11 @@ class PersonnelAccess
 
     public static function permission(string $kind, string $action): string
     {
-        return 'personnel.'.($kind === 'leave' ? 'leaves' : 'reports').'.'.$action;
+        $prefix = $kind === 'payment' || isset(PersonnelEntry::PAYMENT_REQUESTS[$kind])
+            ? 'personnel.payment-requests'
+            : PersonnelEntry::routePrefix($kind);
+
+        return $prefix.'.'.$action;
     }
 
     public function canUse(User $user, string $kind): bool
@@ -30,7 +34,11 @@ class PersonnelAccess
 
     public function visible(Builder $query, User $user, string $kind, bool $team): Builder
     {
-        $query->where('kind', $kind);
+        if ($kind === 'payment') {
+            $query->whereIn('kind', array_keys(PersonnelEntry::PAYMENT_REQUESTS));
+        } else {
+            $query->where('kind', $kind);
+        }
         if (! $team) {
             return $query->where('user_id', $user->id);
         }
@@ -41,6 +49,9 @@ class PersonnelAccess
             $q->where('approver_id', $user->id);
             if (! $this->canReview($user, $kind)) {
                 $q->where('stage', 'substitute');
+            }
+            if ($kind === 'payment' || isset(PersonnelEntry::PAYMENT_REQUESTS[$kind])) {
+                $q->whereIn('status', ['pending', 'approved', 'rejected']);
             }
         });
     }
@@ -57,7 +68,10 @@ class PersonnelAccess
             return true;
         }
 
-        return $entry->status !== 'draft' && $this->canReview($user, $entry->kind) && $entry->steps()->where('approver_id', $user->id)->exists();
+        return $entry->status !== 'draft' && $this->canReview($user, $entry->kind) && $entry->steps()
+            ->where('approver_id', $user->id)
+            ->when(isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind]), fn ($steps) => $steps->whereIn('status', ['pending', 'approved', 'rejected']))
+            ->exists();
     }
 
     public function decide(User $user, PersonnelEntry $entry): bool
@@ -76,6 +90,8 @@ class PersonnelAccess
             return false;
         }
 
-        return $step->stage === 'substitute' ? $this->canUse($user,'leave') : $this->canReview($user,'leave');
+        return $step->stage === 'substitute'
+            ? $this->canUse($user, 'leave')
+            : $this->canReview($user, $entry->kind);
     }
 }

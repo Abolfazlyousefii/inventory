@@ -68,7 +68,13 @@ class PersonnelWorkflowController extends Controller
             $query->where('status', $filters['status']);
         }
         if (filled($filters['q'] ?? null)) {
-            $query->where(fn ($q) => $q->where('title', 'like', '%'.$filters['q'].'%')->orWhereHas('user', fn ($q) => $q->where('name', 'like', '%'.$filters['q'].'%')));
+            $term = '%'.$filters['q'].'%';
+            $query->where(function ($query) use ($kind, $term) {
+                $query->where('title', 'like', $term)->orWhereHas('user', fn ($user) => $user->where('name', 'like', $term));
+                if ($kind === 'payment' || isset(PersonnelEntry::PAYMENT_REQUESTS[$kind])) {
+                    $query->orWhere('description', 'like', $term)->orWhere('payload->beneficiary', 'like', $term);
+                }
+            });
         }
         if ($kind === 'leave') {
             $from = filled($filters['from'] ?? null) ? PersonnelDates::parse($filters['from'], 'from') : null;
@@ -124,15 +130,18 @@ class PersonnelWorkflowController extends Controller
         $this->authorizeUse($request);
         $kind = $this->kind($request);
         $entry = null;
-        $substitutes = User::activeErpUsers()->where('id', '!=', $request->user()->id)->where('department', $request->user()->department)->where('show_in_organization_chart', true)->orderBy('name')->get()->filter(fn (User $user) => $this->access->canUse($user, 'leave'))->values();
+        $substitutes = $kind === 'leave'
+            ? User::activeErpUsers()->where('id', '!=', $request->user()->id)->where('department', $request->user()->department)->where('show_in_organization_chart', true)->orderBy('name')->get()->filter(fn (User $user) => $this->access->canUse($user, 'leave'))->values()
+            : collect();
 
         return view($request->ajax() ? 'personnel.workflows.entry-form' : 'personnel.workflows.form', compact('kind', 'entry', 'substitutes'));
     }
 
-    private function validated(Request $request, bool $create): array
+    private function validated(Request $request, bool $create, ?string $kind = null): array
     {
+        $kind ??= $this->kind($request);
         $common = ['submission_key' => $create ? 'required|uuid' : 'nullable|uuid', 'version' => $create ? 'nullable' : 'required|integer|min:1'];
-        if ($this->kind($request) === 'leave') {
+        if ($kind === 'leave') {
             return $request->validate($common + [
                 'leave_type' => ['required', Rule::in($request->input('leave_unit') === 'ساعتی' ? ['اضطراری', 'ماموریت'] : ['اضطراری', 'استعلاجی', 'استحقاقی', 'ماموریت'])],
                 'leave_unit' => ['required', Rule::in(['روزانه', 'ساعتی'])],
@@ -146,6 +155,33 @@ class PersonnelWorkflowController extends Controller
             ]);
         }
 
+        if (isset(PersonnelEntry::PAYMENT_REQUESTS[$kind])) {
+            $amount = $request->input('amount_toman');
+            if (is_string($amount) || is_int($amount)) {
+                $amount = PersonnelDates::digits((string) $amount);
+                if (preg_match('/\A[0-9]{1,3}(?:[ ,٬،\x{00A0}\x{202F}][0-9]{3})+\z/u', $amount)) {
+                    $amount = preg_replace('/[^0-9]/', '', $amount);
+                }
+                $request->merge(['amount_toman' => $amount]);
+            }
+
+            return $request->validate($common + [
+                'amount_toman' => ['bail', 'required', 'regex:/^[0-9]{1,14}$/', 'integer', 'min:1'],
+                'payment_date' => 'required|string|max:10',
+                'description' => 'required|string|max:1000',
+                'beneficiary' => $kind === 'expense' ? 'required|string|max:255' : 'exclude',
+                'attachments' => 'nullable|array|max:3',
+                'attachments.*' => 'file|max:10240|mimes:pdf,jpg,jpeg,png,webp|extensions:pdf,jpg,jpeg,png,webp',
+            ], [
+                'amount_toman.regex' => 'مبلغ را به‌صورت عدد صحیح به تومان وارد کنید.',
+            ], [
+                'amount_toman' => 'مبلغ به تومان',
+                'payment_date' => 'تاریخ پیشنهادی پرداخت',
+                'description' => 'بابت پرداخت',
+                'beneficiary' => 'نام دریافت‌کننده وجه',
+            ]);
+        }
+
         return $request->validate($common + [
             'title' => 'nullable|string|max:255', 'description' => 'required|string|max:30000',
             'successful_calls' => 'nullable|integer|min:0|max:100000', 'unsuccessful_calls' => 'nullable|integer|min:0|max:100000',
@@ -156,10 +192,24 @@ class PersonnelWorkflowController extends Controller
 
     public function store(Request $request)
     {
-        $this->authorizeUse($request);
-        $data = $this->validated($request, true);
-        $paths = [];
         $kind = $this->kind($request);
+        abort_unless($this->access->canUse($request->user(), $kind), 403);
+
+        return $this->storeEntry($request, $kind);
+    }
+
+    public function storePayment(Request $request)
+    {
+        abort_unless($this->access->canUse($request->user(), 'payment'), 403);
+        $data = $request->validate(['request_kind' => ['required', Rule::in(array_keys(PersonnelEntry::PAYMENT_REQUESTS))]], [], ['request_kind' => 'نوع درخواست']);
+
+        return $this->storeEntry($request, $data['request_kind']);
+    }
+
+    private function storeEntry(Request $request, string $kind)
+    {
+        $data = $this->validated($request, true, $kind);
+        $paths = [];
         $created = false;
         try {
             $entry = DB::transaction(function () use ($request, $data, $kind, &$paths, &$created) {
@@ -170,9 +220,14 @@ class PersonnelWorkflowController extends Controller
 
                     return $existing;
                 }
-                $fields = $kind === 'leave' ? $this->workflow->leaveData($author, $data) : $this->reportFields($data);
+                $paymentRequest = isset(PersonnelEntry::PAYMENT_REQUESTS[$kind]);
+                $fields = match (true) {
+                    $kind === 'leave' => $this->workflow->leaveData($author, $data),
+                    $paymentRequest => $this->paymentFields($kind, $author, $data),
+                    default => $this->reportFields($data),
+                };
                 $entry = PersonnelEntry::create($fields + ['kind' => $kind, 'user_id' => $author->id, 'submission_key' => $data['submission_key'], 'status' => 'draft']);
-                if ($kind === 'leave') {
+                if ($kind === 'leave' || $paymentRequest) {
                     $this->workflow->snapshot($entry, $author);
                     $entry->status = 'pending';
                     $entry->submitted_at = now();
@@ -206,6 +261,19 @@ class PersonnelWorkflowController extends Controller
         return ['title' => $data['title'] ?? null, 'description' => $data['description'], 'payload' => ['successful_calls' => (int) ($data['successful_calls'] ?? 0), 'unsuccessful_calls' => (int) ($data['unsuccessful_calls'] ?? 0)]];
     }
 
+    private function paymentFields(string $kind, User $author, array $data): array
+    {
+        return [
+            'title' => PersonnelEntry::PAYMENT_REQUESTS[$kind],
+            'description' => $data['description'],
+            'start_date' => PersonnelDates::parse($data['payment_date'], 'payment_date')->toDateString(),
+            'payload' => [
+                'amount_rial' => (int) $data['amount_toman'] * 10,
+                'beneficiary' => $kind === 'advance' ? $author->name : $data['beneficiary'],
+            ],
+        ];
+    }
+
     private function attachments(Request $request, PersonnelEntry $entry, array &$paths): void
     {
         if ($entry->attachments()->count() + count($request->file('attachments', [])) > 5) {
@@ -223,7 +291,7 @@ class PersonnelWorkflowController extends Controller
 
     private function saved(Request $request, PersonnelEntry $entry, int $status = 200)
     {
-        $url = route('personnel.'.($entry->kind === 'leave' ? 'leaves' : 'reports').'.show', $entry->id);
+        $url = route(PersonnelEntry::routePrefix($entry->kind).'.show', $entry->id);
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'id' => $entry->id, 'version' => $entry->version, 'url' => $url, 'message' => 'اطلاعات با موفقیت ثبت شد.'], $status);
         }
@@ -236,7 +304,7 @@ class PersonnelWorkflowController extends Controller
         $this->authorizeView($request, $entry);
         $kind = $entry->kind;
         $entry->load(['user', 'steps', 'events.actor:id,name', 'attachments']);
-        $canDecide = $kind === 'leave' && $this->access->decide($request->user(), $entry) && $entry->status === 'pending';
+        $canDecide = $kind !== 'report' && $entry->status === 'pending' && $this->access->decide($request->user(), $entry);
         $owner = $entry->user_id === $request->user()->id;
         $canFeedback = $kind === 'report' && ! $owner && $this->access->canReview($request->user(), 'report') && in_array($entry->status, ['submitted', 'read']);
 
@@ -297,11 +365,20 @@ class PersonnelWorkflowController extends Controller
     public function decision(Request $request, PersonnelEntry $entry)
     {
         $this->authorizeView($request, $entry);
-        abort_unless($entry->kind === 'leave', 404);
+        abort_unless($entry->kind === 'leave' || isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind]), 404);
         $data = $request->validate(['action' => ['required', Rule::in(['approve', 'reject', 'cancel'])], 'version' => 'required|integer|min:1', 'body' => 'nullable|string|max:4000']);
         $entry = $this->workflow->decide($entry, $request->user(), $data['action'], (int) $data['version'], $data['body'] ?? null);
 
         return $this->saved($request, $entry);
+    }
+
+    public function printPaymentRequest(Request $request, PersonnelEntry $entry)
+    {
+        $this->authorizeView($request, $entry);
+        abort_unless(isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind]), 404);
+        $entry->load(['user:id,name', 'steps']);
+
+        return response()->view('personnel.workflows.payment-print', compact('entry'))->header('Cache-Control', 'private, no-store');
     }
 
     public function feedback(Request $request, PersonnelEntry $entry)

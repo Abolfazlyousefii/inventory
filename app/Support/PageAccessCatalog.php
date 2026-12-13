@@ -807,6 +807,11 @@ class PageAccessCatalog
             'personnel.leaves.export','personnel.leaves.print',
             'personnel.reports.index','personnel.reports.create','personnel.reports.store',
             'personnel.reports.show','personnel.reports.edit','personnel.reports.update','personnel.reports.feedback',
+            'personnel.advances.index','personnel.advances.create','personnel.advances.store',
+            'personnel.advances.show','personnel.advances.decision','personnel.advances.print',
+            'personnel.expenses.index','personnel.expenses.create','personnel.expenses.store',
+            'personnel.expenses.show','personnel.expenses.decision','personnel.expenses.print',
+            'personnel.payments.index','personnel.payments.create','personnel.payments.store',
             'personnel.attachments.download',
         ];
     }

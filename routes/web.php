@@ -916,7 +916,13 @@ Route::get('/finance/cheques', [ChequeController::class, 'index'])
 require __DIR__ . '/auth.php';
 
 Route::middleware(['auth',\App\Http\Middleware\ProtectPersonnelCsrf::class])->prefix('personnel')->name('personnel.')->group(function () {
-    foreach (['leaves'=>'leave','reports'=>'report'] as $path=>$kind) {
+    Route::prefix('payments')->name('payments.')->group(function () {
+        $controller = \App\Http\Controllers\PersonnelWorkflowController::class;
+        Route::get('/', [$controller, 'index'])->defaults('kind', 'payment')->name('index');
+        Route::get('/create', [$controller, 'create'])->defaults('kind', 'payment')->name('create');
+        Route::post('/', [$controller, 'storePayment'])->name('store');
+    });
+    foreach (['leaves'=>'leave','reports'=>'report','advances'=>'advance','expenses'=>'expense'] as $path=>$kind) {
         Route::prefix($path)->name($path.'.')->group(function () use ($kind) {
             $controller=\App\Http\Controllers\PersonnelWorkflowController::class;
             Route::get('/',[$controller,'index'])->defaults('kind',$kind)->name('index');
@@ -927,7 +933,10 @@ Route::middleware(['auth',\App\Http\Middleware\ProtectPersonnelCsrf::class])->pr
             }
             Route::post('/',[$controller,'store'])->defaults('kind',$kind)->name('store');
             Route::get('/{entry}',[$controller,'show'])->whereNumber('entry')->defaults('kind',$kind)->name('show');
-            if($kind==='leave')Route::post('/{entry}/decision',[$controller,'decision'])->whereNumber('entry')->defaults('kind',$kind)->name('decision');
+            if(in_array($kind,['advance','expense'],true)) {
+                Route::get('/{entry}/print',[$controller,'printPaymentRequest'])->whereNumber('entry')->defaults('kind',$kind)->name('print');
+            }
+            if($kind!=='report')Route::post('/{entry}/decision',[$controller,'decision'])->whereNumber('entry')->defaults('kind',$kind)->name('decision');
             else {
                 Route::get('/{entry}/edit',[$controller,'edit'])->whereNumber('entry')->defaults('kind',$kind)->name('edit');
                 Route::put('/{entry}',[$controller,'update'])->whereNumber('entry')->defaults('kind',$kind)->name('update');

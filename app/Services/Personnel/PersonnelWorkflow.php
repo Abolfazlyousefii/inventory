@@ -5,6 +5,7 @@ namespace App\Services\Personnel;
 use App\Models\PersonnelEntry;
 use App\Models\User;
 use App\Services\NotificationService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Morilog\Jalali\Jalalian;
@@ -73,7 +74,9 @@ class PersonnelWorkflow
     public function snapshot(PersonnelEntry $entry, User $author): void
     {
         try {
-            $chain = $this->hierarchy->workflowChain($author);
+            $chain = isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind])
+                ? $this->paymentChain($author)
+                : $this->hierarchy->workflowChain($author);
         } catch (\DomainException $e) {
             $this->invalid('organization', $e->getMessage());
         }
@@ -102,6 +105,20 @@ class PersonnelWorkflow
             }
             $entry->steps()->create(['sequence' => $offset + $index + 1, 'stage' => $stage, 'approver_id' => $manager->id, 'approver_name' => $manager->name, 'status' => $entry->kind === 'report' ? 'watching' : ($index === 0 ? 'pending' : 'waiting')]);
         }
+    }
+
+    private function paymentChain(User $author): Collection
+    {
+        if ($author->organization_level !== 'executive_manager') {
+            return $this->hierarchy->workflowChain($author);
+        }
+
+        $approver = $this->hierarchy->managerChain($author)->firstWhere('organization_level', 'ceo');
+        if (! $approver || ! $approver->show_in_organization_chart || ! PersonnelAccess::active($approver)) {
+            throw new \DomainException('مسئول فعال تأیید پرداخت در مسیر سازمانی شما مشخص نشده است.');
+        }
+
+        return collect([$approver]);
     }
 
     public function reportSubmit(PersonnelEntry $entry, User $author): void
@@ -134,8 +151,11 @@ class PersonnelWorkflow
                 $message = $authorName.' · '.PersonnelDates::display($entry->start_date).' تا '.PersonnelDates::display($entry->end_date);
                 if (($entry->payload['leave_unit'] ?? '') === 'ساعتی') $message .= ' · '.$entry->payload['start_time'].' تا '.$entry->payload['end_time'];
                 $message .= $step ? ' · منتظر تصمیم شما' : ' · '.$entry->label();
+            } elseif (isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind])) {
+                $title = $entry->title;
+                $message = 'وضعیت درخواست '.$entry->label().' است. جزئیات در کارتابل شما قرار دارد.';
             }
-            app(NotificationService::class)->notifyUserAfterCommit($id, 'personnel.workflow', $title, $message, route('personnel.'.($entry->kind === 'leave' ? 'leaves' : 'reports').'.show', $entry->id), [
+            app(NotificationService::class)->notifyUserAfterCommit($id, 'personnel.workflow', $title, $message, route(PersonnelEntry::routePrefix($entry->kind).'.show', $entry->id), [
                 'notifiable_type' => PersonnelEntry::class, 'notifiable_id' => $entry->id,
                 'unique_key' => 'personnel-event:'.$entry->id.':'.$eventId,
             ]);
@@ -149,7 +169,7 @@ class PersonnelWorkflow
             abort_if($entry->version !== $version, 409, 'اطلاعات درخواست تغییر کرده است؛ فهرست را تازه کنید.');
             $recipients = [$entry->user_id];
             if ($action === 'cancel') {
-                abort_unless($entry->user_id === $actor->id && $this->access->canUse($actor, 'leave') && $entry->status === 'pending', 403);
+                abort_unless($entry->user_id === $actor->id && $this->access->canUse($actor, $entry->kind) && $entry->status === 'pending', 403);
                 $entry->steps()->whereIn('status', ['pending', 'waiting'])->update(['status' => 'cancelled']);
                 $entry->status = 'cancelled';
             } else {
