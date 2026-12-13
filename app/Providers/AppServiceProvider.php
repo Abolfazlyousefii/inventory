@@ -65,6 +65,13 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(Router $router): void
     {
+        // A web login by any method, or logout, invalidates the previous OTP proof.
+        Event::listen([\Illuminate\Auth\Events\Login::class, \Illuminate\Auth\Events\Logout::class], function ($event): void {
+            if ($event->guard === 'web' && app()->bound('request') && request()->hasSession()) {
+                \App\Support\OtpPasswordSetup::clear(request());
+            }
+        });
+
         // Deliberately not auto-discovered: exactly one synchronous stock writer.
         Event::listen(\App\Events\StockChangeRequested::class, \App\StockListeners\ApplyStockChange::class);
         // Site holds reserve/release synchronously; never queue the stock mutation.

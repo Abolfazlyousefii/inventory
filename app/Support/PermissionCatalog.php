@@ -750,6 +750,8 @@ class PermissionCatalog
     public static function routePermissions(): array
     {
         return [
+            // Dashboard shortcut is visible only to users with the sales-team monitoring grant.
+            'commercial.sales-activity.index' => 'commercial.sales_activity.view',
             'admin.product-exports.print' => 'products.export',
             'admin.product-exports.builder.products' => 'products.export',
             'admin.product-exports.builder.print' => 'products.export',

@@ -74,6 +74,9 @@
     @endif
     <link rel="stylesheet" href="{{ asset('css/rial-inputs.css') }}?v=20261027a">
     <link id="app-theme-tokens" rel="stylesheet" href="{{ asset('css/app-theme.css') }}?v=20261025d">
+    @if(\App\Support\OtpPasswordSetup::requiresSetup(request()))
+        <link rel="stylesheet" href="{{ asset('css/erp-auth.css') }}?v={{ filemtime(public_path('css/erp-auth.css')) }}">
+    @endif
     <script src="{{ asset('js/app-theme-compat.js') }}?v=20261025c" defer></script>
 </head>
 @php
@@ -275,6 +278,7 @@
 
 <script src="{{ asset('js/app-shell.js') }}?v={{ filemtime(public_path('js/app-shell.js')) }}"></script>
 <script defer src="{{ asset('js/personnel-leave-actions.js') }}?v={{ filemtime(public_path('js/personnel-leave-actions.js')) }}"></script>
+@include('auth.partials.otp-password-setup')
 @stack('scripts')
 @if($messengerAllowed && $messengerAssetsReady)
     @include('messenger.widget')

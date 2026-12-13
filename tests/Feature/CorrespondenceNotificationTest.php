@@ -6,13 +6,15 @@ use App\Models\Letter;
 use App\Models\SystemNotification;
 use App\Models\User;
 use App\Services\NotificationService;
+use App\Support\OtpPasswordSetup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Tests\Concerns\TracksBrowserSession;
 use Tests\TestCase;
 
 class CorrespondenceNotificationTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, TracksBrowserSession;
 
     private function person(string $name): User
     {
@@ -118,6 +120,48 @@ class CorrespondenceNotificationTest extends TestCase
         $this->actingAs($sender)->post(route('correspondence.reply', $letter), ['body' => 'A new reply'])->assertRedirect();
         $this->actingAs($recipient)->get(route('dashboard'))->assertOk()
             ->assertSee('data-correspondence-auto-open="1"', false)->assertSee('پاسخ جدید از Alice');
+    }
+
+    public function test_required_otp_password_setup_takes_priority_without_consuming_correspondence_reminder(): void
+    {
+        $sender = $this->person('Alice');
+        $recipient = $this->person('Bob');
+        $recipient->assignRole(\Spatie\Permission\Models\Role::findOrCreate('Owner', 'web'));
+        $this->actingAs($sender)->post('/correspondence', $this->payload($recipient))->assertRedirect();
+        $this->post(route('logout'))->assertRedirect();
+        $this->trackBrowserSession();
+        $fake = new class implements \App\Contracts\OtpSender {
+            public ?string $code = null;
+            public function send(string $phone, string $code): void { $this->code = $code; }
+        };
+        $this->app->instance(\App\Contracts\OtpSender::class, $fake);
+        $this->post(route('login.otp.request'), ['phone' => $recipient->phone])->assertRedirect();
+        $this->post(route('login.otp.verify'), ['challenge' => session('user_otp_challenge.id'), 'code' => $fake->code])
+            ->assertRedirect(route('dashboard'))->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($recipient, 'web');
+        $this->assertTrue(OtpPasswordSetup::recent(request(), $recipient), 'OTP proof must exist before the dashboard redirect.');
+        $this->reloadPersistedBrowserSession();
+        $page = $this->get(route('dashboard'))->assertOk();
+        $this->assertAuthenticatedAs($recipient, 'web');
+        $this->assertTrue(OtpPasswordSetup::recent(request(), $recipient), 'OTP proof must survive the dashboard redirect.');
+        $this->assertTrue(str_contains($page->getContent(), 'otp-password-setup-dialog'),
+            'Dashboard must present password setup before correspondence.');
+        $this->assertTrue(str_contains($page->getContent(), 'data-erp-auth-required'),
+            'Password setup must be mandatory after OTP login.');
+        $this->assertFalse(str_contains($page->getContent(), 'data-erp-auth-dismiss'),
+            'The required password setup dialog must not expose a dismiss action.');
+        $this->assertTrue(str_contains($page->getContent(), 'data-correspondence-auto-open="0"'),
+            'Correspondence must not auto-open over required password setup.');
+        $this->get(route('dashboard'))->assertOk()->assertSee('otp-password-setup-dialog')
+            ->assertSee('data-correspondence-auto-open="0"', false);
+        $this->put(route('password.otp-setup'), [
+            'password' => 'Synthetic-New-Password-27',
+            'password_confirmation' => 'Synthetic-New-Password-27',
+        ])->assertRedirect(route('dashboard'))->assertSessionHas('success');
+        $this->reloadPersistedBrowserSession();
+        $this->get(route('dashboard'))->assertOk()->assertDontSee('otp-password-setup-dialog')
+            ->assertSee('data-correspondence-auto-open="1"', false);
+        $this->assertNull(Letter::sole()->mailboxes()->where('user_id', $recipient->id)->value('read_at'));
     }
 
     public function test_dashboard_popup_is_bounded_and_newest_first_without_marking_other_alerts_read(): void

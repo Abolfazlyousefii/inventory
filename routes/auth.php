@@ -6,6 +6,8 @@ use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\EmailVerificationPromptController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Auth\OtpPasswordSetupController;
+use App\Http\Middleware\ProtectAuthenticationCsrf;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\PhoneTokenLoginController;
 use App\Http\Controllers\Auth\UserOtpLoginController;
@@ -18,13 +20,15 @@ Route::get('auth/phone/verify', PhoneTokenLoginController::class)
 
 Route::middleware('guest')->group(function () {
     Route::get('login/otp', [UserOtpLoginController::class, 'create'])->name('login.otp');
-    Route::post('login/otp/request', [UserOtpLoginController::class, 'request'])->middleware('throttle:10,1')->name('login.otp.request');
-    Route::post('login/otp/verify', [UserOtpLoginController::class, 'verify'])->middleware('throttle:15,1')->name('login.otp.verify');
+    Route::post('login/otp/request', [UserOtpLoginController::class, 'request'])->middleware([ProtectAuthenticationCsrf::class, 'throttle:10,1'])->block(60, 10)->name('login.otp.request');
+    Route::post('login/otp/verify', [UserOtpLoginController::class, 'verify'])->middleware([ProtectAuthenticationCsrf::class, 'throttle:15,1'])->block(60, 10)->name('login.otp.verify');
+
+    Route::post('login/otp/edit', [UserOtpLoginController::class, 'edit'])->middleware(ProtectAuthenticationCsrf::class)->block(60, 10)->name('login.otp.edit');
 
     Route::get('login', [AuthenticatedSessionController::class, 'create'])
         ->name('login');
 
-    Route::post('login', [AuthenticatedSessionController::class, 'store']);
+    Route::post('login', [AuthenticatedSessionController::class, 'store'])->middleware(ProtectAuthenticationCsrf::class)->block(60, 10);
 
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');
@@ -58,6 +62,9 @@ Route::middleware('auth')->group(function () {
 
     Route::put('password', [PasswordController::class, 'update'])->name('password.update');
 
+    Route::put('password/otp-setup', OtpPasswordSetupController::class)
+        ->middleware([ProtectAuthenticationCsrf::class, 'throttle:6,1,otp-password-setup'])->block(60, 10)->name('password.otp-setup');
+
     Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])
-        ->name('logout');
+        ->middleware(ProtectAuthenticationCsrf::class)->block(60, 10)->name('logout');
 });

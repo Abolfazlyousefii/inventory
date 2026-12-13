@@ -63,7 +63,10 @@ class DashboardController extends Controller
         $autoOpen = $snapshot['count'] > 0 && (!$sameDay
             || $snapshot['latestNoticeId'] > $lastNotice || $snapshot['latestLetterId'] > $lastLetter);
 
-        if ($autoOpen) {
+        // Password setup has first priority. Do not mark correspondence as
+        // shown until a subsequent dashboard GET actually opens the reminder.
+        $deferred = $autoOpen && \App\Support\OtpPasswordSetup::requiresSetup($request);
+        if ($autoOpen && ! $deferred) {
             $session->put('dashboard.correspondence_popup', [
                 'scope' => $scope, 'date' => $today,
                 'last_id' => max($lastNotice, $snapshot['latestNoticeId']),
@@ -71,7 +74,7 @@ class DashboardController extends Controller
             ]);
         }
 
-        return $snapshot + ['hasMore' => $snapshot['count'] > 5, 'autoOpen' => $autoOpen];
+        return $snapshot + ['hasMore' => $snapshot['count'] > 5, 'autoOpen' => $autoOpen && ! $deferred, 'deferred' => $deferred];
     }
 
     public function globalSearch(Request $request)

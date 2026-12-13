@@ -48,7 +48,7 @@ class AuthenticatedSessionController extends Controller
     {
         Auth::guard('web')->logout();
 
-        $request->session()->regenerateToken();
+        $request->session()->regenerate(true);
 
         return redirect()->route('login');
     }

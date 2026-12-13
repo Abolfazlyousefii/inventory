@@ -19,6 +19,9 @@ return [
     'enabled' => env('DEBUGBAR_ENABLED'),
     'collect_jobs' => env('DEBUGBAR_COLLECT_JOBS', false),
     'except' => [
+        'login',
+        'login/*',
+        'password/otp-setup',
         'messenger/*', // Private message bodies must not enter Debugbar storage.
         'telescope*',
         'horizon*',
@@ -134,11 +137,11 @@ return [
             'label' => env('DEBUGBAR_OPTIONS_ROUTE_LABEL', true),  // Show complete route on bar
         ],
         'session' => [
-            'masked' => [], // List of keys that are masked
+            'masked' => ['auth', 'user_otp_challenge', '_token', '_old_input'], // Authentication session data
         ],
         'symfony_request' => [
             'label' => env('DEBUGBAR_OPTIONS_SYMFONY_REQUEST_LABEL', true),  // Show route on bar
-            'masked' => [], // List of keys that are masked
+            'masked' => ['password', 'password_confirmation', 'current_password', 'code', 'challenge', '_token'],
         ],
         'events' => [
             'data' => env('DEBUGBAR_OPTIONS_EVENTS_DATA', false), // Collect events data

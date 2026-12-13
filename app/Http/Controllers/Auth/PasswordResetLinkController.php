@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
@@ -30,10 +29,6 @@ class PasswordResetLinkController extends Controller
         $request->validate([
             'email' => ['required', 'email'],
         ]);
-
-        if (User::query()->where('email', $request->string('email')->toString())->whereNotNull('crm_user_id')->exists()) {
-            return back()->withErrors(['email' => 'بازیابی رمز این حساب از طریق CRM انجام می‌شود.']);
-        }
 
         // We will send the password reset link to this user. Once we have attempted
         // to send the link, we will examine the response then see the message we

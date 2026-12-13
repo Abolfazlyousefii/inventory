@@ -789,10 +789,6 @@ class PageAccessCatalog
             'access.unassigned', 'session.csrf-token',
             'commercial.customers.index', 'commercial.customers.show', 'commercial.customers.document', 'commercial.customers.document.full', 'commercial.customers.transfers', 'commercial.customers.transfer',
             'commercial.followups.index','commercial.customers.interactions.store','commercial.customers.followups.update',
-            // These routes have per-report, per-task and organizational authorization in SalesActivity.
-            'commercial.sales-activity.index','commercial.sales-activity.personal','commercial.sales-activity.details',
-            'commercial.sales-activity.report','commercial.sales-activity.review','commercial.sales-activity.revise',
-            'commercial.sales-activity.task','commercial.sales-activity.schedule-form','commercial.sales-activity.customers','commercial.sales-activity.schedule',
             'commercial.sale-approvals.lookup', 'commercial.sale-approvals.request', 'commercial.sale-approvals.verify',
             'commercial.transfers.index','commercial.transfers.search','commercial.transfers.store','commercial.transfers.show','commercial.transfers.update','commercial.transfers.register','commercial.transfers.cancel','commercial.transfers.destroy',
             'locations.provinces.index', 'locations.provinces.cities',
@@ -803,7 +799,7 @@ class PageAccessCatalog
             'notifications.index', 'notifications.latest', 'notifications.unread-count',
             'notifications.open', 'notifications.read', 'notifications.read-all',
             'verification.notice', 'verification.verify', 'verification.send',
-            'password.confirm', 'password.update', 'logout',
+            'password.confirm', 'password.update', 'password.otp-setup', 'logout',
             // These HR routes enforce independent operation permissions and frozen request-level
             // assignments in PersonnelAccess/PersonnelWorkflowController, rather than page-wide grants.
             'personnel.leaves.index','personnel.leaves.create','personnel.leaves.store',
@@ -914,6 +910,10 @@ class PageAccessCatalog
 
         if (AccountStatementAccess::deniesRoute($user, $routeName) || WarehouseVoucherAccess::deniesRoute($user, $routeName)) {
             return false;
+        }
+
+        if ($routeName === 'stocktake.index' && InventoryCountFreezeAccess::allows($user)) {
+            return true;
         }
 
         $actionPermission = $routeName

@@ -56,7 +56,8 @@ class TestUserOtpCommand extends Command
                 return self::FAILURE;
             }
         } catch (Throwable $exception) {
-            report($exception);
+            // Provider details can contain authentication secrets.
+            \Illuminate\Support\Facades\Log::warning('ERP OTP diagnostic failed', ['exception_type' => $exception::class]);
             $this->error('OTP generation or delivery failed. Check the database and SMS configuration.');
             return self::FAILURE;
         }

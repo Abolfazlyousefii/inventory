@@ -131,7 +131,7 @@
             let css = '';
             for (const sheet of document.styleSheets) {
                 if (sheet.ownerNode === output || sheet.ownerNode?.id === 'app-theme-tokens' || sheet.disabled) continue;
-                if (sheet.href && (!sheet.href.startsWith(location.origin) || /\/lib\/(?!select2\.min|jalalidatepicker\.min)/.test(sheet.href) || /\/(?:app-theme|admin-theme)\.css/.test(sheet.href))) continue;
+                if (sheet.href && (!sheet.href.startsWith(location.origin) || /\/lib\/(?!select2\.min|jalalidatepicker\.min)/.test(sheet.href) || /\/(?:app-theme|admin-theme|erp-auth)\.css/.test(sheet.href))) continue;
                 if (sheet.media?.mediaText && /print/i.test(sheet.media.mediaText)) continue;
                 try {
                     let content = sheetCache.get(sheet);

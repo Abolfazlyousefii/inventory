@@ -62,6 +62,7 @@ class DashboardWorkspaceService
         $definitions = [
             ['preinvoice.create', 'سفارش جدید', 'فروش', 'blue', 'sales', true],
             ['preinvoice.my.index', 'سفارش‌های من', 'فروش', 'mint', 'document', true],
+            ['commercial.sales-activity.index', 'مدیریت فعالیت فروش', 'فروش', 'blue', 'chart', true],
             ['products.index', 'نمایش کالاها', 'کالاها', 'violet', 'products', true],
             ['vouchers.sales.queue', 'صف جمع‌آوری', 'انبارداری', 'orange', 'warehouse', true],
             ['warehouse.shipping.index', 'صف ارسال', 'انبارداری', 'teal', 'shipping', true],

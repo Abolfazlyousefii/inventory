@@ -5,6 +5,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use App\Http\Middleware\ConvertRialCurrencyInputs;
 use App\Http\Middleware\EnsureActiveUser;
+use App\Http\Middleware\EnsureOtpPasswordSetup;
 use App\Http\Middleware\CheckPermission;
 use App\Http\Middleware\RoutePermissionMiddleware;
 use App\Http\Middleware\CheckRoleOrRoutePermission;
@@ -17,6 +18,9 @@ use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
 use Illuminate\Http\Request;
 use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -47,6 +51,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToGroup('web', SlowRequestDiagnosticsMiddleware::class);
         $middleware->appendToGroup('web', ConvertRialCurrencyInputs::class);
         $middleware->appendToGroup('web', EnsureActiveUser::class);
+        $middleware->appendToGroup('web', EnsureOtpPasswordSetup::class);
         $middleware->appendToGroup('web', RequestDrivenSiteReconciliation::class);
 
         $middleware->alias([
@@ -82,6 +87,17 @@ return Application::configure(basePath: dirname(__DIR__))
             ]);
         });
 
+        $exceptions->report(function (\Throwable $exception) {
+            if (app()->bound('request') && request()->is('login', 'login/otp/*', 'password/otp-setup')) {
+                Log::error('Authentication request failed', [
+                    'route' => request()->route()?->getName(),
+                    'exception_type' => $exception::class,
+                ]);
+                return false; // Do not log request data, SQL bindings or provider response bodies.
+            }
+            return null;
+        });
+
         $exceptions->render(function (TokenMismatchException $exception, Request $request) {
             if ($request->expectsJson()) {
                 return response()->json([
@@ -91,5 +107,40 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return null;
+        });
+
+        $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {
+            if ($exception->getStatusCode() !== 419 || ! $request->is('login', 'login/otp/*', 'password/otp-setup')) {
+                return null;
+            }
+            $message = 'نشست ورود تغییر کرده یا پایان یافته است. صفحه را دوباره باز کنید و تلاش کنید.';
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $message], 419);
+            }
+            return response()->view('errors.auth-request', [
+                'message' => $message,
+                'returnUrl' => $request->is('login') ? route('login') : route('login.otp'),
+            ], 419);
+        });
+
+        $exceptions->render(function (TooManyRequestsHttpException $exception, Request $request) {
+            if ($request->expectsJson() || ! $request->is('login/otp/*', 'password/otp-setup')) {
+                return null;
+            }
+            $seconds = (int) ($exception->getHeaders()['Retry-After'] ?? 60);
+            return response()->view('errors.auth-request', [
+                'message' => 'تعداد درخواست‌ها بیش از حد مجاز است. لطفاً پس از '.$seconds.' ثانیه دوباره تلاش کنید.',
+                'returnUrl' => route('login.otp'),
+            ], 429, $exception->getHeaders());
+        });
+
+        $exceptions->render(function (LockTimeoutException $exception, Request $request) {
+            if ($request->expectsJson() || ! $request->is('login', 'login/otp/*', 'password/otp-setup')) {
+                return null;
+            }
+            return response()->view('errors.auth-request', [
+                'message' => 'درخواست دیگری در حال پردازش است. کمی بعد دوباره تلاش کنید.',
+                'returnUrl' => $request->is('login') ? route('login') : route('login.otp'),
+            ], 409);
         });
     })->create();

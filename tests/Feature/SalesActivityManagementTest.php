@@ -8,6 +8,7 @@ use App\Models\CustomerFollowup;
 use App\Models\CustomerInteraction;
 use App\Models\PreinvoiceOrder;
 use App\Models\User;
+use App\Services\DashboardWorkspaceService;
 use App\Services\SalesActivity\Access;
 use App\Services\SalesActivity\Dashboard;
 use App\Services\SalesActivity\Documents;
@@ -43,6 +44,26 @@ class SalesActivityManagementTest extends TestCase
     private function payload(): array
     {
         return ['request_key'=>(string)Str::uuid(),'kind'=>'call','body'=>'گزارش ارتباط آزمایشی','outcome'=>'negotiation','next_action'=>'پیگیری مجدد'];
+    }
+
+    public function test_sales_activity_portal_shortcut_is_hidden_without_view_permission_and_listed_in_permission_editor(): void
+    {
+        PermissionCatalog::syncToDatabase();
+        $without = User::factory()->create(['is_active'=>true,'can_access_erp'=>true]);
+        $with = User::factory()->create(['is_active'=>true,'can_access_erp'=>true]);
+        $this->grant($with, Access::VIEW);
+
+        $service = app(DashboardWorkspaceService::class);
+        $withoutRoutes = array_column($service->cards($without), 'route');
+        $withRoutes = array_column($service->cards($with), 'route');
+
+        $this->assertNotContains('commercial.sales-activity.index', $withoutRoutes);
+        $this->assertContains('commercial.sales-activity.index', $withRoutes);
+
+        $customerPermissions = PermissionCatalog::groups()['مشتریان'] ?? [];
+        $this->assertArrayHasKey(Access::VIEW, $customerPermissions);
+        $this->assertArrayHasKey(Access::REVIEW, $customerPermissions);
+        $this->assertArrayHasKey(Access::ALL, $customerPermissions);
     }
 
     public function test_manager_sees_only_team_and_cannot_use_customer_sales_endpoint(): void
