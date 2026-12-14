@@ -303,4 +303,43 @@ class AssetDocumentController extends Controller
             ->firstOrFail();
     }
 
+    private function normalizeDocumentDate(Request $request): void
+    {
+        $rawDate = trim((string) $request->input('document_date', ''));
+        $gregorianDate = JalaliDate::toGregorianDate($rawDate);
+
+        if (! $gregorianDate && preg_match('/^\d{4}-\d{1,2}-\d{1,2}$/', $rawDate)) {
+            try {
+                $gregorianDate = \Carbon\Carbon::parse($rawDate)->format('Y-m-d');
+            } catch (\Throwable) {
+                $gregorianDate = null;
+            }
+        }
+
+        if (! $gregorianDate) {
+            throw ValidationException::withMessages([
+                'document_date' => 'تاریخ سند معتبر نیست. تاریخ را به فرمت 1405/06/04 وارد کنید.',
+            ]);
+        }
+
+        $request->merge([
+            'document_date' => $gregorianDate,
+        ]);
+    }
+
+    private function storeSignedForm(Request $request): array
+    {
+        if (!$request->hasFile('signed_form')) {
+            return [];
+        }
+
+        $file = $request->file('signed_form');
+        $path = $file->store('asset-documents/signed-forms', 'private');
+
+        return [
+            'signed_form_path' => $path,
+            'signed_form_original_name' => $file->getClientOriginalName(),
+            'signed_form_mime' => $file->getClientMimeType(),
+        ];
+    }
 }
