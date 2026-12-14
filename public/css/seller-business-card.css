@@ -1,0 +1,325 @@
+@font-face {
+    font-family: Vazir;
+    src: url('../fonts/vazirmatn/Vazirmatn[wght].woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+.seller-card-ui {
+    --ground: #f3f5ef;
+    --surface: #fff;
+    --ink: #172f2c;
+    --muted: #596964;
+    --line: #dce5dc;
+    --dark: #102c29;
+    --deep: #0c211f;
+    --mint: #e7f0e2;
+    --lime: #d9ff84;
+    --green: #245c46;
+    --radius: 22px;
+    --subtle: 0 12px 32px rgb(22 46 36 / .05);
+}
+
+.seller-card-ui *, .seller-card-ui *::before, .seller-card-ui *::after { box-sizing: border-box; }
+.seller-card-ui [hidden] { display: none !important; }
+.seller-card-ui { margin: 0; min-height: 100vh; background: var(--ground); color: var(--ink); font: 15px/1.7 Vazir, Tahoma, sans-serif; }
+.seller-card-ui button, .seller-card-ui input, .seller-card-ui select, .seller-card-ui textarea { font: inherit; }
+.seller-card-ui a { color: inherit; text-decoration: none; }
+.seller-card-ui button { cursor: pointer; }
+.seller-card-ui img { display: block; max-width: 100%; }
+.seller-card-ui h1, .seller-card-ui h2, .seller-card-ui p { margin: 0; }
+.seller-card-ui .icon-library { position: absolute; width: 0; height: 0; overflow: hidden; }
+.seller-card-ui .icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.seller-card-ui :focus-visible { outline: 3px solid #469a70; outline-offset: 3px; }
+.seller-card-ui .wrap { width: min(1120px, calc(100% - 48px)); margin-inline: auto; padding-block: 36px 64px; }
+.seller-card-ui .surface { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); box-shadow: var(--subtle); }
+
+.seller-card-ui .topbar { background: #fbfcf8; border-bottom: 1px solid var(--line); }
+.seller-card-ui .topbar-inner { width: min(1120px, calc(100% - 48px)); margin-inline: auto; min-height: 78px; display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px; align-items: center; }
+.seller-card-ui .brand { grid-area: 1 / 1; display: flex; align-items: center; gap: 10px; white-space: nowrap; justify-self: start; font-size: 15px; font-weight: 840; line-height: 1.3; }
+.seller-card-ui .brand img, .seller-card-ui .card-brand img, .seller-card-ui .customer-brand img, .seller-card-ui .mini-cover img { border-radius: 50%; background: #fff; padding: 2px; object-fit: contain; }
+.seller-card-ui .brand small { display: block; padding-top: 4px; font-size: 11px; font-weight: 550; color: var(--muted); }
+.seller-card-ui .demo-marker { grid-area: 1 / 3; justify-self: end; display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; font-size: 12px; color: #485e45; }
+.seller-card-ui .demo-marker span { width: 7px; height: 7px; border-radius: 50%; background: #6a9739; }
+.seller-card-ui .tabs { grid-area: 1 / 2; justify-self: center; display: flex; gap: 4px; background: #eef2ea; border: 1px solid #e5ece2; border-radius: 13px; padding: 4px; }
+.seller-card-ui .tabs a { min-height: 42px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 5px 13px; border-radius: 9px; white-space: nowrap; color: #4a6056; font-size: 13px; font-weight: 665; }
+.seller-card-ui .tabs a:hover, .seller-card-ui .tabs a[aria-current="page"] { background: var(--surface); color: var(--dark); }
+.seller-card-ui .tabs a[aria-current="page"] { box-shadow: 0 1px 5px rgb(16 44 41 / .10); font-weight: 820; }
+.seller-card-ui .tabs .icon { width: 17px; height: 17px; }
+.seller-card-ui .nav-count { min-width: 21px; padding-inline: 5px; background: var(--lime); color: var(--deep); border-radius: 6px; text-align: center; }
+.seller-card-ui.public-page .topbar-inner { grid-template-columns: 1fr 1fr; }
+.seller-card-ui.public-page .demo-marker { grid-area: 1 / 2; }
+
+.seller-card-ui .section-title { margin-bottom: 25px; }
+.seller-card-ui .section-title h1 { font-size: clamp(29px, 4vw, 43px); font-weight: 880; line-height: 1.35; letter-spacing: -.025em; }
+.seller-card-ui .section-title p { margin-top: 7px; color: var(--muted); }
+.seller-card-ui .studio { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(270px, .92fr); gap: 18px; align-items: stretch; }
+.seller-card-ui .sharing { min-width: 0; display: grid; gap: 14px; align-content: start; }
+.seller-card-ui .business-card { min-height: 350px; position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center; overflow: hidden; padding: 30px 34px; border: 1px solid #22433c; border-radius: 25px; color: #fff; background: var(--dark); }
+.seller-card-ui .card-lines, .seller-card-ui .cover-orbit { position: absolute; z-index: -1; pointer-events: none; }
+.seller-card-ui .card-lines { inset: 0; background: radial-gradient(ellipse at 2% 2%, #234b3e, transparent 63%); }
+.seller-card-ui .card-lines::before, .seller-card-ui .cover-orbit::before { content: ''; position: absolute; inline-size: 540px; aspect-ratio: 1; inset: -245px auto auto -240px; border: 1px solid #84bc9270; border-radius: 50%; box-shadow: 0 0 0 25px #84bc9229, 0 0 0 50px #84bc921c, 0 0 0 75px #84bc920d, 0 0 0 101px #84bc9209; }
+.seller-card-ui .business-info { min-width: 0; display: grid; gap: 20px; }
+.seller-card-ui .card-brand, .seller-card-ui .customer-brand { display: flex; align-items: center; gap: 9px; font-weight: 805; color: #eaf5e9; }
+.seller-card-ui .card-brand img { width: 32px; height: 32px; }
+.seller-card-ui .business-person { display: grid; justify-items: start; gap: 6px; }
+.seller-card-ui .portrait { position: relative; display: grid; place-items: center; flex: none; isolation: isolate; border-radius: 50%; overflow: hidden; aspect-ratio: 1; background: #dcece0; color: #234e3d; font-weight: 850; }
+.seller-card-ui .portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 43%; opacity: 0; transition: opacity .16s ease; }
+.seller-card-ui .portrait img.loaded { opacity: 1; }
+.seller-card-ui .portrait-large { width: 73px; border: 3px solid #87aa8f; font-size: 25px; }
+.seller-card-ui .business-person h2 { font-size: clamp(25px, 4vw, 46px); font-weight: 900; line-height: 1.25; letter-spacing: -.035em; }
+.seller-card-ui .business-person p { color: #c6ded2; font-size: 14px; }
+.seller-card-ui .business-category { width: max-content; max-width: 100%; border-top: 1px solid #6f9a8566; padding-top: 9px; font-size: 12px; color: #d3ebe0; }
+.seller-card-ui .qr-tile { justify-self: end; display: grid; justify-items: center; gap: 0; padding: 8px; overflow: hidden; border: 0; border-radius: 17px; background: white; color: var(--deep); box-shadow: 0 14px 28px rgb(0 10 5 / .22); }
+.seller-card-ui .qr-tile:hover { transform: translateY(-2px); }
+.seller-card-ui .qr-tile canvas { display: block; width: clamp(133px, 14vw, 186px); max-width: 100%; height: auto; image-rendering: pixelated; }
+.seller-card-ui .qr-tile span { display: block; width: 100%; border-radius: 8px; padding: 5px 11px; font-size: 12px; font-weight: 780; background: var(--lime); }
+
+.seller-card-ui .share-panel { display: flex; justify-content: space-between; align-items: center; gap: 13px; padding: 15px; }
+.seller-card-ui .link-display { min-width: 0; display: flex; align-items: center; gap: 9px; }
+.seller-card-ui .link-display > div { min-width: 0; }
+.seller-card-ui .link-display strong { display: block; font-size: 12px; }
+.seller-card-ui .link-icon { display: grid; place-items: center; flex: none; width: 37px; height: 37px; border-radius: 10px; color: var(--green); background: var(--mint); }
+.seller-card-ui .short-link { display: block; max-width: 230px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/1.55 ui-monospace, Consolas, monospace; text-align: right; color: var(--muted); }
+.seller-card-ui .short-link:hover { text-decoration: underline; }
+.seller-card-ui .share-actions, .seller-card-ui .customer-actions { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; }
+.seller-card-ui .button, .seller-card-ui .icon-button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 13px; border: 1px solid transparent; border-radius: 10px; font-size: 13px; font-weight: 790; white-space: nowrap; }
+.seller-card-ui .button-dark { background: var(--dark); color: white; }
+.seller-card-ui .button-dark:hover { background: #204840; }
+.seller-card-ui .button-green { background: var(--lime); color: var(--deep); border-color: #cbe886; }
+.seller-card-ui .button-green:hover { background: #cded79; }
+.seller-card-ui .button-line, .seller-card-ui .icon-button { background: var(--surface); border-color: var(--line); color: var(--ink); }
+.seller-card-ui .button-line:hover, .seller-card-ui .icon-button:hover { background: #edf4ec; border-color: #c1d3c4; }
+
+.seller-card-ui .preview-panel { display: grid; grid-template-rows: auto 1fr auto; justify-items: center; align-items: center; gap: 13px; min-width: 0; padding: 15px 20px; border: 1px solid #d5e4d7; border-radius: 25px; background: radial-gradient(circle at 50% 40%, #f9fcf7 0%, #e8f1e4 74%); }
+.seller-card-ui .preview-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 780; color: #3a5b4b; }
+.seller-card-ui .preview-title h2 { font: inherit; }
+.seller-card-ui .phone-preview { position: relative; display: flex; flex-direction: column; align-items: center; width: min(100%, 227px); min-height: 289px; padding-bottom: 13px; overflow: hidden; isolation: isolate; background: white; border: 5px solid #1b3631; border-radius: 28px; box-shadow: 0 13px 24px #25563d24; }
+.seller-card-ui .phone-cutout { position: absolute; z-index: 1; top: 6px; left: 50%; width: 54px; height: 6px; transform: translateX(-50%); background: #23413a; border-radius: 10px; }
+.seller-card-ui .mini-cover { width: 100%; height: 85px; padding: 16px 13px; background: var(--dark); position: relative; }
+.seller-card-ui .mini-cover::before { content: ''; position: absolute; border: 1px solid #85b79072; left: -32px; top: -60px; width: 140px; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 15px #8ac69426, 0 0 0 31px #8ac69415; }
+.seller-card-ui .mini-portrait { width: 57px; margin-top: -28px; border: 3px solid white; }
+.seller-card-ui .mini-copy { text-align: center; line-height: 1.45; }
+.seller-card-ui .mini-copy strong, .seller-card-ui .mini-copy small { display: block; }
+.seller-card-ui .mini-copy strong { margin-top: 5px; font-size: 18px; font-weight: 850; }
+.seller-card-ui .mini-copy small { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.seller-card-ui .mini-action { width: calc(100% - 26px); margin-block: 14px 8px; }
+.seller-card-ui .mini-sec { display: inline-flex; gap: 6px; align-items: center; padding-bottom: 19px; font-size: 11px; color: var(--muted); }
+.seller-card-ui .mini-sec .icon { width: 13px; height: 13px; }
+.seller-card-ui .phone-bar { position: absolute; width: 55px; height: 4px; inset: auto auto 7px; border-radius: 5px; background: #d8e4da; }
+.seller-card-ui .preview-open { min-height: 40px; display: inline-flex; align-items: center; gap: 7px; font-weight: 770; font-size: 13px; color: #294d3f; }
+.seller-card-ui .preview-open:hover { text-decoration: underline; }
+
+.seller-card-ui .customer-view { width: min(540px, calc(100% - 32px)); margin: 26px auto 44px; }
+.seller-card-ui .contact-card { overflow: hidden; }
+.seller-card-ui .customer-cover { height: 118px; position: relative; isolation: isolate; overflow: hidden; background: var(--dark); padding: 18px 22px; }
+.seller-card-ui .cover-orbit { inset: 0; }
+.seller-card-ui .cover-orbit::before { width: 370px; inset: -185px auto auto -118px; }
+.seller-card-ui .contact-content { padding: 0 22px 23px; }
+.seller-card-ui .customer-identity { display: flex; gap: 13px; align-items: flex-end; min-width: 0; position: relative; margin-top: -27px; padding-bottom: 8px; }
+.seller-card-ui .contact-portrait { width: 82px; border: 4px solid white; font-size: 25px; }
+.seller-card-ui .customer-identity h1 { font-size: 25px; font-weight: 870; line-height: 1.38; letter-spacing: -.025em; }
+.seller-card-ui .customer-identity p { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.seller-card-ui .customer-actions { margin-top: 12px; }
+.seller-card-ui .customer-actions > :first-child { flex: 1; }
+.seller-card-ui .customer-actions .button { min-height: 46px; }
+.seller-card-ui .contact-content form { border-top: 1px solid var(--line); margin-top: 21px; padding-top: 15px; }
+.seller-card-ui .contact-content h2 { margin-bottom: 9px; font-size: 17px; font-weight: 850; }
+.seller-card-ui .request-topics { padding: 0; margin: 0 0 12px; border: 0; }
+.seller-card-ui .request-topics legend { font-size: 12px; font-weight: 790; padding: 0 0 7px; }
+.seller-card-ui .topic-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.seller-card-ui .topic-options label { position: relative; cursor: pointer; }
+.seller-card-ui .topic-options input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seller-card-ui .topic-options span { min-height: 40px; display: grid; place-items: center; padding: 5px 11px; background: #f5f7f2; color: #3d5647; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; font-weight: 710; }
+.seller-card-ui .topic-options input:checked + span { background: #eaf5d9; border-color: #95b278; color: #2d4d2e; }
+.seller-card-ui .topic-options input:focus-visible + span { outline: 2px solid #459a70; outline-offset: 2px; }
+.seller-card-ui .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 10px; }
+.seller-card-ui .field { display: grid; align-content: start; gap: 5px; min-width: 0; color: var(--ink); font-size: 12px; font-weight: 780; }
+.seller-card-ui .field small { margin-inline-start: 4px; color: var(--muted); font-size: 10px; font-weight: 570; }
+.seller-card-ui .field :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 45px; padding: 8px 11px; color: var(--ink); border: 1px solid #d4dfd5; border-radius: 9px; background: #fcfdfb; font-size: 14px; font-weight: 540; }
+.seller-card-ui .field input[dir="ltr"] { text-align: left; }
+.seller-card-ui .field :is(input, textarea)::placeholder, .seller-card-ui .search input::placeholder { color: #63726a; opacity: 1; }
+.seller-card-ui .field [aria-invalid="true"] { border-color: #a23838; }
+.seller-card-ui .field-error { color: #983333; font-size: 11px; }
+.seller-card-ui .field-error:empty { display: none; }
+.seller-card-ui .form-submit { width: 100%; min-height: 46px; justify-content: space-between; margin-top: 14px; }
+.seller-card-ui .form-note { margin-top: 8px; color: var(--muted); text-align: center; font-size: 11px; }
+.seller-card-ui .success-panel { display: grid; justify-items: center; gap: 7px; padding: 40px 23px 34px; text-align: center; }
+.seller-card-ui .success-panel .customer-actions { width: 100%; margin-top: 15px; }
+.seller-card-ui .success-panel p { color: var(--muted); }
+.seller-card-ui .success-panel h1 { font-size: 25px; }
+.seller-card-ui .success-mark { width: 53px; height: 53px; margin-bottom: 5px; display: grid; place-items: center; border-radius: 15px; background: var(--lime); }
+.seller-card-ui .success-mark .icon { width: 27px; height: 27px; stroke-width: 2.4; }
+
+.seller-card-ui .inbox-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+.seller-card-ui .stat { min-width: 0; position: relative; display: grid; gap: 7px; padding: 17px 18px; border: 1px solid var(--line); border-radius: 15px; }
+.seller-card-ui .stat-new { background: #f3f0e3; border-color: #ebdfbd; color: #6a4b24; }
+.seller-card-ui .stat-follow { background: #e9f1f0; border-color: #d4e4e0; color: #335a57; }
+.seller-card-ui .stat-client { background: #e9f2e3; border-color: #d5e4cb; color: #355535; }
+.seller-card-ui .stat span { font-size: 13px; font-weight: 720; }
+.seller-card-ui .stat strong { font-size: 32px; line-height: 1.25; font-weight: 880; }
+.seller-card-ui .stat .icon { position: absolute; inset-block-end: 18px; inset-inline-end: 17px; }
+.seller-card-ui .inbox-panel { overflow: hidden; }
+.seller-card-ui .inbox-controls { padding: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; }
+.seller-card-ui .status-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.seller-card-ui .status-filters button { min-height: 43px; padding: 5px 10px; font-size: 13px; font-weight: 700; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); }
+.seller-card-ui .status-filters button:hover { color: var(--dark); border-color: var(--line); }
+.seller-card-ui .status-filters button[aria-pressed="true"] { color: white; background: var(--dark); border-color: var(--dark); }
+.seller-card-ui .search { display: flex; align-items: center; min-width: min(245px, 100%); gap: 7px; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding-inline: 9px; background: #fafcf8; }
+.seller-card-ui .search input { min-height: 42px; flex: 1; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: var(--ink); }
+.seller-card-ui .lead-table { overflow: auto; }
+.seller-card-ui .lead-table table { width: 100%; border-collapse: collapse; text-align: right; }
+.seller-card-ui .lead-table :is(th,td) { padding: 10px 15px; border-top: 1px solid #e8eee6; }
+.seller-card-ui .lead-table th { background: #f6f8f3; font-size: 12px; color: #4c6056; white-space: nowrap; }
+.seller-card-ui .lead-table td { font-size: 13px; }
+.seller-card-ui .lead-person { display: flex; align-items: center; gap: 9px; }
+.seller-card-ui .lead-person .bubble { flex: none; width: 37px; height: 37px; display: grid; place-items: center; border-radius: 10px; background: #e7efe4; color: #2b5442; font-weight: 850; }
+.seller-card-ui .lead-person strong { display: block; color: var(--ink); font-size: 14px; }
+.seller-card-ui .lead-person small { display: block; color: var(--muted); font-size: 11px; }
+.seller-card-ui .status { display: inline-block; padding: 4px 8px; border-radius: 6px; font-weight: 750; font-size: 11px; white-space: nowrap; }
+.seller-card-ui .status-new { background: #fff0d6; color: #6a4917; }
+.seller-card-ui .status-followed { background: #edf2ff; color: #345399; }
+.seller-card-ui .status-customer { background: #e6f4df; color: #385e32; }
+.seller-card-ui .lead-status small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+.seller-card-ui .lead-open { padding-inline: 10px; min-height: 43px; }
+.seller-card-ui .empty { padding: 23px; text-align: center; color: var(--muted); }
+
+.seller-card-ui .popup { max-height: 90dvh; max-width: calc(100% - 28px); box-sizing: border-box; border: 1px solid var(--line); border-radius: 17px; padding: 17px; background: white; color: var(--ink); box-shadow: 0 20px 70px #091c2552; }
+.seller-card-ui .popup::backdrop { background: #0c2928a6; }
+.seller-card-ui .popup-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.seller-card-ui .popup-header h2 { font-size: 21px; }
+.seller-card-ui .popup-header p { color: var(--muted); font-size: 13px; }
+.seller-card-ui .icon-button { min-width: 44px; padding: 5px; }
+.seller-card-ui .qr-popup { width: 433px; text-align: center; }
+.seller-card-ui .large-qr { display: grid; place-items: center; }
+.seller-card-ui .large-qr canvas { width: min(100%, 330px); height: auto; image-rendering: pixelated; }
+.seller-card-ui .qr-popup p { color: var(--muted); font-size: 14px; }
+.seller-card-ui .qr-popup a { display: inline-flex; gap: 7px; align-items: center; color: var(--green); font-weight: 770; margin-top: 8px; min-height: 44px; }
+.seller-card-ui .lead-popup { width: 500px; }
+.seller-card-ui .lead-summary { display: flex; flex-wrap: wrap; column-gap: 13px; row-gap: 4px; padding: 11px; margin-bottom: 12px; border-radius: 9px; background: #edf3eb; }
+.seller-card-ui .lead-summary span { font-size: 13px; }
+.seller-card-ui .lead-popup form { display: grid; gap: 9px; }
+.seller-card-ui .toast { z-index: 10; position: fixed; inset: auto 20px 20px auto; max-width: min(375px, calc(100% - 40px)); padding: 11px 16px; border-radius: 9px; color: white; background: var(--dark); box-shadow: var(--subtle); }
+
+.seller-card-erp { min-height: auto; background: transparent; }
+.seller-card-erp .wrap { width: min(1120px, 100%); padding-block: 10px 38px; }
+.seller-card-erp .card-page-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.seller-card-erp .section-title { margin-bottom: 0; }
+.seller-card-erp .section-title h2 { font-size: clamp(24px, 3vw, 36px); font-weight: 850; }
+.seller-card-erp .card-section-tabs { width: auto; }
+.seller-card-erp .card-section-tabs a { flex: 1 1 auto; }
+.seller-card-erp .business-person h2 { overflow-wrap: anywhere; }
+.seller-card-erp .phone-preview { color: #172f2c; padding-bottom: 19px; }
+.seller-card-erp .mini-copy { overflow-wrap: anywhere; max-width: 100%; padding-inline: 8px; }
+.seller-card-erp .card-offline { display: flex; align-items: center; gap: 6px; padding: 8px; border: 1px solid #6f9a8566; border-radius: 8px; font-size: 12px; }
+.seller-card-erp .share-field { min-width: min(310px, 100%); flex: 1; }
+.seller-card-erp .share-feedback { font-size: 11px; color: var(--muted); }
+.seller-card-erp .share-feedback:empty { display: none; }
+.seller-card-erp .card-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; align-items: center; margin-top: 16px; padding: 18px; }
+.seller-card-erp .card-settings h2 { font-size: 16px; font-weight: 800; }
+.seller-card-erp .card-settings p { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.seller-card-erp .card-settings-form { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; }
+.seller-card-erp .card-settings-form .field { flex: 1 1 175px; }
+.seller-card-erp .card-inbox-search, .seller-card-erp .card-followup-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.seller-card-erp .status-filters a[aria-current="page"] { color: #fff; background: var(--dark); border-color: var(--dark); }
+.seller-card-erp .card-paging { padding: 14px 14px 0; }
+.seller-card-erp .card-followup { max-width: 560px; padding: 17px; }
+.seller-card-erp .card-followup-form { display: grid; gap: 12px; }
+.seller-card-erp .lead-summary a { text-decoration: underline; font-size: 13px; }
+.seller-card-ui .request-errors { margin-bottom: 10px; }
+.seller-card-ui .customer-identity h1 { overflow-wrap: anywhere; }
+.seller-card-ui :is(.public-card-phone, .business-phone) { display: inline-flex; align-items: center; gap: 6px; width: max-content; max-width: 100%; font-size: 14px; font-weight: 750; }
+.seller-card-ui .business-phone { color: #e0f6e8; }
+.seller-card-ui .public-card-phone { color: var(--green); margin-top: 9px; min-height: 34px; }
+.seller-card-erp .card-settings-form { justify-content: flex-end; }
+.seller-card-erp .card-person-registration { margin-top: 14px; }
+.seller-card-erp .card-person-registration h2 { font-size: 17px; font-weight: 800; }
+.seller-card-erp .card-person-registration p { margin: 5px 0 10px; color: var(--muted); font-size: 13px; }
+.seller-card-erp .lead-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.seller-card-erp .person-linked { display: inline-block; font-size: 11px; color: var(--muted); }
+
+html[data-app-theme="dark"] .seller-card-erp {
+    --ground: #14231f;
+    --surface: #192e28;
+    --ink: #edf5f0;
+    --muted: #b6c8c0;
+    --line: #39544b;
+    --dark: #20453d;
+    --green: #b2dbc5;
+}
+html[data-app-theme="dark"] .seller-card-erp :is(.tabs, .lead-table th, .lead-summary, .search, .button-line:hover, .icon-button:hover, .popup) { background: #233d35; color: var(--ink); border-color: var(--line); }
+html[data-app-theme="dark"] .seller-card-erp :is(.tabs a, .button:hover) { color: var(--ink); }
+html[data-app-theme="dark"] .seller-card-erp .field :is(input, select, textarea) { background: #14271f; border-color: var(--line); }
+html[data-app-theme="dark"] .seller-card-erp .lead-table :is(th, td) { border-color: var(--line); }
+html[data-app-theme="dark"] .seller-card-erp .button-green:hover { color: #0c211f; }
+
+@media (max-width: 850px) {
+    .seller-card-erp .studio, .seller-card-erp .card-settings { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+    .seller-card-erp .card-section-tabs, .seller-card-erp .card-inbox-search { width: 100%; }
+    .seller-card-erp .card-inbox-search .search { flex: 1; min-width: 0; width: auto; }
+    .seller-card-erp .lead-actions { display: grid; }
+}
+
+@media (max-width: 925px) {
+    .seller-card-ui .business-card { padding-inline: 22px; }
+    .seller-card-ui .share-panel { align-items: flex-start; flex-direction: column; }
+    .seller-card-ui .share-actions { width: 100%; }
+    .seller-card-ui .share-actions .button { flex: 1 1 auto; }
+    .seller-card-ui .short-link { max-width: 250px; }
+}
+@media (max-width: 690px) {
+    .seller-card-ui .topbar-inner { width: calc(100% - 28px); min-height: auto; padding-block: 9px; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .seller-card-ui .demo-marker { grid-area: 1 / 2; }
+    .seller-card-ui .tabs { grid-area: 2 / 1 / 3 / 3; width: 100%; justify-content: center; }
+    .seller-card-ui .tabs a { flex: 1; min-width: 0; padding-inline: 4px; font-size: 11px; gap: 5px; min-height: 43px; }
+    .seller-card-ui .tabs .icon { width: 14px; height: 14px; }
+    .seller-card-ui .wrap { width: calc(100% - 26px); padding-block: 22px 32px; }
+    .seller-card-ui .section-title { margin-bottom: 15px; }
+    .seller-card-ui .section-title p { font-size: 13px; }
+    .seller-card-ui .studio { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .seller-card-ui .business-card { min-height: 264px; padding: 17px 15px; border-radius: 18px; gap: 14px; }
+    .seller-card-ui .business-info { gap: 14px; }
+    .seller-card-ui .business-person h2 { font-size: 25px; }
+    .seller-card-ui .business-person p { font-size: 12px; }
+    .seller-card-ui .portrait-large { width: 53px; }
+    .seller-card-ui .qr-tile { padding: 5px; }
+    .seller-card-ui .qr-tile canvas { width: clamp(105px, 34vw, 158px); }
+    .seller-card-ui .qr-tile span { font-size: 10px; }
+    .seller-card-ui .share-panel, .seller-card-ui .preview-panel { border-radius: 17px; }
+    .seller-card-ui .preview-panel { padding: 12px; }
+    .seller-card-ui .customer-view { width: min(540px, calc(100% - 20px)); margin-block: 12px 25px; }
+    .seller-card-ui .contact-content { padding-inline: 14px; }
+    .seller-card-ui .customer-cover { height: 98px; padding-inline: 14px; }
+    .seller-card-ui .contact-portrait { width: 65px; }
+    .seller-card-ui .customer-identity { margin-top: -19px; gap: 9px; }
+    .seller-card-ui .customer-identity > div { align-self: flex-start; margin-top: 25px; }
+    .seller-card-ui .customer-identity h1 { font-size: 22px; }
+    .seller-card-ui .customer-identity p { font-size: 11px; }
+    .seller-card-ui .form-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .seller-card-ui .inbox-stats { gap: 6px; }
+    .seller-card-ui .stat { border-radius: 10px; padding: 10px 8px; }
+    .seller-card-ui .stat span { font-size: 11px; }
+    .seller-card-ui .stat strong { font-size: 24px; }
+    .seller-card-ui .stat .icon { display: none; }
+    .seller-card-ui .inbox-controls { padding: 8px; }
+    .seller-card-ui .search { width: 100%; }
+    .seller-card-ui .lead-table table { display: block; }
+    .seller-card-ui .lead-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .seller-card-ui .lead-table tbody { display: block; }
+    .seller-card-ui .lead-table tr { display: grid; grid-template-columns: 1fr auto; border-top: 1px solid var(--line); padding: 8px 10px; align-items: center; }
+    .seller-card-ui .lead-table td { padding: 5px 0; border: 0; }
+    .seller-card-ui .lead-table td:first-child { grid-column: 1 / -1; }
+    .seller-card-ui .lead-table td:nth-child(3) { grid-row: 3; grid-column: 1; font-size: 11px; color: var(--muted); }
+    .seller-card-ui .lead-table td:last-child { grid-row: 2 / span 2; grid-column: 2; align-self: end; }
+}
+@media (max-width: 360px) {
+    .seller-card-ui .tabs .icon { display: none; }
+    .seller-card-ui .business-person h2 { font-size: 21px; }
+    .seller-card-ui .form-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .seller-card-ui :is(.button, .qr-tile, .tabs a, .status-filters button) { transition: background .16s ease, color .16s ease, transform .16s ease; }
+}

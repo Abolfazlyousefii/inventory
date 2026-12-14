@@ -110,6 +110,38 @@ class CorrespondenceRecipientPolicyTest extends TestCase
         ]);
     }
 
+    public function test_asgari_can_exchange_letters_with_managers_and_supervisors_across_units(): void
+    {
+        $chart = $this->chart();
+        $asgari = $this->person('staff', 'مالی', $chart['financeSupervisor'], ['id' => 161]);
+        $policy = app(RecipientPolicy::class);
+        $tiers = ['ceo', 'executive', 'internal', 'salesManager', 'salesSupervisor'];
+
+        $this->actingAs($asgari)->get('/correspondence/create')->assertOk()
+            ->assertViewHas('people', fn ($people) => $people->contains('id', $chart['salesSupervisor']->id)
+                && ! $people->contains('id', $chart['salesStaffOne']->id))
+            ->assertDontSee('value="directive"', false);
+
+        foreach ($tiers as $tier) {
+            $manager = $chart[$tier];
+            $this->assertSame([], $policy->invalidRecipientNames($asgari, [$manager->id]));
+            $this->assertSame([], $policy->invalidRecipientNames($manager, [$asgari->id]));
+        }
+
+        $this->post('/correspondence', $this->payload([$chart['salesSupervisor']->id]))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($chart['salesSupervisor'])->get('/correspondence/create')->assertOk()
+            ->assertViewHas('people', fn ($people) => $people->contains('id', $asgari->id));
+        $this->post('/correspondence', $this->payload([$asgari->id]))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('letter_recipients', ['user_id' => $asgari->id, 'kind' => 'to']);
+        $this->assertSame('staff', $asgari->fresh()->organization_level);
+
+        $asgari->update(['is_active' => false]);
+        $this->assertNotEmpty($policy->invalidRecipientNames($chart['salesSupervisor'], [$asgari->id]));
+        $this->assertTrue($policy->availableTo($asgari)->isEmpty());
+    }
+
     public function test_active_erp_administrator_outside_chart_can_select_directive_without_bypassing_recipient_policy(): void
     {
         $chart = $this->chart();

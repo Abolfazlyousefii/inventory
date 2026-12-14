@@ -47,6 +47,10 @@ class PermissionCatalog
                 'personnel.reports.review'=>'مشاهده و بازخورد گزارش کار زیرمجموعه ارجاع‌شده',
                 'personnel.reports.submit_multiple'=>'ارسال بیش از یک گزارش کار در روز',
             ],
+            'درخواست‌های مالی پرسنل' => [
+                'personnel.payment-requests.use' => 'ثبت و مشاهده درخواست‌های مساعده و هزینه خود',
+                'personnel.payment-requests.review' => 'بررسی درخواست‌های مساعده و هزینه ارجاع‌شده',
+            ],
             'پورسانت فروشندگان' => [
                 'commissions.manage_rates' => 'مدیریت نرخ‌های پورسانت',
                 'commissions.manage_campaigns' => 'مدیریت کمپین‌های پورسانت',

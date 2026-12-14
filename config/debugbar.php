@@ -23,6 +23,10 @@ return [
         'login/*',
         'password/otp-setup',
         'messenger/*', // Private message bodies must not enter Debugbar storage.
+        'card/*',
+        'profile/business-card*',
+        'profile',
+        'profile/photo*',
         'telescope*',
         'horizon*',
         '_boost/browser-logs',

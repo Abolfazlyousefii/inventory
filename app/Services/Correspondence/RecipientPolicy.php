@@ -101,8 +101,13 @@ final class RecipientPolicy
             return true;
         }
 
-        // Managers and supervisors may communicate with each other, regardless of unit.
-        if ($this->isManagement($senderLevel) && $this->isManagement($recipientLevel)) {
+        $managementContacts = config('correspondence.management_contact_ids', []);
+        $senderCanAddressManagement = $this->isManagement($senderLevel)
+            || in_array((int) $sender->id, $managementContacts, true);
+        $recipientCanAddressManagement = $this->isManagement($recipientLevel)
+            || in_array((int) $recipient->id, $managementContacts, true);
+
+        if ($senderCanAddressManagement && $recipientCanAddressManagement) {
             return true;
         }
 

@@ -25,8 +25,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const recoveryPanel = document.getElementById('scRecovery');
     const restoreButton = document.getElementById('scRestore');
     const discardRecovery = document.getElementById('scDiscardRecovery');
+    const autosave = app.dataset.autosave === '1';
+    const conflictList = document.getElementById('scConflictList');
+    const conflictPanel = document.getElementById('scConflictPanel');
+    const conflictJump = document.getElementById('scConflictJump');
+    const comparison = document.getElementById('scComparison');
+    const comparisonTitle = document.getElementById('scComparisonTitle');
+    const comparisonRows = document.getElementById('scComparisonRows');
+    const comparisonNote = document.getElementById('scComparisonNote');
+    const comparisonApply = document.getElementById('scComparisonApply');
+    const comparisonMore = document.getElementById('scComparisonMore');
+    const saveStatus = autosave ? document.getElementById('scSaveStatus') : null;
+    const rowFilter = autosave ? document.getElementById('scRowFilter') : null;
     const ownerId = String(app.dataset.userId || '');
     const storageKey = ownerId ? 'inventory.stocktake.workspace.v1:' + ownerId : '';
+    const durableKey = storageKey + ':recovery';
 
     const groups = new Map();
     // Retain unsaved counts and saved draft links between searches.
@@ -36,6 +49,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const knownProducts = new Map();
     const invalidCounts = new Map();
     const dirtyProducts = new Set();
+    const conflicts = new Map();
+    const confirmedRecounts = new Map();
+    const savedQuantities = new Map();
     const savedMetadata = new Map();
     const finalized = new Set();
     const loadedRows = new Map();
@@ -56,12 +72,21 @@ document.addEventListener('DOMContentLoaded', () => {
     let pendingOperation = null;
     let scopeCategory = '';
     let scopeSubcategory = '';
+    let scopeSubcategoryName = '';
+    let autosaveTimer = null;
+    let lastSavedAt = null;
+    let saveError = '';
+    let retries = 0;
+    let comparing = null;
+    let comparisonLimit = 50;
     let recoveredSnapshot = readWorkspace();
 
     function readWorkspace() {
         if (!storageKey) return null;
+        let durable = null;
+        try { if (autosave) durable = globalThis.localStorage?.getItem(durableKey); } catch (_) {}
         try {
-            const value = JSON.parse(globalThis.sessionStorage.getItem(storageKey) || 'null');
+            const value = JSON.parse(durable || globalThis.sessionStorage.getItem(storageKey) || 'null');
             return value && value.version === 1 && value.ownerId === ownerId &&
                 Number.isSafeInteger(value.selectionId) && value.selectionId > 0 &&
                 Array.isArray(value.rows) && value.rows.length <= 20000 && Array.isArray(value.entered) &&
@@ -72,20 +97,33 @@ document.addEventListener('DOMContentLoaded', () => {
     function persistWorkspace() {
         if (!storageKey || !selectionId) return true;
         try {
-            globalThis.sessionStorage.setItem(storageKey, JSON.stringify({
-                version:1, ownerId, selectionId, scopeCategory, scopeSubcategory, date:date.value,
-                rows:[...loadedRows.values()], entered:[...entered].map(([id, values]) => [id,[...values]]),
+            const snapshot = JSON.stringify({
+                version:1, ownerId, selectionId, scopeCategory, scopeSubcategory, scopeSubcategoryName, date:date.value,
+                rows:autosave ? [...loadedRows.values()].slice(0, 60) : [...loadedRows.values()],
+                entered:[...entered].map(([id, values]) => [id,[...values]]),
                 metadata:[...savedMetadata], knownProducts:[...knownProducts], invalidCounts:[...invalidCounts],
                 dirtyProducts:[...dirtyProducts], finalized:[...finalized], saved:[...saved],
-                pendingOperation,
-            }));
+                savedQuantities:[...savedQuantities].map(([id, values]) => [id,[...values]]),
+                conflicts:[...conflicts], confirmedRecounts:[...confirmedRecounts],
+                pendingOperation, lastSavedAt,
+            });
+            if (autosave) {
+                try {
+                    globalThis.localStorage.setItem(durableKey, snapshot);
+                } catch (_) {
+                    globalThis.sessionStorage.setItem(storageKey, snapshot);
+                }
+            } else globalThis.sessionStorage.setItem(storageKey, snapshot);
             return true;
         } catch (_) { return false; }
     }
 
     function clearRecovery() {
         if (storageKey) {
-            try { globalThis.sessionStorage.removeItem(storageKey); } catch (_) {}
+            try {
+                if (autosave) globalThis.localStorage.removeItem(durableKey);
+                globalThis.sessionStorage.removeItem(storageKey);
+            } catch (_) {}
         }
         recoveredSnapshot = null;
         if (recoveryPanel) recoveryPanel.hidden = true;
@@ -124,17 +162,25 @@ document.addEventListener('DOMContentLoaded', () => {
     function reset() {
         clearRecovery();
         clearTimeout(searchTimer);
+        clearTimeout(autosaveTimer);
+        autosaveTimer = null;
         entered.clear();
         saved.clear();
         documentIds.clear();
         knownProducts.clear();
         invalidCounts.clear();
         dirtyProducts.clear();
+        conflicts.clear();
+        confirmedRecounts.clear();
+        if (comparison?.open) comparison.close();
+        savedQuantities.clear();
         savedMetadata.clear();
         finalized.clear();
         loadedRows.clear();
         knownVariantCounts.clear();
         pendingOperation = null;
+        lastSavedAt = null;
+        saveError = '';
         allCategoryLoaded = false;
         reviewAcknowledged = false;
         date.disabled = false;
@@ -194,7 +240,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const stored = saved.get(id);
         const group = {id,name:row.product_name,rows:new Map(),quantities:entered.get(id) || new Map(),
-            tbody,feedback,flag,saved:Boolean(stored),saving:false};
+            card,tbody,feedback,flag,diffCells:new Map(),saved:Boolean(stored),saving:false};
         if (!entered.has(id)) entered.set(id,group.quantities);
         if (stored) {
             flag.textContent = finalized.has(id) ? 'نهایی شد' : 'پیش‌نویس ذخیره شد';
@@ -203,6 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
             link.href = stored;
             feedback.append(link);
         }
+        if (conflicts.has(id)) flag.textContent = 'پیش‌نویس نیازمند بررسی';
         groups.set(id,group);
         return group;
     }
@@ -215,13 +262,16 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!loadedRows.has(id)) {
             reviewAcknowledged = false;
             knownVariantCounts.set(group.id,(knownVariantCounts.get(group.id) || 0) + 1);
-            if (saved.has(group.id) && !finalized.has(group.id)) dirtyProducts.add(group.id);
+            if (!autosave && saved.has(group.id) && !finalized.has(group.id)) dirtyProducts.add(group.id);
         }
         loadedRows.set(id,row);
         const tr = make('tr');
         const description = make('td','sc-variant',row.name || 'تنوع بدون نام');
         description.dataset.label = 'تنوع کالا';
         description.append(make('small','',row.sku || ''));
+        const warning = make('div', 'stocktake-catalog-warnings');
+        for (const label of row.catalog_warnings || []) warning.append(make('span', '', label));
+        description.append(warning);
         if (Number(row.bundle_memberships) > 0) {
             description.append(make('small','sc-bundle-context',
                 'عضو بسته ترکیبی: ' + fa(row.bundle_memberships) + ' بسته'));
@@ -258,7 +308,7 @@ document.addEventListener('DOMContentLoaded', () => {
         input.type = 'text';
         input.inputMode = 'numeric';
         input.autocomplete = 'off';
-        input.placeholder = 'شمارش نشده';
+        input.placeholder = 'ثبت تعداد';
         input.maxLength = 12;
         input.dataset.product = String(group.id);
         input.dataset.variant = String(id);
@@ -276,7 +326,9 @@ document.addEventListener('DOMContentLoaded', () => {
         diff.dataset.label = 'اختلاف';
         diff.dataset.differenceFor = String(id);
         tr.append(diff);
+        group.diffCells.set(id, diff);
         group.tbody.append(tr);
+        tr.dataset.variantRow = String(id);
         if (!group.saved) group.flag.textContent = fa(group.rows.size) + ' تنوع';
         updateDifference(group,id);
     }
@@ -284,9 +336,22 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateDifference(group, variantId) {
         const variant = group.rows.get(variantId);
         const actual = group.quantities.get(variantId);
-        const cell = [...group.tbody.querySelectorAll('[data-difference-for]')]
-            .find(x => x.dataset.differenceFor === String(variantId));
+        const cell = group.diffCells.get(variantId);
         if (!cell || !variant) return;
+        const row = cell.parentElement;
+        const hasCount = actual !== undefined && actual !== '';
+        const positive = hasCount ? Number(actual) > 0 : Number(variant.expected_physical) > 0;
+        const flagged = positive && Boolean(variant.catalog_warnings?.length);
+        if (row && autosave) {
+            const warning = row.querySelector('.stocktake-catalog-warnings');
+            warning.hidden = !flagged;
+            const filter = rowFilter?.value;
+            const excluded = (filter === 'uncounted' && hasCount) ||
+                (filter === 'diff' && (!hasCount || Number(actual) === Number(variant.expected_physical))) ||
+                (filter === 'warnings' && !flagged);
+            row.hidden = excluded && !row.contains(document.activeElement);
+            group.card.hidden = filter && filter !== 'all' ? [...group.tbody.children].every(tr => tr.hidden) : false;
+        }
         if (actual === undefined || actual === '') {
             cell.textContent = '—';
             cell.classList.remove('sc-diff-up','sc-diff-down');
@@ -301,6 +366,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateButtons() {
         for (const group of groups.values()) {
             const counted = [...group.quantities.values()].filter(v => v !== '').length;
+            if (conflicts.has(group.id)) group.flag.textContent = 'پیش‌نویس نیازمند بررسی';
             if (!group.saved || dirtyProducts.has(group.id)) group.feedback.textContent = fa(counted) + ' از ' + fa(group.rows.size)
                 + ' تنوع شمارش شده · ' + (hasMore || loading ? 'ابتدا همه ردیف‌های دسته را دریافت کنید.' :
                 'شمارش‌ها را با دکمه ذخیره یکجا ثبت کنید. مقدار خالی یعنی شمارش‌نشده.');
@@ -315,20 +381,53 @@ document.addEventListener('DOMContentLoaded', () => {
         more.textContent = hasMore ? 'دریافت ادامه کالاها' : 'دریافت ادامه کل دسته';
         more.disabled = loading || bulkSaving || bulkFinalizing || bulkZeroing || Boolean(pendingOperation);
         if (saveAll) saveAll.disabled = pendingOperation?.operation === 'drafts'
-            ? bulkSaving || bulkFinalizing || bulkZeroing : !selectionId || loading || hasMore || bulkSaving || bulkFinalizing || bulkZeroing || Boolean(pendingOperation) ||
+            ? bulkSaving || bulkFinalizing || bulkZeroing : !selectionId || (!autosave && (loading || hasMore)) || bulkSaving || bulkFinalizing || bulkZeroing || Boolean(pendingOperation) ||
             invalidCounts.size > 0 ||
-            pendingProducts().length === 0 || pendingProducts().length > 500;
-        if (saveAll) saveAll.textContent = pendingOperation?.operation === 'drafts' ? 'بازیابی نتیجه ذخیره' : 'ذخیره یکجای پیش‌نویس‌ها';
+            (autosave ? changedProducts().length === 0 && !(allCategoryLoaded && saved.size > 0) : pendingProducts().length === 0 || pendingProducts().length > 500);
+        if (saveAll) saveAll.textContent = pendingOperation?.operation === 'drafts' ? 'تلاش دوباره برای ذخیره' : (autosave ? 'ذخیره شمارش‌ها' : 'ذخیره یکجای پیش‌نویس‌ها');
         if (finalizeAll) {
             finalizeAll.disabled = pendingOperation?.operation === 'finalize' ? bulkSaving || bulkFinalizing || bulkZeroing : !canFinalize();
             finalizeAll.textContent = pendingOperation?.operation === 'finalize' ? 'بازیابی نتیجه ثبت نهایی' : 'ثبت نهایی همه';
         }
         if (reviewButton) reviewButton.disabled = savedMetadata.size === 0 || bulkSaving || bulkFinalizing || bulkZeroing || Boolean(pendingOperation);
         if (toolbar) toolbar.hidden = !selectionId;
+        if (conflictJump) {
+            conflictJump.hidden = conflicts.size === 0;
+            conflictJump.textContent = 'بررسی تداخل‌ها (' + fa(conflicts.size) + ')';
+        }
+        if (saveStatus) {
+            const counted = [...entered.values()].reduce((total, values) => total + [...values.values()].filter(value => value !== '').length, 0);
+            const pending = changedProducts().length;
+            const status = saveError || (bulkSaving ? 'در حال ذخیره پیش‌نویس…' : pending ? fa(pending) + ' کالا در انتظار ذخیره' :
+                lastSavedAt ? 'آخرین ذخیره ' + new Date(lastSavedAt).toLocaleTimeString('fa-IR', {hour:'2-digit', minute:'2-digit'}) : 'ذخیره خودکار با ورود تعداد شروع می‌شود.');
+            saveStatus.textContent = fa(counted) + ' تنوع شمارش‌شده · ' + status +
+                (conflicts.size ? ' · ' + fa(conflicts.size) + ' کالا منتظر بررسی پیش‌نویس' : '');
+        }
     }
 
     function pendingProducts() {
         return [...knownProducts.keys()].filter(id => !finalized.has(id) && (!saved.has(id) || dirtyProducts.has(id)));
+    }
+
+    function changesForProduct(id) {
+        const confirmed = savedQuantities.get(id);
+        return [...(entered.get(id) || [])]
+            .filter(([variant, value]) => (confirmed?.get(variant) ?? '') !== value);
+    }
+
+    function changedProducts() {
+        return [...dirtyProducts].filter(id => !finalized.has(id) && (!conflicts.has(id) || confirmedRecounts.has(id)) &&
+            (confirmedRecounts.has(id) || changesForProduct(id).length > 0));
+    }
+
+    function scheduleSave(delay = 1600) {
+        if (!autosave) return;
+        if (autosaveTimer && delay > 0) return;
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(() => {
+            autosaveTimer = null;
+            saveAllDrafts(true);
+        }, delay);
     }
 
     function completeDraft(meta) {
@@ -338,16 +437,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function canFinalize() {
-        return reviewAcknowledged && Boolean(selectionId) && allCategoryLoaded && !loading && !hasMore && !bulkSaving &&
-            !bulkFinalizing && !bulkZeroing && !containsUnsavedCounts() && pendingProducts().length === 0 &&
+        return reviewAcknowledged && Boolean(selectionId) && allCategoryLoaded && !loading && (!hasMore || Boolean(activeQuery)) && !bulkSaving &&
+            !bulkFinalizing && !bulkZeroing && conflicts.size === 0 && !containsUnsavedCounts() && pendingProducts().length === 0 &&
             savedMetadata.size > 0 && savedMetadata.size <= 500 &&
             [...savedMetadata.entries()].every(([id, meta]) => !finalized.has(id) && completeDraft(meta));
     }
 
     function renderDraftList() {
+        renderConflictList();
         if (!draftList) return;
         draftList.replaceChildren();
         const totals = {variants:0, counted:0, before:0, actual:0, increase:0, decrease:0};
+        const flagged = autosave ? [...loadedRows.values()].filter(row =>
+            row.catalog_warnings?.length && Number(entered.get(Number(row.product_id))?.get(Number(row.variant_id))) > 0).length : 0;
         for (const [id, url] of saved) {
             const meta = savedMetadata.get(id) || {};
             const completed = completeDraft(meta);
@@ -368,10 +470,117 @@ document.addEventListener('DOMContentLoaded', () => {
         if (reviewSummary) reviewSummary.textContent = fa(saved.size) + (finalized.size ? ' سند · ' : ' پیش‌نویس · ') + fa(totals.counted) +
             ' از ' + fa(totals.variants) + ' تنوع شمارش شده · موجودی قبل: ' + fa(totals.before) +
             ' · شمارش واقعی: ' + fa(totals.actual) + ' · افزایش: ' + fa(totals.increase) + ' · کاهش: ' + fa(totals.decrease) +
+            (flagged ? ' · ' + fa(flagged) + ' تنوع موجودِ نیازمند پیگیری' : '') +
             (allCategoryLoaded ? '' : ' · دریافت کل دسته هنوز کامل نیست.') +
-            (dirtyProducts.size ? ' · ابتدا تغییرات را دوباره ذخیره کنید.' : '') +
+            (conflicts.size ? ' · ' + fa(conflicts.size) + ' پیش‌نویس قبلی نیازمند بررسی است.' : '') +
+            (dirtyProducts.size > conflicts.size ? ' · بخشی از شمارش هنوز ذخیره نشده است.' : '') +
             ([...savedMetadata.values()].some(meta => !completeDraft(meta)) ? ' · برای ثبت نهایی، تمام تنوع‌های شمارش‌نشده را تکمیل کنید.' : '');
     }
+
+    function renderConflictList() {
+        if (!autosave || !conflictList) return;
+        conflictPanel.hidden = conflicts.size === 0;
+        conflictList.replaceChildren();
+        for (const [id, item] of conflicts) {
+            const row = make('li', 'sc-conflict-row');
+            const label = make('div');
+            label.append(make('strong', '', item.product_name));
+            const drafts = item.drafts || [];
+            label.append(make('small', '', drafts.length === 1 ? drafts[0].number + ' · ' + drafts[0].date :
+                drafts.length ? fa(drafts.length) + ' پیش‌نویس باز' : 'پیش‌نویس قبلی بسته شده است'));
+            const button = make('button', 'btn btn-sm btn-outline-primary', confirmedRecounts.has(id) ? 'در انتظار ذخیره' : 'مقایسه شمارش');
+            button.type = 'button';
+            button.dataset.compareProduct = String(id);
+            button.disabled = confirmedRecounts.has(id);
+            row.append(label, button);
+            conflictList.append(row);
+        }
+    }
+
+    function currentCounts(id) {
+        return [...(entered.get(id) || [])].filter(([, value]) => value !== '');
+    }
+
+    function renderComparison() {
+        const conflict = conflicts.get(comparing);
+        if (!conflict) return;
+        const drafts = conflict.drafts || [];
+        const previous = new Map((conflict.previous_counts || []).map(row => [Number(row.id), row]));
+        const current = new Map(currentCounts(comparing));
+        const invalid = [...invalidCounts.values()].some(row => Number(row.productId) === comparing);
+        const ids = [...new Set([...previous.keys(), ...current.keys()])];
+        const hasDraft = drafts.length === 1 && Boolean(conflict.review_token);
+        comparisonTitle.textContent = conflict.product_name;
+        comparisonNote.replaceChildren();
+        const detail = hasDraft
+            ? 'مقدارهای شمارش فعلی در همان سند ذخیره می‌شوند. ردیف‌هایی که این بار شمارش نشده‌اند، خالی می‌مانند.'
+            : drafts.length > 1
+                ? 'چند پیش‌نویس باز وجود دارد. پس از تعیین تکلیف اسناد در آرشیو، دوباره وضعیت را بررسی کنید.'
+                : 'پیش‌نویس قبلی بسته شده است. می‌توانید شمارش فعلی را در پیش‌نویس جدید ادامه دهید.';
+        comparisonNote.append(make('p', 'mb-2', detail));
+        for (const draft of drafts) {
+            const link = make('a', 'btn btn-sm btn-outline-secondary me-1', draft.number + ' · ' + draft.date);
+            link.href = draft.url;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            comparisonNote.append(link);
+        }
+        comparisonRows.replaceChildren();
+        for (const id of ids.slice(0, comparisonLimit)) {
+            const old = previous.get(id);
+            const liveRow = loadedRows.get(id);
+            const tr = make('tr');
+            const name = make('td', '', liveRow?.name || old?.name || 'تنوع ' + fa(id));
+            if (liveRow?.sku || old?.sku) name.append(make('small', 'd-block text-muted', liveRow?.sku || old.sku));
+            tr.append(name, make('td', '', old ? fa(old.count) : '—'), make('td', '', current.has(id) ? fa(current.get(id)) : '—'));
+            comparisonRows.append(tr);
+        }
+        comparisonMore.hidden = ids.length <= comparisonLimit;
+        comparisonApply.textContent = hasDraft ? 'جایگزینی با شمارش فعلی' : drafts.length ? 'بررسی دوباره پیش‌نویس‌ها' : 'ذخیره در پیش‌نویس جدید';
+        comparisonApply.disabled = invalid || current.size === 0 || current.size > 5000;
+    }
+
+    conflictJump?.addEventListener('click', () => conflictPanel.scrollIntoView({behavior: 'smooth', block: 'center'}));
+    conflictList?.addEventListener('click', event => {
+        const button = event.target.closest('[data-compare-product]');
+        if (!button || !comparison) return;
+        comparing = Number(button.dataset.compareProduct);
+        comparisonLimit = 50;
+        renderComparison();
+        comparison.showModal();
+    });
+    comparisonMore?.addEventListener('click', () => {
+        comparisonLimit += 50;
+        renderComparison();
+    });
+    comparisonApply?.addEventListener('click', () => {
+        const id = comparing;
+        const conflict = conflicts.get(id);
+        const values = currentCounts(id);
+        if (!conflict || comparisonApply.disabled || !values.length) return;
+        const draft = conflict.drafts?.length === 1 ? conflict.drafts[0] : null;
+        if (draft && conflict.review_token) {
+            if (!window.confirm(fa(values.length) + ' تعداد از شمارش فعلی روی پیش‌نویس ' + draft.number +
+                ' ذخیره شود؟ سایر ردیف‌های آن سند خالی می‌مانند.')) return;
+            confirmedRecounts.set(id, {
+                product_id:id, document_id:draft.id, expected_review_token:conflict.review_token,
+                recount_confirmed:true, actual_quantities:Object.fromEntries(values),
+            });
+        } else {
+            conflicts.delete(id);
+            saved.delete(id);
+            documentIds.delete(id);
+            savedMetadata.delete(id);
+            savedQuantities.delete(id);
+        }
+        dirtyProducts.add(id);
+        reviewAcknowledged = false;
+        comparison.close();
+        updateButtons();
+        renderDraftList();
+        checkpointWorkspace();
+        scheduleSave(0);
+    });
 
     function markSaved(id, result) {
         saved.set(id, result.edit_url);
@@ -390,22 +599,45 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setBulkControls(disabled) {
         disabled = disabled || bulkZeroing || Boolean(pendingOperation);
+        const freezeInputs = disabled && !pendingOperation?.auto;
         [show, more, category, subcategory, date, liveSearch, document.getElementById('scClose')]
             .filter(Boolean).forEach(node => { node.disabled = disabled; });
         date.disabled = disabled || (knownProducts.size > 0 && finalized.size === knownProducts.size);
         for (const group of groups.values()) {
             group.tbody.querySelectorAll('.sc-actual').forEach(input => {
-                input.disabled = disabled || finalized.has(group.id);
+                input.disabled = freezeInputs || finalized.has(group.id);
             });
         }
     }
 
     function acceptDraftResult(result, ids) {
-        if (!Array.isArray(result.documents) || result.documents.length !== ids.length ||
-            new Set(result.documents.map(item => Number(item.product_id))).size !== ids.length ||
+        const reportedConflicts = autosave ? result.conflicts ?? [] : [];
+        const reportedIds = [...(result.documents || []), ...reportedConflicts].map(item => Number(item.product_id));
+        if (!Array.isArray(result.documents) || reportedIds.length !== ids.length ||
+            new Set(reportedIds).size !== ids.length || reportedIds.some(id => !ids.includes(id)) ||
             result.documents.some(item => !ids.includes(Number(item.product_id)) ||
                 !item.document_id || !item.edit_url)) throw new Error('پاسخ ثبت پیش‌نویس‌ها معتبر نبود.');
-        result.documents.forEach(item => markSaved(Number(item.product_id), item));
+        for (const conflict of reportedConflicts) {
+            const id = Number(conflict.product_id);
+            conflicts.set(id, conflict);
+            confirmedRecounts.delete(id);
+            if (comparing === id && comparison?.open) renderComparison();
+        }
+        result.documents.forEach(item => {
+            const id = Number(item.product_id);
+            markSaved(id, item);
+            if (!autosave) return;
+            const sent = pendingOperation?.payload.products.find(product => Number(product.product_id) === id);
+            const confirmed = (sent?.recount_confirmed ? null : savedQuantities.get(id)) || new Map();
+            for (const [variant, value] of Object.entries(sent?.actual_quantities || {})) {
+                confirmed.set(Number(variant), value === null ? '' : String(value));
+            }
+            savedQuantities.set(id, confirmed);
+            conflicts.delete(id);
+            confirmedRecounts.delete(id);
+            if (changesForProduct(id).length) dirtyProducts.add(id);
+        });
+        if (autosave && result.documents.length) lastSavedAt = Date.now();
         reviewAcknowledged = false;
     }
 
@@ -434,7 +666,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!pendingOperation) return;
         const operation = pendingOperation;
         const url = new URL('/stock-count-documents/requests/' + encodeURIComponent(operation.payload.request_id),location.origin);
-        url.searchParams.set('operation',operation.operation);
+        url.searchParams.set('operation',operation.auto ? 'category_save' : operation.operation);
         const response = await fetch(url,{credentials:'same-origin',headers:{'Accept':'application/json'}});
         if (response.status === 404) {
             notice('هنوز نتیجه‌ای برای درخواست قبلی ثبت نشده است؛ برای ادامه فقط دکمه بازیابی نتیجه را بزنید. مقادیر قفل می‌مانند.');
@@ -465,14 +697,19 @@ document.addEventListener('DOMContentLoaded', () => {
             selectionId = snapshot.selectionId;
             scopeCategory = String(snapshot.scopeCategory || '');
             scopeSubcategory = String(snapshot.scopeSubcategory || '');
+            scopeSubcategoryName = String(snapshot.scopeSubcategoryName || '');
             category.value = scopeCategory;
             if (scopeSubcategory) {
-                const option = make('option','', 'زیردسته بازیابی‌شده');
+                const option = make('option','', scopeSubcategoryName || 'زیردسته بازیابی‌شده');
                 option.value = scopeSubcategory;
                 subcategory.append(option);
             }
             subcategory.value = scopeSubcategory;
             for (const [id, values] of restoredEntered) entered.set(id,values);
+            for (const [id, values] of snapshot.savedQuantities || []) savedQuantities.set(Number(id), new Map(values));
+            for (const [id, conflict] of snapshot.conflicts || []) conflicts.set(Number(id), conflict);
+            for (const [id, confirmed] of snapshot.confirmedRecounts || []) confirmedRecounts.set(Number(id), confirmed);
+            lastSavedAt = snapshot.lastSavedAt || null;
             for (const [id, name] of snapshot.knownProducts || []) knownProducts.set(Number(id),String(name));
             for (const [id, meta] of restoredMeta) {
                 const url = new URL(meta.edit_url,location.origin);
@@ -501,6 +738,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (embedded) {
                 document.querySelectorAll('[data-stocktake-single]').forEach(node => {node.hidden = true;});
                 document.getElementById('stocktakeForm').dataset.categoryMode = '1';
+                if (autosave) document.getElementById('stocktakeDocumentType').value = 'انبارگردانی دسته‌ای';
             }
             renderDraftList();
             persistWorkspace();
@@ -512,6 +750,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 notice('شمارش قبلی بازیابی شد؛ فهرست دسته دوباره دریافت می‌شود. پیش از ثبت نهایی جمع‌بندی را بررسی کنید.');
                 await requestPage();
             }
+            if (pendingOperation?.auto || changedProducts().length) scheduleSave();
         } catch (error) {
             notice(error.message || 'بازیابی انجام نشد؛ هیچ درخواستی برای تغییر موجودی ارسال نشد.',true);
         } finally {
@@ -531,25 +770,36 @@ document.addEventListener('DOMContentLoaded', () => {
         }).join('، ');
     }
 
-    async function saveAllDrafts() {
-        if (!saveAll || saveAll.disabled || bulkSaving || bulkFinalizing || bulkZeroing) return;
+    async function saveAllDrafts(trigger = false) {
+        const automatic = trigger === true;
+        if (!automatic) retries = 0;
+        if (!saveAll || bulkSaving || bulkFinalizing || bulkZeroing || !selectionId) return;
+        if (!automatic && saveAll.disabled) return;
+        if (automatic && (recoveredSnapshot || navigator.onLine === false || invalidCounts.size)) return;
         if (pendingOperation && pendingOperation.operation !== 'drafts') return;
-        const ids = pendingOperation?.ids || pendingProducts();
+        const changed = autosave ? changedProducts() : pendingProducts();
+        const manuallyGroup = autosave && !automatic && allCategoryLoaded && saved.size > 0;
+        const ids = pendingOperation?.ids || (manuallyGroup
+            ? [...new Set([...saved.keys(), ...changed])].filter(id => !finalized.has(id) && (!conflicts.has(id) || confirmedRecounts.has(id)))
+            : autosave ? changed.slice(0, 6) : changed);
         if (!pendingOperation && (!ids.length || ids.length > 500 || invalidCounts.size)) return;
         bulkSaving = true;
+        saveError = '';
         try {
-            if (!pendingOperation) pendingOperation = {operation:'drafts', ids,
+            if (!pendingOperation) pendingOperation = {operation:'drafts', ids, auto: autosave && !manuallyGroup,
                 payload:{request_id:requestId(), category_id:selectionId, document_date:date.value,
-                    products:ids.map(id => ({product_id:id,
+                    ...(autosave ? {review_conflicts:true} : {}),
+                    ...(autosave && !manuallyGroup ? {autosave:true} : {}),
+                    products:ids.map(id => confirmedRecounts.has(id) ? confirmedRecounts.get(id) : ({product_id:id,
                         ...(documentIds.has(id) ? {document_id:documentIds.get(id),
                             expected_review_token:savedMetadata.get(id)?.review_token} : {}),
-                        actual_quantities:Object.fromEntries([...(entered.get(id) || [])]
+                        actual_quantities:Object.fromEntries((autosave ? changesForProduct(id).slice(0, 200) : [...(entered.get(id) || [])])
                             .map(([variant,value]) => [variant,value === '' ? null : value]))})),
                 }};
             setBulkControls(true);
             updateButtons();
             if (!persistWorkspace()) throw new Error('حفظ نسخه بازیابی در مرورگر ممکن نشد؛ قبل از ارسال، فضای ذخیره این مرورگر را بررسی کنید.');
-            notice('در حال ذخیره یکجای پیش‌نویس‌ها؛ این صفحه را نبندید...');
+            notice('در حال ذخیره پیش‌نویس‌ها…');
             const response = await fetch(app.dataset.bulkStoreUrl, {
                 method: 'POST', credentials: 'same-origin',
                 headers: {'Accept': 'application/json', 'Content-Type': 'application/json',
@@ -563,11 +813,19 @@ document.addEventListener('DOMContentLoaded', () => {
                     result.message || 'ذخیره یکجای پیش‌نویس‌ها ناموفق بود. مقادیر واردشده حفظ شده‌اند.');
             }
             acceptDraftResult(result,ids);
+            retries = 0;
             pendingOperation = null;
             reviewAcknowledged = false;
             renderDraftList();
-            notice(fa(result.documents.length) + ' پیش‌نویس یکجا ذخیره شد. جمع‌بندی را بررسی کنید؛ سپس با «ثبت نهایی همه» تأیید کنید.');
+            notice((result.documents.length ? fa(result.documents.length) + ' پیش‌نویس ذخیره شد. ' : '') +
+                (result.conflicts?.length ? 'شمارش موارد دارای پیش‌نویس قبلی در فرم حفظ شد.' : ''));
+            if (autosave && changedProducts().length) scheduleSave(180);
         } catch (error) {
+            saveError = error.message || 'ارتباط با سرور برقرار نشد؛ شمارش در مرورگر حفظ شده است.';
+            if (pendingOperation?.auto && navigator.onLine !== false && retries < 3) {
+                retries++;
+                scheduleSave(2000 * retries);
+            }
             notice((error.message || 'پاسخ ذخیره دریافت نشد.') + (pendingOperation ? ' نتیجه درخواست هنوز مشخص نیست؛ برای جلوگیری از سند تکراری، «بازیابی نتیجه ذخیره» را بزنید.' : ''), true);
         } finally {
             bulkSaving = false;
@@ -742,6 +1000,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             notice(useExpected ? fa(rows.length) + ' تنوع با موجودی فعلی تکمیل شد؛ پیش‌نویس‌ها را ذخیره و جمع‌بندی را بررسی کنید.' : fa(rows.length) + ' تنوع شمارش‌نشده صفر شد؛ عددهای قبلی حفظ شدند. اکنون پیش‌نویس‌ها را ذخیره و جمع‌بندی را بررسی کنید.');
             checkpointWorkspace();
+            scheduleSave();
         } catch (error) {
             notice(error.message || 'صفرکردن انجام نشد؛ دوباره تلاش کنید.', true);
         } finally {
@@ -760,6 +1019,9 @@ document.addEventListener('DOMContentLoaded', () => {
             notice('ابتدا دسته‌بندی یا زیردسته‌بندی را انتخاب کنید.',true);
             return;
         }
+        if (autosave && embedded && !document.getElementById('stocktakeForm').dispatchEvent(
+            new Event('stocktake:before-category', {cancelable: true})
+        )) return;
         if (containsUnsavedCounts() &&
             !window.confirm('شمارش‌های ذخیره‌نشده این دسته از بین می‌روند. دسته جدید نمایش داده شود؟')) return;
         if (recoveredSnapshot && !window.confirm('یک شمارش قبلی برای بازیابی وجود دارد. شروع شمارش جدید و کنارگذاشتن نسخه مرورگر؟ اسناد ذخیره‌شده در آرشیو باقی می‌مانند.')) return;
@@ -768,10 +1030,12 @@ document.addEventListener('DOMContentLoaded', () => {
             app.hidden = false;
             document.querySelectorAll('[data-stocktake-single]').forEach(node => { node.hidden = true; });
             document.getElementById('stocktakeForm').dataset.categoryMode = '1';
+            if (autosave) document.getElementById('stocktakeDocumentType').value = 'انبارگردانی دسته‌ای';
         }
         selectionId = selected;
         scopeCategory = String(category.value || '');
         scopeSubcategory = String(subcategory.value || '');
+        scopeSubcategoryName = subcategory.selectedOptions?.[0]?.textContent || '';
         hasMore = true;
         await requestPage();
     }
@@ -809,7 +1073,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const field = event.target.closest('.sc-actual');
         if (!field) return;
         const group = groups.get(Number(field.dataset.product));
-        if (!group || finalized.has(group.id) || bulkSaving || bulkFinalizing || bulkZeroing || pendingOperation) return;
+        if (!group || finalized.has(group.id) || bulkFinalizing || bulkZeroing ||
+            ((bulkSaving || pendingOperation) && !pendingOperation?.auto)) return;
         const normalized = field.value.replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
             .replace(/[٠-٩]/g,d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim().replace(/^0+(?=\d)/,'');
         const valid = normalized === '' || (/^\d+$/.test(normalized) &&
@@ -827,13 +1092,42 @@ document.addEventListener('DOMContentLoaded', () => {
         field.value = normalized;
         group.quantities.set(Number(field.dataset.variant),normalized);
         entered.set(group.id,group.quantities);
-        dirtyProducts.add(group.id);
+        if (autosave && !pendingOperation && changesForProduct(group.id).length === 0) dirtyProducts.delete(group.id);
+        else dirtyProducts.add(group.id);
         group.flag.textContent = 'تغییرات ذخیره‌نشده';
         updateDifference(group,Number(field.dataset.variant));
         updateButtons();
         renderDraftList();
         checkpointWorkspace();
+        scheduleSave();
     });
+
+    if (autosave) {
+        rowFilter?.addEventListener('change', () => {
+            for (const group of groups.values()) {
+                for (const variant of group.rows.keys()) updateDifference(group, variant);
+            }
+        });
+        productsNode.addEventListener('keydown', event => {
+            const field = event.target.closest('.sc-actual');
+            if (!field || event.key !== 'Enter') return;
+            event.preventDefault();
+            const fields = [...productsNode.querySelectorAll('.sc-actual')]
+                .filter(input => !input.disabled && !input.closest('tr')?.hidden);
+            fields[fields.indexOf(field) + 1]?.focus();
+        });
+        productsNode.addEventListener('focusout', event => {
+            const field = event.target.closest('.sc-actual');
+            const group = field && groups.get(Number(field.dataset.product));
+            if (group && rowFilter?.value !== 'all') {
+                queueMicrotask(() => updateDifference(group, Number(field.dataset.variant)));
+            }
+        });
+        window.addEventListener('online', () => {
+            retries = 0;
+            scheduleSave(0);
+        });
+    }
 
     show.addEventListener('click',begin);
     more.addEventListener('click',async () => {
@@ -889,6 +1183,7 @@ document.addEventListener('DOMContentLoaded', () => {
             app.hidden = true;
             document.querySelectorAll('[data-stocktake-single]').forEach(node => { node.hidden = false; });
             delete originalForm.dataset.categoryMode;
+            if (autosave) document.getElementById('stocktakeDocumentType').value = 'انبارگردانی محصولی';
             show.focus();
         });
     }

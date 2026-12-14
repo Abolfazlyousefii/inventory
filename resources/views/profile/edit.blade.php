@@ -1,66 +1,90 @@
-<x-app-layout>
-	<x-slot name="title">پروفایل کاربری</x-slot>
+@extends('layouts.app')
 
-	<div dir="rtl" class="py-4">
-		<div class="container-fluid">
+@section('title', 'پروفایل کاربری')
 
-			<div class="card border-0 shadow-sm rounded-4 mb-4">
-				<div class="p-4 text-white rounded-4" style="background:#16354f">
-					<div class="d-flex align-items-center gap-4">
-                        @if($canManageProfilePhoto)
-                            @include('profile.partials.update-profile-photo-form')
-                        @else
-                            <div class="rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center flex-shrink-0"
-                                 style="width:90px;height:90px;font-size:38px;font-weight:800">
-                                {{ mb_substr($user->name,0,1) }}
-                            </div>
-                        @endif
+@push('styles')
+    <link rel="stylesheet" href="{{ asset('css/self-service-profile.css') }}">
+@endpush
 
-						<div>
-							<h1 class="h3 fw-bold mb-2">{{ $user->name }}</h1>
-							<div class="opacity-75">{{ $user->email }}</div>
-							<span class="badge bg-light text-dark mt-3 px-3 py-2">
-                                حساب فعال
-                            </span>
-						</div>
-					</div>
-				</div>
-                @if($canManageProfilePhoto)
-                    @if(session('status') === 'profile-photo-updated')
-                        <div class="alert alert-success m-3 mb-0" role="status">تصویر پروفایل به‌روزرسانی شد.</div>
-                    @endif
-                    @if($errors->profilePhoto->any())
-                        <div class="alert alert-danger m-3 mb-0" role="alert">
-                            @foreach($errors->profilePhoto->all() as $error)
-                                <div>{{ $error }}</div>
-                            @endforeach
-                        </div>
-                    @endif
+@section('content')
+<section class="account-profile" aria-label="پروفایل کاربری">
+    <div class="account-profile__identity">
+        <div class="account-profile__identity-main">
+            <div class="account-profile__avatar" aria-hidden="true">
+                @if($profilePhoto?->image_key)
+                    <img src="{{ route('profile.photo.image', ['user' => $user->id, 'v' => hash('sha256', $profilePhoto->image_key)]) }}" alt="" width="84" height="84">
+                @else
+                    <span>{{ mb_substr($user->name, 0, 1) }}</span>
                 @endif
             </div>
+            <div>
+                <h2>{{ $user->name }}</h2>
+                @if($user->position || $user->department)<p>{{ implode(' · ', array_filter([$user->position, $user->department])) }}</p>@endif
+                <dl><dt>شماره تماس</dt><dd><bdi dir="ltr">{{ $user->profileContactPhone() ? \Morilog\Jalali\CalendarUtils::convertNumbers($user->profileContactPhone()) : 'ثبت نشده' }}</bdi></dd></dl>
+            </div>
+        </div>
+        @if($user->canUseSellerBusinessCard())
+            <a class="account-profile__card-link" href="{{ route('seller-card.show') }}">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M13 10h4m-4 4h4m-7 0H7m1.5-3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                کارت ویزیت من
+            </a>
+        @endif
+    </div>
 
-			<div class="row g-4">
-
-				<div class="col-lg-7">
-					<div class="card border-0 shadow-sm rounded-4 p-4">
-						@include('profile.partials.update-profile-information-form')
-					</div>
-				</div>
-
-				<div class="col-lg-5">
-					<div class="card border-0 shadow-sm rounded-4 p-4 text-white" style="background:#16354f">
-						@include('profile.partials.update-password-form')
-					</div>
-				</div>
-
-				<div class="col-12">
-					<div class="card border-danger border-opacity-25 shadow-sm rounded-4 p-4">
-						@include('profile.partials.delete-user-form')
-					</div>
-				</div>
-
-			</div>
-
-		</div>
-	</div>
-</x-app-layout>
+    <div class="account-profile__grid">
+        <section class="account-profile__panel" aria-labelledby="account-details-title">
+            <h2 id="account-details-title">مشخصات شخصی</h2>
+            <form method="POST" action="{{ route('profile.update') }}" class="account-profile__form">
+                @csrf
+                @method('patch')
+                @php
+                    $digits = fn ($value) => \Morilog\Jalali\CalendarUtils::convertNumbers((string) $value);
+                    $birthDate = $user->profile_birth_date ? $digits(\App\Services\Personnel\PersonnelDates::display($user->profile_birth_date)) : '';
+                    $oldText = fn ($field, $default) => is_string(old($field, $default)) ? old($field, $default) : '';
+                @endphp
+                <div class="account-profile__fields">
+                    <label class="account-profile__field account-profile__field--contact" for="account-contact-phone"><span>شماره تماس</span>
+                        <input id="account-contact-phone" name="contact_phone" type="tel" inputmode="tel" dir="ltr" maxlength="24" autocomplete="tel" value="{{ $oldText('contact_phone', $digits($user->profileContactPhone())) }}" placeholder="۰۹…" aria-describedby="contact-phone-hint @if($errors->has('contact_phone')) contact-phone-error @endif" @if($errors->has('contact_phone')) aria-invalid="true" @endif>
+                        <small id="contact-phone-hint">برای تماس و کارت ویزیت. ورود به سامانه همچنان با شماره ورود حساب انجام می‌شود.</small>
+                        @error('contact_phone')<span class="account-profile__error" id="contact-phone-error">{{ $message }}</span>@enderror
+                    </label>
+                    <label class="account-profile__field" for="account-national-code"><span>کد ملی <small>اختیاری</small></span>
+                        <input id="account-national-code" name="national_code" inputmode="numeric" dir="ltr" maxlength="10" autocomplete="off" value="{{ $digits($user->profile_national_code) }}" placeholder="۱۰ رقم" @if($errors->has('national_code')) aria-invalid="true" aria-describedby="national-code-error" @endif>
+                        @error('national_code')<span class="account-profile__error" id="national-code-error">{{ $message }}</span>@enderror
+                    </label>
+                    <label class="account-profile__field" for="account-birth-date"><span>تاریخ تولد شمسی <small>اختیاری</small></span>
+                        <input id="account-birth-date" name="birth_date" maxlength="10" dir="ltr" autocomplete="off" data-jdp data-jdp-only-date value="{{ $oldText('birth_date', $birthDate) }}" placeholder="۱۳۷۵/۰۱/۳۱" @if($errors->has('birth_date')) aria-invalid="true" aria-describedby="birth-date-error" @endif>
+                        @error('birth_date')<span class="account-profile__error" id="birth-date-error">{{ $message }}</span>@enderror
+                    </label>
+                </div>
+                <p class="account-profile__privacy"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 018 0v3" stroke="currentColor" stroke-width="1.7"/></svg> کد ملی و تاریخ تولد خصوصی‌اند.</p>
+                <button class="account-profile__button" type="submit">ذخیره مشخصات</button>
+            </form>
+        </section>
+        @if($canManageProfilePhoto)
+            <section id="profile-photo" class="account-profile__panel" aria-labelledby="account-photo-title">
+                <h2 id="account-photo-title">تصویر پروفایل</h2>
+                <p class="account-profile__intro">یک تصویر واضح با حجم حداکثر ۲ مگابایت انتخاب کن.</p>
+                @if(session('status') === 'profile-photo-updated')<p class="account-profile__saved" role="status">تصویر پروفایل به‌روزرسانی شد.</p>@endif
+                @foreach($errors->profilePhoto->all() as $error)<p class="account-profile__error" role="alert">{{ $error }}</p>@endforeach
+                <form method="POST" action="{{ route('profile.photo.update') }}" enctype="multipart/form-data" class="account-profile__form">
+                    @csrf
+                    <label class="account-profile__file" for="account-photo-file">انتخاب تصویر جدید
+                        <input id="account-photo-file" type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif" required>
+                    </label>
+                    <span id="account-photo-filename" class="account-profile__file-name" aria-live="polite" hidden></span>
+                    <img id="account-photo-preview" class="account-profile__preview" alt="پیش‌نمایش تصویر انتخاب‌شده" height="84" width="84" hidden>
+                    <button class="account-profile__button" type="submit">ذخیره تصویر</button>
+                </form>
+                @if($profilePhoto?->image_key)
+                    <form method="POST" action="{{ route('profile.photo.update') }}" class="account-profile__remove">
+                        @csrf
+                        <button class="account-profile__secondary" type="submit" name="remove_image" value="1">برداشتن تصویر فعلی</button>
+                    </form>
+                @endif
+            </section>
+        @endif
+    </div>
+</section>
+<script defer src="{{ asset('js/self-service-profile.js') }}"></script>
+@endsection

@@ -8,6 +8,19 @@ class PersonnelEntry extends Model
 {
     public const SOURCE_CRM = 'ariya-crm';
 
+    public const PAYMENT_REQUESTS = ['advance' => 'مساعده پرسنل', 'expense' => 'درخواست هزینه'];
+
+    public static function routePrefix(string $kind): string
+    {
+        return 'personnel.'.match ($kind) {
+            'leave' => 'leaves',
+            'report' => 'reports',
+            'payment' => 'payments',
+            'advance' => 'advances',
+            'expense' => 'expenses',
+        };
+    }
+
     protected $guarded = ['id'];
 
     protected $casts = ['payload' => 'array', 'start_date' => 'date', 'end_date' => 'date', 'submitted_at' => 'datetime', 'version' => 'integer'];

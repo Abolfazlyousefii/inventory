@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title', 'گردش حساب اشخاص')
 @push('styles')
-<link rel="stylesheet" href="{{ asset('css/account-statements-list.css') }}?v=20261114">
+<link rel="stylesheet" href="{{ asset('css/account-statements-list.css') }}?v={{ filemtime(public_path('css/account-statements-list.css')) }}">
 @endpush
 
 @section('content')
@@ -72,7 +72,22 @@
                             $statusClass = $balance > 0 ? 'text-danger' : ($balance < 0 ? 'text-success' : 'text-muted');
                         @endphp
                         <tr class="as-person-row {{ $balance > 0 ? 'as-person-debt' : ($balance < 0 ? 'as-person-credit' : 'as-person-settled') }}">
-                            <td class="as-person"><a href="{{ $accountUrl }}">{{ $customer->display_name ?: '-' }}</a><div class="small text-muted mt-1">{{ $customer->account_role === 'supplier' ? 'تأمین‌کننده' : 'مشتری' }} · {{ $customer->id }}</div></td>
+                            <td class="as-person">
+                                <div class="as-person-title">
+                                    <a href="{{ $accountUrl }}">{{ $customer->display_name ?: '-' }}</a>
+                                    @if($customer->account_role === 'customer')
+                                        <span @class(['as-seller-badge', 'is-unassigned' => blank($customer->seller_name)])>
+                                            @if(filled($customer->seller_name))
+                                                <small>فروشنده</small>
+                                                <span>{{ $customer->seller_name }}</span>
+                                            @else
+                                                بدون فروشنده
+                                            @endif
+                                        </span>
+                                    @endif
+                                </div>
+                                <div class="small text-muted mt-1">{{ $customer->account_role === 'supplier' ? 'تأمین‌کننده' : 'مشتری' }} · {{ $customer->id }}</div>
+                            </td>
                             <td class="as-mobile" data-label="موبایل"><span dir="ltr">{{ $customer->mobile ?: '-' }}</span></td>
                             <td class="as-amount" data-label="بدهکاری">{{ \App\Support\Currency::formatRial($customer->debt) }}</td>
                             <td class="as-amount" data-label="بستانکاری">{{ \App\Support\Currency::formatRial($customer->credit) }}</td>

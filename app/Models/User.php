@@ -6,6 +6,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use App\Support\PermissionCatalog;
@@ -60,6 +61,10 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'profile_national_code',
+        'profile_birth_date',
+        'profile_city',
+        'profile_contact_phone',
     ];
 
     /**
@@ -78,6 +83,8 @@ class User extends Authenticatable
             'is_crm_managed' => 'boolean',
             'organization_managed_locally' => 'boolean',
             'show_in_organization_chart' => 'boolean',
+            'profile_national_code' => 'encrypted',
+            'profile_birth_date' => 'date',
             'synced_at' => 'datetime',
             'crm_created_at' => 'datetime',
             'crm_updated_at' => 'datetime',
@@ -109,6 +116,21 @@ class User extends Authenticatable
     public function scopeActiveSellers($query)
     {
         return $query->activeErpUsers()->where('is_seller', true);
+    }
+
+    public function canUseSellerBusinessCard(): bool
+    {
+        return $this->is_active && $this->can_access_erp && $this->is_seller;
+    }
+
+    public function profileContactPhone(): ?string
+    {
+        return $this->profile_contact_phone ?? $this->phone;
+    }
+
+    public function sellerBusinessCard(): HasOne
+    {
+        return $this->hasOne(SellerBusinessCard::class);
     }
 
     public function scopeActiveErpUsers($query)

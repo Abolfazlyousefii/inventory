@@ -42,10 +42,12 @@ use App\Http\Controllers\ProductSalesLedgerController;
 use App\Http\Controllers\ProductSelectionExportController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PurchaseController;
+use App\Http\Controllers\PublicSellerBusinessCardController;
 use App\Http\Controllers\SalesHavalehController;
 use App\Http\Controllers\SalesReturnController;
 use App\Http\Controllers\SalesReturnLookupController;
 use App\Http\Controllers\SellerCommissionDocumentController;
+use App\Http\Controllers\SellerBusinessCardController;
 use App\Http\Controllers\ShippingMethodController;
 use App\Http\Controllers\StockMovementController;
 use App\Http\Controllers\StockMovementReportController;
@@ -67,6 +69,25 @@ use App\Services\Sync\InventoryProductsSyncService;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn() => redirect()->route('dashboard'));
+
+Route::prefix('card/{card}')->name('seller-card.public.')->controller(PublicSellerBusinessCardController::class)->group(function () {
+    Route::get('/', 'show')->whereUuid('card')->name('show');
+    Route::get('/contact.vcf', 'contact')->whereUuid('card')->name('contact');
+    Route::post('/request', 'store')
+        ->whereUuid('card')
+        ->middleware([\App\Http\Middleware\ProtectSalesCsrf::class, 'throttle:6,1,seller-card-request'])
+        ->name('store');
+});
+
+Route::prefix('profile/business-card')->name('seller-card.')->middleware(['auth', \App\Http\Middleware\ProtectSalesCsrf::class])
+    ->controller(SellerBusinessCardController::class)->group(function () {
+        Route::get('/', 'show')->name('show');
+        Route::post('/', 'save')->name('save');
+        Route::get('/requests', 'inbox')->name('inbox');
+        Route::get('/requests/{lead}', 'followup')->whereNumber('lead')->name('followup');
+        Route::patch('/requests/{lead}', 'updateFollowup')->whereNumber('lead')->name('update-followup');
+        Route::post('/requests/{lead}/person', 'registerPerson')->whereNumber('lead')->name('register-person');
+    });
 
 Route::get('/hall/unlock', [\App\Http\Controllers\Tracking\HallTrackingController::class, 'unlockForm'])->name('hall.unlock');
 Route::post('/hall/unlock', [\App\Http\Controllers\Tracking\HallTrackingController::class, 'unlock'])
@@ -207,8 +228,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::get('/dashboard/monthly-report', [DashboardController::class, 'monthlyReport'])->name('dashboard.monthly-report');
     Route::get('/global-search', [DashboardController::class, 'globalSearch'])->name('global-search');
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+    Route::patch('/profile', [ProfileController::class, 'update'])->middleware(\App\Http\Middleware\ProtectPersonnelCsrf::class)->name('profile.update');
 
     // Products + categories
     Route::get('/products', [ProductController::class, 'index'])->name('products.index');
@@ -930,7 +950,13 @@ Route::get('/finance/cheques', [ChequeController::class, 'index'])
 require __DIR__ . '/auth.php';
 
 Route::middleware(['auth',\App\Http\Middleware\ProtectPersonnelCsrf::class])->prefix('personnel')->name('personnel.')->group(function () {
-    foreach (['leaves'=>'leave','reports'=>'report'] as $path=>$kind) {
+    Route::prefix('payments')->name('payments.')->group(function () {
+        $controller = \App\Http\Controllers\PersonnelWorkflowController::class;
+        Route::get('/', [$controller, 'index'])->defaults('kind', 'payment')->name('index');
+        Route::get('/create', [$controller, 'create'])->defaults('kind', 'payment')->name('create');
+        Route::post('/', [$controller, 'storePayment'])->name('store');
+    });
+    foreach (['leaves'=>'leave','reports'=>'report','advances'=>'advance','expenses'=>'expense'] as $path=>$kind) {
         Route::prefix($path)->name($path.'.')->group(function () use ($kind) {
             $controller=\App\Http\Controllers\PersonnelWorkflowController::class;
             Route::get('/',[$controller,'index'])->defaults('kind',$kind)->name('index');
@@ -941,7 +967,10 @@ Route::middleware(['auth',\App\Http\Middleware\ProtectPersonnelCsrf::class])->pr
             }
             Route::post('/',[$controller,'store'])->defaults('kind',$kind)->name('store');
             Route::get('/{entry}',[$controller,'show'])->whereNumber('entry')->defaults('kind',$kind)->name('show');
-            if($kind==='leave')Route::post('/{entry}/decision',[$controller,'decision'])->whereNumber('entry')->defaults('kind',$kind)->name('decision');
+            if(in_array($kind,['advance','expense'],true)) {
+                Route::get('/{entry}/print',[$controller,'printPaymentRequest'])->whereNumber('entry')->defaults('kind',$kind)->name('print');
+            }
+            if($kind!=='report')Route::post('/{entry}/decision',[$controller,'decision'])->whereNumber('entry')->defaults('kind',$kind)->name('decision');
             else {
                 Route::get('/{entry}/edit',[$controller,'edit'])->whereNumber('entry')->defaults('kind',$kind)->name('edit');
                 Route::put('/{entry}',[$controller,'update'])->whereNumber('entry')->defaults('kind',$kind)->name('update');

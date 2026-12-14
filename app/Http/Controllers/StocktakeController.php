@@ -9,9 +9,12 @@ use App\Exceptions\StockCountFinalizeValidationException;
 use App\Services\StockCountDocumentService;
 use App\Services\WarehouseStockFlowReportService;
 use App\Services\StocktakeLegacyArchiveService;
+use App\Services\StocktakeCatalogWarnings;
+use App\Services\StocktakeRequestService;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class StocktakeController extends Controller
 {
@@ -131,9 +134,14 @@ class StocktakeController extends Controller
         return view('stocktake.index', compact('documents','summary','filters','warehouses'));
     }
 
-    public function create()
+    public function create(Request $request)
     {
-        return view('stocktake.form', ['mode'=>'create','document'=>null,'centralWarehouse'=>$this->service->centralWarehouse(),'rootCategories'=>Category::query()->whereNull('parent_id')->orderBy('name')->get()]);
+        $previousProductId = $request->old('product_id');
+        $previousProduct = is_scalar($previousProductId) && ctype_digit((string) $previousProductId)
+            ? Product::query()->find((int) $previousProductId, ['id', 'name'])
+            : null;
+
+        return view('stocktake.form', ['mode'=>'create','document'=>null,'previousProduct'=>$previousProduct,'centralWarehouse'=>$this->service->centralWarehouse(),'rootCategories'=>Category::query()->whereNull('parent_id')->orderBy('name')->get()]);
     }
 
     /**
@@ -165,25 +173,31 @@ class StocktakeController extends Controller
                 && (int) $document->category_id === (int) $validated['category_id'], 404);
         }
 
-        return response()->json($browser->rows(
+        $payload = $browser->rows(
             (int) $validated['category_id'],
             (int) ($validated['after_id'] ?? 0),
             (int) ($validated['limit'] ?? \App\Services\StocktakeCategoryWorkspaceService::PAGE_SIZE),
             trim((string) ($validated['q'] ?? '')),
             $document,
-        ))->header('Cache-Control', 'private, no-store');
+        );
+        $warnings = app(StocktakeCatalogWarnings::class)->forVariants(array_column($payload['rows'], 'variant_id'));
+        $payload['rows'] = array_map(fn (array $row) => $row + ['catalog_warnings' => $warnings[$row['variant_id']] ?? []], $payload['rows']);
+
+        return response()->json($payload)->header('Cache-Control', 'private, no-store');
     }
 
     public function store(Request $request)
     {
+        return app(StocktakeRequestService::class)->run($request, 'product_create', fn () => $this->storeProduct($request));
+    }
+
+    private function storeProduct(Request $request)
+    {
         $data = $this->validatedPayload($request, false);
+        $data['prevent_duplicate_draft'] = $request->filled('request_id');
         $document = $this->service->createProductDraft($data, (int) auth()->id());
         if ($request->expectsJson()) {
-            return response()->json([
-                'document_id' => (int) $document->id,
-                'edit_url' => route('stock-count-documents.edit', $document),
-                'message' => 'پیش‌نویس محصول ذخیره شد؛ موجودی مرکزی تغییری نکرد.',
-            ], 201)->header('Cache-Control', 'private, no-store');
+            return $this->productDraftResponse($document, 201);
         }
 
         return redirect()->route('stock-count-documents.edit', $document)->with('success', 'پیش‌نویس سند انبارگردانی محصولی ذخیره شد.');
@@ -191,7 +205,8 @@ class StocktakeController extends Controller
 
     public function storeCategoryDrafts(Request $request)
     {
-        return app(\App\Services\StocktakeRequestService::class)->run($request, 'drafts', fn () => $this->performStoreCategoryDrafts($request));
+        $operation = $request->boolean('autosave') ? 'category_save' : 'drafts';
+        return app(StocktakeRequestService::class)->run($request, $operation, fn () => $this->performStoreCategoryDrafts($request));
     }
 
     public function requestStatus(Request $request, string $requestId)
@@ -206,10 +221,12 @@ class StocktakeController extends Controller
         $data = $request->validate([
             'category_id' => ['required', 'integer', 'exists:categories,id'],
             'document_date' => ['required', 'date'],
+            'review_conflicts' => ['sometimes', 'boolean'],
             'products' => ['required', 'array', 'min:1', 'max:500'],
             'products.*.product_id' => ['required', 'integer', 'distinct', 'exists:products,id'],
             'products.*.document_id' => ['nullable', 'integer', 'distinct', 'exists:stock_count_documents,id'],
             'products.*.expected_review_token' => ['nullable', 'string', 'size:64'],
+            'products.*.recount_confirmed' => ['sometimes', 'boolean'],
             'products.*.actual_quantities' => ['nullable', 'array', 'max:5000'],
             'products.*.actual_quantities.*' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
             'products.*.notes' => ['nullable', 'array', 'max:5000'],
@@ -217,12 +234,15 @@ class StocktakeController extends Controller
         ], \App\Support\StocktakeCountInput::messages());
 
         $modern = $request->filled('request_id') || $request->hasHeader('Idempotency-Key');
-        $documents = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $modern) {
+        $reviewConflicts = $modern && ! empty($data['review_conflicts']);
+        $result = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $modern, $reviewConflicts) {
             app(\App\Services\InventoryCountFreezeService::class)->fence();
             $categoryIds = Category::selfAndDescendantIds((int) $data['category_id']);
             $products = Product::query()->whereIn('id', array_column($data['products'], 'product_id'))
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-            $result = [];
+            $warehouseId = $this->service->centralWarehouse()->id;
+            $documents = [];
+            $conflicts = [];
             foreach ($data['products'] as $index => $entry) {
                 $product = $products->get((int) $entry['product_id']);
                 if (! $product || ! in_array((int) $product->category_id, $categoryIds, true)) {
@@ -230,7 +250,7 @@ class StocktakeController extends Controller
                         "products.$index.product_id" => 'کالا خارج از دسته انتخابی است؛ هیچ پیش‌نویسی ذخیره نشد.',
                     ]);
                 }
-                $variantIds = $product->variants()->pluck('id')->map(fn ($id) => (int) $id)->all();
+                $variantIds = $product->variants()->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
                 foreach (['actual_quantities', 'notes'] as $field) {
                     foreach (array_keys($entry[$field] ?? []) as $variantId) {
                         if (! ctype_digit((string) $variantId) || ! in_array((int) $variantId, $variantIds, true)) {
@@ -241,28 +261,59 @@ class StocktakeController extends Controller
                     }
                 }
                 $payload = $entry + ['document_date' => $data['document_date'], 'description' => 'انبارگردانی از نمای دسته‌ای'];
+                $recount = ! empty($entry['recount_confirmed']);
+                if ($recount) {
+                    abort_unless($reviewConflicts && ! empty($entry['document_id']) && ! empty($entry['expected_review_token']), 422,
+                        'پیش از جایگزینی، شمارش و شمارهٔ پیش‌نویس را بررسی کنید.');
+                }
+
                 if (! empty($entry['document_id'])) {
                     $document = StockCountDocument::query()->lockForUpdate()->findOrFail($entry['document_id']);
-                    if ((int) $document->product_id !== (int) $product->id || $document->type !== 'product' || $document->status !== 'draft') {
+                    if ((int) $document->product_id !== (int) $product->id || (int) $document->warehouse_id !== (int) $warehouseId || $document->type !== 'product') {
                         throw \Illuminate\Validation\ValidationException::withMessages([
                             "products.$index.document_id" => 'سند باید پیش‌نویس همین محصول باشد.',
                         ]);
                     }
-                    if ($modern && ! hash_equals($this->service->reviewToken($document), (string) ($entry['expected_review_token'] ?? ''))) {
+                    if ($document->status !== 'draft' || $document->superseded_by_id !== null) {
+                        if ($reviewConflicts) {
+                            $conflicts[] = $this->categoryDraftConflict($product, $this->activeProductDrafts($product->id, $warehouseId), 'closed');
+                            continue;
+                        }
+                        abort(409, 'پیش‌نویس انتخاب‌شده دیگر قابل ویرایش نیست.');
+                    }
+                    if ($recount) {
+                        $openDrafts = $this->activeProductDrafts($product->id, $warehouseId);
+                        if ($openDrafts->count() !== 1) {
+                            $conflicts[] = $this->categoryDraftConflict($product, $openDrafts, 'existing');
+                            continue;
+                        }
+                    }
+                    $token = $modern ? $this->service->reviewToken($document) : '';
+                    $stale = $modern && ! hash_equals($token, (string) ($entry['expected_review_token'] ?? ''));
+                    $changedVariants = $reviewConflicts && ! $recount && $document->items()
+                        ->orderBy('product_variant_id')->pluck('product_variant_id')->map(fn ($id) => (int) $id)->all() !== $variantIds;
+                    if ($reviewConflicts && ($stale || $changedVariants)) {
+                        $conflicts[] = $this->categoryDraftConflict($product, collect([$document]), 'changed', $token);
+                        continue;
+                    }
+                    if ($stale) {
                         abort(409, 'شمارش این محصول در صفحهٔ دیگری تغییر کرده است؛ قبل از ذخیره نسخهٔ جدید را بازیابی کنید.');
                     }
-                    $document = $this->service->updateProductDraft($document, $payload, (int) auth()->id());
+                    $document = $recount
+                        ? $this->service->recountProductDraft($document, $payload, (int) auth()->id())
+                        : $this->service->updateProductDraft($document, $payload, (int) auth()->id());
                 } else {
-                    // A new request ID (another tab or restored browser state)
-                    // must not create a second active draft for the same product.
-                    if (StockCountDocument::query()->where('type', 'product')
-                        ->where('product_id', $product->id)->where('status', 'draft')
-                        ->whereNull('superseded_by_id')->exists()) {
+                    $openDrafts = $this->activeProductDrafts($product->id, $warehouseId);
+                    if ($openDrafts->isNotEmpty()) {
+                        if ($reviewConflicts) {
+                            $conflicts[] = $this->categoryDraftConflict($product, $openDrafts, 'existing');
+                            continue;
+                        }
                         abort(409, 'برای این کالا پیش‌نویس ذخیره‌شده وجود دارد؛ از آرشیو، ادامه شمارش قبلی را باز کنید. هیچ سند تکراری ساخته نشد.');
                     }
                     $document = $this->service->createProductDraft($payload, (int) auth()->id());
                 }
-                $result[] = [
+                $documents[] = [
                     'product_id' => (int) $product->id, 'product_name' => $product->name,
                     'document_id' => (int) $document->id, 'document_number' => $document->document_number,
                     'edit_url' => route('stock-count-documents.edit', $document),
@@ -272,11 +323,46 @@ class StocktakeController extends Controller
                     'review_token' => $this->service->reviewToken($document),
                 ];
             }
-            return $result;
+            return compact('documents', 'conflicts');
         }, 3);
 
-        return response()->json(['documents' => $documents, 'message' => 'همه پیش‌نویس‌ها ذخیره شدند؛ خلاصه را بررسی و سپس ثبت نهایی یکجا را تأیید کنید.'])
+        return response()->json($result + ['message' => $result['conflicts'] === []
+            ? 'پیش‌نویس‌ها ذخیره شدند.'
+            : 'اقلام بدون تداخل ذخیره شدند. پیش‌نویس‌های دارای تداخل را در همین صفحه بررسی کنید.'])
             ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function activeProductDrafts(int $productId, int $warehouseId): \Illuminate\Support\Collection
+    {
+        return StockCountDocument::query()->where('product_id', $productId)->where('warehouse_id', $warehouseId)
+            ->where('type', 'product')->where('status', 'draft')->whereNull('superseded_by_id')
+            ->orderByDesc('id')->lockForUpdate()->get();
+    }
+
+    private function categoryDraftConflict(Product $product, \Illuminate\Support\Collection $drafts, string $reason, ?string $token = null): array
+    {
+        $draft = $drafts->count() === 1 ? $drafts->first() : null;
+
+        return [
+            'product_id' => (int) $product->id,
+            'product_name' => $product->name,
+            'reason' => $reason,
+            'drafts' => $drafts->map(fn (StockCountDocument $entry) => [
+                'id' => (int) $entry->id,
+                'number' => $entry->document_number,
+                'date' => \App\Support\JalaliDate::date($entry->document_date),
+                'url' => route('stock-count-documents.edit', $entry, false),
+            ])->values()->all(),
+            'review_token' => $draft ? ($token ?? $this->service->reviewToken($draft)) : null,
+            'previous_counts' => $draft ? $draft->items()->whereNotNull('actual_quantity')->orderBy('product_variant_id')
+                ->get(['product_variant_id', 'variant_name_snapshot', 'sku_snapshot', 'actual_quantity'])
+                ->map(fn ($row) => [
+                    'id' => (int) $row->product_variant_id,
+                    'name' => $row->variant_name_snapshot,
+                    'sku' => $row->sku_snapshot,
+                    'count' => (int) $row->actual_quantity,
+                ])->all() : [],
+        ];
     }
 
     public function finalizeCategory(Request $request)
@@ -364,16 +450,43 @@ class StocktakeController extends Controller
         }
         if ($stockCountDocument->status !== 'draft') return redirect()->route('stock-count-documents.view', $stockCountDocument);
         $stockCountDocument->load(['warehouse','product']);
-        return view('stocktake.form', ['mode'=>'edit','document'=>$stockCountDocument,'centralWarehouse'=>$this->service->centralWarehouse(),'rootCategories'=>Category::query()->whereNull('parent_id')->orderBy('name')->get()]);
+        return view('stocktake.form', ['mode'=>'edit','document'=>$stockCountDocument,'reviewToken'=>$this->service->reviewToken($stockCountDocument),'centralWarehouse'=>$this->service->centralWarehouse(),'rootCategories'=>Category::query()->whereNull('parent_id')->orderBy('name')->get()]);
     }
 
     public function update(Request $request, StockCountDocument $stockCountDocument)
     {
+        return app(StocktakeRequestService::class)->run($request, 'product_update', fn () => $this->updateProduct($request, $stockCountDocument));
+    }
+
+    private function updateProduct(Request $request, StockCountDocument $stockCountDocument)
+    {
+        abort_unless($stockCountDocument->type === 'product', 404);
+        if ($request->filled('request_id')) {
+            $request->validate(['expected_review_token' => ['required', 'string', 'size:64']]);
+        }
         $request->merge(['document_date' => $stockCountDocument->document_date?->format('Y-m-d')
             ?? now('Asia/Tehran')->toDateString()]);
         $data = $this->validatedPayload($request, true);
         $updated = $this->service->updateProductDraft($stockCountDocument, $data, (int) auth()->id());
+        if ($request->expectsJson()) {
+            return $this->productDraftResponse($updated);
+        }
+
         return redirect()->route('stock-count-documents.edit', $updated)->with('success', 'پیش‌نویس ذخیره شد.');
+    }
+
+    private function productDraftResponse(StockCountDocument $document, int $status = 200)
+    {
+        return response()->json([
+            'document_id' => (int) $document->id,
+            'document_number' => $document->document_number,
+            'edit_url' => route('stock-count-documents.edit', $document),
+            'update_url' => route('stock-count-documents.update', $document),
+            'review_token' => $this->service->reviewToken($document),
+            'counted_count' => (int) $document->counted_count,
+            'variants_count' => (int) $document->variants_count,
+            'message' => 'پیش‌نویس محصول ذخیره شد؛ موجودی مرکزی تغییری نکرد.',
+        ], $status)->header('Cache-Control', 'private, no-store');
     }
 
     public function finalize(Request $request, StockCountDocument $stockCountDocument)
@@ -435,7 +548,17 @@ class StocktakeController extends Controller
     {
         $data = $request->validate(['page'=>['nullable','integer','min:1'],'limit'=>['nullable','integer','min:1','max:200'],'q'=>['nullable','string'],'document_id'=>['nullable','integer','exists:stock_count_documents,id']]);
         $document = !empty($data['document_id']) ? StockCountDocument::query()->find((int)$data['document_id']) : null;
+        if ($document) {
+            abort_unless($document->type === 'product' && (int) $document->product_id === (int) $product->id, 404);
+        }
         $payload = $this->service->variantsPage($product->id, $document, (int)($data['page'] ?? 1), (int)($data['limit'] ?? 100), $data['q'] ?? null);
+        if (! $document && (int) ($data['page'] ?? 1) === 1) {
+            $existingDraft = StockCountDocument::query()->where('type', 'product')
+                ->where('product_id', $product->id)->where('status', 'draft')->whereNull('superseded_by_id')->latest('id')->first(['id']);
+            if ($existingDraft) {
+                $payload['meta']['draft_url'] = route('stock-count-documents.edit', $existingDraft, false);
+            }
+        }
 
         // Display-only figures. Do not alter expected_physical, active_reserved
         // or actual_physical: final stock count calculations remain unchanged.
@@ -443,12 +566,14 @@ class StocktakeController extends Controller
         $queue = app(WarehouseStockFlowReportService::class)->collectionQueueByVariantIds($pageVariantIds);
         $bundleMemberships = app(\App\Services\StocktakeBundleMembershipService::class)
             ->countsByComponent($pageVariantIds);
-        $payload['data'] = $payload['data']->map(static function (array $row) use ($queue, $bundleMemberships): array {
+        $warnings = app(StocktakeCatalogWarnings::class)->forVariants($pageVariantIds);
+        $payload['data'] = $payload['data']->map(static function (array $row) use ($queue, $bundleMemberships, $warnings): array {
             $amount = $queue->get($row['variant_id']);
             $pending = (int) ($amount->pending_collection ?? 0);
             $received = (int) ($amount->warehouse_received ?? 0);
             $collecting = (int) ($amount->collecting ?? 0);
             return $row + [
+                'catalog_warnings' => $warnings[$row['variant_id']] ?? [],
                 'pending_collection' => $pending,
                 'warehouse_received' => $received,
                 'collecting' => $collecting,
@@ -464,6 +589,19 @@ class StocktakeController extends Controller
 
     private function validatedPayload(Request $request, bool $editing): array
     {
+        // Keep large product counts within the host's limit on form fields.
+        if ($request->has('actual_quantities_json')) {
+            $encoded = $request->input('actual_quantities_json');
+            $quantities = is_string($encoded) ? json_decode($encoded) : null;
+            if (! $quantities instanceof \stdClass) {
+                throw ValidationException::withMessages([
+                    'actual_quantities' => 'ارسال شمارش کامل نشد. دوباره برای ذخیره تلاش کنید.',
+                ]);
+            }
+            $request->merge(['actual_quantities' => (array) $quantities]);
+            $request->request->remove('actual_quantities_json');
+        }
+
         \App\Support\StocktakeCountInput::request($request);
         if (! $editing) $request->merge(['document_date' => now('Asia/Tehran')->toDateString()]);
         return $request->validate([
@@ -472,6 +610,9 @@ class StocktakeController extends Controller
             'expected_review_token' => ['sometimes', 'required', 'string', 'size:64'],
             'actual_quantities' => ['nullable','array'], 'actual_quantities.*' => ['nullable','integer','min:0','max:2147483647'],
             'notes' => ['nullable','array'], 'notes.*' => ['nullable','string','max:1000'],
-        ], \App\Support\StocktakeCountInput::messages());
+        ], \App\Support\StocktakeCountInput::messages() + [
+            'product_id.required' => 'کالا به همراه شمارش ارسال نشد. کالا را انتخاب کنید و دوباره پیش‌نویس را ذخیره کنید.',
+            'product_id.exists' => 'کالای انتخاب‌شده پیدا نشد. کالا را دوباره انتخاب کنید.',
+        ]);
     }
 }

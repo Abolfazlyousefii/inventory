@@ -20,6 +20,25 @@ final class StocktakeCategoryUnifiedLifecycleTest extends TestCase
         Http::fake();
 
         Schema::create('users', fn (Blueprint $table) => $table->id());
+        Schema::create('purchases', fn (Blueprint $table) => $table->id());
+        Schema::create('purchase_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('purchase_id');
+            $table->unsignedBigInteger('product_variant_id');
+            $table->unsignedInteger('quantity');
+        });
+        Schema::create('product_deactivation_documents', function (Blueprint $table) {
+            $table->id();
+            $table->string('document_number');
+            $table->string('reason_type')->nullable();
+            $table->string('reason_text')->nullable();
+        });
+        Schema::create('product_deactivation_document_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('document_id');
+            $table->unsignedBigInteger('variant_id');
+            $table->string('action_type');
+        });
         Schema::create('stocktake_requests', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id');
@@ -133,6 +152,86 @@ final class StocktakeCategoryUnifiedLifecycleTest extends TestCase
         try{$service->finalize($doc,1,false,['expected_review_token'=>$service->reviewToken($doc)]);$this->fail('Original stock conflict must still block finalization');}
         catch(StockCountFinalizeValidationException $e){$this->assertContains('stock_changed',array_column($e->conflicts(),'reason_code'));}
         $this->assertSame($changed,DB::table('warehouse_stocks')->orderBy('id')->get()->toJson());
+    }
+
+    public function test_catalog_flags_are_the_same_in_both_stocktake_browsers(): void
+    {
+        $this->withoutMiddleware();
+        $this->seedMobileLikeVariantBrowser();
+        DB::table('products')->where('id', 1)->update(['is_sellable' => true]);
+        DB::table('product_variants')->where('id', 101)->update(['sell_price' => 10000]);
+        DB::table('product_variants')->where('id', 102)->update(['sell_price' => 0, 'sales_enabled' => false]);
+        DB::table('purchases')->insert(['id' => 1]);
+        DB::table('purchase_items')->insert(['purchase_id' => 1, 'product_variant_id' => 101, 'quantity' => 2]);
+        DB::table('product_deactivation_documents')->insert(['id' => 1, 'document_number' => 'SS-TEST', 'reason_type' => 'sales_stopped']);
+        DB::table('product_deactivation_document_items')->insert(['variant_id' => 102, 'document_id' => 1, 'action_type' => 'deactivate']);
+
+        $category = collect($this->getJson('/stock-count-documents/category-variants?category_id=11')->assertOk()->json('rows'))->keyBy('variant_id');
+        $response = app(\App\Http\Controllers\StocktakeController::class)->variants(
+            \Illuminate\Http\Request::create('/stock-count-documents/products/1/variants'),
+            Product::query()->findOrFail(1),
+        );
+        $product = collect($response->getData(true)['data'])->keyBy('variant_id');
+        $this->assertSame([], $category[101]['catalog_warnings']);
+        $this->assertSame(['بدون خرید ثبت‌شده', 'قیمت فروش صفر', 'فروش غیرفعال · SS-TEST · توقف فروش'], $category[102]['catalog_warnings']);
+        $this->assertSame($category[102]['catalog_warnings'], $product[102]['catalog_warnings']);
+        $this->assertSame(0, StockCountDocument::count());
+    }
+
+    public function test_category_save_keeps_other_products_moving_and_reuses_confirmed_draft(): void
+    {
+        $this->withoutMiddleware();
+        $this->actingAs((new User)->forceFill(['id' => 1]));
+        DB::table('products')->where('id', 2)->update(['category_id' => 11]);
+        $service = app(StockCountDocumentService::class);
+        $original = $service->createProductDraft([
+            'product_id' => 1, 'document_date' => '2026-10-29', 'actual_quantities' => [101 => 7, 102 => 12],
+        ], 1);
+        DB::table('warehouse_stocks')->where('product_variant_id', 101)->update(['quantity' => 14]);
+        $stock = DB::table('warehouse_stocks')->orderBy('id')->get()->toJson();
+
+        $endpoint = '/stock-count-documents/category-drafts';
+        $base = ['category_id' => 11, 'review_conflicts' => true, 'autosave' => true];
+        $response = $this->postJson($endpoint, $base + [
+            'request_id' => (string) \Illuminate\Support\Str::uuid(),
+            'products' => [
+                ['product_id' => 1, 'actual_quantities' => [101 => 0]],
+                ['product_id' => 2, 'actual_quantities' => [201 => 8]],
+            ],
+        ])->assertOk()->assertJsonCount(1, 'documents')->assertJsonPath('documents.0.product_id', 2)
+            ->assertJsonPath('conflicts.0.product_id', 1)->assertJsonPath('conflicts.0.drafts.0.id', $original->id)
+            ->assertJsonPath('conflicts.0.previous_counts.0.count', 7);
+        $this->assertSame(2, StockCountDocument::count());
+        $this->assertEquals(7, $original->items()->where('product_variant_id', 101)->value('actual_quantity'));
+
+        // A later edit invalidates the consent tied to the first comparison.
+        $service->updateProductDraft($original, ['document_date' => '2026-10-29', 'actual_quantities' => [101 => 9]], 1);
+        $confirm = [
+            'product_id' => 1, 'document_id' => $original->id, 'recount_confirmed' => true,
+            'expected_review_token' => $response->json('conflicts.0.review_token'),
+            'actual_quantities' => [101 => 0],
+        ];
+        $stale = $this->postJson($endpoint, $base + [
+            'request_id' => (string) \Illuminate\Support\Str::uuid(), 'products' => [$confirm],
+        ])->assertOk()->assertJsonCount(0, 'documents')->assertJsonPath('conflicts.0.previous_counts.0.count', 9);
+        $confirm['expected_review_token'] = $stale->json('conflicts.0.review_token');
+        $request = $base + ['request_id' => (string) \Illuminate\Support\Str::uuid(), 'products' => [$confirm]];
+        $this->postJson($endpoint, $request)->assertOk()->assertJsonPath('documents.0.document_id', $original->id)
+            ->assertJsonPath('documents.0.document_number', $original->document_number)->assertJsonCount(0, 'conflicts');
+        $this->postJson($endpoint, $request)->assertOk()->assertHeader('Idempotent-Replay', 'true');
+
+        $this->assertSame(2, StockCountDocument::count());
+        $this->assertDatabaseHas('stock_count_document_items', [
+            'document_id' => $original->id, 'product_variant_id' => 101, 'actual_quantity' => 0, 'system_available_at_start' => 14,
+        ]);
+        $this->assertDatabaseHas('stock_count_document_items', [
+            'document_id' => $original->id, 'product_variant_id' => 102, 'actual_quantity' => null,
+        ]);
+        $history = $original->history()->get()->filter(fn ($row) => isset($row->old_value['actual_quantities']));
+        $this->assertCount(1, $history);
+        $this->assertEquals([101 => 9, 102 => 12], $history->sole()->old_value['actual_quantities']);
+        $this->assertSame($stock, DB::table('warehouse_stocks')->orderBy('id')->get()->toJson());
+        $this->assertSame(0, StockMovement::count());
     }
 
     private function saveCategory(array $actuals, array $extra = []): StockCountDocument

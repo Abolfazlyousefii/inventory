@@ -9,10 +9,11 @@ use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Throwable;
 
-/** Private chat objects only; no default-disk or local-storage fallback. */
+/** Chat attachments use private S3. Account photos can use a separate private disk. */
 class MessengerImageStorage
 {
     public const DISK = 'messenger_s3';
+    private const PROFILE_DISK = 'profile_photos';
     private const EXTENSIONS = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'];
 
     public function metadata(UploadedFile $file): array
@@ -30,10 +31,11 @@ class MessengerImageStorage
 
     public function store(UploadedFile $file, array $metadata, bool $profile = false): string
     {
-        $this->ensurePrivateBucket();
-        $key = ($profile ? 'messenger/profiles/' : 'messenger/images/').Str::uuid().'.'.self::EXTENSIONS[$metadata['image_mime']];
+        $prefix = $profile ? ($this->hasPrivateBucket() ? 'messenger/profiles/' : 'profiles/') : 'messenger/images/';
+        $key = $prefix.Str::uuid().'.'.self::EXTENSIONS[$metadata['image_mime']];
+        $disk = $this->diskFor($key);
         try {
-            $stored = Storage::disk(self::DISK)->putFileAs(dirname($key), $file, basename($key), [
+            $stored = Storage::disk($disk)->putFileAs(dirname($key), $file, basename($key), [
                 'visibility' => 'private', 'ContentType' => $metadata['image_mime'], 'CacheControl' => 'private, no-store',
             ]);
             if ($stored !== $key) throw new RuntimeException('Image upload failed.');
@@ -48,10 +50,11 @@ class MessengerImageStorage
     public function duplicate(string $source, string $mime): string
     {
         if (!isset(self::EXTENSIONS[$mime])) throw new RuntimeException('Invalid image type.');
-        $stream = $this->stream($source);
         $key = 'messenger/images/'.Str::uuid().'.'.self::EXTENSIONS[$mime];
+        $disk = $this->diskFor($key);
+        $stream = $this->stream($source);
         try {
-            if (!Storage::disk(self::DISK)->put($key, $stream, [
+            if (!Storage::disk($disk)->put($key, $stream, [
                 'visibility' => 'private', 'ContentType' => $mime, 'CacheControl' => 'private, no-store',
             ])) throw new RuntimeException('Image copy failed.');
             return $key;
@@ -65,24 +68,36 @@ class MessengerImageStorage
 
     public function stream(string $key)
     {
-        $this->ensurePrivateBucket();
-        if (!preg_match('#^messenger/(?:images|profiles)/[a-f0-9-]{36}\.(jpg|png|webp|gif)$#D', $key)) throw new RuntimeException('Invalid image key.');
-        $stream = Storage::disk(self::DISK)->readStream($key);
+        $stream = Storage::disk($this->diskFor($key))->readStream($key);
         if (!is_resource($stream)) throw new RuntimeException('Image unavailable.');
         return $stream;
     }
 
     public function discard(string $key): void
     {
-        try { $this->ensurePrivateBucket(); Storage::disk(self::DISK)->delete($key); }
+        try { Storage::disk($this->diskFor($key))->delete($key); }
         catch (Throwable) { /* Do not expose storage credentials or private object paths in logs. */ }
     }
 
-    private function ensurePrivateBucket(): void
+    private function diskFor(string $key): string
     {
-        $bucket = config('filesystems.disks.'.self::DISK.'.bucket');
-        if (!is_string($bucket) || trim($bucket) === '' || $bucket === config('filesystems.disks.arvan.bucket')) {
+        if (!preg_match('#^(?:messenger/(?:images|profiles)|profiles)/[a-f0-9-]{36}\.(jpg|png|webp|gif)$#D', $key)) {
+            throw new RuntimeException('Invalid image key.');
+        }
+        if (str_starts_with($key, 'profiles/')) {
+            return self::PROFILE_DISK;
+        }
+        if (! $this->hasPrivateBucket()) {
             throw new RuntimeException('A separate private messenger bucket is required.');
         }
+
+        return self::DISK;
+    }
+
+    private function hasPrivateBucket(): bool
+    {
+        $bucket = config('filesystems.disks.'.self::DISK.'.bucket');
+
+        return is_string($bucket) && trim($bucket) !== '' && $bucket !== config('filesystems.disks.arvan.bucket');
     }
 }

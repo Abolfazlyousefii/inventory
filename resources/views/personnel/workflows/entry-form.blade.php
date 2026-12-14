@@ -1,4 +1,4 @@
-@php($prefix='personnel.'.($kind==='leave'?'leaves':'reports'))
+@php($prefix=\App\Models\PersonnelEntry::routePrefix($kind))
 <form class="hr-card" data-hr-save method="post" action="{{ $entry?route($prefix.'.update',$entry->id):route($prefix.'.store') }}" enctype="multipart/form-data">
 @csrf @if($entry)@method('put')<input type="hidden" name="version" value="{{ $entry->version }}">@else<input type="hidden" name="submission_key" value="{{ old('submission_key',\Illuminate\Support\Str::uuid()) }}">@endif
 <div class="hr-feedback" data-hr-feedback role="alert">@if($errors->any()){{ $errors->first() }}@endif</div>
@@ -19,6 +19,8 @@
 <div class="hr-span hr-note" data-hr-duration aria-live="polite">برای محاسبه مدت، تاریخ درخواست را انتخاب کنید.</div>
 <label class="hr-span">توضیح درخواست <small>(اختیاری)</small><textarea name="reason" rows="3" maxlength="4000">{{ old('reason') }}</textarea></label>
 </div><p class="hr-help">استحقاقی روزانه حداقل دو روز تقویمی زودتر ثبت شود؛ ساعت ثبت ملاک نیست (مثلاً شنبه برای دوشنبه). استعلاجی روزانه نیازمند گواهی پزشک است. اضطراری: فقط ساعتی، حداکثر ۴ ساعت در روز و ۳ درخواست در ماه شمسی.</p>
+@elseif($kind === 'payment' || isset(\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind]))
+@include('personnel.workflows.payment-fields')
 @else
 <div class="hr-form-grid">
 <label class="hr-span">عنوان <small>(اختیاری)</small><input name="title" maxlength="255" value="{{ old('title',$entry?->title) }}" placeholder="مثلاً پیگیری فروش و مشتریان"></label>

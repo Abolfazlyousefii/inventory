@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>کارت ویزیت دیجیتال | آریا گستر</title>
+    <link rel="icon" href="../logo.png">
+    <link rel="stylesheet" href="../css/seller-business-card.css">
+    <script defer src="../js/seller-card-qrcode.min.js"></script>
+    <script defer src="../js/seller-card-qr.js"></script>
+    <script defer src="./seller-card-assets/demo.js"></script>
+</head>
+<body class="seller-card-ui">
+    <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="icon-library">
+        <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></symbol>
+        <symbol id="i-qr" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h3v3h-3zm7 0v3m-7 4h3m4-1v1"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-5.7-5.7l-1.6 1.6m2.3 5.1a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+        <symbol id="i-phone" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2c0 8.8 7.2 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 2a12 12 0 0 1-6-6l2-2z"/></symbol>
+        <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 4h16l2 10v6H2v-6zm-2 10h6l2 3h4l2-3h6"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+        <symbol id="i-screen" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6-8 8m5 0v6H5V8h6"/></symbol>
+    </svg>
+
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="?view=card" data-view="card" aria-label="بازگشت به کارت ویزیت">
+                <img src="../logo.png" width="40" height="40" alt="">
+                <span>آریا گستر<small id="brandContext">پنل فروشنده</small></span>
+            </a>
+            <span class="demo-marker"><span></span> نسخهٔ آزمایشی</span>
+            <nav class="tabs" id="demoNavigation" aria-label="نماهای دمو">
+                <a href="?view=card" data-view="card" aria-current="page"><svg class="icon"><use href="#i-qr"/></svg> کارت ویزیت من</a>
+                <a href="?view=customer" data-view="customer"><svg class="icon"><use href="#i-screen"/></svg> نمای مشتری</a>
+                <a href="?view=inbox" data-view="inbox"><svg class="icon"><use href="#i-inbox"/></svg> درخواست‌ها <span class="nav-count" id="newNavCount">۰</span></a>
+            </nav>
+        </div>
+    </header>
+
+    <main>
+        <section class="view wrap" id="cardView" aria-labelledby="cardTitle">
+            <div class="section-title">
+                <h1 id="cardTitle" tabindex="-1">کارت ویزیت من</h1>
+                <p>کد را روی گوشی نشان بده یا لینک کارت را برای مشتری بفرست.</p>
+            </div>
+            <div class="studio">
+                <div class="sharing">
+                    <article class="business-card" aria-label="کارت ویزیت آزمایشی آرمان رضایی">
+                        <div class="card-lines" aria-hidden="true"></div>
+                        <div class="business-info">
+                            <div class="card-brand"><img src="../logo.png" width="32" height="32" alt=""><span>آریا گستر</span></div>
+                            <div class="business-person">
+                                <span class="portrait portrait-large"><span aria-hidden="true">آر</span><img src="./seller-card-assets/portrait.webp" alt="" width="76" height="76"></span>
+                                <h2>آرمان رضایی</h2>
+                                <p>کارشناس فروش عمده</p>
+                            </div>
+                            <span class="business-category">لوازم جانبی موبایل</span>
+                        </div>
+                        <button class="qr-tile" id="expandQr" type="button" aria-label="نمایش بزرگ کد QR کارت">
+                            <canvas id="cardQr" width="192" height="192" aria-label="کد QR صفحه درخواست تماس"></canvas>
+                            <span>اسکن برای ارتباط</span>
+                        </button>
+                    </article>
+                    <div class="share-panel surface">
+                        <div class="link-display">
+                            <span class="link-icon"><svg class="icon"><use href="#i-link"/></svg></span>
+                            <div><strong>لینک اختصاصی کارت</strong><a id="cardLink" class="short-link" href="?view=customer" dir="ltr" target="_blank" rel="noopener">نمای مشتری</a></div>
+                        </div>
+                        <div class="share-actions">
+                            <button type="button" class="button button-dark" id="copyLink"><svg class="icon"><use href="#i-link"/></svg> کپی لینک</button>
+                            <button type="button" class="button button-line" id="downloadQr"><svg class="icon"><use href="#i-download"/></svg> دانلود QR</button>
+                        </div>
+                    </div>
+                </div>
+                <aside class="preview-panel" aria-label="پیش‌نمایش مشتری">
+                    <div class="preview-title"><svg class="icon"><use href="#i-screen"/></svg><h2>پیش‌نمایش گوشی مشتری</h2></div>
+                    <div class="phone-preview">
+                        <div class="phone-cutout" aria-hidden="true"></div>
+                        <div class="mini-cover">
+                            <img src="../logo.png" width="27" height="27" alt="آریا گستر">
+                        </div>
+                        <span class="portrait mini-portrait"><span aria-hidden="true">آر</span><img src="./seller-card-assets/portrait.webp" alt="" width="60" height="60"></span>
+                        <div class="mini-copy"><strong>آرمان رضایی</strong><small>فروش عمدهٔ لوازم جانبی</small></div>
+                        <a class="button button-green mini-action" data-view="customer" href="?view=customer">درخواست تماس <svg class="icon"><use href="#i-arrow"/></svg></a>
+                        <span class="mini-sec"><svg class="icon"><use href="#i-phone"/></svg> ذخیره شماره فروشنده</span>
+                        <span class="phone-bar" aria-hidden="true"></span>
+                    </div>
+                    <a class="preview-open" data-view="customer" href="?view=customer">باز کردن صفحه مشتری <svg class="icon"><use href="#i-arrow"/></svg></a>
+                </aside>
+            </div>
+        </section>
+
+        <section class="view customer-view" id="customerView" aria-labelledby="customerTitle" hidden>
+            <div class="contact-card surface">
+                <div class="customer-cover">
+                    <div class="cover-orbit" aria-hidden="true"></div>
+                    <div class="customer-brand"><img src="../logo.png" width="34" height="34" alt=""><span>آریا گستر</span></div>
+                </div>
+                <div class="contact-content" id="contactContent">
+                    <header class="customer-identity">
+                        <span class="portrait contact-portrait"><span aria-hidden="true">آر</span><img src="./seller-card-assets/portrait.webp" alt="" width="82" height="82"></span>
+                        <div><h1 id="customerTitle" tabindex="-1">آرمان رضایی</h1><p>کارشناس فروش عمدهٔ لوازم جانبی موبایل</p></div>
+                    </header>
+                    <div class="customer-actions">
+                        <a class="button button-green" href="#requestForm" id="markForm"><svg class="icon"><use href="#i-phone"/></svg> درخواست تماس</a>
+                        <button class="button button-line" type="button" id="downloadContact"><svg class="icon"><use href="#i-download"/></svg> ذخیره شماره</button>
+                    </div>
+                    <form id="requestForm" novalidate>
+                        <h2>درخواست تماس با فروش</h2>
+                        <fieldset class="request-topics">
+                            <legend>موضوع درخواست</legend>
+                            <div class="topic-options">
+                                <label><input type="radio" name="topic" value="خرید عمده" checked><span>خرید عمده</span></label>
+                                <label><input type="radio" name="topic" value="استعلام کالا"><span>استعلام کالا</span></label>
+                                <label><input type="radio" name="topic" value="همکاری فروش"><span>همکاری فروش</span></label>
+                            </div>
+                        </fieldset>
+                        <div class="form-grid">
+                            <label class="field" for="customerName">نام و نام خانوادگی
+                                <input id="customerName" name="name" autocomplete="name" maxlength="70" required placeholder="نام کامل شما" aria-describedby="nameError">
+                                <span class="field-error" id="nameError"></span>
+                            </label>
+                            <label class="field" for="customerMobile">شماره همراه
+                                <input id="customerMobile" name="mobile" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" maxlength="24" required placeholder="۰۹..." aria-describedby="mobileError">
+                                <span class="field-error" id="mobileError"></span>
+                            </label>
+                            <label class="field" for="customerShop"><span>نام فروشگاه <small>اختیاری</small></span>
+                                <input id="customerShop" name="shop" maxlength="70" autocomplete="organization" placeholder="نام مجموعه">
+                            </label>
+                            <label class="field" for="customerCity"><span>شهر <small>اختیاری</small></span>
+                                <input id="customerCity" name="city" maxlength="40" autocomplete="address-level2" placeholder="شهر محل فعالیت">
+                            </label>
+                        </div>
+                        <button class="button button-dark form-submit" type="submit">ارسال درخواست <svg class="icon"><use href="#i-arrow"/></svg></button>
+                        <p class="form-note">برای امتحان فرم، از اطلاعات نمونه استفاده کنید.</p>
+                    </form>
+                </div>
+                <div class="success-panel" id="requestSuccess" hidden>
+                    <span class="success-mark"><svg class="icon"><use href="#i-check"/></svg></span>
+                    <h1 id="successTitle" tabindex="-1">درخواست شما ثبت شد</h1>
+                    <p id="successSummary">درخواست تماس برای فروشنده ثبت شد.</p>
+                    <div class="customer-actions">
+                        <a class="button button-dark" href="?view=inbox" data-view="inbox" id="inspectLead">دیدن درخواست در پنل <svg class="icon"><use href="#i-arrow"/></svg></a>
+                        <button class="button button-line" type="button" id="newRequest">فرم جدید</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="view wrap" id="inboxView" aria-labelledby="inboxTitle" hidden>
+            <div class="section-title">
+                <h1 id="inboxTitle" tabindex="-1">درخواست‌های کارت ویزیت</h1>
+                <p>تماس اول، نتیجه و اقدام بعدی هر مشتری را ثبت کن.</p>
+            </div>
+            <div class="inbox-stats" aria-label="خلاصه درخواست‌ها">
+                <div class="stat stat-new"><span>در انتظار تماس</span><strong id="statNew">۰</strong><svg class="icon"><use href="#i-inbox"/></svg></div>
+                <div class="stat stat-follow"><span>پیگیری شده</span><strong id="statFollowed">۰</strong><svg class="icon"><use href="#i-phone"/></svg></div>
+                <div class="stat stat-client"><span>تبدیل به مشتری</span><strong id="statCustomer">۰</strong><svg class="icon"><use href="#i-check"/></svg></div>
+            </div>
+            <div class="inbox-panel surface">
+                <div class="inbox-controls">
+                    <div class="status-filters" aria-label="فیلتر وضعیت" id="statusFilters">
+                        <button type="button" data-filter="all" aria-pressed="true">همه</button>
+                        <button type="button" data-filter="new" aria-pressed="false">جدید</button>
+                        <button type="button" data-filter="followed" aria-pressed="false">پیگیری‌شده</button>
+                        <button type="button" data-filter="customer" aria-pressed="false">مشتری</button>
+                    </div>
+                    <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="leadSearch" type="search" aria-label="جستجوی درخواست‌ها" placeholder="نام، فروشگاه یا موبایل"></label>
+                </div>
+                <div class="lead-table">
+                    <table>
+                        <thead><tr><th>مشتری</th><th>موضوع درخواست</th><th>زمان ثبت</th><th>وضعیت</th><th>پیگیری</th></tr></thead>
+                        <tbody id="leadRows"></tbody>
+                    </table>
+                    <p class="empty" id="emptyLeads" hidden>درخواستی با این فیلتر پیدا نشد.</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <dialog id="qrDialog" class="popup qr-popup" aria-labelledby="qrTitle">
+        <div class="popup-header"><h2 id="qrTitle">کد کارت ویزیت</h2><button class="icon-button" type="button" data-close="qrDialog" aria-label="بستن"><svg class="icon"><use href="#i-close"/></svg></button></div>
+        <div class="large-qr"><canvas id="largeQr" width="500" height="500" aria-label="کد QR بزرگ کارت فروشنده"></canvas></div>
+        <p>آرمان رضایی · فروش عمدهٔ آریا گستر</p>
+        <a id="qrFallback" href="?view=customer" target="_blank" rel="noopener">باز کردن لینک مشتری <svg class="icon"><use href="#i-external"/></svg></a>
+    </dialog>
+
+    <dialog id="leadDialog" class="popup lead-popup" aria-labelledby="leadTitle">
+        <div class="popup-header"><div><h2 id="leadTitle"></h2><p id="leadMeta"></p></div><button class="icon-button" type="button" data-close="leadDialog" aria-label="بستن"><svg class="icon"><use href="#i-close"/></svg></button></div>
+        <div class="lead-summary" id="leadSummary"></div>
+        <form id="followupForm">
+            <label class="field" for="followupStatus">وضعیت درخواست
+                <select id="followupStatus" name="status"><option value="new">در انتظار تماس</option><option value="followed">پیگیری شده</option><option value="customer">تبدیل به مشتری</option></select>
+            </label>
+            <label class="field" for="followupNote">نتیجهٔ تماس یا اقدام بعدی
+                <textarea id="followupNote" name="note" rows="3" maxlength="350" placeholder="مثلاً لیست قیمت خواست. فردا پیگیری شود."></textarea>
+            </label>
+            <label class="field" for="followupDate"><span>موعد پیگیری بعدی <small>اختیاری، به وقت تهران</small></span>
+                <input id="followupDate" name="due" type="datetime-local">
+            </label>
+            <button type="submit" class="button button-dark form-submit">ذخیره پیگیری <svg class="icon"><use href="#i-check"/></svg></button>
+        </form>
+    </dialog>
+    <p id="toast" class="toast" role="status" hidden></p>
+</body>
+</html>

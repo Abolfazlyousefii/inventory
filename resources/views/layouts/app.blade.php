@@ -5,6 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}?v=arya-circle">
     <link rel="stylesheet" href="{{ asset('css/page-loading.css') }}?v=20261206a">
     <script src="{{ asset('js/page-loading.js') }}?v=20261206a"></script>
     <script src="{{ asset('js/app-theme.js') }}?v=20261025d"></script>
@@ -174,9 +175,6 @@
                     <ul class="dropdown-menu dropdown-menu-end app-user-menu">
                         <li class="app-user-menu__identity">
                             <strong>{{ $userName }}</strong>
-                            @if($authenticatedUser?->email)
-                                <small>{{ $authenticatedUser->email }}</small>
-                            @endif
                         </li>
                         <li><hr class="dropdown-divider"></li>
                         @if(\Illuminate\Support\Facades\Route::has('profile.edit'))
@@ -186,6 +184,17 @@
                                         <path d="M20 21a8 8 0 00-16 0M12 13a5 5 0 100-10 5 5 0 000 10z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                                     </svg>
                                     پروفایل
+                                </a>
+                            </li>
+                        @endif
+                        @if($authenticatedUser?->canUseSellerBusinessCard())
+                            <li>
+                                <a class="dropdown-item" href="{{ route('seller-card.show') }}" @if(request()->routeIs('seller-card.*')) aria-current="page" @endif>
+                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="1.8"/>
+                                        <path d="M13 10h4m-4 4h4m-7 0H7m1.5-3v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                                    </svg>
+                                    کارت ویزیت من
                                 </a>
                             </li>
                         @endif

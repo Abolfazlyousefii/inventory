@@ -8,6 +8,20 @@
  const baselines=new WeakMap();
  function initForm(scope){
   const form=scope.querySelector('form[data-hr-save]');if(!form)return;
+  const paymentKind=form.querySelector('[data-hr-payment-kind]');
+  const beneficiary=form.querySelector('[data-hr-payment-beneficiary]');
+  if(paymentKind&&beneficiary){
+   let expenseBeneficiary=paymentKind.value==='expense'?beneficiary.value:'';
+   const syncBeneficiary=()=>{
+    const advance=paymentKind.value==='advance';
+    beneficiary.readOnly=advance;
+    beneficiary.required=!advance;
+    beneficiary.value=advance?beneficiary.dataset.personName:expenseBeneficiary;
+   };
+   beneficiary.addEventListener('input',()=>{expenseBeneficiary=beneficiary.value;});
+   paymentKind.addEventListener('change',syncBeneficiary);
+   syncBeneficiary();
+  }
   const unit=form.querySelector('[data-hr-unit]'),mode=form.querySelector('[data-hr-mode]'),type=form.querySelector('[name=leave_type]');
   const from=form.querySelector('[name=start_date]'),to=form.querySelector('[name=end_date]');
   const duration=()=>{
@@ -84,7 +98,7 @@
  root.addEventListener('submit',async e=>{
   const form=e.target;if(!form.matches('[data-hr-save]'))return;e.preventDefault();if(submitting)return;
   const feedback=notice(form),body=new FormData(form);if(e.submitter?.name)body.set(e.submitter.name,e.submitter.value);
-  if(e.submitter?.value==='cancel'&&!confirm('درخواست مرخصی لغو شود؟'))return;
+  if(e.submitter?.value==='cancel'&&!confirm(root.classList.contains('hr-kind-payment')?'درخواست پرداخت لغو شود؟':'درخواست مرخصی لغو شود؟'))return;
   const buttons=[...form.querySelectorAll('button[type=submit]')];submitting=true;buttons.forEach(x=>x.disabled=true);if(feedback)feedback.textContent='در حال ثبت…';
   try{const response=await fetch(form.getAttribute('action'),{method:'POST',headers:{...headers,Accept:'application/json'},body});let data;try{data=await response.json();}catch{throw Error('پاسخ معتبر دریافت نشد؛ پیش از تلاش مجدد سوابق را بررسی کنید.');}if(!response.ok)throw Error(Object.values(data.errors||{}).flat().join('\n')||data.message||'ثبت انجام نشد.');if(!data.ok||!data.url)throw Error('پاسخ ثبت معتبر نیست.');if(composeDialog?.contains(form)){baselines.delete(form);submitting=false;composeDialog.close();composeHost.replaceChildren();await loadList(window.location.href);root.querySelector('[data-hr-feedback]').textContent=data.message||'ثبت با موفقیت انجام شد؛ سوابق با فیلتر فعلی نمایش داده می‌شود.';}else{window.location.assign(data.url);}}
   catch(error){if(feedback)feedback.textContent=error.message;submitting=false;buttons.forEach(x=>x.disabled=false);}

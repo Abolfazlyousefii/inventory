@@ -33,8 +33,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let generation = 0;
     let pending = null;
     let navigating = false;
+    let autosaveTimer = null;
 
-    const storageKey = 'inventory.stocktake.category-document.v2:' + seed.user_id + ':' + (documentId || 'new');
+    const storagePrefix = 'inventory.stocktake.category-document.v2:' + seed.user_id + ':';
+    let storageKey = storagePrefix + (documentId || 'new');
     const fa = value => Number(value || 0).toLocaleString('fa-IR');
     const make = (tag, className, text) => {
         const node = document.createElement(tag);
@@ -65,8 +67,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function readRecovery() {
+        let durable = null;
+        try { durable = globalThis.localStorage.getItem(storageKey); } catch (_) {}
         try {
-            const snapshot = JSON.parse(globalThis.sessionStorage.getItem(storageKey) || 'null');
+            const snapshot = JSON.parse(durable || globalThis.sessionStorage.getItem(storageKey) || 'null');
             return snapshot
                 && snapshot.version === 2
                 && snapshot.user_id === seed.user_id
@@ -84,9 +88,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let recovery = readRecovery();
 
     function persist() {
-        if (!categoryId || recovery) return true;
+        if (!categoryId || recovery || (!dirty && !pending)) return true;
         try {
-            globalThis.sessionStorage.setItem(storageKey, JSON.stringify({
+            const snapshot = JSON.stringify({
                 version: 2,
                 user_id: seed.user_id,
                 document_id: documentId,
@@ -95,9 +99,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 counts: [...counts],
                 removed: [...removed],
                 invalid: [...invalid],
-                rows: [...rows.values()],
+                rows: [...rows.values()].slice(0, 60),
                 pending,
-            }));
+            });
+            try {
+                globalThis.localStorage.setItem(storageKey, snapshot);
+            } catch (_) {
+                globalThis.sessionStorage.setItem(storageKey, snapshot);
+            }
             return true;
         } catch (_) {
             return false;
@@ -157,6 +166,10 @@ document.addEventListener('DOMContentLoaded', () => {
             make('span', '', row.name || ''),
             make('small', '', row.sku || '')
         );
+        const warnings = make('div', 'cd-warnings');
+        warnings.hidden = Number(counts.get(id) ?? row.expected_physical) <= 0;
+        for (const label of row.catalog_warnings || []) warnings.append(make('span', '', label));
+        name.append(warnings);
         tr.append(name);
 
         const figures = [
@@ -292,7 +305,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await page();
     }
 
-    function accept(result) {
+    function accept(result, review = true) {
         const id = Number(result.document_id || result.document?.id);
         const target = new URL(result.view_url || '', location.origin);
         if (!Number.isSafeInteger(id) || id < 1 || !result.view_url
@@ -304,12 +317,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
         pending = null;
         dirty = false;
-        navigating = true;
         documentId = id;
+        reviewToken = result.review_token || result.document?.review_token;
+        seed.review_url = target.href;
+        savedVariantIds.clear();
+        for (const variant of counts.keys()) savedVariantIds.add(variant);
+        removed.clear();
         try {
+            globalThis.localStorage.removeItem(storageKey);
             globalThis.sessionStorage.removeItem(storageKey);
         } catch (_) {
         }
+        if (!review) {
+            const edit = new URL(result.document?.edit_url || '/stock-count-documents/' + id + '/edit', location.origin);
+            if (edit.origin === location.origin) {
+                storageKey = storagePrefix + id;
+                history.replaceState(null, '', edit.href);
+            }
+            notice(fa(counts.size) + ' تنوع ذخیره شد · ' +
+                new Date().toLocaleTimeString('fa-IR', {hour:'2-digit', minute:'2-digit'}));
+            controls();
+            return;
+        }
+        navigating = true;
         notice('یک سند برای تنوع‌های شمارش‌شده ذخیره شد؛ صفحه بررسی در حال بازشدن است.');
         const link = make('a', 'ms-2', 'بازکردن صفحه بررسی');
         link.href = target.href;
@@ -318,8 +348,19 @@ document.addEventListener('DOMContentLoaded', () => {
         location.assign(target.href);
     }
 
-    async function save() {
+    function scheduleSave() {
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(() => save(true), 1700);
+    }
+
+    async function save(trigger = false) {
+        const automatic = trigger === true;
         if (ui.Save.disabled || saving || navigating) return;
+        if (automatic && (!dirty || navigator.onLine === false)) return;
+        if (!automatic && documentId && !dirty && !pending && seed.review_url) {
+            location.assign(seed.review_url);
+            return;
+        }
         saving = true;
         try {
             if (!pending) {
@@ -358,7 +399,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     result.errors && Object.values(result.errors).flat().join('، '),
                 ].filter(Boolean).join(' · ') || 'ذخیره انجام نشد.');
             }
-            accept(result);
+            accept(result, !automatic);
         } catch (error) {
             notice((error.message || 'پاسخ ذخیره دریافت نشد.')
                 + (pending ? ' نتیجه هنوز مشخص نیست؛ برای جلوگیری از سند تکراری فقط «بازیابی نتیجه ذخیره» را بزنید.' : ''), true);
@@ -462,6 +503,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const row = rows.get(id);
+        const warnings = field.closest('tr')?.querySelector('.cd-warnings');
+        if (warnings) warnings.hidden = Number(counts.get(id) ?? row?.expected_physical) <= 0;
         for (const tr of ui.Rows.children || []) {
             for (const cell of tr.children || []) {
                 if (cell.dataset?.diff === String(id)) {
@@ -477,6 +520,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         controls();
         checkpoint();
+        scheduleSave();
+    });
+
+    window.addEventListener('online', scheduleSave);
+    ui.Rows.addEventListener('keydown', event => {
+        const field = event.target.closest('[data-count]');
+        if (!field || event.key !== 'Enter') return;
+        event.preventDefault();
+        const fields = [...ui.Rows.querySelectorAll('[data-count]')];
+        fields[fields.indexOf(field) + 1]?.focus();
     });
 
     ui.Show.addEventListener('click', async () => {
@@ -557,6 +610,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (recovery?.pending) return;
         if (!window.confirm('فقط نسخه مرورگر کنار گذاشته شود؟ سند ذخیره‌شده روی سرور باقی می‌ماند.')) return;
         try {
+            globalThis.localStorage.removeItem(storageKey);
             globalThis.sessionStorage.removeItem(storageKey);
         } catch (_) {
         }

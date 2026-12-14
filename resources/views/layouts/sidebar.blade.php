@@ -29,7 +29,7 @@
         ? app(\App\Services\Correspondence\UnreadCorrespondence::class)->count($correspondenceUser) : 0;
     $correspondenceCountText = strtr((string) $correspondenceCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $correspondenceBadgeText = $correspondenceCount > 99 ? '۹۹+' : $correspondenceCountText;
-    $personnelPermissions = ['users.view', 'permissions.view', 'roles.view', 'personnel.leaves.use', 'personnel.leaves.review', 'personnel.reports.use', 'personnel.reports.review'];
+    $personnelPermissions = ['users.view', 'permissions.view', 'roles.view', 'personnel.leaves.use', 'personnel.leaves.review', 'personnel.reports.use', 'personnel.reports.review', 'personnel.payment-requests.use', 'personnel.payment-requests.review'];
     $personnelVisible = $correspondenceVisible || collect($personnelPermissions)->contains(
         fn (string $permission): bool => \App\Support\PermissionCatalog::userHasPermission(auth()->user(), $permission)
     );
@@ -290,6 +290,9 @@
                     @if($correspondenceVisible)
                         <a class="sidebar-sublink sidebar-correspondence-link {{ $is('correspondence.*') }}" href="{{ route('correspondence.index') }}">مکاتبات اداری<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-correspondence-badge data-count="{{ $correspondenceCount }}" title="{{ $correspondenceCountText }} نامه نیازمند مشاهده" aria-label="{{ $correspondenceCountText }} نامه نیازمند مشاهده" @if(!$correspondenceCount) hidden @endif>{{ $correspondenceBadgeText }}</span></a>
                     @endif
+                    @canAnyPermission(['personnel.payment-requests.use','personnel.payment-requests.review'])
+                        <a class="sidebar-sublink {{ $is('personnel.payments.*','personnel.advances.*','personnel.expenses.*') }}" href="{{ route('personnel.payments.index') }}">مساعده و هزینه</a>
+                    @endcanAnyPermission
                 </div></div>
             </div>
         @endif

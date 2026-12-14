@@ -88,7 +88,8 @@ it('renders the profile page for a user with a null email without crashing', fun
 
     $response->assertOk();
     $response->assertSee('کاربر بدون ایمیل');
-    $response->assertSee('aria-readonly="true"', escape: false);
+    $response->assertSee('۰۹۱۲۰۰۰۰۵۰۹');
+    $response->assertDontSee('name="phone"', escape: false);
 });
 
 it('renders the login page with the phone and password fields and CSRF protection', function (): void {
@@ -100,7 +101,7 @@ it('renders the login page with the phone and password fields and CSRF protectio
     $response->assertSee('name="_token"', escape: false);
 });
 
-it('renders the profile forms with their expected method spoofing and field names', function (): void {
+it('shows only personal details and photo controls in the self-service profile', function (): void {
     $user = User::factory()->create([
         'is_active' => true,
         'can_access_erp' => true,
@@ -110,14 +111,19 @@ it('renders the profile forms with their expected method spoofing and field name
 
     $response->assertOk();
     $response->assertSee('name="_token"', escape: false);
-    $response->assertSee('name="current_password"', escape: false);
-    $response->assertSee('name="password_confirmation"', escape: false);
     $response->assertSee('value="patch"', escape: false);
-    $response->assertSee('value="put"', escape: false);
-    $response->assertSee('value="delete"', escape: false);
+    $response->assertSee('name="national_code"', escape: false);
+    $response->assertSee('name="birth_date"', escape: false);
+    $response->assertSee('name="contact_phone"', escape: false);
+    $response->assertDontSee('name="city"', escape: false);
+    $response->assertSee('name="image"', escape: false);
+    $response->assertDontSee('name="email"', escape: false);
+    $response->assertDontSee($user->email);
+    $response->assertDontSee('name="current_password"', escape: false);
+    $response->assertDontSee('value="delete"', escape: false);
 });
 
-it('updates only the email even if a forged name is submitted', function (): void {
+it('updates private personal details while preserving official identity and encrypting the national code', function (): void {
     $user = User::factory()->create([
         'name' => 'نام قدیمی',
         'email' => 'old@example.test',
@@ -129,13 +135,32 @@ it('updates only the email even if a forged name is submitted', function (): voi
         ->patch(route('profile.update'), [
             'name' => 'نام جدید',
             'email' => 'new@example.test',
+            'phone' => '09123456789',
+            'contact_phone' => '+۹۸۹۱۲-۲۳۴-۵۶۷۸',
+            'national_code' => '۰۰۱۲۳۴۵۶۷۹',
+            'birth_date' => '۱۳۷۵/۰۱/۰۱',
+            'city' => 'گرگان',
         ])
-        ->assertRedirect();
+        ->assertRedirect(route('profile.edit'));
 
     $fresh = $user->fresh();
 
     expect($fresh->name)->toBe('نام قدیمی')
-        ->and($fresh->email)->toBe('new@example.test');
+        ->and($fresh->email)->toBe('old@example.test')
+        ->and($fresh->phone)->toBe($user->phone)
+        ->and($fresh->profile_contact_phone)->toBe('09122345678')
+        ->and($fresh->profile_city)->toBeNull()
+        ->and($fresh->profile_national_code)->toBe('0012345679')
+        ->and($fresh->getRawOriginal('profile_national_code'))->not->toBe('0012345679')
+        ->and($fresh->toArray())->not->toHaveKey('profile_national_code');
+
+    $this->get(route('profile.edit'))->assertOk()->assertSee('۱۳۷۵/۰۱/۰۱');
+    $this->patch(route('profile.update'), ['contact_phone' => '0912-invalid'])->assertSessionHasErrors('contact_phone');
+    expect($user->fresh()->profile_contact_phone)->toBe('09122345678');
+    $this->patch(route('profile.update'), ['contact_phone' => ''])->assertRedirect(route('profile.edit'));
+    expect($user->fresh()->profileContactPhone())->toBe($user->phone);
+    $this->patch(route('profile.update'), ['national_code' => '1111111111'])->assertSessionHasErrors('national_code');
+    $this->patch(route('profile.update'), ['birth_date' => '۱۴۹۹/۰۱/۰۱'])->assertSessionHasErrors('birth_date');
 });
 
 it('changes the password and rejects a wrong current password', function (): void {
@@ -167,7 +192,7 @@ it('changes the password and rejects a wrong current password', function (): voi
     expect(Hash::check('brand-new-password', $user->fresh()->password))->toBeTrue();
 });
 
-it('requires the password confirmation to delete the account', function (): void {
+it('rejects self-service account deletion', function (): void {
     $user = User::factory()->create([
         'password' => Hash::make('current-password'),
         'is_active' => true,
@@ -175,8 +200,8 @@ it('requires the password confirmation to delete the account', function (): void
     ]);
 
     $this->actingAs($user)
-        ->delete(route('profile.destroy'), ['password' => 'wrong-password'])
-        ->assertSessionHasErrors('password', errorBag: 'userDeletion');
+        ->delete('/profile', ['password' => 'current-password'])
+        ->assertStatus(405);
 
     expect(User::query()->whereKey($user->id)->exists())->toBeTrue();
 });

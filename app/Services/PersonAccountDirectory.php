@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\{PurchaseReturn, Supplier, SupplierLedger};
+use App\Models\{CustomerAssignment, PurchaseReturn, Supplier, SupplierLedger};
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +52,23 @@ final class PersonAccountDirectory
         $query = DB::query()->fromSub($balances, 'directory');
         $sort = ['name' => 'display_name', 'mobile' => 'mobile', 'debt' => 'debt', 'credit' => 'credit', 'status' => 'balance'][$request->query('sort')] ?? null;
         if ($sort) $query->orderBy($sort, $request->query('direction') === 'asc' ? 'asc' : 'desc');
-        return $query->orderByDesc('id')->orderBy('account_role')->paginate(20)->withQueryString();
+        $page = $query->orderByDesc('id')->orderBy('account_role')->paginate(20)->withQueryString();
+        $customerIds = $page->getCollection()->where('account_role', 'customer')->pluck('id');
+        if ($customerIds->isEmpty()) {
+            return $page;
+        }
+
+        $assignments = CustomerAssignment::query()->with('seller:id,name')
+            ->whereIn('customer_id', $customerIds)
+            ->get(['customer_id', 'seller_id'])
+            ->keyBy('customer_id');
+
+        return $page->through(function ($account) use ($assignments) {
+            if ($account->account_role === 'customer') {
+                $account->seller_name = $assignments->get($account->id)?->seller?->name;
+            }
+
+            return $account;
+        });
     }
 }
