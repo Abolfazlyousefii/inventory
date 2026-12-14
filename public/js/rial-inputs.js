@@ -3,18 +3,19 @@
     const raw = value => String(value ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
         .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/−/g, '-').replace(/٫/g, '.').replace(/[,٬\s\u200e\u200f]/g, '');
     const number = value => Number(typeof value === 'string' ? raw(value) : value);
-    function format(value, kind = 'amount') {
+    function format(value, kind = 'amount', display = 'latin') {
         const normalized = raw(value);
         if (kind === 'percent' || !/^-?\d+$/.test(normalized)) return normalized;
         // String grouping preserves every rial, including values above JS's integer precision.
-        return normalized.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        const grouped = normalized.replace(/\B(?=(\d{3})+(?!\d))/g, display === 'fa' ? '٬' : ',');
+        return display === 'fa' ? grouped.replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[digit]) : grouped;
     }
     function caret(before, position, after) {
         const count = raw(before.slice(0, position)).length;
         if (!count) return 0;
         let seen = 0;
         for (let i = 0; i < after.length; i++) {
-            if (after[i] !== ',') seen++;
+            if (after[i] !== ',' && after[i] !== '٬') seen++;
             if (seen === count) return i + 1;
         }
         return after.length;
@@ -37,7 +38,7 @@
         const mode = kind(input);
         input.inputMode = mode === 'percent' ? 'decimal' : 'numeric';
         input.style.direction = 'ltr'; input.style.textAlign = 'left';
-        const after = format(before, mode);
+        const after = format(before, mode, input.dataset.rialDisplay);
         if (before !== after) input.value = after;
         if (preserveCaret && position !== null && document.activeElement === input) {
             const next = caret(before, position, after); input.setSelectionRange(next, next);
@@ -45,7 +46,7 @@
         const value = raw(after);
         let error = '';
         if (value && mode !== 'percent') {
-            if (!/^-?\d+$/.test(value)) error = 'مبلغ را به ریال و بدون اعشار وارد کنید.';
+            if (!/^-?\d+$/.test(value)) error = `مبلغ را به ${input.dataset.rialUnit === 'toman' ? 'تومان' : 'ریال'} و بدون اعشار وارد کنید.`;
             else if (input.min !== '' && number(value) < number(input.min)) error = 'مبلغ کمتر از حد مجاز است.';
             else if (input.max !== '' && number(value) > number(input.max)) error = 'مبلغ بیشتر از حد مجاز است.';
         }

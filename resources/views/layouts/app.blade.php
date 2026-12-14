@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="{{ asset('css/page-loading.css') }}?v=20261206a">
     <script src="{{ asset('js/page-loading.js') }}?v=20261206a"></script>
     <script src="{{ asset('js/app-theme.js') }}?v=20261025d"></script>
-    <script src="{{ asset('js/rial-inputs.js') }}?v=20261027a"></script>
+    <script src="{{ asset('js/rial-inputs.js') }}?v=20261214a"></script>
 
     @if(session('preinvoice_submit_succeeded'))
         <script>
