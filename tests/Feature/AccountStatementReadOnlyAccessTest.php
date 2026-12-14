@@ -91,6 +91,23 @@ it('preserves administrator and ordinary finance writer access', function () {
         ->and(PageAccessCatalog::userCanRoute($writer, 'account-statements.payments.store'))->toBeTrue();
 });
 
+it('offers invoice printing from the statement to readers with invoice print access', function () {
+    $invoice = Invoice::withoutEvents(fn () => Invoice::create([
+        'uuid' => 'STATEMENT-PRINT', 'customer_id' => Customer::factory()->create()->id,
+        'customer_name' => 'Test', 'total' => 1000, 'status' => Invoice::STATUS_SHIPPED,
+    ]));
+    $viewUrl = route('account-statements.documents.invoices.show', $invoice->uuid);
+    $printUrl = route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'customer']);
+
+    $this->actingAs(statementReader(false))->get($viewUrl)->assertOk()->assertDontSee($printUrl);
+
+    $reader = statementReader();
+    $reader->permissions()->attach(Permission::where('key', 'invoices.print')->firstOrFail()->id);
+
+    $this->actingAs($reader->fresh())->get($viewUrl)->assertOk()->assertSee($printUrl);
+    $this->get($printUrl)->assertOk();
+});
+
 it('denies an explicitly assigned inherited payment permission for a read-only account statement user', function () {
     $user = statementReader(false);
     expect($user->can('payments.create'))->toBeFalse();

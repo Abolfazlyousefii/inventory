@@ -9,6 +9,8 @@ use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\SalesReturnDocument;
 use App\Models\WarehouseTransfer;
+use App\Services\SalesDocumentAccessService;
+use App\Support\PageAccessCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -560,7 +562,12 @@ class AccountStatementController extends Controller
             ->where('uuid', $uuid)
             ->firstOrFail();
 
-        return view('account-statements.documents.invoice-view', compact('invoice'));
+        $user = auth()->user();
+        $canPrintInvoice = $user
+            && PageAccessCatalog::userCanRoute($user, 'invoices.print')
+            && app(SalesDocumentAccessService::class)->canViewInvoiceReadonly($invoice, $user);
+
+        return view('account-statements.documents.invoice-view', compact('invoice', 'canPrintInvoice'));
     }
 
     public function showReturnFromSale(WarehouseTransfer $voucher)

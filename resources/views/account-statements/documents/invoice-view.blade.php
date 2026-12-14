@@ -10,7 +10,12 @@
         <h4 class="mb-0">🧾 نمایش فاکتور حواله فروش</h4>
         <div class="text-muted small">این صفحه فقط برای مشاهده اطلاعات ثبت‌شده است.</div>
     </div>
-    <a href="{{ url()->previous() }}" class="btn btn-outline-secondary">بازگشت</a>
+    <div class="d-flex gap-2">
+        @if($canPrintInvoice)
+            <a href="{{ route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'customer']) }}" class="btn btn-outline-dark" target="_blank" rel="noopener">چاپ فاکتور</a>
+        @endif
+        <a href="{{ url()->previous() }}" class="btn btn-outline-secondary">بازگشت</a>
+    </div>
 </div>
 
 <div class="card border-0 shadow-sm mb-3">
