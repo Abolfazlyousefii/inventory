@@ -1,11 +1,10 @@
 <?php
 
 return [
-    // Directed recipient exceptions, approved by management.
-    // Saghar Asgari (161) and Mohammad Ali Dastamooz (152) may contact each other.
-    // Active ERP access and chart visibility remain mandatory for both users.
-    'recipient_exceptions' => [
-        152 => [161],
-        161 => [152],
-    ],
+    // Staff who can exchange letters with managers and supervisors across units.
+    // This list only affects recipient selection and validation.
+    'management_contact_ids' => [161], // Saghar Asgari
+
+    // Optional directed exceptions for individual sender-recipient pairs.
+    'recipient_exceptions' => [],
 ];
