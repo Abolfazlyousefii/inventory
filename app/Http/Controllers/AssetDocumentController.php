@@ -12,7 +12,6 @@ use App\Services\AssetDocumentService;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -76,7 +75,7 @@ class AssetDocumentController extends Controller
 
         $data = $request->validate([
             'document_date' => 'required|date',
-            'trustee_user_id' => ['required', 'integer', $this->activeUserRule()],
+            'trustee_user_id' => ['required', 'integer', ...$this->activeUserRules()],
             'description' => 'nullable|string',
             'signed_form' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
             'items' => 'required|array|min:1',
@@ -93,8 +92,8 @@ class AssetDocumentController extends Controller
             'items.*.asset_codes_input.required' => 'ثبت کدهای ۴ رقمی اموال در همه ردیف‌ها الزامی است.',
         ]);
 
-        $user = $this->findActiveUser((int) $data['trustee_user_id']);
-        $assetPersonnel = $this->findOrCreateAssetPersonnelForUser($user);
+        $assetPersonnel = $this->findActiveAssetPersonnelForUser((int) $data['trustee_user_id']);
+        $user = $assetPersonnel->user;
         $data['personnel_id'] = $assetPersonnel->id;
         $data['trustee_user_id'] = $user->id;
         $data['trustee_name_snapshot'] = $user->name;
@@ -167,7 +166,7 @@ class AssetDocumentController extends Controller
 
         $data = $request->validate([
             'document_date' => 'required|date',
-            'trustee_user_id' => ['required', 'integer', $this->activeUserRule()],
+            'trustee_user_id' => ['required', 'integer', ...$this->activeUserRules()],
             'description' => 'nullable|string',
             'signed_form' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
             'items' => 'required|array|min:1',
@@ -184,8 +183,8 @@ class AssetDocumentController extends Controller
             'items.*.asset_codes_input.required' => 'ثبت کدهای ۴ رقمی اموال در همه ردیف‌ها الزامی است.',
         ]);
 
-        $user = $this->findActiveUser((int) $data['trustee_user_id']);
-        $assetPersonnel = $this->findOrCreateAssetPersonnelForUser($user);
+        $assetPersonnel = $this->findActiveAssetPersonnelForUser((int) $data['trustee_user_id']);
+        $user = $assetPersonnel->user;
         $data['personnel_id'] = $assetPersonnel->id;
         $data['trustee_user_id'] = $user->id;
         $data['trustee_name_snapshot'] = $user->name;
@@ -277,101 +276,31 @@ class AssetDocumentController extends Controller
     private function selectableTrusteeUsers()
     {
         return User::query()
-            ->when(Schema::hasColumn('users', 'is_active'), fn ($q) => $q->where('is_active', true))
+            ->where('is_active', true)
+            ->whereIn('id', AssetPersonnel::query()
+                ->where('is_active', true)
+                ->whereNotNull('user_id')
+                ->select('user_id'))
             ->orderBy('name')
             ->get(['id', 'name', 'phone', 'email', 'personnel_code', 'department', 'position']);
     }
 
-    private function activeUserRule()
+    private function activeUserRules(): array
     {
-        $rule = Rule::exists('users', 'id');
-
-        if (Schema::hasColumn('users', 'is_active')) {
-            $rule->where('is_active', true);
-        }
-
-        return $rule;
-    }
-
-    private function findActiveUser(int $userId): User
-    {
-        return User::query()
-            ->when(Schema::hasColumn('users', 'is_active'), fn ($q) => $q->where('is_active', true))
-            ->findOrFail($userId);
-    }
-
-    private function findOrCreateAssetPersonnelForUser(User $user): AssetPersonnel
-    {
-        $personnel = AssetPersonnel::query()->where('user_id', $user->id)->first();
-
-        if ($personnel) {
-            return $personnel;
-        }
-
-        $baseCode = trim((string) ($user->personnel_code ?: ('USR-' . $user->id)));
-        $personnelCode = $baseCode;
-
-        if (AssetPersonnel::query()->where('personnel_code', $personnelCode)->exists()) {
-            $personnelCode = 'USR-' . $user->id;
-        }
-
-        $suffix = 1;
-        $uniqueCode = $personnelCode;
-        while (AssetPersonnel::query()->where('personnel_code', $uniqueCode)->exists()) {
-            $uniqueCode = $personnelCode . '-' . $suffix++;
-        }
-
-        return AssetPersonnel::query()->create([
-            'user_id' => $user->id,
-            'user_name_snapshot' => $user->name,
-            'full_name' => $user->name,
-            'personnel_code' => $uniqueCode,
-            'department' => $user->department,
-            'position' => $user->position,
-            'mobile' => $user->phone,
-            'is_active' => true,
-            'description' => 'ایجاد خودکار از کاربر سیستم برای امین اموال',
-        ]);
-    }
-
-
-    private function normalizeDocumentDate(Request $request): void
-    {
-        $rawDate = trim((string) $request->input('document_date', ''));
-        $gregorianDate = JalaliDate::toGregorianDate($rawDate);
-
-        if (! $gregorianDate && preg_match('/^\d{4}-\d{1,2}-\d{1,2}$/', $rawDate)) {
-            try {
-                $gregorianDate = \Carbon\Carbon::parse($rawDate)->format('Y-m-d');
-            } catch (\Throwable) {
-                $gregorianDate = null;
-            }
-        }
-
-        if (! $gregorianDate) {
-            throw ValidationException::withMessages([
-                'document_date' => 'تاریخ سند معتبر نیست. تاریخ را به فرمت 1405/06/04 وارد کنید.',
-            ]);
-        }
-
-        $request->merge([
-            'document_date' => $gregorianDate,
-        ]);
-    }
-
-    private function storeSignedForm(Request $request): array
-    {
-        if (!$request->hasFile('signed_form')) {
-            return [];
-        }
-
-        $file = $request->file('signed_form');
-        $path = $file->store('asset-documents/signed-forms', 'private');
-
         return [
-            'signed_form_path' => $path,
-            'signed_form_original_name' => $file->getClientOriginalName(),
-            'signed_form_mime' => $file->getClientMimeType(),
+            Rule::exists('users', 'id')->where('is_active', true),
+            Rule::exists('asset_personnel', 'user_id')->where('is_active', true),
         ];
     }
+
+    private function findActiveAssetPersonnelForUser(int $userId): AssetPersonnel
+    {
+        return AssetPersonnel::query()
+            ->with('user')
+            ->where('user_id', $userId)
+            ->where('is_active', true)
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
+            ->firstOrFail();
+    }
+
 }

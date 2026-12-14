@@ -85,6 +85,75 @@ class AssetTrusteePermissionTest extends TestCase
         $this->actingAs($user)->get(route('asset.documents.create'))->assertForbidden();
     }
 
+    public function test_asset_document_trustee_picker_only_lists_active_asset_personnel_with_active_user_accounts(): void
+    {
+        $creator = $this->userWithRolePermissions(['page.assets', 'assets.documents.create']);
+
+        $eligible = User::factory()->create(['name' => 'امین اموال فعال', 'is_active' => true]);
+        $this->assetPersonnelFor($eligible, true);
+
+        User::factory()->create(['name' => 'کاربر فعال بدون پرونده اموال', 'is_active' => true]);
+
+        $inactivePersonnelUser = User::factory()->create(['name' => 'پرسنل غیرفعال', 'is_active' => true]);
+        $this->assetPersonnelFor($inactivePersonnelUser, false);
+
+        $inactiveUser = User::factory()->create(['name' => 'کاربر غیرفعال', 'is_active' => false]);
+        $this->assetPersonnelFor($inactiveUser, true);
+
+        $response = $this->actingAs($creator)->get(route('asset.documents.create'))->assertOk();
+
+        $response->assertSee('امین اموال فعال')
+            ->assertDontSee('کاربر فعال بدون پرونده اموال')
+            ->assertDontSee('پرسنل غیرفعال')
+            ->assertDontSee('کاربر غیرفعال');
+    }
+
+    public function test_asset_document_rejects_trustees_without_an_active_asset_personnel_record(): void
+    {
+        $creator = $this->userWithRolePermissions(['page.assets', 'assets.documents.create']);
+        $unregisteredUser = User::factory()->create(['is_active' => true]);
+
+        $this->actingAs($creator)
+            ->from(route('asset.documents.create'))
+            ->post(route('asset.documents.store'), [
+                'document_date' => now()->toDateString(),
+                'trustee_user_id' => $unregisteredUser->id,
+                'items' => [[
+                    'item_name' => 'لپ‌تاپ تست',
+                    'quantity' => 1,
+                    'asset_codes_input' => '7314',
+                ]],
+            ])
+            ->assertSessionHasErrors('trustee_user_id');
+
+        $this->assertDatabaseMissing('asset_personnel', ['user_id' => $unregisteredUser->id]);
+    }
+
+    public function test_asset_document_uses_existing_active_asset_personnel_record_without_creating_a_duplicate(): void
+    {
+        $creator = $this->userWithRolePermissions(['page.assets', 'assets.documents.create']);
+        $trustee = User::factory()->create(['name' => 'امین ثبت‌شده', 'is_active' => true]);
+        $personnel = $this->assetPersonnelFor($trustee, true);
+
+        $this->actingAs($creator)
+            ->post(route('asset.documents.store'), [
+                'document_date' => now()->toDateString(),
+                'trustee_user_id' => $trustee->id,
+                'items' => [[
+                    'item_name' => 'مانیتور تست',
+                    'quantity' => 1,
+                    'asset_codes_input' => '7315',
+                ]],
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('asset_documents', [
+            'trustee_user_id' => $trustee->id,
+            'personnel_id' => $personnel->id,
+        ]);
+        $this->assertDatabaseCount('asset_personnel', 1);
+    }
+
     private function userWithRolePermissions(array $keys): User
     {
         $role = Role::findOrCreate('AssetPermissionRole-'.str_replace('.', '-', implode('-', $keys)).'-'.bin2hex(random_bytes(3)), 'web');
@@ -125,6 +194,19 @@ class AssetTrusteePermissionTest extends TestCase
             'created_by' => $trustee->id,
             'updated_by' => $trustee->id,
         ], $overrides));
+    }
+
+    private function assetPersonnelFor(User $user, bool $active): AssetPersonnel
+    {
+        return AssetPersonnel::query()->create([
+            'user_id' => $user->id,
+            'user_name_snapshot' => $user->name,
+            'full_name' => $user->name,
+            'personnel_code' => 'TST-' . $user->id,
+            'department' => 'انبار',
+            'position' => 'امین اموال',
+            'is_active' => $active,
+        ]);
     }
 
     private function permission(string $key): Permission
