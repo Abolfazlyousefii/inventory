@@ -21,6 +21,15 @@ class PersonnelEntry extends Model
         };
     }
 
+    public static function inboxRoutePrefix(string $kind): string
+    {
+        return match ($kind) {
+            'advance' => 'correspondence.advances',
+            'expense' => 'correspondence.expenses',
+            default => self::routePrefix($kind),
+        };
+    }
+
     protected $guarded = ['id'];
 
     protected $casts = ['payload' => 'array', 'start_date' => 'date', 'end_date' => 'date', 'submitted_at' => 'datetime', 'version' => 'integer'];

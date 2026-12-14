@@ -22,8 +22,11 @@
         <a class="cw-back" href="{{ route('correspondence.index') }}">@include('correspondence.icon',['icon'=>'back']) مکاتبات اداری</a>
         <span class="cw-breadcrumb">/</span><span class="cw-kicker">{{ $letter->relation_type === 'reply' ? 'پاسخ نامه' : 'پرونده نامه' }}</span>
         <button class="co-button cw-print" type="button" data-co-print>@include('correspondence.icon',['icon'=>'print']) چاپ</button>
+        @if($open && $letter->related_letter_id === null)
+            <a class="co-button co-primary" href="#co-discussion-body">@include('correspondence.icon',['icon'=>'referred']) پاسخ به همه</a>
+        @endif
         @unless($isSender)
-            <a class="co-button co-primary" data-co-reply-action href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'reply']) }}">@include('correspondence.icon',['icon'=>'referred']) پاسخ به نامه</a>
+            <a class="co-button" data-co-reply-action href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'reply']) }}">@include('correspondence.icon',['icon'=>'referred']) نامهٔ پاسخ جداگانه</a>
         @endunless
     </header>
     <div class="cw-workspace">
@@ -56,6 +59,22 @@
             <form method="post" action="{{ route($mailbox?->archived_at?'correspondence.restore':'correspondence.archive',$letter) }}">@csrf<button class="co-button" type="submit">@include('correspondence.icon',['icon'=>'archive']) {{ $mailbox?->archived_at?'خروج از بایگانی':'بایگانی شخصی' }}</button></form>
             @if($isSender && $open)<form method="post" action="{{ route('correspondence.close',$letter) }}" data-co-confirm="نامه مختومه شود؟ تمام سوابق حفظ خواهند شد.">@csrf<button class="co-button co-danger" type="submit">مختومه کردن</button></form>@endif
             </div>
+            @if($canEditRecipients)
+                <details class="cw-side-section" @if($errors->has('to') || $errors->has('to.*') || $errors->has('cc') || $errors->has('cc.*')) open @endif>
+                    <summary>ویرایش گیرندگان و رونوشت</summary>
+                    <form class="co-stack" method="post" action="{{ route('correspondence.recipients.update',$letter) }}" data-co-confirm="تغییر گیرندگان ذخیره شود؟ افراد حذف‌شده دسترسی به این مکاتبه را از دست می‌دهند.">
+                        @csrf @method('PUT')
+                        <input type="hidden" name="recipient_version" value="{{ $letter->recipientVersion() }}">
+                        @include('correspondence.people-picker',['people'=>$recipientChoices,'name'=>'to','label'=>'گیرندگان اصلی','selected'=>old('to', old('recipient_version') ? [] : $letter->recipients->where('kind','to')->pluck('user_id')->all())])
+                        @include('correspondence.people-picker',['people'=>$recipientChoices,'name'=>'cc','label'=>'رونوشت','selected'=>old('cc', old('recipient_version') ? [] : $letter->recipients->where('kind','cc')->pluck('user_id')->all())])
+                        @error('to')<p role="alert">{{ $message }}</p>@enderror
+                        @error('to.*')<p role="alert">{{ $message }}</p>@enderror
+                        @error('cc')<p role="alert">{{ $message }}</p>@enderror
+                        @error('cc.*')<p role="alert">{{ $message }}</p>@enderror
+                        <button class="co-button co-primary" type="submit">ذخیره گیرندگان</button>
+                    </form>
+                </details>
+            @endif
             @if($isSender && $letter->relationLoaded('readReceipts'))
                 @include('correspondence.read-receipts',['letter'=>$letter,'expanded'=>true])
             @endif
@@ -85,9 +104,23 @@
         </aside>
     </div>
     <section class="cw-thread co-no-print" id="co-replies" aria-label="پاسخ‌ها و نامه‌های مرتبط">
-        <header class="cw-thread-head"><div><h2>پاسخ‌ها و نامه‌های مرتبط</h2><p class="cw-help">هر پاسخ، نامه‌ای مستقل با گیرندگان و وضعیت مطالعه جداگانه است.</p></div><span class="cw-thread-count">{{ $fa($children->count()) }} نامه</span></header>
+        <header class="cw-thread-head"><h2>پاسخ‌ها و نامه‌های مرتبط</h2></header>
         @if($children->isEmpty() && $legacyReplies->isEmpty())
             <p class="cw-thread-empty">هنوز پاسخ یا نامه مرتبط قابل مشاهده‌ای ثبت نشده است.</p>
+        @endif
+        @if($legacyReplies->isNotEmpty())
+            <div class="cw-legacy" id="co-legacy-replies"><h3>گفت‌وگوی مشترک</h3>
+                @foreach($legacyReplies as $reply)<div class="cw-legacy-row"><strong>{{ $reply->user->name }}</strong><time>{{ \App\Support\JalaliDate::dateTime($reply->created_at) }}</time><p class="co-pre">{{ $reply->data['body'] ?? '' }}</p></div>@endforeach
+            </div>
+        @endif
+        @if($open && $letter->related_letter_id === null)
+            <form class="co-stack cw-legacy" method="post" action="{{ route('correspondence.discussion.store', $letter) }}">
+                @csrf
+                <label for="co-discussion-body">پاسخ برای فرستنده، گیرندگان و رونوشت‌ها</label>
+                <textarea id="co-discussion-body" class="co-input" name="discussion_body" rows="4" maxlength="50000" required>{{ old('discussion_body') }}</textarea>
+                @error('discussion_body')<p role="alert">{{ $message }}</p>@enderror
+                <button class="co-button co-primary" type="submit">ارسال پاسخ مشترک</button>
+            </form>
         @endif
         <div class="cw-thread-list">
             @foreach($children as $child)
@@ -99,11 +132,6 @@
                 </a>
             @endforeach
         </div>
-        @if($legacyReplies->isNotEmpty())
-            <div class="cw-legacy" id="co-legacy-replies"><h3>پاسخ‌های متنی پیشین</h3><p class="cw-help">سوابق قدیمی این نامه بدون تغییر حفظ شده‌اند.</p>
-                @foreach($legacyReplies as $reply)<div class="cw-legacy-row"><strong>{{ $reply->user->name }}</strong><time>{{ \App\Support\JalaliDate::dateTime($reply->created_at) }}</time><p class="co-pre">{{ $reply->data['body'] ?? '' }}</p></div>@endforeach
-            </div>
-        @endif
     </section>
     <section class="cw-tracking co-no-print" aria-label="پیگیری نامه" data-cw-tabs data-default="{{ ($incoming->isNotEmpty() || $errors->has('result') || $letter->referrals->contains(fn($ref)=> (int)$ref->from_user_id===(int)$actor->id && $ref->status==='answered')) ? 'referrals' : 'events' }}">
         <header class="cw-tracking-head"><div><h2>پیگیری نامه</h2><p class="cw-help">گردش کار و سوابق این پرونده</p></div></header>

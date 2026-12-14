@@ -1,4 +1,4 @@
-@php($prefix=\App\Models\PersonnelEntry::routePrefix($kind))
+@php($prefix=$workflowPrefix ?? \App\Models\PersonnelEntry::routePrefix($kind))
 <form class="hr-card" data-hr-save method="post" action="{{ $entry?route($prefix.'.update',$entry->id):route($prefix.'.store') }}" enctype="multipart/form-data">
 @csrf @if($entry)@method('put')<input type="hidden" name="version" value="{{ $entry->version }}">@else<input type="hidden" name="submission_key" value="{{ old('submission_key',\Illuminate\Support\Str::uuid()) }}">@endif
 <div class="hr-feedback" data-hr-feedback role="alert">@if($errors->any()){{ $errors->first() }}@endif</div>

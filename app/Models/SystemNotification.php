@@ -35,7 +35,10 @@ class SystemNotification extends Model
             $scope->where('notifications.type', '!=', 'correspondence');
             if ($eligible) {
                 $scope->orWhere(fn (Builder $personal) => $personal
-                    ->where('notifications.type', 'correspondence')->where('notifications.user_id', $user->id));
+                    ->where('notifications.type', 'correspondence')->where('notifications.user_id', $user->id)
+                    ->where(fn (Builder $notice) => $notice->whereNull('notifications.notifiable_type')
+                        ->orWhere('notifications.notifiable_type', '!=', Letter::class)
+                        ->orWhereIn('notifications.notifiable_id', Letter::visibleTo($user)->select('letters.id'))));
             }
         });
 

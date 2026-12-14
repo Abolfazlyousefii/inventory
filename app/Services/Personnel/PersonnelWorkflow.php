@@ -110,7 +110,12 @@ class PersonnelWorkflow
     private function paymentChain(User $author): Collection
     {
         if ($author->organization_level !== 'executive_manager') {
-            return $this->hierarchy->workflowChain($author);
+            $chain = $this->hierarchy->workflowChain($author);
+            if ($author->organization_level === 'staff' && in_array($chain->first()?->organization_level, ['internal_manager','executive_manager'], true)) {
+                throw new \DomainException('برای این درخواست ابتدا سرپرست یا مدیر واحد را در چارت مشخص کنید.');
+            }
+
+            return $chain;
         }
 
         $approver = $this->hierarchy->managerChain($author)->firstWhere('organization_level', 'ceo');
@@ -155,7 +160,7 @@ class PersonnelWorkflow
                 $title = $entry->title;
                 $message = 'وضعیت درخواست '.$entry->label().' است. جزئیات در کارتابل شما قرار دارد.';
             }
-            app(NotificationService::class)->notifyUserAfterCommit($id, 'personnel.workflow', $title, $message, route(PersonnelEntry::routePrefix($entry->kind).'.show', $entry->id), [
+            app(NotificationService::class)->notifyUserAfterCommit($id, 'personnel.workflow', $title, $message, route(PersonnelEntry::inboxRoutePrefix($entry->kind).'.show', $entry->id), [
                 'notifiable_type' => PersonnelEntry::class, 'notifiable_id' => $entry->id,
                 'unique_key' => 'personnel-event:'.$entry->id.':'.$eventId,
             ]);

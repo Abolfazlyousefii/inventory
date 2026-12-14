@@ -288,11 +288,8 @@
                     
                     @canAnyPermission(['personnel.reports.use','personnel.reports.review'])<a class="sidebar-sublink {{ $is('personnel.reports.*') }}" href="{{ route('personnel.reports.index') }}">گزارش‌های کار</a>@endcanAnyPermission
                     @if($correspondenceVisible)
-                        <a class="sidebar-sublink sidebar-correspondence-link {{ $is('correspondence.*') }}" href="{{ route('correspondence.index') }}">مکاتبات اداری<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-correspondence-badge data-count="{{ $correspondenceCount }}" title="{{ $correspondenceCountText }} نامه نیازمند مشاهده" aria-label="{{ $correspondenceCountText }} نامه نیازمند مشاهده" @if(!$correspondenceCount) hidden @endif>{{ $correspondenceBadgeText }}</span></a>
+                        <a class="sidebar-sublink sidebar-correspondence-link {{ $is('correspondence.*','personnel.payments.*','personnel.advances.*','personnel.expenses.*') }}" href="{{ route('correspondence.index') }}">مکاتبات اداری<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-correspondence-badge data-count="{{ $correspondenceCount }}" title="{{ $correspondenceCountText }} نامه نیازمند مشاهده" aria-label="{{ $correspondenceCountText }} نامه نیازمند مشاهده" @if(!$correspondenceCount) hidden @endif>{{ $correspondenceBadgeText }}</span></a>
                     @endif
-                    @canAnyPermission(['personnel.payment-requests.use','personnel.payment-requests.review'])
-                        <a class="sidebar-sublink {{ $is('personnel.payments.*','personnel.advances.*','personnel.expenses.*') }}" href="{{ route('personnel.payments.index') }}">مساعده و هزینه</a>
-                    @endcanAnyPermission
                 </div></div>
             </div>
         @endif

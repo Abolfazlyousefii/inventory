@@ -3,7 +3,7 @@
 <div class="hr-list-head"><strong>@include('personnel.workflows.icon',['name'=>'history']) {{ $team?'ارجاع‌های شما':'سوابق من' }}</strong><span>{{ $entries->total() }} مورد</span></div>
 @forelse($entries as $item)
 @php($decision = app(\App\Services\Personnel\LeaveDecisionActions::class)->forEntry($item, auth()->user()))
-@php($detailUrl = route(\App\Models\PersonnelEntry::routePrefix($item->kind).'.show', $item->id))
+@php($detailUrl = route(($workflowPrefix ?? \App\Models\PersonnelEntry::routePrefix($item->kind)).'.show', $item->id))
 <article class="hr-row">
 <span class="hr-row-icon {{ $kind==='leave'||$paymentRequest?'hr-teal':'hr-violet' }}" aria-hidden="true">@include('personnel.workflows.icon',['name'=>$item->kind])</span>
 <div class="hr-row-title"><a href="{{ $detailUrl }}" data-hr-detail>{{ $paymentRequest ? $item->description : ($item->title ?: 'گزارش کار') }}</a><small>@if($paymentRequest){{ $item->title }} · @endif{{ $team?$item->user?->name:'شماره '.$item->id }} · {{ \App\Services\Personnel\PersonnelDates::display($item->created_at,'Y/m/d H:i') }}</small></div>

@@ -10,19 +10,11 @@
     $priorities = \App\Models\Letter::PRIORITIES;
     $statuses = \App\Models\Letter::STATUSES;
     $fa = fn ($value) => strtr((string) $value, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
-    $tabs = ['inbox'=>'ورودی','sent'=>'ارسالی','drafts'=>'پیش‌نویس','received'=>$boxes['received'],'referred'=>$boxes['referred'],'archive'=>$boxes['archive']];
-    $tabIcons = ['inbox'=>'inbox','sent'=>'send','drafts'=>'drafts','received'=>'referral-in','referred'=>'referral-out','archive'=>'archive'];
     $advancedCount = collect($filters)->only(['number','sender','priority','status','read','from','until','near','attention'])->filter()->count();
     $hasFilters = collect($filters)->except('box')->filter()->isNotEmpty();
 @endphp
 <div class="co co-inbox" dir="rtl">
-    <header class="co-heading ci-heading">
-        <div class="ci-heading-main">
-            <span class="ci-heading-icon">@include('correspondence.icon',['icon'=>'office-mail'])</span>
-            <div><h1>مکاتبات اداری</h1><p>کارتابل من</p></div>
-        </div>
-        <a class="co-button co-primary" href="{{ route('correspondence.create') }}">@include('correspondence.icon',['icon'=>'plus']) نامه جدید</a>
-    </header>
+    @include('correspondence.inbox-heading',['headingActionUrl'=>route('correspondence.create'),'headingActionLabel'=>'نامه جدید'])
     <section class="co-panel co-inbox-panel ci-panel">
         <form method="get" action="{{ route('correspondence.index') }}" class="co-filters ci-filters">
             <input type="hidden" name="box" value="{{ $box }}">
@@ -56,13 +48,7 @@
                 </section>
             </details>
         </form>
-        <nav class="ci-nav" aria-label="صندوق‌های مکاتبات">
-            @foreach($tabs as $key=>$label)
-                <a class="ci-tab {{ $box===$key?'is-active':'' }}" href="{{ route('correspondence.index',['box'=>$key]) }}" data-ci-box="{{ $key }}" @if($box===$key) aria-current="page" @endif>
-                    @include('correspondence.icon',['icon'=>$tabIcons[$key]])<span>{{ $label }}</span>
-                </a>
-            @endforeach
-        </nav>
+        @include('correspondence.mailbox-nav')
         <div class="ci-overview">
             <div class="ci-title"><h2>{{ !empty($filters['attention']) ? 'نامه‌های نیازمند مشاهده' : $boxes[$box] }}</h2><span>{{ $fa($letters->total()) }} نامه</span></div>
             <div class="ci-quick" aria-label="فیلترهای سریع">
@@ -77,18 +63,7 @@
             </div>
         </div>
         @if($box === 'inbox')
-            <nav class="ci-kind-nav" aria-label="نوع دریافت نامه">
-                @foreach(['all'=>['همه','inbox'], 'to'=>['مستقیم','mail'], 'cc'=>['رونوشت','copy']] as $kind=>[$label,$kindIcon])
-                    @php
-                        $kindParams = array_merge(\Illuminate\Support\Arr::except($filters, ['recipient_kind']), ['box'=>'inbox']);
-                        if ($kind !== 'all') $kindParams['recipient_kind'] = $kind;
-                        $kindActive = ($recipientKind ?? 'all') === $kind;
-                    @endphp
-                    <a class="ci-kind-link {{ $kindActive ? 'is-active' : '' }}" href="{{ route('correspondence.index', $kindParams) }}" data-ci-kind-filter="{{ $kind }}" @if($kindActive) aria-current="page" @endif>
-                        @include('correspondence.icon',['icon'=>$kindIcon])<span>{{ $label }}</span><strong>{{ $fa($inboxKindCounts[$kind]) }}</strong>
-                    </a>
-                @endforeach
-            </nav>
+            @include('correspondence.inbox-tabs')
         @endif
         @if($letters->isEmpty())
             <div class="co-empty"><span class="co-empty-icon">@include('correspondence.icon',['icon'=>'mail'])</span><h3>نامه‌ای در این فهرست نیست</h3><p>فیلترها را تغییر دهید یا نامه جدیدی ثبت کنید.</p><a class="co-button" href="{{ route('correspondence.create') }}">نوشتن نامه</a></div>

@@ -284,15 +284,64 @@ final class LetterService
         }, 3);
     }
 
-    public function reply(User $actor, Letter $letter, string $body): void
+    public function updateRecipients(User $actor, Letter $letter, array $to, array $cc, string $version): void
     {
-        DB::transaction(function () use ($actor, $letter, $body) {
+        DB::transaction(function () use ($actor, $letter, $to, $cc, $version) {
+            $letter = $this->locked($letter);
+            Access::authorize($actor, 'updateRecipients', $letter);
+            $letter->load('recipients');
+            abort_unless(hash_equals($letter->recipientVersion(), $version), 409, 'گیرندگان تغییر کرده‌اند؛ نامه را دوباره باز کنید.');
+
+            $to = array_map('intval', $to);
+            $cc = array_map('intval', $cc);
+            if (array_intersect($to, $cc)) {
+                throw ValidationException::withMessages(['cc' => 'گیرنده اصلی نباید هم‌زمان در رونوشت باشد.']);
+            }
+            $before = $letter->recipients->pluck('kind', 'user_id')->all();
+            $after = array_fill_keys($to, 'to') + array_fill_keys($cc, 'cc');
+            $changes = array_diff_assoc($after, $before);
+            $removed = array_keys(array_diff_key($before, $after));
+            if ($changes === [] && $removed === []) {
+                return;
+            }
+
+            $addedOrPromoted = array_filter($changes, fn ($kind, $id) => !isset($before[$id]) || $kind === 'to', ARRAY_FILTER_USE_BOTH);
+            foreach (['to', 'cc'] as $kind) {
+                $this->targetIds($actor, array_keys(array_filter($addedOrPromoted, fn ($value) => $value === $kind)), $kind);
+            }
+
+            $removedMailboxes = $letter->mailboxes()->whereIn('user_id', $removed)->get(['user_id','status','read_at','archived_at'])->toArray();
+            $letter->recipients()->whereIn('user_id', $removed)->delete();
+            $letter->mailboxes()->whereIn('user_id', $removed)->delete();
+
+            foreach ($changes as $id => $kind) {
+                $letter->recipients()->updateOrCreate(['user_id' => $id], ['kind' => $kind]);
+                $mailbox = $letter->mailboxes()->firstOrNew(['user_id' => $id]);
+                if (!$mailbox->exists || ($kind === 'to' && $mailbox->status === 'sent')) {
+                    $mailbox->status = $kind === 'to' && !$letter->closed_at ? 'pending' : 'sent';
+                } elseif ($kind === 'cc' && isset($before[$id]) && $mailbox->status === 'pending'
+                    && !$letter->referrals()->where('to_user_id', $id)->whereIn('status', ['pending','reviewing'])->exists()) {
+                    $mailbox->status = 'sent';
+                }
+                $mailbox->save();
+            }
+
+            $event = $this->event($letter, $actor, 'recipients_updated', ['before' => $before, 'after' => $after, 'removed_mailboxes' => $removedMailboxes]);
+            $letter->touch();
+            $this->notify($letter, array_keys($changes), 'recipients-'.$event, 'به‌روزرسانی گیرندگان نامه', $actor);
+        }, 3);
+    }
+
+    public function reply(User $actor, Letter $letter, string $body, bool $shared = false): void
+    {
+        DB::transaction(function () use ($actor, $letter, $body, $shared) {
             $letter = $this->locked($letter);
             Access::authorize($actor, 'participate', $letter);
+            abort_if($shared && $letter->related_letter_id !== null, 403);
             // BEGIN_CORRESPONDENCE_RECIPIENT_POLICY_REPLY
             $participants = $this->participantIds($letter, $actor);
             $policy = $this->recipientPolicy ??= app(RecipientPolicy::class);
-            $invalid = $policy->invalidRecipientNames($actor, $participants);
+            $invalid = $shared ? [] : $policy->invalidRecipientNames($actor, $participants);
             if ($invalid) {
                 $names = implode('، ', array_slice($invalid, 0, 5));
                 $more = count($invalid) > 5 ? ' و سایر افراد' : '';
@@ -301,7 +350,7 @@ final class LetterService
                 ]);
             }
             // END_CORRESPONDENCE_RECIPIENT_POLICY_REPLY
-            $event = $this->event($letter, $actor, 'reply', ['body'=>$body]);
+            $event = $this->event($letter, $actor, 'reply', ['body'=>$body, 'shared'=>$shared]);
             if ((int) $letter->sender_id !== (int) $actor->id) {
                 $letter->mailboxes()->where('user_id', $actor->id)->update(['status'=>'answered']);
             }

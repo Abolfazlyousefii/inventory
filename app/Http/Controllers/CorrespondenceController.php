@@ -161,6 +161,21 @@ class CorrespondenceController extends Controller
         return $this->saved($letter);
     }
 
+    public function updateRecipients(Request $request, Letter $letter)
+    {
+        $actor = $request->user();
+        Access::authorize($actor, 'updateRecipients', $letter);
+        $data = $request->validate([
+            'recipient_version' => 'required|string|size:64',
+            'to' => 'required|array|min:1|max:500', 'to.*' => 'required|integer|distinct|min:1',
+            'cc' => 'sometimes|array|max:500', 'cc.*' => 'required|integer|distinct|min:1',
+            'subject' => 'prohibited', 'body' => 'prohibited', 'attachments' => 'prohibited',
+        ], ['to.required' => 'حداقل یک گیرنده اصلی انتخاب کنید.']);
+        $this->service->updateRecipients($actor, $letter, $data['to'], $data['cc'] ?? [], $data['recipient_version']);
+
+        return redirect()->route('correspondence.show', $letter)->with('success', 'گیرندگان نامه به‌روزرسانی شدند.');
+    }
+
     private function validatedLetter(Request $request, ?Letter $letter): array
     {
         return $request->validate([
@@ -191,13 +206,17 @@ class CorrespondenceController extends Controller
         }
         $mailbox=$letter->mailboxes->firstWhere('user_id',$actor->id);
         $people = $this->recipientPolicy->availableTo($actor);
+        $canEditRecipients = app(\App\Policies\LetterPolicy::class)->updateRecipients($actor, $letter);
+        $recipientChoices = $canEditRecipients
+            ? $people->merge($letter->recipients->pluck('user')->filter())->unique('id')->sortBy('name')->values()
+            : collect();
         $relatedLetters=Letter::visibleTo($actor)->whereNotNull('sent_at')
             ->where(fn ($q)=>$q->where('related_letter_id',$letter->id)->orWhere('id',$letter->related_letter_id))
             ->with(['sender:id,name','recipients.user:id,name'])
             ->latest('sent_at')->latest('id')->get(['id','number','subject','relation_type','related_letter_id','sender_id','sent_at']);
         $relatedUnreadIds = app(UnreadCorrespondence::class)->letters($actor)
             ->whereKey($relatedLetters->modelKeys())->pluck('letters.id')->flip();
-        return view('correspondence.show',compact('letter','mailbox','people','relatedLetters','relatedUnreadIds','actor'));
+        return view('correspondence.show',compact('letter','mailbox','people','relatedLetters','relatedUnreadIds','actor','canEditRecipients','recipientChoices'));
     }
 
     public function destroy(Request $request, Letter $letter)
@@ -240,6 +259,15 @@ class CorrespondenceController extends Controller
         $data=$request->validate(['body'=>'required|string|max:50000']);
         $this->service->reply($request->user(),$letter,$data['body']);
         return back()->with('success','پاسخ ثبت شد.');
+    }
+
+    public function discuss(Request $request, Letter $letter)
+    {
+        Access::authorize($request->user(), 'participate', $letter);
+        $data = $request->validate(['discussion_body' => 'required|string|max:50000']);
+        $this->service->reply($request->user(), $letter, $data['discussion_body'], shared: true);
+
+        return redirect()->to(route('correspondence.show', $letter).'#co-replies')->with('success', 'پاسخ مشترک ثبت شد.');
     }
 
     public function status(Request $request, Letter $letter)

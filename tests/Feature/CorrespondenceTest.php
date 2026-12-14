@@ -243,6 +243,46 @@ class CorrespondenceTest extends TestCase
         $this->assertGreaterThan(5, $letter->events()->count());
     }
 
+    public function test_discussion_and_recipient_changes_preserve_the_body_and_enforce_current_access(): void
+    {
+        $sender = $this->person();
+        $direct = $this->person();
+        $copy = $this->person();
+        $added = $this->person();
+        $outsider = $this->person('staff', 'واحد دیگر');
+        $this->actingAs($sender)->post('/correspondence', $this->payload([$direct->id], ['cc' => [$copy->id]]))->assertRedirect();
+        $letter = Letter::sole();
+        $url = route('correspondence.show', $letter);
+        $changeUrl = route('correspondence.recipients.update', $letter);
+        $discussion = route('correspondence.discussion.store', $letter);
+        $this->actingAs($direct)->post($discussion, ['discussion_body'=>'First shared answer'])->assertRedirect();
+        $this->actingAs($sender)->post($discussion, ['discussion_body'=>'Second shared answer'])->assertRedirect();
+        $this->actingAs($copy)->get($url)->assertOk()->assertSeeInOrder(['First shared answer','Second shared answer']);
+        $this->actingAs($direct)->post('/correspondence', $this->payload([$sender->id], [
+            'subject'=>'Private historical answer','related_letter_id'=>$letter->id,'relation_type'=>'reply',
+        ]))->assertRedirect();
+        $private = Letter::where('related_letter_id',$letter->id)->sole();
+
+        $this->travel(16)->minutes();
+        $change = ['recipient_version'=>$letter->recipientVersion(), 'to'=>[$direct->id], 'cc'=>[$added->id]];
+        $this->actingAs($direct)->putJson($changeUrl, $change)->assertForbidden();
+        $this->actingAs($sender)->putJson($changeUrl, $change + ['body'=>'Late change'])->assertUnprocessable();
+        $this->putJson($changeUrl, array_replace($change, ['cc'=>[$outsider->id]]))->assertUnprocessable();
+        $this->put($changeUrl,$change)->assertRedirect($url);
+        $this->putJson($changeUrl,$change)->assertConflict();
+        $this->assertSame('Official text',$letter->fresh()->body);
+        $this->assertSame(1,$letter->versions()->count());
+        $this->assertSame(1,$letter->events()->where('type','recipients_updated')->count());
+
+        $this->actingAs($added)->get($url)->assertOk()->assertSeeInOrder(['First shared answer','Second shared answer'])
+            ->assertDontSee('Private historical answer');
+        $this->get(route('correspondence.show',$private))->assertForbidden();
+        $this->actingAs($copy)->get($url)->assertForbidden();
+        $this->post($discussion,['discussion_body'=>'No longer a participant'])->assertForbidden();
+        $this->assertFalse(\App\Models\SystemNotification::forUser($copy)->where('notifiable_type', Letter::class)
+            ->where('notifiable_id', $letter->id)->exists());
+    }
+
     public function test_populated_mailboxes_eager_load_only_the_current_users_mailbox(): void
     {
         $sender = $this->person();

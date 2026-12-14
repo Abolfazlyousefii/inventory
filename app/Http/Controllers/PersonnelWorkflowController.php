@@ -23,6 +23,15 @@ class PersonnelWorkflowController extends Controller
         return $request->route('kind');
     }
 
+    private function correspondencePrefix(Request $request): ?string
+    {
+        return match (true) {
+            $request->routeIs('correspondence.advances.*') => 'correspondence.advances',
+            $request->routeIs('correspondence.expenses.*') => 'correspondence.expenses',
+            default => null,
+        };
+    }
+
     private function authorizeUse(Request $request): void
     {
         abort_unless($this->access->canUse($request->user(), $this->kind($request)), 403);
@@ -44,6 +53,11 @@ class PersonnelWorkflowController extends Controller
         );
         $canUse = $this->access->canUse($user, $kind);
         $canReview = $this->access->canReview($user, $kind);
+        $workflowPrefix = $this->correspondencePrefix($request);
+        if ($workflowPrefix !== null) {
+            return view($request->ajax() ? 'correspondence.payment-request-list' : 'correspondence.payment-requests',
+                compact('kind', 'entries', 'team', 'canUse', 'canReview', 'workflowPrefix'));
+        }
         $reportMissing = null;
         if ($kind === 'report' && $canReview) {
             // This summary always covers the previous calendar day, regardless of old date links.
@@ -130,11 +144,12 @@ class PersonnelWorkflowController extends Controller
         $this->authorizeUse($request);
         $kind = $this->kind($request);
         $entry = null;
+        $workflowPrefix = $this->correspondencePrefix($request);
         $substitutes = $kind === 'leave'
             ? User::activeErpUsers()->where('id', '!=', $request->user()->id)->where('department', $request->user()->department)->where('show_in_organization_chart', true)->orderBy('name')->get()->filter(fn (User $user) => $this->access->canUse($user, 'leave'))->values()
             : collect();
 
-        return view($request->ajax() ? 'personnel.workflows.entry-form' : 'personnel.workflows.form', compact('kind', 'entry', 'substitutes'));
+        return view($request->ajax() ? 'personnel.workflows.entry-form' : 'personnel.workflows.form', compact('kind', 'entry', 'substitutes', 'workflowPrefix'));
     }
 
     private function validated(Request $request, bool $create, ?string $kind = null): array
@@ -291,7 +306,7 @@ class PersonnelWorkflowController extends Controller
 
     private function saved(Request $request, PersonnelEntry $entry, int $status = 200)
     {
-        $url = route(PersonnelEntry::routePrefix($entry->kind).'.show', $entry->id);
+        $url = route(($this->correspondencePrefix($request) ?? PersonnelEntry::routePrefix($entry->kind)).'.show', $entry->id);
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'id' => $entry->id, 'version' => $entry->version, 'url' => $url, 'message' => 'اطلاعات با موفقیت ثبت شد.'], $status);
         }
@@ -307,8 +322,9 @@ class PersonnelWorkflowController extends Controller
         $canDecide = $kind !== 'report' && $entry->status === 'pending' && $this->access->decide($request->user(), $entry);
         $owner = $entry->user_id === $request->user()->id;
         $canFeedback = $kind === 'report' && ! $owner && $this->access->canReview($request->user(), 'report') && in_array($entry->status, ['submitted', 'read']);
+        $workflowPrefix = $this->correspondencePrefix($request);
 
-        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canFeedback'));
+        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canFeedback', 'workflowPrefix'));
     }
 
     public function edit(Request $request, PersonnelEntry $entry)

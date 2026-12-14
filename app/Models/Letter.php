@@ -14,7 +14,7 @@ class Letter extends Model
 
     public const PRIORITIES = ['normal'=>'عادی','important'=>'مهم','urgent'=>'فوری',self::PRIORITY_DIRECTIVE=>'ابلاغی'];
     public const STATUSES = ['pending'=>'در انتظار اقدام','reviewing'=>'در حال بررسی','answered'=>'پاسخ داده شده','completed'=>'تکمیل شده','sent'=>'ارسال شده','closed'=>'مختومه'];
-    public const EVENTS = ['sent'=>'ارسال نامه','read'=>'مشاهده نامه','edited'=>'ثبت نسخه جدید','referred'=>'ارجاع نامه','referral_status'=>'اقدام روی ارجاع','reply'=>'پاسخ متنی','related'=>'نامه مرتبط','status'=>'تغییر وضعیت اقدام','closed'=>'مختومه شدن'];
+    public const EVENTS = ['sent'=>'ارسال نامه','read'=>'مشاهده نامه','edited'=>'ثبت نسخه جدید','recipients_updated'=>'ویرایش گیرندگان','referred'=>'ارجاع نامه','referral_status'=>'اقدام روی ارجاع','reply'=>'پاسخ متنی','related'=>'نامه مرتبط','status'=>'تغییر وضعیت اقدام','closed'=>'مختومه شدن'];
 
     protected static function booted(): void
     {
@@ -70,5 +70,10 @@ class Letter extends Model
     public function editableBy(User $user): bool
     {
         return (int) $this->sender_id === (int) $user->id && (!$this->sent_at || now()->lt($this->sent_at->copy()->addMinutes(15)));
+    }
+
+    public function recipientVersion(): string
+    {
+        return hash('sha256', $this->recipients->pluck('kind', 'user_id')->sortKeys()->toJson());
     }
 }

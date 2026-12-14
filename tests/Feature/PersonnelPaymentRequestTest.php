@@ -62,7 +62,9 @@ class PersonnelPaymentRequestTest extends TestCase
         $this->actingAs($staff)->get('/personnel/payments')->assertOk()->assertSee('مساعده و هزینه');
         $this->get('/personnel/payments/create', ['X-Requested-With' => 'XMLHttpRequest'])
             ->assertOk()->assertSee('نوع درخواست')->assertSee('مبلغ به تومان')->assertSee('در وجه');
-        $this->postJson('/personnel/payments', $data + [
+        $this->get('/correspondence')->assertOk()->assertSee('تأییدیه پرداخت')->assertSee('مساعده');
+        $this->get('/correspondence/expenses/create')->assertOk()->assertSee('درخواست تأییدیه پرداخت')->assertDontSee('name="subject"', false);
+        $this->postJson('/correspondence/expenses', $data + [
             'attachments' => [UploadedFile::fake()->create('cost.pdf', 24, 'application/pdf')],
         ])->assertCreated();
         $this->postJson('/personnel/payments', $data)->assertOk();
@@ -72,7 +74,7 @@ class PersonnelPaymentRequestTest extends TestCase
         $this->assertSame([$supervisor->id, $internal->id, $executive->id], $entry->steps()->pluck('approver_id')->all());
         $this->get('/personnel/payments')->assertOk()->assertSee($data['description'])->assertSee('نزد '.$supervisor->name);
 
-        $url = '/personnel/expenses/'.$entry->id;
+        $url = '/correspondence/expenses/'.$entry->id;
         $file = $entry->attachments()->sole();
         $download = route('personnel.attachments.download', $file->id);
         $this->actingAs($otherStaff)->get('/personnel/payments')->assertOk()->assertDontSee($data['description']);
@@ -83,7 +85,7 @@ class PersonnelPaymentRequestTest extends TestCase
         $this->get($download)->assertForbidden();
         $this->postJson($url.'/decision', ['action' => 'approve', 'version' => 1])->assertForbidden();
 
-        $this->actingAs($supervisor)->get('/personnel/payments?tab=team')->assertOk()
+        $this->actingAs($supervisor)->get('/correspondence/expenses?tab=team')->assertOk()
             ->assertSee('ارجاع‌شده به من')->assertSee($data['description']);
         $this->get($download)->assertDownload('cost.pdf');
         $this->get($url)->assertOk()->assertSee('شرکت نمونه')->assertSee('2,500,000 تومان')->assertSee('چاپ فرم درخواست');
@@ -97,6 +99,22 @@ class PersonnelPaymentRequestTest extends TestCase
         $this->assertSame('approved', $entry->fresh()->status);
         $this->actingAs($staff)->get($url.'/print')->assertOk()
             ->assertSee('25,000,000 ریال')->assertSee('شرکت نمونه')->assertSee('تأیید ثبت‌شده در سامانه');
+    }
+
+    public function test_supervisor_advance_starts_at_internal_manager_in_correspondence(): void
+    {
+        $executive = $this->person('executive_manager', null, ['review']);
+        $internal = $this->person('internal_manager', $executive, ['review']);
+        $manager = $this->person('department_manager', $internal, ['review']);
+        $supervisor = $this->person('supervisor', $manager, ['use']);
+
+        $this->actingAs($supervisor)->get('/correspondence/advances/create')->assertOk()
+            ->assertSee($supervisor->name)->assertDontSee('name="subject"', false);
+        $this->postJson('/correspondence/advances', $this->requestData())->assertCreated();
+        $entry = PersonnelEntry::sole();
+        $this->assertSame([$internal->id, $executive->id], $entry->steps()->pluck('approver_id')->all());
+        $this->assertSame($supervisor->name, $entry->payload['beneficiary']);
+        $this->actingAs($manager)->get('/correspondence/advances/'.$entry->id)->assertForbidden();
     }
 
     public function test_executive_advance_uses_own_name_and_is_reviewed_by_the_ceo(): void

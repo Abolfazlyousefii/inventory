@@ -53,6 +53,13 @@ html[data-app-theme="dark"] .co.co-inbox{--ci-rose:#e7aec3;--ci-rose-soft:#3c2b3
 .co .ci-kind-link:focus-visible{outline:2px solid var(--co-ink);outline-offset:2px}
 .co .ci-copy-label{display:inline-flex;align-items:center;white-space:nowrap;color:var(--ci-rose);background:var(--ci-rose-soft);border:1px solid var(--ci-rose-line);border-radius:5px;font-size:.69rem;font-weight:650;padding:2px 6px;line-height:1.55}
 .co .ci-copy-item .co-mail-icon{color:var(--ci-rose);background:var(--ci-rose-soft)}
+.co .ci-request-status{max-width:22rem}
+.co .ci-request-feedback:empty{display:none}
+.co .ci-request-feedback:not(:empty){padding:8px 12px;border:1px solid var(--co-line);border-radius:8px;color:var(--co-text);background:var(--co-soft)}
+.co .ci-request-results[aria-busy="true"]{opacity:.55}
+.co.ci-request-form>.hr{width:100%;max-width:none;margin:0}
+.co.ci-request-form .hr-button:not(.hr-secondary):not(.hr-danger){color:#fff;background:var(--co-accent);border-color:var(--co-accent)}
+.co.ci-request-form .hr-button:not(.hr-secondary):not(.hr-danger):hover{background:var(--co-accent-hover);border-color:var(--co-accent-hover)}
 @container co (max-width:1120px){
  .co .ci-filters .co-filter-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 }

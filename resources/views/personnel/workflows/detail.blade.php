@@ -1,4 +1,4 @@
-@php($prefix=\App\Models\PersonnelEntry::routePrefix($kind))
+@php($prefix=$workflowPrefix ?? \App\Models\PersonnelEntry::routePrefix($kind))
 @php($paymentRequest = isset(\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind]))
 @php($actions=['submitted'=>'ارسال','draft'=>'ذخیره پیش‌نویس','approve'=>'تأیید مرحله','reject'=>'رد درخواست','cancel'=>'لغو درخواست','comment'=>'بازخورد','read'=>'بررسی گزارش','revision'=>'درخواست اصلاح','routing_updated'=>'تنظیم مسیر مطابق ساختار سازمانی'])
 <div class="hr-detail">
@@ -34,7 +34,10 @@
 </section>
 @endif
 <div class="hr-feedback" role="alert" data-hr-feedback></div>
-@if($canDecide)<form data-hr-save method="post" action="{{ route($prefix.'.decision',$entry->id) }}">@csrf<input type="hidden" name="version" value="{{ $entry->version }}"><label class="hr-field">توضیح تصمیم <small>(برای رد الزامی است)</small><textarea name="body" rows="2" maxlength="4000"></textarea></label><div class="hr-form-actions"><button type="submit" name="action" value="reject" class="hr-button hr-danger">رد درخواست</button><button type="submit" name="action" value="approve" class="hr-button">تأیید این مرحله</button></div></form>@endif
+@if($canDecide)
+    @php($approvalLabel = $paymentRequest ? ($entry->steps->contains('status', 'waiting') ? 'تأیید و ارجاع به مرحله بعد' : 'تأیید نهایی') : 'تأیید این مرحله')
+    <form data-hr-save method="post" action="{{ route($prefix.'.decision',$entry->id) }}">@csrf<input type="hidden" name="version" value="{{ $entry->version }}"><label class="hr-field">توضیح تصمیم <small>(برای رد الزامی است)</small><textarea name="body" rows="2" maxlength="4000"></textarea></label><div class="hr-form-actions"><button type="submit" name="action" value="reject" class="hr-button hr-danger">رد درخواست</button><button type="submit" name="action" value="approve" class="hr-button">{{ $approvalLabel }}</button></div></form>
+@endif
 @if($owner && $kind!=='report' && $entry->status==='pending')<form data-hr-save method="post" action="{{ route($prefix.'.decision',$entry->id) }}">@csrf<input type="hidden" name="version" value="{{ $entry->version }}"><button type="submit" name="action" value="cancel" class="hr-button hr-secondary">لغو درخواست من</button></form>@endif
 @if($owner && $kind==='report' && in_array($entry->status,['draft','needs_revision']))<a class="hr-button" href="{{ route($prefix.'.edit',$entry->id) }}">ویرایش و ارسال گزارش</a>@endif
 @if($canFeedback)<form data-hr-save method="post" action="{{ route($prefix.'.feedback',$entry->id) }}">@csrf<input type="hidden" name="version" value="{{ $entry->version }}"><label class="hr-field">بازخورد<textarea name="body" rows="3" maxlength="4000"></textarea></label><label class="hr-field">امتیاز <small>(اختیاری)</small><select name="rating"><option value="">بدون امتیاز</option>@foreach(range(1,5) as $number)<option value="{{ $number }}">{{ $number }} از ۵</option>@endforeach</select></label><div class="hr-form-actions"><button type="submit" name="action" value="revision" class="hr-button hr-secondary">نیاز به اصلاح</button><button type="submit" name="action" value="comment" class="hr-button hr-secondary">ثبت بازخورد</button><button type="submit" name="action" value="read" class="hr-button">بررسی شد</button></div></form>@endif
