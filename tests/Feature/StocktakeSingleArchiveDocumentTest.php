@@ -110,6 +110,33 @@ final class StocktakeSingleArchiveDocumentTest extends TestCase
         return app(StocktakeController::class)->index($request);
     }
 
+    public function test_finalize_print_shows_only_the_selected_document_and_keeps_real_zero_adjustments(): void
+    {
+        foreach ([['ZERO-ADJUSTMENT', 4, 0, -4], ['UNCHANGED-ZERO', 0, 0, 0]] as [$sku, $expected, $actual, $difference]) {
+            DB::table('stock_count_document_items')->insert([
+                'document_id'=>101, 'product_id'=>11, 'product_variant_id'=>600 + $expected,
+                'sku_snapshot'=>$sku, 'expected_physical_at_start'=>$expected,
+                'actual_quantity'=>$actual, 'difference_quantity'=>$difference,
+            ]);
+        }
+        $controller = app(StocktakeController::class);
+        $document = \App\Models\StockCountDocument::findOrFail(101);
+        $request = Request::create('/stock-count-documents/101/view', 'GET', ['print'=>1]);
+        $response = $controller->view($request, $document);
+        $html = $response->getContent();
+        $this->assertSame('stocktake.document-print', $response->original->name());
+        $this->assertStringContainsString('STC-101', $html);
+        $this->assertStringContainsString('ZERO-ADJUSTMENT', $html);
+        $this->assertStringNotContainsString('UNCHANGED-ZERO', $html);
+        $this->assertStringNotContainsString('STC-102', $html);
+        $this->assertStringNotContainsString('جست‌وجو در اسناد', $html);
+        $request->query->set('all_rows', '1');
+        $this->assertStringContainsString('UNCHANGED-ZERO', $controller->view($request, $document)->getContent());
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+        $controller->view($request, \App\Models\StockCountDocument::findOrFail(104));
+    }
+
     public function test_main_archive_replaces_legacy_product_rows_with_one_read_only_category_entry(): void
     {
         $beforeDocuments = DB::table('stock_count_documents')->orderBy('id')->get()->toArray();
