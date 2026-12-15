@@ -1,5 +1,12 @@
 @extends('layouts.app')
-@php($paymentTitle = isset($workflowPrefix) && $kind === 'expense' ? 'تأییدیه پرداخت' : (\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind] ?? null))
+@php
+    $paymentTitle = isset($workflowPrefix) ? \App\Services\Correspondence\MailboxPayments::LABELS[$kind] : (\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind] ?? null);
+    $backUrl = match (true) {
+        isset($workflowPrefix) => route('correspondence.index', ['box'=>$entry->status === 'approved' ? 'archive' : ($owner ? 'sent' : 'inbox'), 'entry_kind'=>$kind]),
+        $paymentTitle !== null => route('personnel.payments.index', ['tab'=>$owner ? 'mine' : 'team']),
+        default => route(\App\Models\PersonnelEntry::routePrefix($kind).'.index'),
+    };
+@endphp
 @section('title',$paymentTitle ?? ($kind==='leave'?'پیگیری مرخصی':'جزئیات گزارش کار'))
 @include('personnel.workflows.assets')
 @if(isset($workflowPrefix))
@@ -7,7 +14,6 @@
     @push('styles')@include('correspondence.inbox-styles')@endpush
 @endif
 @section('content')
-@php($backUrl = $paymentTitle ? route(($workflowPrefix ?? 'personnel.payments').'.index', ['tab' => $owner ? 'mine' : 'team']) : route(\App\Models\PersonnelEntry::routePrefix($kind).'.index'))
 @if(isset($workflowPrefix))
     <div class="co co-inbox ci-request-form" dir="rtl">
     @include('correspondence.inbox-heading',['headingSubtitle'=>$paymentTitle,'headingActionUrl'=>$backUrl,'headingActionLabel'=>'بازگشت به سوابق','headingActionIcon'=>'back'])

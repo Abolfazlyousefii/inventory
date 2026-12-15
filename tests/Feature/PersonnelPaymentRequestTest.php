@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AccessPermission;
+use App\Models\Letter;
 use App\Models\PersonnelEntry;
 use App\Models\User;
 use App\Support\PermissionCatalog;
@@ -62,8 +63,14 @@ class PersonnelPaymentRequestTest extends TestCase
         $this->actingAs($staff)->get('/personnel/payments')->assertOk()->assertSee('مساعده و هزینه');
         $this->get('/personnel/payments/create', ['X-Requested-With' => 'XMLHttpRequest'])
             ->assertOk()->assertSee('نوع درخواست')->assertSee('مبلغ به تومان')->assertSee('در وجه');
-        $this->get('/correspondence')->assertOk()->assertSee('تأییدیه پرداخت')->assertSee('مساعده');
-        $this->get('/correspondence/expenses/create')->assertOk()->assertSee('درخواست تأییدیه پرداخت')->assertDontSee('name="subject"', false);
+        $this->get('/correspondence')->assertOk()->assertSee('پیگیری پرداخت و هزینه')->assertSee('مساعده')
+            ->assertSee(route('correspondence.choose-type'));
+        $this->get(route('correspondence.choose-type'))->assertOk()
+            ->assertSee(route('correspondence.create'))
+            ->assertSee(route('correspondence.advances.create'))
+            ->assertSee(route('correspondence.expenses.create'))
+            ->assertDontSee('name="subject"', false);
+        $this->get('/correspondence/expenses/create')->assertOk()->assertSee('ثبت پیگیری پرداخت و هزینه')->assertDontSee('name="subject"', false);
         $this->postJson('/correspondence/expenses', $data + [
             'attachments' => [UploadedFile::fake()->create('cost.pdf', 24, 'application/pdf')],
         ])->assertCreated();
@@ -77,16 +84,21 @@ class PersonnelPaymentRequestTest extends TestCase
         $url = '/correspondence/expenses/'.$entry->id;
         $file = $entry->attachments()->sole();
         $download = route('personnel.attachments.download', $file->id);
+        $this->get('/correspondence?box=sent')->assertOk()->assertSee($data['description']);
+        $this->get('/correspondence?box=inbox&entry_kind=expense')->assertOk()->assertDontSee($data['description']);
+        $this->get('/correspondence?box=archive')->assertOk()->assertDontSee($data['description']);
         $this->actingAs($otherStaff)->get('/personnel/payments')->assertOk()->assertDontSee($data['description']);
         $this->get($url)->assertForbidden();
         $this->actingAs($internal)->get('/personnel/payments?tab=team')->assertOk()->assertDontSee($data['description']);
+        $this->get('/correspondence?entry_kind=expense')->assertOk()->assertDontSee($data['description']);
         $this->get($url)->assertForbidden();
         $this->get($url.'/print')->assertForbidden();
         $this->get($download)->assertForbidden();
         $this->postJson($url.'/decision', ['action' => 'approve', 'version' => 1])->assertForbidden();
 
-        $this->actingAs($supervisor)->get('/correspondence/expenses?tab=team')->assertOk()
-            ->assertSee('ارجاع‌شده به من')->assertSee($data['description']);
+        $this->actingAs($supervisor)->get('/correspondence/expenses?tab=team')
+            ->assertRedirect(route('correspondence.index', ['box'=>'inbox','entry_kind'=>'expense']));
+        $this->get('/correspondence?box=inbox&entry_kind=expense')->assertOk()->assertSee($data['description']);
         $this->get($download)->assertDownload('cost.pdf');
         $this->get($url)->assertOk()->assertSee('شرکت نمونه')->assertSee('2,500,000 تومان')->assertSee('چاپ فرم درخواست');
         $this->postJson($url.'/decision', ['action' => 'approve', 'version' => 1])->assertOk();
@@ -97,8 +109,69 @@ class PersonnelPaymentRequestTest extends TestCase
         $this->actingAs($executive)->get('/personnel/payments?tab=team')->assertOk()->assertSee($data['description']);
         $this->postJson($url.'/decision', ['action' => 'approve', 'version' => 3])->assertOk();
         $this->assertSame('approved', $entry->fresh()->status);
+        $this->get('/correspondence')->assertOk()->assertDontSee($data['description']);
+        $this->get('/correspondence?box=archive&entry_kind=expense')->assertOk()->assertSee($data['description']);
+        $this->actingAs($supervisor)->get('/correspondence?box=archive')->assertOk()->assertSee($data['description']);
+        $this->actingAs($otherStaff)->get('/correspondence?box=archive')->assertOk()->assertDontSee($data['description']);
+        $this->actingAs($staff)->get('/correspondence?box=sent')->assertOk()->assertDontSee($data['description']);
+        $this->get('/correspondence?box=archive')->assertOk()->assertSee($data['description']);
+        $this->get('/correspondence?box=archive&entry_kind=advance')->assertOk()->assertDontSee($data['description']);
         $this->actingAs($staff)->get($url.'/print')->assertOk()
             ->assertSee('25,000,000 ریال')->assertSee('شرکت نمونه')->assertSee('تأیید ثبت‌شده در سامانه');
+    }
+
+    public function test_combined_mailbox_paginates_letters_and_both_payment_kinds_together(): void
+    {
+        $executive = $this->person('executive_manager', null, ['review']);
+        $internal = $this->person('internal_manager', $executive, ['review']);
+        $supervisor = $this->person('supervisor', $internal, ['review']);
+        $staff = $this->person('staff', $supervisor, ['use']);
+        $this->actingAs($staff);
+
+        $this->travelTo(now()->subMinutes(3));
+        $this->postJson('/correspondence/expenses', array_replace($this->requestData(), ['description'=>'Old expense']))->assertCreated();
+        $this->travelBack();
+        $this->travelTo(now()->subMinutes(2));
+        for ($i = 1; $i <= 19; $i++) {
+            $letter = Letter::create([
+                'sender_id'=>$staff->id, 'submission_key'=>(string) Str::uuid(), 'number'=>'MAIL-'.$i,
+                'subject'=>'Sent letter '.$i, 'body'=>'Sample', 'priority'=>'normal', 'sent_at'=>now(),
+            ]);
+            $letter->recipients()->create(['user_id'=>$supervisor->id, 'kind'=>'to']);
+            $letter->mailboxes()->create(['user_id'=>$staff->id, 'status'=>'sent']);
+            $letter->mailboxes()->create(['user_id'=>$supervisor->id, 'status'=>'pending']);
+        }
+        $this->travelBack();
+        $this->postJson('/correspondence/advances', array_replace($this->requestData(), ['description'=>'Recent advance']))->assertCreated();
+
+        foreach (['sent'=>$staff, 'inbox'=>$supervisor] as $box=>$viewer) {
+            $this->actingAs($viewer)->get('/correspondence?box='.$box)->assertOk()
+                ->assertViewHas('letters', fn ($page) => $page->total() === 21 && $page->count() === 20)
+                ->assertSeeInOrder(['Recent advance','Sent letter 19','Sent letter 1'])
+                ->assertDontSee('Old expense');
+            $this->get('/correspondence?box='.$box.'&page=2')->assertOk()->assertSee('Old expense')->assertDontSee('Recent advance');
+            $this->get('/correspondence?box='.$box.'&entry_kind=advance')->assertOk()
+                ->assertSee('Recent advance')->assertDontSee('Old expense')->assertDontSee('Sent letter');
+            $this->get('/correspondence?box='.$box.'&entry_kind=letter')->assertOk()
+                ->assertSee('Sent letter')->assertDontSee('Recent advance');
+        }
+        $this->get('/correspondence?box=inbox&recipient_kind=to')->assertOk()
+            ->assertViewHas('inboxKindCounts', ['all'=>21,'to'=>19,'cc'=>0])
+            ->assertDontSee('Recent advance');
+        $this->get('/correspondence?box=inbox&entry_kind=expense&subject=Old+expense')->assertOk()
+            ->assertSee('Old expense')->assertDontSee('Recent advance');
+
+        foreach (PersonnelEntry::all() as $payment) {
+            $decision = route(PersonnelEntry::inboxRoutePrefix($payment->kind).'.decision', $payment);
+            foreach ([$supervisor, $internal, $executive] as $stage => $approver) {
+                $this->actingAs($approver)->postJson($decision, ['action'=>'approve','version'=>$stage + 1])->assertOk();
+            }
+        }
+        $this->actingAs($staff)->post(route('correspondence.archive', $letter))->assertRedirect();
+        $this->get('/correspondence?box=archive')->assertOk()->assertViewHas('letters', fn ($page) => $page->total() === 3)
+            ->assertSee('Old expense')->assertSee('Recent advance')->assertSee('Sent letter 19');
+        $this->get('/correspondence?box=archive&entry_kind=letter')->assertOk()
+            ->assertSee('Sent letter 19')->assertDontSee('Old expense')->assertDontSee('Recent advance');
     }
 
     public function test_supervisor_advance_starts_at_internal_manager_in_correspondence(): void

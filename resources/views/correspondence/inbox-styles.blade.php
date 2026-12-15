@@ -53,10 +53,8 @@ html[data-app-theme="dark"] .co.co-inbox{--ci-rose:#e7aec3;--ci-rose-soft:#3c2b3
 .co .ci-kind-link:focus-visible{outline:2px solid var(--co-ink);outline-offset:2px}
 .co .ci-copy-label{display:inline-flex;align-items:center;white-space:nowrap;color:var(--ci-rose);background:var(--ci-rose-soft);border:1px solid var(--ci-rose-line);border-radius:5px;font-size:.69rem;font-weight:650;padding:2px 6px;line-height:1.55}
 .co .ci-copy-item .co-mail-icon{color:var(--ci-rose);background:var(--ci-rose-soft)}
-.co .ci-request-status{max-width:22rem}
-.co .ci-request-feedback:empty{display:none}
-.co .ci-request-feedback:not(:empty){padding:8px 12px;border:1px solid var(--co-line);border-radius:8px;color:var(--co-text);background:var(--co-soft)}
-.co .ci-request-results[aria-busy="true"]{opacity:.55}
+.co .co-mail-row.ci-compose-option{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:none;min-height:60px}
+.co .ci-compose-option>.co-mail-main,.co .ci-compose-option>.co-mail-open{grid-area:auto}
 .co.ci-request-form>.hr{width:100%;max-width:none;margin:0}
 .co.ci-request-form .hr-button:not(.hr-secondary):not(.hr-danger){color:#fff;background:var(--co-accent);border-color:var(--co-accent)}
 .co.ci-request-form .hr-button:not(.hr-secondary):not(.hr-danger):hover{background:var(--co-accent-hover);border-color:var(--co-accent-hover)}
@@ -69,8 +67,8 @@ html[data-app-theme="dark"] .co.co-inbox{--ci-rose:#e7aec3;--ci-rose-soft:#3c2b3
  .co .ci-filters .co-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .co .ci-panel .co-mail-row{min-height:0;padding:12px}.co .ci-overview{align-items:flex-start}
  .co .ci-kind-nav{align-self:stretch;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
- .co .ci-kind-link{padding-inline:4px;gap:4px;min-height:36px;font-size:.73rem}
- .co .ci-kind-link .co-icon{width:14px;height:14px}
+ .co .ci-kind-link{padding-inline:4px;gap:4px;min-height:36px;font-size:.73rem;white-space:normal;text-align:center}
+ .co .ci-kind-link .co-icon{width:14px;height:14px;flex-shrink:0}
 }
 @container co (max-width:420px){
  .co .ci-heading>.co-button{width:auto}.co .ci-heading-icon{width:38px;height:38px}.co .ci-heading-icon .co-icon{width:21px;height:21px}

@@ -2,7 +2,7 @@
 @php($paymentRequest = isset(\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind]))
 @php($actions=['submitted'=>'ارسال','draft'=>'ذخیره پیش‌نویس','approve'=>'تأیید مرحله','reject'=>'رد درخواست','cancel'=>'لغو درخواست','comment'=>'بازخورد','read'=>'بررسی گزارش','revision'=>'درخواست اصلاح','routing_updated'=>'تنظیم مسیر مطابق ساختار سازمانی'])
 <div class="hr-detail">
-<div class="hr-detail-title"><div><h3>{{ $entry->title ?: 'گزارش کار' }}</h3><p>{{ $entry->user?->name }} · شماره {{ $entry->id }} · {{ \App\Services\Personnel\PersonnelDates::display($entry->created_at,'Y/m/d H:i') }}</p></div><span class="hr-status hr-status-{{ $entry->status }}">{{ $entry->label() }}</span></div>
+<div class="hr-detail-title"><div><h3>{{ isset($workflowPrefix) ? \App\Services\Correspondence\MailboxPayments::LABELS[$kind] : ($entry->title ?: 'گزارش کار') }}</h3><p>{{ $entry->user?->name }} · شماره {{ $entry->id }} · {{ \App\Services\Personnel\PersonnelDates::display($entry->created_at,'Y/m/d H:i') }}</p></div><span class="hr-status hr-status-{{ $entry->status }}">{{ $entry->label() }}</span></div>
 @if($kind==='leave')<div class="hr-period"><strong>{{ \App\Services\Personnel\PersonnelDates::display($entry->start_date) }}</strong><span>تا</span><strong>{{ \App\Services\Personnel\PersonnelDates::display($entry->end_date) }}</strong>@if(($entry->payload['leave_unit']??'')==='ساعتی')<span>ساعت {{ $entry->payload['start_time'] }} تا {{ $entry->payload['end_time'] }}</span>@endif</div>@endif
 @if($paymentRequest)
 <dl class="hr-payment-summary">

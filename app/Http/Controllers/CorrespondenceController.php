@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Letter;
+use App\Models\PersonnelEntry;
 use App\Services\Correspondence\Access;
 use App\Services\Correspondence\AttachmentStorage;
 use App\Services\Correspondence\UnreadCorrespondence;
 use App\Services\Correspondence\LetterService;
+use App\Services\Correspondence\MailboxPayments;
 use App\Services\Correspondence\RecipientPolicy;
+use App\Services\Personnel\PersonnelAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
@@ -19,21 +22,30 @@ class CorrespondenceController extends Controller
 
     public function __construct(private LetterService $service, private RecipientPolicy $recipientPolicy) {}
 
-    public function index(Request $request)
+    public function index(Request $request, MailboxPayments $paymentMailbox)
     {
         $actor = $request->user();
         Access::authorize($actor, 'viewAny');
         $filters = $request->validate([
             'box'=>['nullable', Rule::in(array_keys(self::BOXES))], 'number'=>'nullable|string|max:40', 'subject'=>'nullable|string|max:255', 'sender'=>'nullable|string|max:255',
-            'priority'=>['nullable', Rule::in(array_keys(Letter::PRIORITIES))], 'status'=>['nullable', Rule::in(array_keys(Letter::STATUSES))],
+            'priority'=>['nullable', Rule::in(array_keys(Letter::PRIORITIES))],
+            'status'=>['nullable', Rule::in(array_keys(Letter::STATUSES + PersonnelEntry::STATUSES))],
             'recipient_kind'=>['nullable', Rule::in(['to','cc'])],
+            'entry_kind'=>['nullable', Rule::in(['letter', ...array_keys(MailboxPayments::LABELS)])],
             'read'=>['nullable', Rule::in(['yes','no'])], 'from'=>'nullable|date_format:Y-m-d', 'until'=>'nullable|date_format:Y-m-d', 'near'=>'nullable|in:1', 'attention'=>'nullable|in:1',
         ]);
         $box = $filters['box'] ?? 'inbox';
         if ($box !== 'inbox') {
             unset($filters['recipient_kind']);
         }
+        $hasTypeFilters = in_array($box, MailboxPayments::BOXES, true);
+        if (!$hasTypeFilters || isset($filters['recipient_kind'])) {
+            unset($filters['entry_kind']);
+        }
         $recipientKind = $filters['recipient_kind'] ?? null;
+        $entryKind = $filters['entry_kind'] ?? null;
+        $showPaymentFilters = $hasTypeFilters && $paymentMailbox->canList($actor, 'archive');
+        $payments = $paymentMailbox->canList($actor, $box) ? $paymentMailbox->query($actor, $box, $filters) : null;
         $base = Letter::visibleTo($actor);
         // whereHas passes a Builder; eager loading passes a Relation.
         $mail = fn (Builder|Relation $q) => $q->where('user_id', $actor->id);
@@ -91,7 +103,7 @@ class CorrespondenceController extends Controller
                 fn (Builder $r) => $r->where('user_id', $actor->id)->where('kind', $kind));
 
             $inboxKindCounts = [
-                'all' => (clone $query)->count(),
+                'all' => (clone $query)->count() + ($payments?->count() ?? 0),
                 'to' => $byKind(clone $query, 'to')->count(),
                 'cc' => $byKind(clone $query, 'cc')->count(),
             ];
@@ -107,9 +119,26 @@ class CorrespondenceController extends Controller
         if ($box === 'sent') {
             $query->with('readReceipts');
         }
-        $letters=$query->with(['sender:id,name','mailboxes'=>$mail,'referrals'=>fn ($r)=>$r->where(fn ($q)=>$q->where('to_user_id',$actor->id)->orWhere('from_user_id',$actor->id))->latest('id')])->latest('updated_at')->latest('id')->paginate(20)->withQueryString();
-        $unreadIds = (clone $attention)->whereKey($letters->getCollection()->modelKeys())->pluck('letters.id')->flip();
-        return view('correspondence.index',compact('letters','box','counts','filters','unreadIds','recipientKind','inboxKindCounts'));
+        $query->with(['sender:id,name','mailboxes'=>$mail,'referrals'=>fn ($r)=>$r->where(fn ($q)=>$q->where('to_user_id',$actor->id)->orWhere('from_user_id',$actor->id))->latest('id')]);
+        if ($payments && $recipientKind === null && $entryKind !== 'letter') {
+            $letters = $paymentMailbox->paginate($query, $payments, $entryKind);
+        } else {
+            if (isset(MailboxPayments::LABELS[$entryKind])) {
+                $query->whereRaw('1 = 0');
+            }
+            $letters = $query->latest('updated_at')->latest('id')->paginate(20)->withQueryString();
+        }
+        $unreadIds = (clone $attention)->whereKey($letters->getCollection()->filter(fn ($row) => $row instanceof Letter)->pluck('id')->all())
+            ->pluck('letters.id')->flip();
+        return view('correspondence.index',compact('letters','box','counts','filters','unreadIds','recipientKind','inboxKindCounts','entryKind','showPaymentFilters'));
+    }
+
+    public function chooseType(Request $request, PersonnelAccess $personnelAccess)
+    {
+        Access::authorize($request->user(),'create');
+        $canRequestPayment = $personnelAccess->canUse($request->user(), 'payment');
+
+        return view('correspondence.choose-type', compact('canRequestPayment'));
     }
 
     public function create(Request $request)

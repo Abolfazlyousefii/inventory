@@ -1,5 +1,5 @@
 @extends('layouts.app')
-@php($paymentTitle = isset($workflowPrefix) && $kind === 'expense' ? 'درخواست تأییدیه پرداخت' : ($kind === 'payment' ? 'درخواست مساعده و هزینه' : (\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind] ?? null)))
+@php($paymentTitle = isset($workflowPrefix) ? \App\Services\Correspondence\MailboxPayments::LABELS[$kind] : ($kind === 'payment' ? 'درخواست مساعده و هزینه' : (\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind] ?? null)))
 @section('title',$paymentTitle ?? ($kind==='leave'?'درخواست مرخصی':'ثبت گزارش کار'))
 @include('personnel.workflows.assets')
 @if(isset($workflowPrefix))
@@ -10,7 +10,7 @@
 @php($prefix=$workflowPrefix ?? \App\Models\PersonnelEntry::routePrefix($kind))
 @if(isset($workflowPrefix))
     <div class="co co-inbox ci-request-form" dir="rtl">
-    @include('correspondence.inbox-heading',['headingSubtitle'=>'ثبت '.$paymentTitle,'headingActionUrl'=>route($prefix.'.index'),'headingActionLabel'=>'بازگشت به سوابق','headingActionIcon'=>'back'])
+    @include('correspondence.inbox-heading',['headingSubtitle'=>'ثبت '.$paymentTitle,'headingActionUrl'=>route('correspondence.choose-type'),'headingActionLabel'=>'بازگشت به انتخاب نوع','headingActionIcon'=>'back'])
 @endif
 <div @class(['hr', 'hr-form-page', 'hr-kind-'.$kind => $kind !== 'payment', 'hr-kind-payment' => $paymentTitle]) data-hr-workspace>
 @unless(isset($workflowPrefix))

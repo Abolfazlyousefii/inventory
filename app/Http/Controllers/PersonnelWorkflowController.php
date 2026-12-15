@@ -47,17 +47,29 @@ class PersonnelWorkflowController extends Controller
     {
         $kind = $this->kind($request);
         $user = $request->user();
+        $canUse = $this->access->canUse($user, $kind);
+        $canReview = $this->access->canReview($user, $kind);
+        if ($this->correspondencePrefix($request) !== null) {
+            abort_unless($canUse || $canReview, 403);
+            $filters = $request->validate([
+                'tab' => ['nullable', Rule::in(['mine', 'team'])],
+                'status' => ['nullable', Rule::in(array_keys(PersonnelEntry::STATUSES))],
+                'q' => 'nullable|string|max:100',
+            ]);
+            $box = match (true) {
+                ($filters['status'] ?? null) === 'approved' => 'archive',
+                ($filters['tab'] ?? 'mine') === 'mine' && $canUse => 'sent',
+                default => 'inbox',
+            };
+
+            return redirect()->route('correspondence.index', [
+                'box' => $box, 'entry_kind' => $kind, 'status' => $filters['status'] ?? null, 'subject' => $filters['q'] ?? null,
+            ]);
+        }
         [$query,$team] = $this->filteredEntries($request);
         $entries = $query->latest('id')->paginate(15)->appends(
             $kind === 'report' ? array_diff_key($request->query(), ['report_day' => true]) : $request->query()
         );
-        $canUse = $this->access->canUse($user, $kind);
-        $canReview = $this->access->canReview($user, $kind);
-        $workflowPrefix = $this->correspondencePrefix($request);
-        if ($workflowPrefix !== null) {
-            return view($request->ajax() ? 'correspondence.payment-request-list' : 'correspondence.payment-requests',
-                compact('kind', 'entries', 'team', 'canUse', 'canReview', 'workflowPrefix'));
-        }
         $reportMissing = null;
         if ($kind === 'report' && $canReview) {
             // This summary always covers the previous calendar day, regardless of old date links.
