@@ -97,12 +97,17 @@ html[data-app-theme="dark"] .erp-auth-page { background: radial-gradient(ellipse
 .erp-auth-ui a:hover, .erp-auth-link:hover, .erp-auth-back:hover { text-decoration: underline; }
 .erp-auth-dialog { position: fixed; inset: 0; width: min(480px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 30px 34px; border-radius: 23px; border: 1px solid var(--erp-border); background: var(--erp-surface); color: var(--erp-text); box-shadow: 0 22px 70px rgb(20 43 63 / 25%); overflow: auto; overscroll-behavior: contain; }
 .erp-auth-dialog::backdrop { background: rgb(38 57 75 / 42%); backdrop-filter: blur(2px); }
-.erp-auth-dialog-top { display: flex; align-items: center; justify-content: space-between; }
+.erp-auth-dialog-top { display: flex; align-items: center; justify-content: flex-start; margin-bottom: 12px; }
+.erp-auth-dialog-close-form { margin: 0; }
+.erp-auth-dialog-close { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--erp-muted); cursor: pointer; }
+.erp-auth-dialog-close:hover { background: var(--erp-tabs); color: var(--erp-text); }
+.erp-auth-dialog-close .erp-auth-icon { width: 18px; height: 18px; }
 .erp-auth-dialog-top .erp-auth-symbol { margin: 0; }
 .erp-auth-symbol--success { background: var(--erp-green-bg); color: var(--erp-green); }
 .erp-auth-verified { color: var(--erp-green); font-size: 12px; display: flex; gap: 5px; align-items: center; margin: 14px 0 10px; }
 .erp-auth-verified .erp-auth-icon { width: 16px; height: 16px; }
-.erp-auth-dialog h2 { font-size: 22px; }
+.erp-auth-dialog h2 { font-size: 22px; margin: 0 0 20px; }
+.erp-auth-dialog .erp-auth-form { gap: 16px; }
 .erp-auth-dialog .erp-auth-description { margin-bottom: 25px; }
 .erp-auth-strength { margin-top: -12px; }
 .erp-auth-strength-track { display: grid; grid-template-columns: repeat(4,1fr); gap: 5px; }

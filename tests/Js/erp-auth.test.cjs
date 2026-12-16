@@ -164,3 +164,27 @@ test('invalid OTP stays red, clears the code and remains retryable', async () =>
     assert.equal(browser.input.disabled, false);
     assert.equal(browser.submit.disabled, false);
 });
+
+
+test('Escape submits the optional password setup skip form', () => {
+    const listeners = new Map();
+    let submissions = 0;
+    const skipForm = {requestSubmit() { submissions++; }};
+    const dialog = {
+        hasAttribute: () => false,
+        querySelector: selector => selector === 'form[data-erp-auth-dismiss]' ? skipForm : null,
+        removeAttribute() {},
+        showModal() {},
+        addEventListener(name, callback) { listeners.set(name, callback); },
+    };
+    const document = {
+        activeElement: null,
+        querySelector: selector => selector === '[data-erp-auth-dialog]' ? dialog : null,
+        querySelectorAll: () => [],
+    };
+    runInNewContext(source, {document, window: {addEventListener() {}}});
+    let prevented = false;
+    listeners.get('cancel')?.({preventDefault() { prevented = true; }});
+    assert.equal(prevented, true);
+    assert.equal(submissions, 1);
+});

@@ -106,7 +106,7 @@ class UserOtpPasswordSetupTest extends TestCase
         $this->assertDatabaseHas('user_login_codes', ['id' => $record->id, 'user_id' => $user->id]);
     }
 
-    public function test_otp_login_requires_password_setup_until_the_password_is_saved(): void
+    public function test_otp_login_offers_password_setup_and_can_save_a_new_password(): void
     {
         $user = $this->account();
         $oldToken = $user->remember_token;
@@ -118,8 +118,8 @@ class UserOtpPasswordSetupTest extends TestCase
         $this->assertTrue(str_contains($page->getContent(), 'otp-password-setup-dialog'),
             'Valid local OTP proof must render the password setup dialog.');
         $this->get(route('access.unassigned'))->assertOk()->assertSee('otp-password-setup-dialog')
-            ->assertSee('data-erp-auth-required', false)->assertDontSee('data-erp-auth-dismiss', false);
-        $this->get(route('dashboard'))->assertRedirect(route('access.unassigned'));
+            ->assertDontSee('data-erp-auth-required', false)->assertSee('data-erp-auth-dismiss', false);
+        $this->getJson(route('session.csrf-token'))->assertOk()->assertJsonPath('ok', true);
         $previousSessionId = session()->getId();
         $this->put(route('password.otp-setup'), ['password' => 'New-Synthetic-Password-27', 'password_confirmation' => 'New-Synthetic-Password-27'])
             ->assertRedirect(route('access.unassigned'))->assertSessionHas('success');
@@ -141,6 +141,35 @@ class UserOtpPasswordSetupTest extends TestCase
             ->assertRedirect(route('access.unassigned'))->assertSessionHasNoErrors();
         $this->assertAuthenticatedAs($user);
         $this->get(route('access.unassigned'))->assertDontSee('otp-password-setup-dialog');
+    }
+
+    public function test_otp_password_setup_can_be_skipped_without_changing_the_account(): void
+    {
+        $user = $this->account();
+        $oldPassword = $user->password;
+        $oldToken = $user->remember_token;
+        $this->otpLogin($user);
+        $this->get(route('access.unassigned'))->assertOk()->assertSee('data-erp-auth-dismiss', false);
+        $this->getJson(route('session.csrf-token'))->assertOk()->assertJsonPath('ok', true);
+
+        $this->put(route('password.otp-setup'), ['skip' => '1'])
+            ->assertRedirect(route('access.unassigned'))->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($user, 'web');
+        $this->assertFalse(OtpPasswordSetup::pending(request(), $user));
+        $this->reloadPersistedBrowserSession();
+        $this->get(route('access.unassigned'))->assertOk()->assertDontSee('otp-password-setup-dialog');
+        $this->assertAuthenticatedAs($user, 'web');
+        $this->assertSame($oldPassword, $user->fresh()->password);
+        $this->assertSame($oldToken, $user->fresh()->remember_token);
+        $this->put(route('password.otp-setup'), [
+            'password' => 'Synthetic-New-Password-27',
+            'password_confirmation' => 'Synthetic-New-Password-27',
+        ])->assertForbidden();
+        $this->post(route('logout'))->assertRedirect(route('login'));
+        $this->post(route('login'), ['phone' => $user->phone, 'password' => 'password'])
+            ->assertRedirect(route('access.unassigned'))->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($user, 'web');
+        $this->get(route('access.unassigned'))->assertOk()->assertDontSee('otp-password-setup-dialog');
     }
 
     public function test_password_login_does_not_force_setup_and_otp_setup_is_available_to_every_account(): void
@@ -171,12 +200,19 @@ class UserOtpPasswordSetupTest extends TestCase
         $this->get(route('access.unassigned'))->assertOk()->assertSee('otp-password-setup-dialog');
         $this->assertTrue(OtpPasswordSetup::recent(request(), $user));
         $this->travel(11)->minutes();
-        $this->get(route('access.unassigned'))->assertRedirect(route('login.otp'));
-        $this->assertGuest('web');
+        $this->get(route('access.unassigned'))->assertOk()->assertDontSee('otp-password-setup-dialog');
+        $this->assertAuthenticatedAs($user, 'web');
+        $this->assertFalse(OtpPasswordSetup::pending(request(), $user));
+        $this->put(route('password.otp-setup'), [
+            'password' => 'Synthetic-New-Password-27',
+            'password_confirmation' => 'Synthetic-New-Password-27',
+        ])->assertForbidden();
+        $this->put(route('password.otp-setup'), ['skip' => '1'])->assertRedirect(route('access.unassigned'));
+        $this->assertAuthenticatedAs($user, 'web');
         $this->assertTrue(Hash::check('password', $user->fresh()->password));
     }
 
-    public function test_invalid_password_reopens_required_setup_without_flashing_secrets(): void
+    public function test_invalid_password_reopens_optional_setup_without_flashing_secrets(): void
     {
         $user = $this->account();
         $this->otpLogin($user);
@@ -361,6 +397,7 @@ class UserOtpPasswordSetupTest extends TestCase
             protected function runningUnitTests() { return false; }
         });
         $this->putJson(route('password.otp-setup'), ['password' => 'Synthetic-New-Password-27', 'password_confirmation' => 'Synthetic-New-Password-27'])->assertStatus(419);
+        $this->putJson(route('password.otp-setup'), ['skip' => '1'])->assertStatus(419);
         $this->assertTrue(Hash::check('password', $user->fresh()->password));
     }
 
