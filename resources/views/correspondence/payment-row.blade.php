@@ -4,7 +4,7 @@
             <span class="co-mail-icon">@include('correspondence.icon',['icon'=>'file'])</span>
             <div class="co-mail-text">
                 <strong class="co-letter-link">{{ $item->description }}</strong>
-                <span class="co-mail-sub"><span class="ci-reply-label">{{ $paymentLabels[$item->kind] }}</span><bdi>شماره {{ $fa($item->id) }}</bdi><span>{{ $fa(str_replace(',', '٬', number_format(intdiv((int) ($item->payload['amount_rial'] ?? 0), 10)))) }} تومان</span></span>
+                <span class="co-mail-sub"><span class="ci-reply-label">{{ $paymentLabels[$item->kind] }}</span><bdi>شماره {{ $fa($item->id) }}</bdi><span>{{ $fa(str_replace(',', '٬', number_format((int) $item->payload['amount_rial']))) }} ریال</span></span>
                 @if($item->status === 'rejected' && ($rejection = $item->events->first()))
                     <span class="co-mail-sub">علت رد: {{ $rejection->body }}</span>
                 @endif

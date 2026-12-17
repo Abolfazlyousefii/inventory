@@ -6,7 +6,7 @@
 @if($kind==='leave')<div class="hr-period"><strong>{{ \App\Services\Personnel\PersonnelDates::display($entry->start_date) }}</strong><span>تا</span><strong>{{ \App\Services\Personnel\PersonnelDates::display($entry->end_date) }}</strong>@if(($entry->payload['leave_unit']??'')==='ساعتی')<span>ساعت {{ $entry->payload['start_time'] }} تا {{ $entry->payload['end_time'] }}</span>@endif</div>@endif
 @if($paymentRequest)
 <dl class="hr-payment-summary">
-    <div><dt>مبلغ درخواستی</dt><dd>{{ number_format(intdiv((int) $entry->payload['amount_rial'], 10)) }} تومان</dd></div>
+    <div><dt>مبلغ درخواستی</dt><dd>{{ number_format((int) $entry->payload['amount_rial']) }} ریال</dd></div>
     <div><dt>تاریخ پیشنهادی پرداخت</dt><dd>{{ \App\Services\Personnel\PersonnelDates::display($entry->start_date) }}</dd></div>
     <div><dt>در وجه</dt><dd>{{ $entry->payload['beneficiary'] }}</dd></div>
     <div class="hr-payment-purpose"><dt>بابت</dt><dd>{{ $entry->description }}</dd></div>
