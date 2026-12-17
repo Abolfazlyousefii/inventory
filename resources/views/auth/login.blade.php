@@ -1,5 +1,5 @@
 @extends('layouts.erp-login')
-@section('title', 'ورود به آریا گستر')
+@section('title', 'ورود')
 @section('auth-content')
     <div class="erp-auth-heading">
         <span class="erp-auth-symbol"><x-erp-auth-icon name="lock" /></span>

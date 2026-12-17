@@ -39,6 +39,7 @@ class PageAccessCatalog
         'commercial.invoice-reassignments.search' => ['commercial.invoice_reassignments'],
         'commercial.invoice-reassignments.preview' => ['commercial.invoice_reassignments'],
         'commercial.invoice-reassignments.store' => ['commercial.invoice_reassignments'],
+        'commercial.sales-activity.index' => ['commercial.sales_activity'],
         'commercial.commissions.index' => ['commercial.commissions'],
         'commercial.commissions.tree' => ['commercial.commissions'],
         'commercial.commissions.rates.store' => ['commercial.commissions'],
@@ -685,6 +686,7 @@ class PageAccessCatalog
             'assets' => ['انبارداری', 'امین اموال', ['assets']],
             'sales.preinvoices' => ['بازرگانی و فروش', 'ثبت و مدیریت پیش‌فاکتورها', ['preinvoices']],
             'commercial.commissions' => ['بازرگانی و فروش', 'پورسانت فروشندگان', []],
+            'commercial.sales_activity' => ['بازرگانی و فروش', 'مدیریت فعالیت فروش', ['commercial.sales_activity']],
             'commercial.invoice_reassignments' => ['بازرگانی و فروش', 'انتقال فاکتور مشتری', []],
             'sales.preinvoice_warehouse_review' => ['بازرگانی و فروش', 'بررسی انبار پیش‌فاکتور', ['preinvoices.warehouse']],
             'sales.preinvoice_finance_review' => ['مالی', 'تأیید مالی پیش‌فاکتور', ['preinvoices.finance']],
@@ -870,7 +872,8 @@ class PageAccessCatalog
             'warehouse.shipping.queue.view' => 'page.warehouse.shipping', 'warehouse.shipping.ship' => 'page.warehouse.shipping', 'warehouse.shipping.view' => 'page.warehouse.shipping',
         ];
         $result = collect($map)->map(fn ($page) => ['status' => 'mapped', 'page_permission' => $page])->all();
-        foreach (['posts.create', 'posts.delete', 'posts.edit', 'posts.view', 'unions.create', 'unions.delete', 'unions.edit', 'unions.view'] as $permission) {
+        // Messenger is a global shell feature, not a standalone page.
+        foreach (['posts.create', 'posts.delete', 'posts.edit', 'posts.view', 'unions.create', 'unions.delete', 'unions.edit', 'unions.view', 'messenger.use'] as $permission) {
             $result[$permission] = ['status' => 'no_real_page', 'page_permission' => null];
         }
 
@@ -989,7 +992,7 @@ class PageAccessCatalog
                    'warehouse.sales_limits' => 'warehouse.sales-limits.index',
                    'warehouse.purchases' => 'purchases.index', 'warehouse.issues' => 'vouchers.index', 'warehouse.collection' => 'vouchers.sales.queue',
                    'warehouse.shipping' => 'warehouse.shipping.index', 'warehouse.reservations' => 'warehouse-reservations.index', 'warehouse.inbound_queue' => 'warehouse.inbound.index', 'assets' => 'asset.hub',
-                   'sales.preinvoices' => 'preinvoice.create', 'commercial.commissions' => 'commercial.commissions.index', 'commercial.invoice_reassignments' => 'commercial.invoice-reassignments.index', 'sales.preinvoice_warehouse_review' => 'warehouse.reviews.index',
+                   'sales.preinvoices' => 'preinvoice.create', 'commercial.commissions' => 'commercial.commissions.index', 'commercial.sales_activity' => 'commercial.sales-activity.index', 'commercial.invoice_reassignments' => 'commercial.invoice-reassignments.index', 'sales.preinvoice_warehouse_review' => 'warehouse.reviews.index',
                    'sales.preinvoice_finance_review' => 'preinvoice.draft.finance', 'sales.invoices' => 'invoices.index',
                    'sales.returns' => 'vouchers.return-from-sale.index', 'customers' => 'customers.index', 'suppliers' => 'suppliers.index',
                    'finance.payments' => 'finance.cheques.index', 'finance.accounts' => 'account-statements.index', 'finance.seller_sales_documents' => 'finance.seller-sales.index', 'reports' => 'finance.reports.index',

@@ -19,12 +19,23 @@ it('defines unique page keys and page permissions', function () {
     }
 });
 
-it('maps every legacy route permission to one page permission', function () {
+it('maps legacy route permissions to a page or an explicit no-page disposition', function () {
+    $noPage = collect(PageAccessCatalog::legacyMigrationDispositions())
+        ->filter(fn (array $disposition) => ($disposition['status'] ?? null) === 'no_real_page')
+        ->keys();
+
     $unmapped = collect(PermissionCatalog::routePermissions())
-        ->filter(fn ($legacyPermission) => PageAccessCatalog::pagePermissionForLegacy($legacyPermission) === null)
+        ->reject(fn ($legacyPermission) => PageAccessCatalog::pagePermissionForLegacy($legacyPermission) !== null
+            || $noPage->contains($legacyPermission))
         ->unique()->sort()->values()->all();
 
-    expect($unmapped)->toBe([], json_encode($unmapped));
+    expect($unmapped)->toBe([], json_encode($unmapped))
+        ->and(PageAccessCatalog::pagePermissionForLegacy('commercial.sales_activity.view'))
+        ->toBe('page.commercial.sales_activity')
+        ->and(PageAccessCatalog::permissionsForRoute('commercial.sales-activity.index'))
+        ->toBe(['page.commercial.sales_activity'])
+        ->and(PageAccessCatalog::legacyMigrationDispositions()['messenger.use']['status'])
+        ->toBe('no_real_page');
 });
 
 it('keeps sensitive preinvoice workflows separate', function () {
