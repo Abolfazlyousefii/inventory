@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
-/** Keep OTP-authenticated users inside the existing password setup flow until completion. */
+/** Expire optional password setup proof without blocking an authenticated session. */
 final class EnsureOtpPasswordSetup
 {
     public function handle(Request $request, Closure $next): Response
@@ -24,7 +24,7 @@ final class EnsureOtpPasswordSetup
             return $next($request);
         }
 
-        if (! OtpPasswordSetup::recent($request, $user)) {
+        if (! OtpPasswordSetup::validForSession($request, $user)) {
             Auth::guard('web')->logout();
             OtpPasswordSetup::clear($request);
             $request->session()->invalidate();
@@ -43,25 +43,11 @@ final class EnsureOtpPasswordSetup
             return redirect()->route('login.otp')->with('status', $message);
         }
 
-        if ($request->routeIs('password.otp-setup')) {
-            return $next($request);
+        // A normal expiry only ends the opportunity to change the password.
+        if (! OtpPasswordSetup::recent($request, $user)) {
+            OtpPasswordSetup::clear($request);
         }
 
-        if (OtpPasswordSetup::isDestination($request)) {
-            return $next($request);
-        }
-
-        $destination = OtpPasswordSetup::destination($request);
-        $message = 'برای ادامه کار، ابتدا رمز عبور جدید خود را تنظیم کنید.';
-
-        if ($request->expectsJson()) {
-            return response()->json([
-                'ok' => false,
-                'message' => $message,
-                'redirect' => OtpPasswordSetup::relativeDestination($request),
-            ], 423);
-        }
-
-        return redirect()->to($destination);
+        return $next($request);
     }
 }

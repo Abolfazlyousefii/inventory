@@ -9,6 +9,7 @@ use App\Services\NotificationService;
 use App\Support\OtpPasswordSetup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\TracksBrowserSession;
 use Tests\TestCase;
 
@@ -122,7 +123,16 @@ class CorrespondenceNotificationTest extends TestCase
             ->assertSee('data-correspondence-auto-open="1"', false)->assertSee('پاسخ جدید از Alice');
     }
 
-    public function test_required_otp_password_setup_takes_priority_without_consuming_correspondence_reminder(): void
+    public static function otpPasswordSetupActions(): array
+    {
+        return [
+            'save' => [['password' => 'Synthetic-New-Password-27', 'password_confirmation' => 'Synthetic-New-Password-27']],
+            'skip' => [['skip' => '1']],
+        ];
+    }
+
+    #[DataProvider('otpPasswordSetupActions')]
+    public function test_optional_otp_password_setup_takes_priority_without_consuming_correspondence_reminder(array $payload): void
     {
         $sender = $this->person('Alice');
         $recipient = $this->person('Bob');
@@ -146,18 +156,15 @@ class CorrespondenceNotificationTest extends TestCase
         $this->assertTrue(OtpPasswordSetup::recent(request(), $recipient), 'OTP proof must survive the dashboard redirect.');
         $this->assertTrue(str_contains($page->getContent(), 'otp-password-setup-dialog'),
             'Dashboard must present password setup before correspondence.');
-        $this->assertTrue(str_contains($page->getContent(), 'data-erp-auth-required'),
-            'Password setup must be mandatory after OTP login.');
-        $this->assertFalse(str_contains($page->getContent(), 'data-erp-auth-dismiss'),
-            'The required password setup dialog must not expose a dismiss action.');
+        $this->assertFalse(str_contains($page->getContent(), 'data-erp-auth-required'),
+            'Password setup must be optional after OTP login.');
+        $this->assertTrue(str_contains($page->getContent(), 'data-erp-auth-dismiss'),
+            'The optional password setup dialog must expose a dismiss action.');
         $this->assertTrue(str_contains($page->getContent(), 'data-correspondence-auto-open="0"'),
-            'Correspondence must not auto-open over required password setup.');
+            'Correspondence must not auto-open over the password setup offer.');
         $this->get(route('dashboard'))->assertOk()->assertSee('otp-password-setup-dialog')
             ->assertSee('data-correspondence-auto-open="0"', false);
-        $this->put(route('password.otp-setup'), [
-            'password' => 'Synthetic-New-Password-27',
-            'password_confirmation' => 'Synthetic-New-Password-27',
-        ])->assertRedirect(route('dashboard'))->assertSessionHas('success');
+        $this->put(route('password.otp-setup'), $payload)->assertRedirect(route('dashboard'))->assertSessionHasNoErrors();
         $this->reloadPersistedBrowserSession();
         $this->get(route('dashboard'))->assertOk()->assertDontSee('otp-password-setup-dialog')
             ->assertSee('data-correspondence-auto-open="1"', false);

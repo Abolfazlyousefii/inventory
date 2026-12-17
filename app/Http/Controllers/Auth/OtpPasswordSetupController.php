@@ -22,6 +22,14 @@ final class OtpPasswordSetupController extends Controller
         $user = $request->user();
         // The form never accepts a target account identifier.
         abort_if($request->has('user_id'), 403);
+
+        // Dismissing the offer only consumes this session's proof, even if it has expired.
+        if ($request->boolean('skip')) {
+            OtpPasswordSetup::clear($request);
+
+            return redirect()->to($resolver->destination($user, $request));
+        }
+
         abort_unless(OtpPasswordSetup::recent($request, $user), 403,
             'برای تنظیم رمز، دوباره با کد پیامکی وارد شوید.');
 

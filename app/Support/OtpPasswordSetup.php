@@ -5,7 +5,7 @@ namespace App\Support;
 use App\Models\User;
 use Illuminate\Http\Request;
 
-/** Session-bound proof that an OTP login must complete local password setup. */
+/** Session-bound proof for optional local password setup after OTP login. */
 final class OtpPasswordSetup
 {
     private const PROOF = 'auth.otp_password_proof';
@@ -26,7 +26,7 @@ final class OtpPasswordSetup
         $request->session()->forget([self::PROOF, 'user_otp_challenge', 'user_login_phone']);
     }
 
-    /** A pending marker survives expiry detection so the middleware can force re-authentication. */
+    /** A pending marker lets middleware distinguish expiry from invalid session binding. */
     public static function pending(Request $request, ?User $user): bool
     {
         if (! $request->hasSession() || ! $user) {
@@ -39,21 +39,32 @@ final class OtpPasswordSetup
             && ($proof['user_id'] ?? null) === (string) $user->getKey();
     }
 
-    public static function recent(Request $request, ?User $user): bool
+    public static function validForSession(Request $request, ?User $user): bool
     {
         if (! self::pending($request, $user) || ! $user->is_active || ! $user->can_access_erp) {
             return false;
         }
 
         $proof = $request->session()->get(self::PROOF);
-        $age = now()->timestamp - (int) ($proof['verified_at'] ?? 0);
 
         return hash_equals(hash('sha256', $request->session()->getId()), (string) ($proof['session_binding'] ?? ''))
-            && $age >= 0
-            && $age < max(1, (int) config('jahesh.otp.password_setup_minutes', 10)) * 60
             && hash_equals(self::passwordVersion($user), (string) ($proof['password_version'] ?? ''));
     }
 
+    public static function recent(Request $request, ?User $user): bool
+    {
+        if (! self::validForSession($request, $user)) {
+            return false;
+        }
+
+        $proof = $request->session()->get(self::PROOF);
+        $age = now()->timestamp - (int) ($proof['verified_at'] ?? 0);
+
+        return $age >= 0
+            && $age < max(1, (int) config('jahesh.otp.password_setup_minutes', 10)) * 60;
+    }
+
+    /** Whether to show the optional setup offer, not an access requirement. */
     public static function requiresSetup(Request $request): bool
     {
         return self::recent($request, $request->user());

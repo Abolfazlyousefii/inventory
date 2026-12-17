@@ -85,7 +85,8 @@ class ApplicationNameAndNotificationFrontendTest extends TestCase
         $this->assertStringContainsString('<title>'.self::APP_NAME.'</title>', $alreadyNamed);
         $this->assertStringNotContainsString(self::APP_NAME.' | '.self::APP_NAME, $alreadyNamed);
 
-        $login = view('auth.login', ['errors' => new ViewErrorBag()])->render();
+        view()->share('errors', new ViewErrorBag());
+        $login = view('auth.login')->render();
         $this->assertStringContainsString('<title>ورود | '.self::APP_NAME.'</title>', $login);
     }
 

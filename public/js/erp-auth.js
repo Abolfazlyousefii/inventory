@@ -269,6 +269,14 @@
         });
     }
 
+    const dismissForm = dialog.querySelector('form[data-erp-auth-dismiss]');
+    if (!requiredDialog && dismissForm) {
+        dialog.addEventListener('cancel', event => {
+            event.preventDefault();
+            dismissForm.requestSubmit();
+        });
+    }
+
     if (previousFocus && !requiredDialog) {
         dialog.addEventListener('close', () => {
             if (previousFocus !== document.body && !dialog.contains(previousFocus)) {

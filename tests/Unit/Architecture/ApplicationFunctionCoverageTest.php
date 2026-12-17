@@ -24,12 +24,23 @@ it('can reflect every declared public method in app classes', function (string $
         return;
     }
 
+    $reflection = new ReflectionClass($class);
+    $testedFile = realpath($file);
+    $classFile = realpath($reflection->getFileName() ?: '');
+
+    // A legacy duplicate may declare the same FQCN as its canonical PSR-4 file.
+    // The canonical file is covered by its own dataset entry; reflect it only once.
+    if ($classFile !== $testedFile) {
+        expect($classFile)->not->toBeFalse();
+        return;
+    }
+
     $methods = public_methods_declared_in($class);
 
     expect($methods)->toBeArray();
 
     foreach ($methods as $method) {
-        expect($method->getFileName())->toBe($file)
+        expect(realpath($method->getFileName() ?: ''))->toBe($testedFile)
             ->and($method->getStartLine())->toBeInt()
             ->and($method->getEndLine())->toBeGreaterThanOrEqual($method->getStartLine());
     }
