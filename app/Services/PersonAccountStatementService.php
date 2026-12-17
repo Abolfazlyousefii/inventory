@@ -5,8 +5,6 @@ namespace App\Services;
 use App\Models\Customer;
 use App\Models\CustomerLedger;
 use App\Models\Invoice;
-use App\Models\InvoicePayment;
-use App\Models\PersonnelAccountDocument;
 use App\Models\Purchase;
 use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnRevision;
@@ -19,12 +17,24 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class PersonAccountStatementService
 {
-    public function statement(string $personKey, int $perPage = 25): array
+    public function statement(string $personKey, int $perPage = 25, array $range = []): array
     {
         $person = $this->resolve($personKey);
         $customerId = $person['customer']?->id;
         $supplierId = $person['supplier']?->id;
         $entries = $this->entriesQuery($customerId, $supplierId);
+
+        $openingBalance = (int) ($person['customer']?->opening_balance ?? 0);
+        if ($range['from'] ?? null) {
+            $openingBalance += (int) (clone $entries)->where('is_effective', 1)
+                ->where('statement_date', '<', $range['from'])
+                ->selectRaw("SUM(CASE WHEN type = 'debit' THEN amount WHEN type = 'credit' THEN -amount ELSE 0 END) AS movement")
+                ->value('movement');
+            $entries->where('statement_date', '>=', $range['from']);
+        }
+        if ($range['to'] ?? null) {
+            $entries->where('statement_date', '<=', $range['to']);
+        }
 
         $totals = (clone $entries)
             ->where('is_effective', 1)
@@ -32,7 +42,6 @@ class PersonAccountStatementService
             ->selectRaw("COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END), 0) AS credit_total")
             ->first();
 
-        $openingBalance = (int) ($person['customer']?->opening_balance ?? 0);
         $totalDebit = (int) ($totals->debit_total ?? 0);
         $totalCredit = (int) ($totals->credit_total ?? 0);
         $netBalance = $openingBalance + $totalDebit - $totalCredit;
@@ -107,22 +116,20 @@ class PersonAccountStatementService
         ];
     }
 
-    private function entriesQuery(?int $customerId, ?int $supplierId): Builder
+    public function supplierDirectoryEntries(): Builder
+    {
+        return $this->entriesQuery(null, null, allSuppliers: true)->where('is_effective', 1);
+    }
+
+    private function entriesQuery(?int $customerId, ?int $supplierId, bool $allSuppliers = false): Builder
     {
         $queries = [];
 
         if ($customerId !== null) {
-            $customerEntries = DB::table('customer_ledgers as cl')
-                ->where('cl.customer_id', $customerId)
-                ->selectRaw("'customer' AS ledger_source, cl.id, cl.type, cl.amount, cl.reference_type, cl.reference_id, cl.note, cl.created_at, cl.updated_at, 0 AS source_order")
-                ->selectRaw("DATE(COALESCE(
-                    (SELECT ip.paid_at FROM invoice_payments ip WHERE ip.id = cl.reference_id AND cl.reference_type = ?),
-                    (SELECT pad.document_date FROM personnel_account_documents pad WHERE pad.id = cl.reference_id AND cl.reference_type = ?),
-                    (SELECT fd.document_date FROM financial_account_documents fd WHERE fd.id = cl.reference_id AND cl.reference_type = ?),
-                    (SELECT p.purchased_at FROM purchases p WHERE p.id = cl.reference_id AND cl.reference_type = ?),
-                    cl.created_at,
-                    '1970-01-01'
-                )) AS statement_date", [InvoicePayment::class, PersonnelAccountDocument::class, \App\Models\FinancialAccountDocument::class, Purchase::class]);
+            $dated = app(AccountStatementPresentationService::class)->datedLedgers($customerId);
+            $customerEntries = DB::query()->fromSub($dated->toBase(), 'cl')
+                ->selectRaw("'customer' AS ledger_source, cl.customer_id AS account_id, cl.id, cl.type, cl.amount, cl.reference_type, cl.reference_id, cl.note, cl.created_at, cl.updated_at, 0 AS source_order")
+                ->selectRaw("COALESCE(cl.statement_date, '1970-01-01') AS statement_date");
 
             [$effectiveSql, $bindings] = CustomerLedger::effectiveCondition('cl');
             $customerEntries->selectRaw("CASE WHEN {$effectiveSql} THEN 1 ELSE 0 END AS is_effective", $bindings);
@@ -130,10 +137,10 @@ class PersonAccountStatementService
             $queries[] = $customerEntries;
         }
 
-        if ($supplierId !== null) {
+        if ($supplierId !== null || $allSuppliers) {
             $supplierEntries = DB::table('supplier_ledgers as sl')
-                ->where('sl.supplier_id', $supplierId)
-                ->selectRaw("'supplier' AS ledger_source, sl.id, sl.type, sl.amount, sl.reference_type, sl.reference_id, sl.note, sl.created_at, sl.updated_at, 1 AS source_order")
+                ->when(!$allSuppliers, fn ($q) => $q->where('sl.supplier_id', $supplierId))
+                ->selectRaw("'supplier' AS ledger_source, sl.supplier_id AS account_id, sl.id, sl.type, sl.amount, sl.reference_type, sl.reference_id, sl.note, sl.created_at, sl.updated_at, 1 AS source_order")
                 ->selectRaw("DATE(COALESCE(
                     (SELECT sat.transaction_date FROM supplier_account_transactions sat WHERE sat.id = sl.reference_id AND sl.reference_type = ?),
                     (SELECT fd.document_date FROM financial_account_documents fd WHERE fd.id = sl.reference_id AND sl.reference_type = ?),
@@ -174,16 +181,16 @@ class PersonAccountStatementService
             // their stored document totals as a read-only fallback, but never
             // duplicate a return that already has its supplier debit row.
             $legacyReturns = DB::table('purchase_returns as pr')
-                ->where('pr.supplier_id', $supplierId)
-                ->whereNotExists(function ($existing) use ($supplierId) {
+                ->when(!$allSuppliers, fn ($q) => $q->where('pr.supplier_id', $supplierId))
+                ->whereNotExists(function ($existing) {
                     $existing->selectRaw('1')
                         ->from('supplier_ledgers as slr')
-                        ->where('slr.supplier_id', $supplierId)
+                        ->whereColumn('slr.supplier_id', 'pr.supplier_id')
                         ->where('slr.reference_type', PurchaseReturn::class)
                         ->whereColumn('slr.reference_id', 'pr.id')
                         ->where('slr.type', 'debit');
                 })
-                ->selectRaw("'supplier' AS ledger_source, -pr.id AS id, 'debit' AS type, pr.total_amount AS amount, ? AS reference_type, pr.id AS reference_id, pr.note AS note, pr.created_at AS created_at, pr.updated_at AS updated_at, 2 AS source_order", [PurchaseReturn::class])
+                ->selectRaw("'supplier' AS ledger_source, pr.supplier_id AS account_id, -pr.id AS id, 'debit' AS type, pr.total_amount AS amount, ? AS reference_type, pr.id AS reference_id, pr.note AS note, pr.created_at AS created_at, pr.updated_at AS updated_at, 2 AS source_order", [PurchaseReturn::class])
                 ->selectRaw("DATE(COALESCE(pr.returned_at, pr.created_at, '1970-01-01')) AS statement_date")
                 ->selectRaw('CASE WHEN pr.deleted_at IS NULL THEN 1 ELSE 0 END AS is_effective');
 

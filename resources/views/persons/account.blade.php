@@ -31,7 +31,12 @@
     @if($person['link_warning'] ?? null)<div class="alert alert-warning">{{ $person['link_warning'] }}</div>@endif
     @if($errors->any())<div class="alert alert-danger" role="alert"><ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     @if(session('success'))<div class="alert alert-success" role="status">{{ session('success') }}</div>@endif
-    @include('account-statements.partials.summary')
+    @if(!empty($dateRange['from']) || !empty($dateRange['to']))
+        @include('account-statements.partials.range-summary', ['rangeTotals' => ['opening' => $openingBalance, 'debit' => $totalDebit, 'credit' => $totalCredit, 'closing' => $netBalance]])
+        <a href="{{ url()->current() }}" class="btn asd-secondary">نمایش تمام دوره</a>
+    @else
+        @include('account-statements.partials.summary')
+    @endif
     <section class="asd-book">
         <div class="asd-book-heading"><h2>گردش حساب</h2><span>بر اساس تاریخ سند، جدیدترین ابتدا · مبالغ به ریال</span></div>
         <div class="asd-table-wrap">

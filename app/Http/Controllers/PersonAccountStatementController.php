@@ -107,7 +107,8 @@ class PersonAccountStatementController extends Controller
 
     public function show(string $personKey)
     {
-        $statement = $this->statementService->statement($personKey);
+        $range = app(\App\Services\AccountStatementPresentationService::class)->dateRange(request());
+        $statement = $this->statementService->statement($personKey, range: $range);
         $sources = [];
         $financialDocuments = \App\Models\FinancialAccountDocument::with('creator:id,name')
             ->whereIn('id',$statement['ledgers']->getCollection()->where('reference_type',\App\Models\FinancialAccountDocument::class)->pluck('reference_id'))->get()->keyBy('id');
@@ -191,6 +192,7 @@ class PersonAccountStatementController extends Controller
         }
 
         return view('persons.account', $statement + [
+            'dateRange' => $range,
             'sources' => $sources,
             'supplierSubmissionToken' => (string) Str::uuid(),
         ]);

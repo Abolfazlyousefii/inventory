@@ -11,14 +11,34 @@ use App\Models\SalesReturnDocument;
 use App\Models\WarehouseTransfer;
 use App\Services\SalesDocumentAccessService;
 use App\Support\PageAccessCatalog;
+use App\Exports\PersonAccountDirectoryExport;
+use App\Models\User;
+use App\Services\AccountStatementPresentationService;
+use App\Services\PersonAccountDirectory;
+use Illuminate\Validation\Rule;
+use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class AccountStatementController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, PersonAccountDirectory $directory)
     {
+        $sellers = User::activeErpUsers()->orderBy('name')->orderBy('id')->pluck('name', 'id');
+        $filters = $request->validate([
+            'role' => ['nullable', Rule::in(['customer', 'supplier'])],
+            'q' => 'nullable|string|max:200',
+            'status' => ['nullable', Rule::in(array_keys(PersonAccountDirectory::STATUSES))],
+            'seller_id' => ['nullable', 'integer', Rule::in($sellers->keys()->all()), 'prohibited_if:role,supplier'],
+            'sort' => 'nullable|string', 'direction' => 'nullable|string',
+        ], [
+            'seller_id.in' => 'فروشنده را از بین کاربران فعال سامانه انتخاب کنید.',
+            'seller_id.prohibited_if' => 'فیلتر فروشنده فقط برای حساب مشتریان است.',
+        ]);
+        $range = app(AccountStatementPresentationService::class)->dateRange($request);
+        $sellerId = $filters['seller_id'] ?? null;
+        $status = $filters['status'] ?? '';
         $q = trim((string) $request->query('q', ''));
 
         $normalizedSearch = $this->normalizeSearchTerm($q);
@@ -30,8 +50,6 @@ class AccountStatementController extends Controller
             ? $request->query('direction') : 'desc';
 
         $query = Customer::query()
-            ->with('cityRelation:id,name')
-            ->withBalance()
             ->when($q !== '', function ($query) use ($q, $normalizedSearch, $normalizedNameSearch, $numericSearch) {
                 $like = "%{$q}%";
                 $normalizedLike = "%{$normalizedSearch}%";
@@ -68,10 +86,39 @@ class AccountStatementController extends Controller
                 });
             });
 
-        $customers = app(\App\Services\PersonAccountDirectory::class)->paginate($query, $request);
-        $role = in_array($request->query('role'), ['customer', 'supplier'], true) ? $request->query('role') : '';
+        $role = $sellerId ? 'customer' : ($filters['role'] ?? '');
+        $applied = array_filter(compact('q', 'role', 'status') + [
+            'seller_id' => $sellerId, 'from' => $request->query('from'), 'to' => $request->query('to'),
+        ], fn ($value) => $value !== null && $value !== '');
+        $accounts = $directory->query($query, $applied, $range, $sort, $direction);
+        if ($request->query('export') === 'xlsx') {
+            $caption = implode('   |   ', array_filter([
+                ['customer' => 'مشتریان', 'supplier' => 'تأمین‌کنندگان'][$role] ?? 'همه اشخاص',
+                PersonAccountDirectory::STATUSES[$status] ?? null,
+                $sellerId ? 'فروشنده‌ '.$sellers[$sellerId] : null,
+                $q !== '' ? 'جستجوی «'.$q.'»' : null,
+                ($applied['from'] ?? 'ابتدای دوره').' تا '.($applied['to'] ?? 'آخرین سند'),
+            ]));
+            $export = DB::transaction(function () use ($accounts, $directory, $range, $caption) {
+                $rows = $accounts->get();
+                return new PersonAccountDirectoryExport($rows, $directory->documents($rows, $range), $caption);
+            });
+            return Excel::download($export, 'accounts-'.now()->format('Ymd-His').'.xlsx',
+                \Maatwebsite\Excel\Excel::XLSX, ['Cache-Control' => 'private, no-store']);
+        }
+        $batchSize = 20;
+        if ($request->header('X-Account-Rows') === '1') {
+            $customers = $accounts->simplePaginate($batchSize)->withQueryString();
+            $dates = array_intersect_key($applied, array_flip(['from', 'to']));
 
-        return view('account-statements.index', compact('customers', 'q', 'sort', 'direction', 'role'));
+            return response()->json([
+                'html' => view('account-statements.partials.directory-rows', compact('customers', 'dates'))->render(),
+                'next' => $customers->nextPageUrl(),
+            ])->header('Cache-Control', 'private, no-store');
+        }
+
+        $customers = $accounts->paginate($batchSize)->withQueryString();
+        return view('account-statements.index', compact('customers', 'q', 'sort', 'direction', 'role', 'applied', 'sellers', 'sellerId', 'status'));
     }
 
 

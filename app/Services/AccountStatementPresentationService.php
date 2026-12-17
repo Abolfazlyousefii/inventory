@@ -13,8 +13,13 @@ class AccountStatementPresentationService
     /** One date definition for pagination and balances; never rewrite registration timestamps. */
     public function entries(Customer $customer): Builder
     {
+        return $this->datedLedgers($customer->id);
+    }
+
+    public function datedLedgers(?int $customerId = null): Builder
+    {
         $datedEntries = CustomerLedger::query()
-            ->where('customer_id', $customer->id)
+            ->when($customerId !== null, fn ($query) => $query->where('customer_id', $customerId))
             ->select('customer_ledgers.*')
             ->selectRaw('DATE(COALESCE((SELECT invoice_payments.paid_at FROM invoice_payments
                 WHERE invoice_payments.id = customer_ledgers.reference_id
@@ -24,7 +29,15 @@ class AccountStatementPresentationService
                 AND customer_ledgers.reference_type = ?),
                 (SELECT financial_account_documents.document_date FROM financial_account_documents
                 WHERE financial_account_documents.id = customer_ledgers.reference_id
-                AND customer_ledgers.reference_type = ?), customer_ledgers.created_at)) AS statement_date', [InvoicePayment::class, PersonnelAccountDocument::class, \App\Models\FinancialAccountDocument::class]);
+                AND customer_ledgers.reference_type = ?),
+                (SELECT i.document_date FROM invoices i WHERE i.id = customer_ledgers.reference_id AND customer_ledgers.reference_type = ?),
+                (SELECT p.purchased_at FROM purchases p WHERE p.id = customer_ledgers.reference_id AND customer_ledgers.reference_type = ?),
+                (SELECT wt.transferred_at FROM warehouse_transfers wt WHERE wt.id = customer_ledgers.reference_id AND customer_ledgers.reference_type = ?),
+                (SELECT sr.applied_at FROM sales_return_documents sr WHERE sr.id = customer_ledgers.reference_id AND customer_ledgers.reference_type = ?),
+                customer_ledgers.created_at)) AS statement_date', [
+                    InvoicePayment::class, PersonnelAccountDocument::class, \App\Models\FinancialAccountDocument::class,
+                    \App\Models\Invoice::class, \App\Models\Purchase::class, \App\Models\WarehouseTransfer::class, \App\Models\SalesReturnDocument::class,
+                ]);
 
         return CustomerLedger::query()->fromSub($datedEntries, 'customer_ledgers');
     }

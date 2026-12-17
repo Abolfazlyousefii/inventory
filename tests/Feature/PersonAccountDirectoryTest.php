@@ -61,3 +61,40 @@ it('paginates supplier accounts without losing role or including adjustment plac
         ->and($response->viewData('customers')->count())->toBe(3);
     $this->get(route('persons.index', ['role' => 'supplier']))->assertOk()->assertDontSee($placeholder->name);
 });
+
+it('continues a filtered directory in ordered batches without repeating people or rendering a pager', function () {
+    $seller = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+    $expected = [];
+    for ($i = 1; $i <= 43; $i++) {
+        $customer = Customer::factory()->create(['first_name' => 'آزمایشی', 'opening_balance' => 100 + $i]);
+        $customer->assignment()->create(['seller_id' => $seller->id]);
+        $entry = new CustomerLedger(['customer_id' => $customer->id, 'type' => 'credit', 'amount' => 50]);
+        $entry->created_at = '2026-10-01';
+        $entry->save();
+        $expected[] = 'customer-'.$customer->id;
+    }
+    $filters = [
+        'q' => 'آزمایشی', 'role' => 'customer', 'seller_id' => $seller->id, 'status' => 'debtor',
+        'sort' => 'debt', 'direction' => 'asc', 'from' => '1405/07/09', 'to' => '1405/07/09',
+    ];
+    $first = $this->get(route('account-statements.index', $filters))->assertOk()
+        ->assertSee('data-next=', false)->assertDontSee('class="pagination', false);
+    $url = $first->viewData('customers')->nextPageUrl();
+    $keys = function (string $html) {
+        preg_match_all('/data-account-key="([^"]+)"/', $html, $matches);
+        return $matches[1];
+    };
+    $seen = $keys($first->getContent());
+    expect($seen)->toHaveCount(20);
+    foreach ([20, 3] as $count) {
+        parse_str(parse_url($url, PHP_URL_QUERY), $params);
+        expect($params)->toMatchArray(array_map('strval', $filters));
+        $batch = $this->getJson($url, ['X-Account-Rows' => '1'])->assertOk()->json();
+        expect($batch['html'])->not->toContain('<html')->toContain('from=1405%2F07%2F09');
+        $rows = $keys($batch['html']);
+        expect($rows)->toHaveCount($count);
+        array_push($seen, ...$rows);
+        $url = $batch['next'];
+    }
+    expect($url)->toBeNull()->and($seen)->toBe($expected);
+});
