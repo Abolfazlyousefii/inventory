@@ -38,6 +38,8 @@ class PersonnelRoutingReconciliation
     {
         return DB::transaction(function()use($entry,$actor){
             $entry=PersonnelEntry::whereKey($entry->id)->lockForUpdate()->firstOrFail();
+            // This legacy migration cannot reconstruct payment approvals or the payout assignment.
+            if (isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind])) return false;
             $author=$entry->user;
             if(!$author||!PersonnelAccess::active($author)||!$author->show_in_organization_chart)return false;
             if(($entry->payload['organization_routing_version']??null)===self::VERSION)return false;

@@ -1,6 +1,6 @@
 @php($prefix=$workflowPrefix ?? \App\Models\PersonnelEntry::routePrefix($kind))
 @php($paymentRequest = isset(\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind]))
-@php($actions=['submitted'=>'ارسال','draft'=>'ذخیره پیش‌نویس','approve'=>'تأیید مرحله','reject'=>'رد درخواست','cancel'=>'لغو درخواست','comment'=>'بازخورد','read'=>'بررسی گزارش','revision'=>'درخواست اصلاح','routing_updated'=>'تنظیم مسیر مطابق ساختار سازمانی'])
+@php($actions=['submitted'=>'ارسال','draft'=>'ذخیره پیش‌نویس','approve'=>'تأیید مرحله','paid'=>'ثبت انجام واریز','reject'=>'رد درخواست','cancel'=>'لغو درخواست','comment'=>'بازخورد','read'=>'بررسی گزارش','revision'=>'درخواست اصلاح','routing_updated'=>'تنظیم مسیر مطابق ساختار سازمانی'])
 <div class="hr-detail">
 <div class="hr-detail-title"><div><h3>{{ isset($workflowPrefix) ? \App\Services\Correspondence\MailboxPayments::LABELS[$kind] : ($entry->title ?: 'گزارش کار') }}</h3><p>{{ $entry->user?->name }} · شماره {{ $entry->id }} · {{ \App\Services\Personnel\PersonnelDates::display($entry->created_at,'Y/m/d H:i') }}</p></div><span class="hr-status hr-status-{{ $entry->status }}">{{ $entry->label() }}</span></div>
 @if($kind==='leave')<div class="hr-period"><strong>{{ \App\Services\Personnel\PersonnelDates::display($entry->start_date) }}</strong><span>تا</span><strong>{{ \App\Services\Personnel\PersonnelDates::display($entry->end_date) }}</strong>@if(($entry->payload['leave_unit']??'')==='ساعتی')<span>ساعت {{ $entry->payload['start_time'] }} تا {{ $entry->payload['end_time'] }}</span>@endif</div>@endif
@@ -23,17 +23,33 @@
 @if($entry->steps->isNotEmpty())
 @php($historicalRoute=$entry->source==='ariya-crm' && ($entry->payload['organization_routing_version']??null)!==\App\Services\Personnel\PersonnelRoutingReconciliation::VERSION)
 <section class="hr-route" aria-label="مسیر مسئولان">
-<div class="hr-route-heading"><div><h4>{{ $historicalRoute?'مسیر تاریخی ثبت‌شده در CRM':($paymentRequest?'مسیر تأیید درخواست':($kind==='leave'?'مسیر تأیید مرخصی':'مسئولان دریافت گزارش')) }}</h4><p>{{ $historicalRoute?'این مسیر قدیمی برای حفظ سابقه نگه داشته شده است.':($kind!=='report'?'درخواست به ترتیب مراحل زیر بررسی می‌شود.':'گزارش برای مسئولان همین شاخه قابل مشاهده است؛ تأیید مرحله‌ای ندارد.') }}</p></div><span class="hr-route-count">{{ $entry->steps->count() }} مسئول</span></div>
+<div class="hr-route-heading"><div><h4>{{ $historicalRoute?'مسیر تاریخی ثبت‌شده در CRM':($paymentRequest?'مسیر تأیید درخواست':($kind==='leave'?'مسیر تأیید مرخصی':'مسئولان دریافت گزارش')) }}</h4><p>{{ $historicalRoute?'این مسیر قدیمی برای حفظ سابقه نگه داشته شده است.':($kind!=='report'?'درخواست به ترتیب مراحل زیر بررسی می‌شود.':'گزارش برای مسئولان همین شاخه قابل مشاهده است؛ تأیید مرحله‌ای ندارد.') }}</p></div><span class="hr-route-count">{{ $entry->steps->count() }} {{ $paymentRequest ? 'مرحله' : 'مسئول' }}</span></div>
 <ol class="hr-steps hr-route-list">
 @foreach($entry->steps as $step)
-@php($stageLabel=$step->stage==='substitute'?'جایگزین هم‌واحد':(['legacy_pool'=>'مسیر تاریخی CRM','rehearsal_viewer'=>'مسیر تاریخی آزمایشی','migration_observer'=>'مسیر تاریخی انتقال','manager'=>'مدیر یا سرپرست بخش','staff'=>'مسئول مستقیم بخش'][$step->stage]??\App\Services\Personnel\OrganizationHierarchy::LEVELS[$step->stage]??'مسئول بخش'))
-<li class="hr-step-{{ $step->status }} hr-route-{{ in_array($step->stage,['internal_manager','executive_manager','substitute'])?$step->stage:'unit' }}"><span class="hr-step-dot" aria-hidden="true">{{ $loop->iteration }}</span><div class="hr-route-person"><small class="hr-route-role">{{ $stageLabel }}</small><strong>{{ $step->approver_name }}</strong></div><span class="hr-route-state">{{ ['pending'=>'در انتظار اقدام','waiting'=>'مرحله بعد','approved'=>'تأیید شده','rejected'=>'رد شده','cancelled'=>'متوقف','watching'=>'دریافت‌کننده'][$step->status]??$step->status }}</span>@if($step->decided_at)<time>{{ \App\Services\Personnel\PersonnelDates::display($step->decided_at,'Y/m/d H:i') }}</time>@endif</li>
+@php($stageLabel=$step->stage==='substitute'?'جایگزین هم‌واحد':(['payout'=>'ثبت واریز','legacy_pool'=>'مسیر تاریخی CRM','rehearsal_viewer'=>'مسیر تاریخی آزمایشی','migration_observer'=>'مسیر تاریخی انتقال','manager'=>'مدیر یا سرپرست بخش','staff'=>'مسئول مستقیم بخش'][$step->stage]??\App\Services\Personnel\OrganizationHierarchy::LEVELS[$step->stage]??'مسئول بخش'))
+<li class="hr-step-{{ $step->status }} hr-route-{{ in_array($step->stage,['internal_manager','executive_manager','substitute'])?$step->stage:'unit' }}"><span class="hr-step-dot" aria-hidden="true">{{ $loop->iteration }}</span><div class="hr-route-person"><small class="hr-route-role">{{ $stageLabel }}</small><strong>{{ $step->approver_name }}</strong></div><span class="hr-route-state">{{ ['pending'=>($step->stage==='payout'?'در انتظار واریز':'در انتظار اقدام'),'paid'=>'واریز انجام شد','waiting'=>'مرحله بعد','approved'=>'تأیید شده','rejected'=>'رد شده','cancelled'=>'متوقف','watching'=>'دریافت‌کننده'][$step->status]??$step->status }}</span>@if($step->decided_at)<time>{{ \App\Services\Personnel\PersonnelDates::display($step->decided_at,'Y/m/d H:i') }}</time>@endif</li>
 @endforeach
 </ol>
 @if($entry->allSteps()->whereNotNull('superseded_at')->exists())<p class="hr-route-archive">مسیر قبلی در سوابق محفوظ است و دیگر مبنای دریافت یا تأیید نیست. تصمیم‌های ثبت‌شده حذف نشده‌اند.</p>@endif
 </section>
 @endif
 <div class="hr-feedback" role="alert" data-hr-feedback></div>
+@if($canRecordPayment ?? false)
+    <form class="hr-payout" data-hr-save method="post" action="{{ route($prefix.'.decision',$entry->id) }}">
+        @csrf
+        <input type="hidden" name="version" value="{{ $entry->version }}">
+        @if($entry->payload['payout_review_required'] ?? false)
+            <p class="hr-note" role="alert">این درخواست از بایگانی برگشته است. پیش از هر پرداخت، سابقهٔ واریز را بررسی کنید تا وجه دوباره پرداخت نشود.</p>
+        @endif
+        <label class="hr-field">توضیح یا شماره پیگیری (اختیاری)<textarea name="body" rows="2" maxlength="4000"></textarea></label>
+        <label class="hr-payout-check">
+            <input type="checkbox" name="payment_confirmed" value="1" required>
+            <span>تأیید می‌کنم مبلغ {{ number_format((int) $entry->payload['amount_rial']) }} ریال در وجه {{ $entry->payload['beneficiary'] }} واریز شده است.</span>
+        </label>
+        <p class="hr-help">این ثبت فقط انجام واریز را تأیید می‌کند و وجهی منتقل نمی‌کند.</p>
+        <div class="hr-form-actions"><button type="submit" class="hr-button" name="action" value="paid">ثبت واریز و بایگانی</button></div>
+    </form>
+@endif
 @if($canDecide)
     @php($approvalLabel = $paymentRequest ? ($entry->steps->contains('status', 'waiting') ? 'تأیید و ارجاع به مرحله بعد' : 'تأیید نهایی') : 'تأیید این مرحله')
     <form data-hr-save method="post" action="{{ route($prefix.'.decision',$entry->id) }}">@csrf<input type="hidden" name="version" value="{{ $entry->version }}"><label class="hr-field">توضیح تصمیم <small>(برای رد الزامی است)</small><textarea name="body" rows="2" maxlength="4000"></textarea></label><div class="hr-form-actions"><button type="submit" name="action" value="reject" class="hr-button hr-danger">رد درخواست</button><button type="submit" name="action" value="approve" class="hr-button">{{ $approvalLabel }}</button></div></form>

@@ -109,7 +109,29 @@ class PersonnelPaymentRequestTest extends TestCase
         $this->actingAs($internal)->postJson($url.'/decision', ['action' => 'approve', 'version' => 2])->assertOk();
         $this->actingAs($executive)->get('/personnel/payments?tab=team')->assertOk()->assertSee($data['description']);
         $this->postJson($url.'/decision', ['action' => 'approve', 'version' => 3])->assertOk();
-        $this->assertSame('approved', $entry->fresh()->status);
+        $this->assertSame('awaiting_payment', $entry->fresh()->status);
+        $paid = ['action'=>'paid', 'version'=>4, 'payment_confirmed'=>1];
+        $this->get('/correspondence?box=archive')->assertOk()->assertDontSee($data['description']);
+        $this->get($url.'/print')->assertOk()->assertSee('تأیید ثبت‌شده در سامانه')->assertSee($executive->name);
+        $this->postJson($url.'/decision', $paid)->assertForbidden();
+        $this->actingAs($staff)->get('/correspondence?box=sent')->assertOk()->assertSee($data['description']);
+        $this->postJson($url.'/decision', $paid)->assertForbidden();
+        $this->actingAs($supervisor)->get('/correspondence')->assertOk()->assertDontSee($data['description']);
+        $this->actingAs($internal)->get('/correspondence?box=inbox&status=awaiting_payment')
+            ->assertOk()->assertSee($data['description'])->assertSee('در انتظار واریز');
+        $this->get($url)->assertOk()->assertSee('ثبت واریز و بایگانی')->assertDontSee('value="approve"', false);
+        $this->postJson($url.'/decision', ['action'=>'approve','version'=>4])->assertForbidden();
+        $this->postJson($url.'/decision', ['action'=>'paid','version'=>4])->assertJsonValidationErrors('payment_confirmed');
+        $this->postJson($url.'/decision', $paid)->assertOk();
+        $this->postJson($url.'/decision', $paid)->assertConflict();
+        $this->postJson($url.'/decision', array_replace($paid, ['version'=>5]))->assertForbidden();
+        $this->assertSame('paid', $entry->fresh()->status);
+        $this->assertSame($internal->id, $entry->events()->where('action', 'paid')->sole()->actor_id);
+        $this->assertSame(['approved','approved','approved','paid'], $entry->steps()->pluck('status')->all());
+        $this->get('/correspondence?box=inbox')->assertOk()->assertDontSee($data['description']);
+        $this->get('/correspondence?box=archive&status=paid')->assertOk()->assertSee($data['description']);
+        $this->get($url.'/print')->assertOk()->assertSee('ثبت واریز توسط')->assertSee($executive->name);
+        $this->actingAs($executive);
         $this->get('/correspondence')->assertOk()->assertDontSee($data['description']);
         $this->get('/correspondence?box=archive&entry_kind=expense')->assertOk()->assertSee($data['description'])
             ->assertSee('۲۵٬۰۰۰٬۰۰۰ ریال');
@@ -168,12 +190,40 @@ class PersonnelPaymentRequestTest extends TestCase
             foreach ([$supervisor, $internal, $executive] as $stage => $approver) {
                 $this->actingAs($approver)->postJson($decision, ['action'=>'approve','version'=>$stage + 1])->assertOk();
             }
+            $this->actingAs($internal)->postJson($decision, ['action'=>'paid','version'=>4,'payment_confirmed'=>1])->assertOk();
         }
         $this->actingAs($staff)->post(route('correspondence.archive', $letter))->assertRedirect();
         $this->get('/correspondence?box=archive')->assertOk()->assertViewHas('letters', fn ($page) => $page->total() === 3)
             ->assertSee('Old expense')->assertSee('Recent advance')->assertSee('Sent letter 19');
         $this->get('/correspondence?box=archive&entry_kind=letter')->assertOk()
             ->assertSee('Sent letter 19')->assertDontSee('Old expense')->assertDontSee('Recent advance');
+    }
+
+    public function test_internal_manager_can_record_own_advance_only_after_final_approval(): void
+    {
+        $executive = $this->person('executive_manager', null, ['review']);
+        $internal = $this->person('internal_manager', $executive, ['use', 'review']);
+        $data = $this->requestData();
+        $this->actingAs($internal)->postJson('/correspondence/advances', $data)->assertCreated();
+        $entry = PersonnelEntry::sole();
+        $url = '/correspondence/advances/'.$entry->id;
+        $this->get($url)->assertOk()->assertDontSee('ثبت واریز و بایگانی');
+        $this->postJson($url.'/decision', ['action'=>'approve','version'=>1])->assertForbidden();
+        $this->postJson($url.'/decision', ['action'=>'paid','version'=>1,'payment_confirmed'=>1])->assertForbidden();
+        $internal->update(['is_active'=>false]);
+        $this->actingAs($executive)->postJson($url.'/decision', ['action'=>'approve','version'=>1])
+            ->assertJsonValidationErrors('organization');
+        $this->assertSame('pending', $entry->steps()->sole()->status);
+        $internal->update(['is_active'=>true]);
+        $this->postJson($url.'/decision', ['action'=>'approve','version'=>1])->assertOk();
+        $this->assertSame('awaiting_payment', $entry->fresh()->status);
+        $this->assertSame($internal->id, $entry->steps()->where('stage','payout')->sole()->approver_id);
+        $this->assertFalse(app(\App\Services\Personnel\PersonnelRoutingReconciliation::class)->reconcile($entry, $executive));
+        $this->actingAs($internal)->get('/correspondence?box=inbox&entry_kind=advance')->assertOk()->assertSee($data['description']);
+        $this->get($url)->assertOk()->assertSee('ثبت واریز و بایگانی');
+        $this->postJson($url.'/decision', ['action'=>'paid','version'=>2,'payment_confirmed'=>1])->assertOk();
+        $this->get('/correspondence?box=inbox')->assertOk()->assertDontSee($data['description']);
+        $this->get('/correspondence?box=archive')->assertOk()->assertSee($data['description']);
     }
 
     public function test_supervisor_advance_starts_at_internal_manager_in_correspondence(): void

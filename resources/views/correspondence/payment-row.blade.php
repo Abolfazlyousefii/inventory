@@ -11,7 +11,7 @@
             </div>
         </div>
         <div class="co-mail-sender"><span class="co-mobile-label">فرستنده</span>{{ $item->user?->name }}</div>
-        <div class="co-mail-status"><span @class(['co-status','co-status-completed'=>$item->status === 'approved'])>{{ $item->label() }}</span>@if($current = $item->steps->firstWhere('status','pending'))<span class="co-pill">نزد {{ $current->approver_name }}</span>@endif</div>
+        <div class="co-mail-status"><span @class(['co-status','co-status-completed'=>in_array($item->status, \App\Models\PersonnelEntry::PAYMENT_ARCHIVE, true)])>{{ $item->label() }}</span>@if($item->status === 'awaiting_payment' && ($item->payload['payout_review_required'] ?? false))<span class="co-pill">بررسی واریز قبلی</span>@endif @if($current = $item->steps->firstWhere('status','pending'))<span class="co-pill">نزد {{ $current->approver_name }}</span>@endif</div>
         <div class="co-mail-date"><span class="co-mobile-label">تاریخ ارسال</span>{{ \App\Support\JalaliDate::dateTime($item->submitted_at ?? $item->created_at) }}</div>
         <span class="co-mail-open"><span class="co-sr-only">مشاهده درخواست</span>@include('correspondence.icon',['icon'=>'arrow'])</span>
     </a>

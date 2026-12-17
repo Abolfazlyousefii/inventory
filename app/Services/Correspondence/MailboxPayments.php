@@ -42,7 +42,11 @@ class MailboxPayments
             }
         });
 
-        $query->where('status', $box === 'archive' ? '=' : '!=', 'approved');
+        if ($box === 'archive') {
+            $query->whereIn('status', PersonnelEntry::PAYMENT_ARCHIVE);
+        } else {
+            $query->whereNotIn('status', PersonnelEntry::PAYMENT_ARCHIVE);
+        }
         if (!empty($filters['priority']) || !empty($filters['read']) || !empty($filters['near']) || !empty($filters['attention'])) {
             return $query->whereRaw('1 = 0');
         }

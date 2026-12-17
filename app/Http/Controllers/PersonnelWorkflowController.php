@@ -57,7 +57,7 @@ class PersonnelWorkflowController extends Controller
                 'q' => 'nullable|string|max:100',
             ]);
             $box = match (true) {
-                ($filters['status'] ?? null) === 'approved' => 'archive',
+                in_array($filters['status'] ?? null, PersonnelEntry::PAYMENT_ARCHIVE, true) => 'archive',
                 ($filters['tab'] ?? 'mine') === 'mine' && $canUse => 'sent',
                 default => 'inbox',
             };
@@ -338,11 +338,12 @@ class PersonnelWorkflowController extends Controller
         $kind = $entry->kind;
         $entry->load(['user', 'steps', 'events.actor:id,name', 'attachments']);
         $canDecide = $kind !== 'report' && $entry->status === 'pending' && $this->access->decide($request->user(), $entry);
+        $canRecordPayment = $this->access->canRecordPayment($request->user(), $entry);
         $owner = $entry->user_id === $request->user()->id;
         $canFeedback = $kind === 'report' && ! $owner && $this->access->canReview($request->user(), 'report') && in_array($entry->status, ['submitted', 'read']);
         $workflowPrefix = $this->correspondencePrefix($request);
 
-        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canFeedback', 'workflowPrefix'));
+        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canRecordPayment', 'canFeedback', 'workflowPrefix'));
     }
 
     public function edit(Request $request, PersonnelEntry $entry)
@@ -400,7 +401,18 @@ class PersonnelWorkflowController extends Controller
     {
         $this->authorizeView($request, $entry);
         abort_unless($entry->kind === 'leave' || isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind]), 404);
-        $data = $request->validate(['action' => ['required', Rule::in(['approve', 'reject', 'cancel'])], 'version' => 'required|integer|min:1', 'body' => 'nullable|string|max:4000']);
+        $actions = ['approve', 'reject', 'cancel'];
+        if (isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind])) {
+            $actions[] = 'paid';
+        }
+        $data = $request->validate([
+            'action' => ['required', Rule::in($actions)],
+            'payment_confirmed' => 'exclude_unless:action,paid|required|accepted',
+            'version' => 'required|integer|min:1', 'body' => 'nullable|string|max:4000',
+        ], [
+            'payment_confirmed.required' => 'انجام واریز را تأیید کنید.',
+            'payment_confirmed.accepted' => 'انجام واریز را تأیید کنید.',
+        ]);
         $entry = $this->workflow->decide($entry, $request->user(), $data['action'], (int) $data['version'], $data['body'] ?? null);
 
         return $this->saved($request, $entry);
