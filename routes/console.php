@@ -7,6 +7,7 @@ use App\Services\Commissions\CommissionInvoiceSyncOutboxService;
 use App\Services\Commissions\CommissionReturnSyncOutboxService;
 use App\Services\PreinvoiceDraftExpiryService;
 use App\Services\Report\TelegramDailyReport;
+use App\Services\SalesAvailabilityHistory;
 use App\Services\Sync\InventoryProductsSyncService;
 use App\Services\Sync\SiteCustomersSyncService;
 use App\Services\Sync\SiteImageSyncService;
@@ -15,6 +16,13 @@ use App\Services\Sync\SyncProductsToSite;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('sales-availability:capture', function (SalesAvailabilityHistory $history): void {
+    $this->info('Warehouse observations recorded: '.$history->capture());
+})->purpose('Record current sellable stock for the sales velocity report');
+
+Schedule::call(fn () => app(SalesAvailabilityHistory::class)->capture())
+    ->name('sales-availability-capture')->everyFifteenMinutes()->withoutOverlapping(10);
 
 Schedule::call(function (): void {
     // Run in this PHP process: shared hosting disables proc_open.
