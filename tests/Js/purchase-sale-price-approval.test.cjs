@@ -17,6 +17,10 @@ function inlinePurchaseScript() {
     let normalized = script;
     const bindings = {
         cnyRate: 'null',
+        cnyFormula: '{"buffer_bp":200,"rounding_step_rial":10000,"rounding_mode":"ceil"}',
+        cnyHistoricalFormulas: '{}',
+        cnyHistoricalStates: '{}',
+        cnyDefaultMargin: '"30"',
         products: '[]',
         categories: '[]',
         initialItems: '[]',

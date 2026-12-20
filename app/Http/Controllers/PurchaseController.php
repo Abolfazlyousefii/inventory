@@ -652,6 +652,7 @@ class PurchaseController extends Controller
             'items.*.product_price_version' => ['nullable','string','size:64'],
             'purchase_origin' => ['nullable','in:domestic,china'],
             'cny_rate_id' => ['nullable','integer'],
+            'cny_settings_version' => ['nullable','integer','min:0'],
             'items.*.buy_cny' => ['nullable','string','max:32'],
             'items.*.cny_margin' => ['nullable','string','max:12'],
             'submission_token' => ['required', 'uuid'],

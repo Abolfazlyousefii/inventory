@@ -3,6 +3,15 @@
 @section('content')
 	@php
 		$isEdit = isset($purchase) && $purchase;
+        $cnySettingsService = app(\App\Services\CnyPricingSettings::class);
+        $cnySettings = $cnySettingsService->current();
+        $cnyFormula = $cnySettingsService->formula($cnySettings);
+        $cnyHistoricalCalculator = app(\App\Services\CnyPriceCalculator::class);
+        $cnyHistoricalGroups = $isEdit ? $purchase->items->groupBy('product_id') : collect();
+        $cnyHistoricalFormulas = $isEdit ? $cnyHistoricalGroups->map(fn($items) => $cnyHistoricalCalculator->formulaFromPolicy($items->first()->cny_policy))->all() : [];
+        $cnyHistoricalStates = $isEdit ? $cnyHistoricalGroups->map(fn($items) => [
+            'mixed' => $items->map(fn($item) => (string)(int)$item->buy_cny_units.'|'.(string)$item->cny_policy)->unique()->count() > 1,
+        ])->all() : [];
         $purchaseDraftConfig=['userId'=>auth()->id(),'baseUrl'=>url('/purchases/drafts'),'saveUrl'=>route('purchases.drafts.save'),'latestUrl'=>route('purchases.drafts.latest'),'hasInitial'=>session()->hasOldInput()];
 		$cnyEnabled = config('cny_pricing.enabled') || ($purchase->purchase_origin ?? '') === 'china';
         $cnyRate = ($purchase->purchase_origin ?? '') === 'china' ? optional(\App\Models\CnyExchangeRate::find($purchase->cny_rate_id))->toArray() : app(\App\Services\CnyPricingService::class)->previewRate();
@@ -274,6 +283,7 @@ $productsPayload = $products->map(function ($p) {
                                 <label class="cny-toggle" for="purchaseCnyEnabled"><input type="checkbox" id="purchaseCnyEnabled" @checked(old('purchase_origin',$purchase->purchase_origin??'domestic')==='china') @disabled($isEdit)> قیمت‌گذاری با یوان</label>
                                 <input type="hidden" id="purchaseOrigin" name="purchase_origin" value="{{ old('purchase_origin',$purchase->purchase_origin??'domestic') }}">
                                 <input type="hidden" name="cny_rate_id" value="{{ $cnyRate['id']??'' }}">
+                                <input type="hidden" name="cny_settings_version" value="{{ $cnySettings['version'] }}">
                                 <small id="cny-rate-panel" class="cny-inline-rate" hidden>
                                     @if($cnyRate)
                                         هر یوان: <strong>{{ number_format(($cnyRate['rate_rial']??0)/10) }} تومان</strong>
@@ -420,6 +430,10 @@ $productsPayload = $products->map(function ($p) {
 	<script>
 		(function () {
 			const cnyRate = @json($cnyRate);
+            const cnyFormula = @json($cnyFormula);
+            const cnyHistoricalFormulas = @json($cnyHistoricalFormulas);
+            const cnyHistoricalStates = @json($cnyHistoricalStates);
+            const cnyDefaultMargin = @json($cnySettings['default_margin']);
             const originEl = document.getElementById('purchaseOrigin');
             const isCny = () => originEl?.value === 'china';
 			const products = @json($productsPayload);
@@ -824,10 +838,10 @@ $productsPayload = $products->map(function ($p) {
                             </div>
                             <div>
                                 <label class="form-label d-block" for="cny-margin-${product.id}">درصد حاشیه سود مثبت <small>بیشتر از صفر تا ۹۹٪</small></label>
-                                <input id="cny-margin-${product.id}" type="text" inputmode="decimal" class="form-control" data-cny-margin autocomplete="off" placeholder="مثلاً ۲۰ یا ۱۲٫۵" maxlength="12">
+                                <input id="cny-margin-${product.id}" type="text" inputmode="decimal" class="form-control" data-cny-margin value="${IS_EDIT_PURCHASE ? '' : cnyDefaultMargin}" autocomplete="off" placeholder="مثلاً ۲۰ یا ۱۲٫۵" maxlength="12">
                             </div>
                         </div>
-                        <div class="small text-muted mt-2">فقط درصد سود مثبت (حداقل ۰٫۰۱٪) مجاز است؛ صفر و درصد منفی پذیرفته نمی‌شود. ذخیرهٔ ۲٪ نوسان نرخ مانند قبل اعمال می‌شود.</div>
+                        <div class="small text-muted mt-2">فقط درصد سود مثبت (حداقل ۰٫۰۱٪) مجاز است؛ صفر و درصد منفی پذیرفته نمی‌شود. ضریب اضافه و گردکردن از نسخه معتبر تنظیمات فرمول (یا سیاست تاریخی سند) اعمال می‌شوند.</div>
                         ${IS_EDIT_PURCHASE ? '<div class="small text-muted mt-2">ویرایش مبنای یوانی فقط قیمت‌های همین سند را با نرخ ثبت‌شدهٔ آن اصلاح می‌کند؛ قیمت روز کالا و سیاست به‌روزرسانی خودکار تغییر نمی‌کند.</div>' : ''}
                         <div class="cny-product-quote" data-cny-quote aria-live="polite">مبلغ یوانی را وارد کنید.</div>
                     </div>
@@ -924,8 +938,10 @@ $productsPayload = $products->map(function ($p) {
 
 				if (initialRows.length) {
 					const first = initialRows[0];
-                    card.querySelector('[data-cny-buy]').value = first.buy_cny || '';
-                    card.querySelector('[data-cny-margin]').value = first.cny_margin ?? '';
+                    const historicalState = cnyHistoricalStates[String(product.id)] || {};
+                    card.dataset.cnyMixed = IS_EDIT_PURCHASE && historicalState.mixed ? '1' : '0';
+                    card.querySelector('[data-cny-buy]').value = card.dataset.cnyMixed === '1' ? '' : (first.buy_cny || '');
+                    card.querySelector('[data-cny-margin]').value = card.dataset.cnyMixed === '1' ? '' : (first.cny_margin ?? '');
                     for (const field of ['buy','sell']) {
                         const prices=[...new Set(initialRows.map(row=>String(row[field+'_price']??'')))];
                         card.dataset[field+'Mixed']=IS_EDIT_PURCHASE && prices.length>1?'1':'0';
@@ -961,6 +977,7 @@ $productsPayload = $products->map(function ($p) {
 				}
 
                 if (!initialRows.length) {
+                    card.dataset.cnyMixed = '0';
                     card.querySelector('[data-product-buy]').value=product.prices.buy_price===null || product.prices.buy_price===undefined?'':formatNumericInput(product.prices.buy_price);
                     card.querySelector('[data-product-sell]').value=product.prices.sell_price===null || product.prices.sell_price===undefined?'':formatNumericInput(product.prices.sell_price);
                     applyDefaultsToCard(card,true);
@@ -988,9 +1005,22 @@ $productsPayload = $products->map(function ($p) {
                 if (!card.classList.contains('is-cny')) domesticPrices.set(card,[...card.querySelectorAll('[data-buy],[data-sell],[data-product-buy],[data-product-sell]')].map(el=>[el,el.value]));
                 card.classList.add('is-cny');card.querySelectorAll('[data-buy],[data-sell]').forEach(el => el.readOnly=true);
                 card.querySelectorAll('[data-current-sale-price]').forEach(el=>el.textContent='قیمت فروش فعلی: '+(Number(el.dataset.salePrice)/10).toLocaleString('fa-IR')+' تومان');
+                if (IS_EDIT_PURCHASE && card.dataset.cnyMixed === '1') {
+                    input.readOnly = true; margin.readOnly = true; input.required = false; margin.required = false;
+                    input.setCustomValidity(''); margin.setCustomValidity('');
+                    card.querySelector('[data-cny-quote]').textContent = 'تنوع‌های این کالا مبنای یوآنی یا درصد سود تاریخی متفاوتی دارند. مقادیر هر تنوع بدون تغییر حفظ می‌شود؛ برای جلوگیری از انتخاب یک ردیف به‌عنوان مبنا، اصلاح گروهی در این فرم غیرفعال است.';
+                    return;
+                }
                 try {
                     if (!cnyRate) throw Error('نرخ معتبر در دسترس نیست؛ نرخ را به‌روز کنید.');
-                    const quote = window.AriyaCny.quote(input.value, Number(cnyRate.rate_rial), margin.value);
+                    const formula = IS_EDIT_PURCHASE ? cnyHistoricalFormulas[card.dataset.productId] : cnyFormula;
+                    if (!formula && IS_EDIT_PURCHASE) {
+                        input.readOnly=true; margin.readOnly=true; input.required=false; margin.required=false;
+                        input.setCustomValidity(''); margin.setCustomValidity('');
+                        card.querySelector('[data-cny-quote]').textContent='سیاست تاریخی نامعتبر است؛ قیمت سند حفظ می‌شود و اصلاح مبنا نیازمند بررسی مدیریت است.'; return;
+                    }
+                    if (!formula) throw Error('فرمول معتبر در دسترس نیست.');
+                    const quote = window.AriyaCny.quote(input.value, Number(cnyRate.rate_rial), margin.value, formula);
                     if (writePrices) {
                         card.querySelector('[data-product-buy]').value=formatNumericInput(quote.buy);
                         card.querySelector('[data-product-sell]').value=formatNumericInput(quote.sale);
@@ -1011,7 +1041,7 @@ $productsPayload = $products->map(function ($p) {
                 productCardsEl.closest('.purchase-fast-page')?.classList.toggle('is-cny-mode',isCny());
                 productCardsEl.closest('.purchase-fast-page')?.classList.toggle('has-cny-pricing',!!originEl);
                 const panel=document.getElementById('cny-rate-panel'); if(panel)panel.hidden=!isCny();
-                productCardsEl.querySelectorAll('[data-product-card]').forEach(refreshCnyCard); recalc();
+                productCardsEl.querySelectorAll('[data-product-card]').forEach(card=>refreshCnyCard(card)); recalc();
             }
             document.getElementById('purchaseCnyEnabled')?.addEventListener('change',event=>{
                 originEl.value=event.target.checked?'china':'domestic'; refreshCnyMode();
@@ -1094,7 +1124,7 @@ $productsPayload = $products->map(function ($p) {
 							client_key: `product-${productId}-variant-${row.dataset.variantId}`,
 							product_id: productId,
                             product_price_version: draftPriceVersions.get(String(productId)) || product?.prices?.version || '',
-                            ...(isCny() ? {buy_cny: window.AriyaCny.latin(card.querySelector('[data-cny-buy]').value), cny_margin: window.AriyaCny.latin(card.querySelector('[data-cny-margin]').value)} : {}),
+                            ...(isCny() && card.dataset.cnyMixed !== '1' ? {buy_cny: window.AriyaCny.latin(card.querySelector('[data-cny-buy]').value), cny_margin: window.AriyaCny.latin(card.querySelector('[data-cny-margin]').value)} : {}),
 							variant_id: row.dataset.variantId,
 							quantity: qty,
                             discount_type: row.dataset.lineDiscountType || null,
@@ -1386,7 +1416,7 @@ $productsPayload = $products->map(function ($p) {
 				}
 
 				invoiceDiscountValueEl.value = String(invoiceDiscountValueEl.value || '').trim() === '' ? '' : parseNumericInput(invoiceDiscountValueEl.value);
-                if (isCny()) { productCardsEl.querySelectorAll('[data-product-card]').forEach(refreshCnyCard); if(!purchaseForm.reportValidity()){event.preventDefault();return;} }
+                if (isCny()) { productCardsEl.querySelectorAll('[data-product-card]').forEach(card=>refreshCnyCard(card)); if(!purchaseForm.reportValidity()){event.preventDefault();return;} }
 				const count = buildPayload();
 				if (count === 0) {
 					event.preventDefault();

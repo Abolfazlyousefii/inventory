@@ -173,7 +173,7 @@ async function apply(){
  await guarded(async()=>{
   $('yuanConfirm').disabled=true;
   try{
-   const result=await action(root.dataset.applyUrl,{rate_id:state.preview.rate_id,confirmed:true});
+   const result=await action(root.dataset.applyUrl,{rate_id:state.preview.rate_id,settings_version:state.preview.settings_version,confirmed:true});
    dialog.close();state.preview=null;$('yuanApply').disabled=true;
    showNotice(result.message+' تعداد کالاهای تغییر یافته: '+short(result.changed));
    await load(1);if(state.selected)history(state.selected.id);

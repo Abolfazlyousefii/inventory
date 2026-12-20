@@ -146,6 +146,10 @@ class User extends Authenticatable
 
     public function hasPermission(string $key): bool
     {
+        if ($key === 'page.settings.cny_pricing') {
+            // Deliberately do not inherit this sensitive permission from a general role or wildcard.
+            return $this->isAdministrator() || $this->permissions()->where('key',$key)->exists();
+        }
         if ($key === \App\Support\MessengerAccess::PERMISSION) {
             return \App\Support\MessengerAccess::allows($this);
         }

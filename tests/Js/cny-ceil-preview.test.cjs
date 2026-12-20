@@ -9,7 +9,7 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/js/cny-
 const {quote} = context.window.AriyaCny;
 
 test('the CNY preview takes the selected margin and uses the same calculator as the backend', () => {
-    assert.match(blade, /window\.AriyaCny\.quote\(input\.value, Number\(cnyRate\.rate_rial\), margin\.value\)/);
+    assert.match(blade, /window\.AriyaCny\.quote\(input\.value, Number\(cnyRate\.rate_rial\), margin\.value, formula\)/);
     assert.match(blade, /data-cny-margin/);
     assert.match(blade, /cny_margin: window\.AriyaCny\.latin/);
     assert.match(blade, /cny_margin:card\.querySelector/);

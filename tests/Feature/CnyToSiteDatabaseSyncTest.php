@@ -195,7 +195,9 @@ class CnyToSiteDatabaseSyncTest extends TestCase
         $this->assertSame(2_990_000, (int) $variant->fresh()->sell_price);
         $this->assertSame(2_990_000, (int) $product->fresh()->price);
 
+        $this->assertSame('pending', DB::table('cny_price_revisions')->where('product_id',$product->id)->latest('id')->value('site_sync_status'));
         $updated = $sync->syncProduct($product->id);
+        $this->assertSame('synced', DB::table('cny_price_revisions')->where('product_id',$product->id)->latest('id')->value('site_sync_status'));
         $this->assertSame(1, $updated['variants_updated']);
         $sitePrice = DB::connection('site')->table('prices')->where('id', $variant->id)->first();
         $this->assertSame(2_990_000, (int) $sitePrice->price);
@@ -209,6 +211,42 @@ class CnyToSiteDatabaseSyncTest extends TestCase
         $this->assertSame(1, $again['variants_skipped']);
         $this->assertSame(0, $again['variants_updated']);
         Http::assertNothingSent();
+    }
+
+    public function test_purchase_price_revision_without_a_scheduler_run_is_also_reconciled_to_the_site(): void
+    {
+        [$product, $variant] = $this->createActiveYuanProduct();
+        $sync = app(SyncProductsToSite::class);
+        $sync->syncProduct($product->id);
+
+        $rate = CnyExchangeRate::create([
+            'provider' => 'sample',
+            'rate_rial' => 410_000,
+            'quoted_at' => now(),
+        ]);
+        $newPrice = 2_990_000;
+        $product->forceFill(['price' => $newPrice, 'uniform_sale_price' => $newPrice])->save();
+        $variant->forceFill(['sell_price' => $newPrice])->save();
+        DB::table('cny_price_revisions')->insert([
+            'product_id' => $product->id,
+            'buy_cny_units' => 50_000,
+            'rate_id' => $rate->id,
+            'old_price' => 2_910_000,
+            'new_price' => $newPrice,
+            'policy' => CnyPriceCalculator::POLICY,
+            'reason' => 'purchase',
+            'approved_by' => null,
+            'run_id' => null,
+            'site_sync_status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $sync->syncProduct($product->id);
+
+        $revision = DB::table('cny_price_revisions')->where('product_id', $product->id)->latest('id')->first();
+        $this->assertSame('synced', $revision->site_sync_status);
+        $this->assertSame($newPrice, (int) DB::connection('site')->table('prices')->where('id', $variant->id)->value('price'));
     }
 
     public function test_yuan_reprice_keeps_an_existing_active_site_discount_amount_unchanged(): void
@@ -230,6 +268,7 @@ class CnyToSiteDatabaseSyncTest extends TestCase
         $sync->syncProduct($product->id);
         $sitePrice = DB::connection('site')->table('prices')->where('id', $variant->id)->first();
 
+        $this->assertSame('synced', DB::table('cny_price_revisions')->where('product_id',$product->id)->latest('id')->value('site_sync_status'));
         // Business policy: new regular CNY-based price, unchanged discount amount.
         // This is deliberately a regression test for real persisted Site discounts.
         $this->assertSame(2_990_000, (int) $sitePrice->regular_price);

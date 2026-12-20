@@ -40,6 +40,7 @@ class SyncProductsToSite {
      */
     public function syncAll(): array {
         $startedAt = CarbonImmutable::now();
+        $cnyWatermark = $this->cnyWatermark();
 
         $stats = [
             'mode'              => 'full-diff',
@@ -61,12 +62,14 @@ class SyncProductsToSite {
         try {
             $this->syncProducts($stats);
             $this->syncVariants($stats);
+            $this->recordCnyReconciliation($cnyWatermark);
 
             $stats['finished_at'] = CarbonImmutable::now()
                 ->toIso8601String();
 
             return $stats;
         } catch ( Throwable $exception ) {
+            $this->recordCnyReconciliation($cnyWatermark,null,true);
             $stats['errors'] ++;
             $stats['finished_at'] = CarbonImmutable::now()
                 ->toIso8601String();
@@ -92,9 +95,16 @@ class SyncProductsToSite {
         if (!Product::query()->whereKey($productId)->exists()) {
             throw new \InvalidArgumentException('Inventory product not found.');
         }
-        $this->syncProducts($stats, $productId);
-        $this->syncVariants($stats, $productId);
-        return $stats;
+        $cnyWatermark=$this->cnyWatermark($productId);
+        try {
+            $this->syncProducts($stats, $productId);
+            $this->syncVariants($stats, $productId);
+            $this->recordCnyReconciliation($cnyWatermark,$productId);
+            return $stats;
+        } catch (Throwable $e) {
+            $this->recordCnyReconciliation($cnyWatermark,$productId,true);
+            throw $e;
+        }
     }
 
     /**
@@ -219,16 +229,7 @@ class SyncProductsToSite {
                         }
                     }
                     $priceData = $this->makePriceData($variant, $siteStock, $sourceTimestamp);
-                    // A normal Site promotion belongs to Site, not Inventory: keep its
-                    // fixed customer price when the Inventory yuan base price changes.
-                    // Inventory-authored discounts and automatic bundle quotes remain authoritative.
-                    $hasInventoryDiscount = (int) ($variant->discount_price ?? 0) > 0
-                        && (int) ($variant->discount_price ?? 0) < (int) ($variant->regular_price ?? $variant->sell_price ?? 0);
-                    $isAutomaticBundle = (bool) ($sourceProduct?->is_bundle && $sourceProduct->bundle_stock_mode === 'automatic');
-                    if ($priceData !== null && $sitePrice !== null && !$sitePrice->trashed()
-                        && $bundleQuote === null && !$isAutomaticBundle && !$hasInventoryDiscount) {
-                        $priceData = $this->preserveActiveSiteDiscount($sitePrice, $priceData);
-                    }
+                    $priceData=$this->withSitePromotion($priceData,$sitePrice,$variant,$sourceProduct);
                     if ($priceData !== null && $bundleQuote !== null) {
                         $priceData['price'] = $bundleQuote['final'];
                         $priceData['regular_price'] = $bundleQuote['regular'];
@@ -437,6 +438,78 @@ class SyncProductsToSite {
             'updated_at'          => $sourceTimestamp ? CarbonImmutable::parse($sourceTimestamp)
                 ->toDateTimeString() : now()->toDateTimeString(),
         ];
+    }
+
+    /** Preserve existing Inventory-owned discounts and ordinary Site promotions in one place. */
+    private function withSitePromotion(?array $data,?SitePrice $sitePrice,ProductVariant $variant,?Product $sourceProduct): ?array
+    {
+        $hasInventoryDiscount=(int)($variant->discount_price??0)>0
+            && (int)($variant->discount_price??0)<(int)($variant->regular_price??$variant->sell_price??0);
+        $isAutomaticBundle=(bool)($sourceProduct?->is_bundle && $sourceProduct->bundle_stock_mode==='automatic');
+        if ($data!==null && $sitePrice!==null && !$sitePrice->trashed() && !$isAutomaticBundle && !$hasInventoryDiscount) {
+            return $this->preserveActiveSiteDiscount($sitePrice,$data);
+        }
+        return $data;
+    }
+
+    private function cnyWatermark(?int $productId=null): int
+    {
+        // Nothing to track on installations which have not yet applied the additive migration.
+        if (!Schema::hasColumn('cny_price_revisions','site_sync_status')) return 0;
+        return (int)DB::table('cny_price_revisions')->whereIn('site_sync_status',['pending','failed'])
+            ->when($productId!==null,fn($q)=>$q->where('product_id',$productId))->max('id');
+    }
+
+    /** Observe the existing real Site write, not the enqueue marker. Never change Site pricing here. */
+    private function recordCnyReconciliation(int $watermark,?int $productId=null,bool $failed=false): void
+    {
+        if (!$watermark) return;
+        try {
+            $query=DB::table('cny_price_revisions')->where('id','<=',$watermark)->whereIn('site_sync_status',['pending','failed'])
+                ->when($productId!==null,fn($q)=>$q->where('product_id',$productId));
+            if ($failed) { $query->update(['site_sync_status'=>'failed']); return; }
+            $query->orderBy('id')->chunkById(100,function($revisions){
+                foreach ($revisions as $revision) {
+                    $product=Product::with('variants')->find($revision->product_id);
+                    $newer=DB::table('cny_price_revisions')->where('product_id',$revision->product_id)->where('id','>',$revision->id)->exists();
+                    if ($newer || !$product || (int)$product->price!==(int)$revision->new_price) {
+                        $status='superseded';
+                    } else {
+                        $status=$this->verifyCnySitePrice($product,(int)$revision->new_price);
+                    }
+                    DB::table('cny_price_revisions')->where('id',$revision->id)->whereIn('site_sync_status',['pending','failed'])
+                        ->update(['site_sync_status'=>$status,'site_synced_at'=>$status==='synced'?now():null]);
+                }
+            });
+        } catch (Throwable $e) {
+            // Reporting is ancillary. A verification failure cannot cause the original inventory write to be retried.
+            Log::warning('CNY_SITE_VERIFICATION_FAILED',['exception'=>$e::class]);
+            try {
+                DB::table('cny_price_revisions')->where('id','<=',$watermark)->whereIn('site_sync_status',['pending','failed'])
+                    ->when($productId!==null,fn($q)=>$q->where('product_id',$productId))->update(['site_sync_status'=>'failed']);
+            } catch (Throwable) { /* Existing reconciliation will retry on the next heartbeat. */ }
+        }
+    }
+
+    private function verifyCnySitePrice(Product $product,int $base): string
+    {
+        if ($product->is_bundle && $product->bundle_stock_mode==='automatic') return 'superseded';
+        if ($product->variants->isEmpty()) return 'not_publishable';
+        if (!SiteProduct::whereKey($product->id)->exists()) return 'failed';
+        $sitePrices=SitePrice::withTrashed()->whereIn('id',$product->variants->pluck('id'))->get()->keyBy('id');
+        $visible=0;
+        foreach ($product->variants as $variant) {
+            if ((int)$variant->sell_price!==$base) return 'superseded';
+            $sitePrice=$sitePrices->get($variant->id);
+            $data=$this->withSitePromotion($this->makePriceData($variant,0,null),$sitePrice,$variant,$product);
+            if ($data===null) { if ($sitePrice && !$sitePrice->trashed()) return 'failed'; continue; }
+            $visible++;
+            if (!$sitePrice || $sitePrice->trashed() || (int)$sitePrice->product_id!==$product->id) return 'failed';
+            foreach (['price','regular_price','discount_price','discount','discount_expire_at'] as $field) {
+                if (!$this->valuesMatch($field,$sitePrice->getAttribute($field),$data[$field])) return 'failed';
+            }
+        }
+        return $visible?'synced':'not_publishable';
     }
 
     /**

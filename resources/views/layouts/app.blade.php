@@ -241,7 +241,7 @@
                 </div>
             @endif
 
-            @if(isset($slot))
+            @if(isset($slot) && $slot instanceof \Illuminate\Contracts\Support\Htmlable)
                 {{ $slot }}
             @else
                 @yield('content')

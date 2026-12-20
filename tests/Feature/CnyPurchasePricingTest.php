@@ -22,6 +22,28 @@ beforeEach(function(){
     $this->payload['items'][0]['product_price_version']=app(\App\Services\UniformPurchasePriceService::class)->version($this->product);
 });
 
+it('shows only the latest site synchronization state for each CNY product', function () {
+    $baseRevision = [
+        'product_id' => $this->product->id,
+        'buy_cny_units' => 50000,
+        'rate_id' => $this->rate->id,
+        'old_price' => 1000000,
+        'new_price' => 2000000,
+        'policy' => 'margin30-buffer2-ceil1000-v2',
+        'reason' => 'rate',
+        'approved_by' => $this->actor->id,
+        'run_id' => null,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ];
+    DB::table('cny_price_revisions')->insert($baseRevision + ['site_sync_status' => 'synced']);
+    DB::table('cny_price_revisions')->insert($baseRevision + ['site_sync_status' => 'failed']);
+
+    $this->get(route('admin.cny-pricing.index'))->assertOk()
+        ->assertSee('data-site-synced="0"', false)
+        ->assertSee('data-site-failed="1"', false);
+});
+
 it('uses server prices and stores fixed purchase amounts while enabling uniform yuan pricing',function(){
     $this->payload['uniform_product_prices']=1;
     $version=app(\App\Services\UniformPurchasePriceService::class)->version($this->product);
@@ -36,8 +58,67 @@ it('uses server prices and stores fixed purchase amounts while enabling uniform 
         ->and($this->product->variants()->pluck('sell_price')->unique()->all())->toBe([2920000])
         ->and(ProductCnyPricing::where('product_id',$this->product->id)->sole()->enabled)->toBeTrue()
         ->and(WarehouseStockService::available(WarehouseStockService::centralWarehouseId(),$this->product->id,$this->variants[0]->id))->toBe(2);
+    $purchaseRevision = DB::table('cny_price_revisions')->where('product_id', $this->product->id)->latest('id')->first();
+    expect($purchaseRevision->run_id)->toBeNull()->and($purchaseRevision->site_sync_status)->toBe('pending');
     $this->get(route('purchases.show',$purchase))->assertOk()->assertSee('خرید از چین')->assertSee('5.0000');
     $this->get(route('purchases.edit',$purchase))->assertOk()->assertSee('purchaseCnyEnabled')->assertSee('5.0000');
+});
+
+
+it('preserves each historical variant CNY basis when one product has mixed saved margins', function () {
+    $this->payload['uniform_product_prices'] = 1;
+    $version = app(\App\Services\UniformPurchasePriceService::class)->version($this->product);
+    foreach ($this->payload['items'] as &$row) $row['product_price_version'] = $version;
+    unset($row);
+    $this->post(route('purchases.store'), $this->payload)->assertSessionHasNoErrors();
+
+    $purchase = Purchase::latest('id')->firstOrFail();
+    $first = $purchase->items()->sole();
+    $secondQuote = app(\App\Services\CnyPriceCalculator::class)->calculate('6', $this->rate->rate_rial, '20', app(\App\Services\CnyPricingSettings::class)->formula(app(\App\Services\CnyPricingSettings::class)->current()));
+    $second = $purchase->items()->create([
+        'product_id' => $this->product->id,
+        'product_variant_id' => $this->variants[1]->id,
+        'product_name' => $first->product_name,
+        'product_code' => $first->product_code,
+        'variant_name' => 'سفید',
+        'quantity' => 1,
+        'buy_cny_units' => $secondQuote['buy_cny_units'],
+        'cny_policy' => $secondQuote['policy'],
+        'buy_price' => $secondQuote['buy_rial'],
+        'sell_price' => $secondQuote['sell_rial'],
+        'line_subtotal' => $secondQuote['buy_rial'],
+        'discount_type' => null,
+        'discount_value' => 0,
+        'discount_amount' => 0,
+        'line_total' => $secondQuote['buy_rial'],
+    ]);
+
+    $payload = ['purchase_origin' => 'china', 'items' => [
+        ['id' => $first->id, 'product_id' => $this->product->id, 'variant_id' => $this->variants[0]->id],
+        ['id' => $second->id, 'product_id' => $this->product->id, 'variant_id' => $this->variants[1]->id],
+    ]];
+
+    $prepared = app(CnyPricingService::class)->prepare($payload, $purchase);
+    expect($prepared['items'][0]['buy_cny_units'])->toBe((int) $first->buy_cny_units)
+        ->and($prepared['items'][0]['cny_policy'])->toBe($first->cny_policy)
+        ->and($prepared['items'][1]['buy_cny_units'])->toBe((int) $second->buy_cny_units)
+        ->and($prepared['items'][1]['cny_policy'])->toBe($second->cny_policy)
+        ->and($prepared['items'][0]['sell_price'])->toBe((int) $first->sell_price)
+        ->and($prepared['items'][1]['sell_price'])->toBe((int) $second->sell_price);
+
+    foreach (['buy_cny' => [null, '', '0', '8'], 'cny_margin' => [null, '', '30foo', '30.001', '25']] as $field => $invalidValues) {
+        foreach ($invalidValues as $invalid) {
+            $tampered = $payload;
+            $tampered['items'][0][$field] = $invalid;
+            expect(fn () => app(CnyPricingService::class)->prepare($tampered, $purchase))
+                ->toThrow(\Illuminate\Validation\ValidationException::class);
+        }
+    }
+
+    $matching = $payload;
+    $matching['items'][0]['buy_cny'] = '۵٫۰۰۰۰';
+    $matching['items'][0]['cny_margin'] = '۳۰';
+    expect(app(CnyPricingService::class)->prepare($matching, $purchase)['items'][0]['buy_cny_units'])->toBe(50000);
 });
 
 it('compares each rate with the last applied rate and never rewrites purchase or supplier history',function(){
@@ -113,6 +194,24 @@ it('edits historical quantities using the stored yuan rate and keeps automatic p
     expect($this->product->fresh()->price)->toBe(2990000)->and((int)$item->fresh()->buy_price)->toBe(2000000)
         ->and((int)$item->fresh()->sell_price)->toBe(2920000)->and((int)$purchase->fresh()->total_amount)->toBe(6000000)
         ->and(ProductCnyPricing::where('product_id',$this->product->id)->sole()->enabled)->toBeTrue();
+});
+
+it('preserves the historical CNY basis when both fields are omitted from a quantity-only edit', function () {
+    $this->post(route('purchases.store'), $this->payload)->assertSessionHasNoErrors();
+    $purchase = Purchase::latest('id')->firstOrFail();
+    $item = $purchase->items()->sole();
+    $edited = $this->payload;
+    $edited['submission_token'] = (string) Str::uuid();
+    $edited['items'][0]['id'] = $item->id;
+    $edited['items'][0]['quantity'] = 3;
+    unset($edited['items'][0]['buy_cny'], $edited['items'][0]['cny_margin']);
+    $this->put(route('purchases.update', $purchase), $edited)->assertSessionHasNoErrors();
+    expect((int)$item->fresh()->buy_cny_units)->toBe(50000)
+        ->and($item->fresh()->cny_policy)->toBe('margin30-buffer2-ceil1000-v2')
+        ->and((int)$item->fresh()->buy_price)->toBe(2000000)
+        ->and((int)$item->fresh()->sell_price)->toBe(2920000)
+        ->and((int)$purchase->fresh()->total_amount)->toBe(6000000)
+        ->and($this->product->fresh()->price)->toBe(2920000);
 });
 
 it('pauses automatic pricing before a manual price document can be overwritten',function(){
@@ -263,13 +362,22 @@ it('rejects an explicitly cleared yuan amount without restoring the old amount',
     $this->post(route('purchases.store'), $this->payload)->assertSessionHasNoErrors();
     $purchase = Purchase::latest('id')->first();
     $item = $purchase->items()->sole();
-    foreach (['', null] as $invalid) {
+    $originalItem = $item->getAttributes();
+    $originalPurchase = $purchase->getAttributes();
+    $originalLedger = DB::table('supplier_ledgers')->get()->toJson();
+    $originalStock = DB::table('warehouse_stocks')->get()->toJson();
+    $originalPrice = $this->product->fresh()->price;
+    foreach (['', null, ' ', '0', '-1', 'abc', '5.12345'] as $invalid) {
         $edited = $this->payload;
         $edited['submission_token'] = (string) Str::uuid();
         $edited['items'][0]['id'] = $item->id;
         $edited['items'][0]['buy_cny'] = $invalid;
         $this->put(route('purchases.update', $purchase), $edited)->assertSessionHasErrors('cny_pricing');
-        expect((int) $item->fresh()->buy_cny_units)->toBe(50000);
+        expect($item->fresh()->getAttributes())->toEqual($originalItem)
+            ->and($purchase->fresh()->getAttributes())->toEqual($originalPurchase)
+            ->and(DB::table('supplier_ledgers')->get()->toJson())->toBe($originalLedger)
+            ->and(DB::table('warehouse_stocks')->get()->toJson())->toBe($originalStock)
+            ->and($this->product->fresh()->price)->toBe($originalPrice);
     }
 });
 
@@ -285,4 +393,87 @@ it('requires approval before a yuan edit changes the recorded selling price', fu
     $this->put(route('purchases.update', $purchase), $edited)->assertSessionHasErrors('cny_pricing');
     expect($item->fresh()->cny_policy)->toBe('margin30-buffer2-ceil1000-v2')
         ->and((int) $item->fresh()->sell_price)->toBe(2920000);
+});
+
+/** Form payload uses the same public Toman/Jalali boundary as the management page. */
+function cnyDynamicSettingsPayload(array $overrides=[]): array
+{
+    $settings=app(\App\Services\CnyPricingSettings::class)->current();
+    return array_replace([
+        'version'=>$settings['version'], 'buffer_percent'=>(string)($settings['buffer_bp']/100),
+        'default_margin'=>$settings['default_margin'], 'rounding_mode'=>$settings['rounding_mode'],
+        'rounding_step_toman'=>intdiv($settings['rounding_step_rial'],10), 'threshold_toman'=>intdiv($settings['threshold_rial'],10),
+        'auto_fetch'=>0,'auto_apply'=>1,'max_rate_age_minutes'=>$settings['max_rate_age_minutes'],
+        'max_quote_age_minutes'=>$settings['max_quote_age_minutes'],'max_fx_age_hours'=>$settings['max_fx_age_hours'],
+        'max_spread_percent'=>$settings['max_spread_percent'],'max_change_percent'=>$settings['max_change_percent'],
+        'slots'=>array_map(fn($slot)=>array_replace($slot,['enabled'=>(int)$slot['enabled']]),$settings['slots']),
+        'exceptions'=>array_map(fn($exception)=>array_replace($exception,['date'=>\App\Support\JalaliDate::date(\Carbon\Carbon::parse($exception['date'],'Asia/Tehran')),'enabled'=>(int)$exception['enabled']]),$settings['exceptions']),
+    ],$overrides);
+}
+
+it('previews a new formula without writes then applies it automatically at the same rate only once',function(){
+    $this->post(route('purchases.store'),$this->payload)->assertSessionHasNoErrors();
+    $purchaseItem=Purchase::latest('id')->first()->items()->sole()->getAttributes();
+    $input=cnyDynamicSettingsPayload(['buffer_percent'=>'4']);
+    $preview=$this->postJson(route('admin.cny-pricing.preview'),$input)->assertOk()->assertJsonPath('count',1)->assertJsonPath('samples.0.new_rial',2980000);
+    expect($this->product->fresh()->price)->toBe(2920000)->and(DB::table('cny_price_revisions')->count())->toBe(1);
+    $this->post(route('admin.cny-pricing.update'),$input+['preview_token'=>$preview->json('preview_token')])->assertSessionHasNoErrors();
+    $runner=app(\App\Services\CnyPricingRunner::class); $tick=\Carbon\CarbonImmutable::now('Asia/Tehran')->setTime(10,1);
+    $runner->tick($tick); $runner->tick($tick->addMinute());
+    expect($this->product->fresh()->price)->toBe(2980000)->and(DB::table('cny_price_revisions')->count())->toBe(2)
+        ->and(Purchase::latest('id')->first()->items()->sole()->getAttributes())->toEqual($purchaseItem);
+});
+
+it('defers a formula while global apply is stopped and resumes with the preserved custom margin',function(){
+    $this->payload['items'][0]['cny_margin']='20';
+    $this->post(route('purchases.store'),$this->payload)->assertSessionHasNoErrors();
+    $service=app(\App\Services\CnyPricingSettings::class); $runner=app(\App\Services\CnyPricingRunner::class);
+    $tick=\Carbon\CarbonImmutable::now('Asia/Tehran')->setTime(10,1);
+    $service->save(cnyDynamicSettingsPayload(['buffer_percent'=>'4','auto_apply'=>0]),$this->actor->id);
+    $runner->tick($tick);
+    expect($this->product->fresh()->price)->toBe(2550000)->and($runner->pending($service->current()))->toBe(1);
+    $service->save(cnyDynamicSettingsPayload(['default_margin'=>'45']),$this->actor->id);
+    $runner->tick($tick->addMinute());
+    expect($this->product->fresh()->price)->toBe(2600000)->and($runner->pending($service->current()))->toBe(0)
+        ->and(app(\App\Services\CnyPriceCalculator::class)->marginFromPolicy(ProductCnyPricing::sole()->policy))->toBe('20');
+});
+
+it('does not reprice for a default-margin-only edit and rejects an old manual preview version',function(){
+    $this->post(route('purchases.store'),$this->payload)->assertSessionHasNoErrors();
+    $service=app(\App\Services\CnyPricingSettings::class);
+    $service->save(cnyDynamicSettingsPayload(['default_margin'=>'45']),$this->actor->id);
+    app(\App\Services\CnyPricingRunner::class)->tick(\Carbon\CarbonImmutable::now('Asia/Tehran')->setTime(10,1));
+    expect($this->product->fresh()->price)->toBe(2920000)->and(DB::table('cny_price_revisions')->count())->toBe(1);
+    expect(fn()=>app(CnyPricingService::class)->reprice(false,$this->rate->id,$this->actor->id,0))->toThrow(\Illuminate\Validation\ValidationException::class);
+});
+
+it('overrides a single Tehran slot on one Jalali date and deduplicates a scheduled minute',function(){
+    $service=app(\App\Services\CnyPricingSettings::class); $runner=app(\App\Services\CnyPricingRunner::class);
+    $noon=\Carbon\CarbonImmutable::now('Asia/Tehran')->addDay()->setTime(12,0);
+    $input=cnyDynamicSettingsPayload(); $slot=collect($input['slots'])->firstWhere('time','12:00');
+    $input['exceptions']=[['slot_id'=>$slot['id'],'date'=>\App\Support\JalaliDate::date($noon),'enabled'=>0]];
+    $service->save($input,$this->actor->id); $settings=$service->current();
+    expect($service->due($settings,$noon))->toBeNull()->and($service->due($settings,$noon->addDay())['id'])->toBe($slot['id']);
+    $runner->tick($noon); $runner->tick($noon->addDay()); $runner->tick($noon->addDay());
+    expect(DB::table('cny_pricing_runs')->where('reason','scheduled')->count())->toBe(1);
+});
+
+it('denies ordinary users and accepts direct pricing settings permission without a broad role',function(){
+    $user=User::factory()->create(); $this->actingAs($user);
+    $input=cnyDynamicSettingsPayload(['buffer_percent'=>'4']);
+    $this->get(route('admin.cny-pricing.index'))->assertForbidden();
+    $this->postJson(route('admin.cny-pricing.preview'),$input)->assertForbidden();
+    $this->post(route('admin.cny-pricing.update'),$input)->assertForbidden();
+    expect(DB::table('cny_pricing_settings')->count())->toBe(0);
+    \App\Support\PermissionCatalog::syncToDatabase();
+    $user->permissions()->attach(DB::table('permissions')->where('key','page.settings.cny_pricing')->value('id'));
+    $this->actingAs($user->fresh())->get(route('admin.cny-pricing.index'))
+        ->assertOk()
+        ->assertSee('قیمت‌گذاری یوآنی')
+        ->assertSee('وضعیت اجرای خودکار')
+        ->assertSee('پیش‌نمایش و فعال‌سازی')
+        ->assertSee('09:00')
+        ->assertSee('12:00')
+        ->assertSee('17:00');
+    $this->postJson(route('admin.cny-pricing.preview'),$input)->assertOk();
 });

@@ -900,6 +900,15 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
 
     Route::resource('/admin/roles', RoleController::class)->except(['show'])->names('admin.roles');
 });
+// Direct-account permission; the existing strict CSRF middleware also protects these writes.
+Route::middleware(['auth', 'page.access:settings.cny_pricing', \App\Http\Middleware\ProtectPersonnelCsrf::class])
+    ->prefix('admin/cny-pricing')->name('admin.cny-pricing.')
+    ->group(function () {
+        Route::get('/', [\App\Http\Controllers\Admin\CnyPricingSettingsController::class, 'index'])->name('index');
+        Route::post('/preview', [\App\Http\Controllers\Admin\CnyPricingSettingsController::class, 'preview'])->name('preview')->middleware('throttle:20,1');
+        Route::post('/', [\App\Http\Controllers\Admin\CnyPricingSettingsController::class, 'update'])->name('update')->middleware('throttle:10,1');
+    });
+
 // Only holders of the existing settings.edit permission can view/change bank details.
 Route::middleware(['auth', 'route.permission:settings.edit'])
     ->prefix('admin/invoice-payment-settings')->name('admin.invoice-payment-settings.')

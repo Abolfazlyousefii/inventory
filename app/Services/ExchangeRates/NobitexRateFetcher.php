@@ -3,6 +3,7 @@
 namespace App\Services\ExchangeRates;
 
 use App\Models\CnyExchangeRate;
+use App\Services\CnyPricingSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -20,20 +21,21 @@ final class NobitexRateFetcher
     private const FX_URL = 'https://api.frankfurter.dev/v2/rate/usd/cny';
 
     /** @return array{status:string,rate:CnyExchangeRate} */
-    public function fetch(): array
+    public function fetch(?array $settings=null): array
     {
+        $settings??=app(CnyPricingSettings::class)->current();
         if (!config('nobitex.enabled')) {
             throw new RuntimeException('nobitex_disabled');
         }
         // Never allow a configured alternate host/market to silently change units.
         if (config('nobitex.url') !== self::URL || config('nobitex.market') !== 'USDTIRT'
             || config('nobitex.fx_url') !== self::FX_URL
-            || (int) config('nobitex.max_quote_age_minutes') < 1
-            || (int) config('nobitex.max_quote_age_minutes') > 30
-            || (int) config('nobitex.max_fx_age_hours') < 1
-            || (int) config('nobitex.max_fx_age_hours') > 168
-            || (int) config('nobitex.max_spread_percent') < 1
-            || (int) config('nobitex.max_spread_percent') > 10) {
+            || (int) $settings['max_quote_age_minutes'] < 1
+            || (int) $settings['max_quote_age_minutes'] > 30
+            || (int) $settings['max_fx_age_hours'] < 1
+            || (int) $settings['max_fx_age_hours'] > 168
+            || (int) $settings['max_spread_percent'] < 1
+            || (int) $settings['max_spread_percent'] > 10) {
             throw new RuntimeException('nobitex_configuration_unconfirmed');
         }
 
@@ -48,7 +50,7 @@ final class NobitexRateFetcher
             $fxBody = $this->getJson(self::FX_URL, 'fx');
             try {
                 $fx = $parser->parseFxReference($fxBody, now()->timestamp,
-                    (int) config('nobitex.max_fx_age_hours') * 3600);
+                    (int) $settings['max_fx_age_hours'] * 3600);
             } catch (InvalidArgumentException $e) {
                 Log::warning('NOBITEX_FX_REJECTED', ['code' => $e->getMessage()]);
                 throw new RuntimeException('nobitex_fx_reference_rejected');
@@ -57,10 +59,10 @@ final class NobitexRateFetcher
             try {
                 $quote = $parser->parse($parser->usdtIrtFromAll($body), $fx['ratio'], $fx['verified_at'],
                     now()->timestamp,
-                    (int) config('nobitex.max_quote_age_minutes') * 60,
-                    (int) config('nobitex.max_fx_age_hours') * 3600,
-                    (int) config('nobitex.max_spread_percent'));
-                $result = $this->storeQuote($quote);
+                    (int) $settings['max_quote_age_minutes'] * 60,
+                    (int) $settings['max_fx_age_hours'] * 3600,
+                    (int) $settings['max_spread_percent']);
+                $result = $this->storeQuote($quote,$settings);
                 // Keep the source basis observable without rewriting rate history.
                 Log::info('NOBITEX_CNY_RATE_SOURCE', [
                     'fx_source' => 'frankfurter', 'fx_date' => $fx['date'],
@@ -103,9 +105,9 @@ final class NobitexRateFetcher
     }
 
     /** @param array{rate_rial:int,timestamp:int} $quote */
-    private function storeQuote(array $quote): array
+    private function storeQuote(array $quote,array $settings): array
     {
-        return DB::transaction(function () use ($quote): array {
+        return DB::transaction(function () use ($quote,$settings): array {
             $quotedAt = CarbonImmutable::createFromTimestamp($quote['timestamp'], config('app.timezone', 'UTC'));
             $latest = CnyExchangeRate::where('provider', self::PROVIDER)->where('symbol', 'cny')
                 ->orderByDesc('quoted_at')->orderByDesc('id')->lockForUpdate()->first();
@@ -118,7 +120,7 @@ final class NobitexRateFetcher
                 }
                 return ['status' => 'unchanged', 'rate' => $latest];
             }
-            $limit = (int) config('nobitex.max_change_percent');
+            $limit = (int) $settings['max_change_percent'];
             if ($limit < 1 || $limit > 100) {
                 throw new RuntimeException('nobitex_invalid_change_guard');
             }

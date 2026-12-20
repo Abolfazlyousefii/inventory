@@ -395,6 +395,7 @@ class PermissionCatalog
                 ['permission' => 'shipping_methods.view', 'label' => 'روش‌های ارسال بار'],
                 ['permission' => 'logs.view', 'label' => 'لاگ فعالیت کاربران'],
                 ['permission' => 'inventory_webhooks.view', 'label' => 'مدیریت API موجودی/قیمت'],
+                ['permission' => 'page.settings.cny_pricing', 'label' => 'قیمت‌گذاری یوآنی'],
             ],
         ];
     }

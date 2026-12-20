@@ -3,8 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\{CnyExchangeRate,Product,ProductCnyPricing};
-use App\Services\{CnyPriceCalculator,CnyPricingService};
-use App\Services\ExchangeRates\{NavasanRateFetcher,NobitexRateFetcher};
+use App\Services\{CnyPriceCalculator,CnyPricingService,CnyPricingRunner,CnyPricingSettings};
 use App\Support\PermissionCatalog;
 use Illuminate\Http\{JsonResponse,Request};
 use Illuminate\Support\Facades\DB;
@@ -62,13 +61,15 @@ final class YuanDashboardController extends Controller
         }
         $page = $query->paginate(50);
         $rate = $this->pricing->previewRate();
-        $rows = $page->getCollection()->filter(fn ($policy) => $policy->product !== null)->map(function ($policy) use ($rate, $canEditPurchases) {
+        $settings=app(CnyPricingSettings::class)->current();
+        $rows = $page->getCollection()->filter(fn ($policy) => $policy->product !== null)->map(function ($policy) use ($rate, $canEditPurchases, $settings) {
             $product = $policy->product;
             $applied = $policy->appliedRate;
-            $quoted = $applied ? $this->calculator->calculate($this->calculator->amount($policy->buy_cny_units), (int)$applied->rate_rial) : null;
+            // Cost does not depend on today's formula. Unknown policies must not be proposed.
+            $quoted = $applied && $policy->buy_cny_units > 0 && $policy->buy_cny_units <= 1000000000 && $applied->rate_rial > 0 && $applied->rate_rial <= 100000000 ? ['buy_rial'=>intdiv($policy->buy_cny_units*$applied->rate_rial+5000,10000)] : null;
             // A paused policy keeps its original quote for historical context, not for applying changes.
             $proposal = $rate && $policy->enabled
-                ? $this->calculator->calculate($this->calculator->amount($policy->buy_cny_units),(int)$rate['rate_rial']) : null;
+                ? $this->pricing->quotePolicy($policy,new CnyExchangeRate(['rate_rial'=>$rate['rate_rial']]),$settings) : null;
             return [
                 'id' => $product->id, 'name' => $product->name, 'sku' => $product->sku ?: $product->code,
                 'category' => $product->category?->name ?? '—',
@@ -125,8 +126,7 @@ final class YuanDashboardController extends Controller
     public function fetchRate(): JsonResponse
     {
         try {
-            $fetcher = config('nobitex.enabled') ? app(NobitexRateFetcher::class) : app(NavasanRateFetcher::class);
-            $result = $fetcher->fetch(); // Existing validator, quota guard and provider lock.
+            $result = app(CnyPricingRunner::class)->manualFetch(auth()->id());
             return response()->json(['message'=>'نرخ جدید دریافت شد. قیمت کالاها هنوز تغییر نکرده است.',
                 'rate_toman'=>intdiv((int)$result['rate']->rate_rial,10), 'rate_id'=>$result['rate']->id]);
         } catch (Throwable $error) {
@@ -145,9 +145,9 @@ final class YuanDashboardController extends Controller
         $validated = $request->validate([
             'rate_id' => ['required','integer','min:1'],
             'confirmed' => ['required','accepted'],
+            'settings_version' => ['nullable','integer','min:0'],
         ]);
-        $this->pricing->currentRate((int)$validated['rate_id']);
-        $count = $this->pricing->reprice();
+        $count = $this->pricing->reprice(false,(int)$validated['rate_id'],auth()->id(),(int)($validated['settings_version']??0));
         return response()->json(['changed'=>$count, 'message'=>'به‌روزرسانی قیمت‌ها تکمیل شد.']);
     }
 }

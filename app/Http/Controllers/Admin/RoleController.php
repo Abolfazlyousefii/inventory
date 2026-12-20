@@ -77,6 +77,7 @@ class RoleController extends Controller
     {
         return AccessPermission::query()
             ->where('key', 'like', 'page.%')
+            ->where('key', '!=', 'page.settings.cny_pricing')
             ->whereIn('key', collect(PageAccessCatalog::pages())->pluck('permission'))
             ->orderBy('group')
             ->orderBy('name')
@@ -161,6 +162,7 @@ class RoleController extends Controller
     {
         return collect(PageAccessCatalog::pages())
             ->pluck('permission')
+            ->reject(fn($key)=>$key==='page.settings.cny_pricing')
             ->merge(['commissions.manage_rates', 'commissions.manage_campaigns', 'commissions.manage_periods', 'commissions.manage_targets', 'commissions.recalculate', 'commissions.view_seller_details'])
             ->merge($this->assetActionPermissionKeys())
             ->merge($this->personnelActionPermissionKeys())

@@ -562,6 +562,9 @@ class PageAccessCatalog
         'admin.permissions.index' => ['roles'],
         'admin.permissions.update' => ['roles'],
         'admin.personnel.organization.update' => ['roles'],
+        'admin.cny-pricing.index' => ['settings.cny_pricing'],
+        'admin.cny-pricing.preview' => ['settings.cny_pricing'],
+        'admin.cny-pricing.update' => ['settings.cny_pricing'],
         'admin.invoice-payment-settings.edit' => ['settings'],
         'admin.invoice-payment-settings.update' => ['settings'],
         'admin.roles.index' => ['roles'],
@@ -703,6 +706,7 @@ class PageAccessCatalog
             'users' => ['پرسنل و همکاری', 'پرسنل و ساختار سازمانی', ['users']],
             'roles' => ['پرسنل و همکاری', 'نقش و دسترسی کاربران', ['roles', 'permissions']],
             'settings' => ['مدیریت سیستم', 'تنظیمات سیستم', ['settings']],
+            'settings.cny_pricing' => ['مدیریت سیستم', 'قیمت‌گذاری یوآنی (مجوز مستقیم)', []],
             'activity_logs' => ['مدیریت سیستم', 'لاگ فعالیت‌ها', ['logs']],
             'integrations.inventory' => ['یکپارچه‌سازی‌ها', 'همگام‌سازی موجودی', ['inventory_webhooks']],
         ];
@@ -732,7 +736,7 @@ class PageAccessCatalog
                 'legacy_permissions' => $legacy,
                 'action_permissions' => self::PAGE_ACTION_PERMISSIONS[$key] ?? [],
                 'order' => (array_search($key, array_keys($definitions), true) + 1) * 10,
-                'sensitive' => in_array($key, ['users', 'roles', 'settings', 'activity_logs', 'integrations.inventory', 'commercial.commissions', 'commercial.invoice_reassignments', 'sales.preinvoice_finance_review', 'sales.preinvoice_warehouse_review', 'finance.accounts', 'finance.seller_sales_documents', 'finance.payments', 'warehouse.stocktake', 'warehouse.inbound_queue'], true),
+                'sensitive' => in_array($key, ['users', 'roles', 'settings', 'settings.cny_pricing', 'activity_logs', 'integrations.inventory', 'commercial.commissions', 'commercial.invoice_reassignments', 'sales.preinvoice_finance_review', 'sales.preinvoice_warehouse_review', 'finance.accounts', 'finance.seller_sales_documents', 'finance.payments', 'warehouse.stocktake', 'warehouse.inbound_queue'], true),
                 // Migration is intentionally stricter than runtime route compatibility:
                 // action-only permissions never imply entry to a whole page.
                 'migration_grant_permissions' => self::migrationGrantPermissions($key, $legacy),
@@ -998,6 +1002,7 @@ class PageAccessCatalog
                    'finance.payments' => 'finance.cheques.index', 'finance.accounts' => 'account-statements.index', 'finance.seller_sales_documents' => 'finance.seller-sales.index', 'reports' => 'finance.reports.index',
                    'users' => 'users.index', 'roles' => 'admin.roles.index', 'activity_logs' => 'activity-logs.index',
                    'integrations.inventory' => 'inventory-webhooks.index',
+                   'settings.cny_pricing' => 'admin.cny-pricing.index',
                ][$key] ?? null;
     }
 }

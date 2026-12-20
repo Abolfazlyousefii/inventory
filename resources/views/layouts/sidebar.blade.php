@@ -21,7 +21,7 @@
     $financeReportsActive = $isRoute('finance.reports.*') && ! $financeOperationsActive;
     $financeActive = $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
     $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*', 'correspondence.*');
-    $configActive = $isRoute('categories.*', 'model-lists.*', 'shipping-methods.*', 'activity-logs.*', 'inventory-webhooks.*', 'admin.invoice-payment-settings.*');
+    $configActive = $isRoute('categories.*', 'model-lists.*', 'shipping-methods.*', 'activity-logs.*', 'inventory-webhooks.*', 'admin.invoice-payment-settings.*', 'admin.cny-pricing.*');
     $correspondenceUser = auth()->user();
     $correspondenceVisible = $correspondenceUser instanceof \App\Models\User
         && \App\Services\Correspondence\Eligibility::allows($correspondenceUser);
@@ -294,7 +294,7 @@
             </div>
         @endif
 
-        @canAnyPermission(['categories.view','model_lists.view','shipping_methods.view','logs.view','inventory_webhooks.view','settings.edit'])
+        @canAnyPermission(['categories.view','model_lists.view','shipping_methods.view','logs.view','inventory_webhooks.view','settings.edit','page.settings.cny_pricing'])
             <div class="sidebar-accordion-item {{ $configActive ? 'is-open' : '' }}" data-accordion-section="config">
                 <button type="button"
                         class="sidebar-section-title sidebar-accordion-trigger {{ $configActive ? 'is-active' : '' }}"
@@ -326,6 +326,11 @@
                         @canPermission('inventory_webhooks.view')
                             <a class="sidebar-sublink {{ $is('inventory-webhooks.*') }}" href="{{ route('inventory-webhooks.index') }}">مدیریت API موجودی/قیمت</a>
                         @endcanPermission
+                        @if(\Illuminate\Support\Facades\Route::has('admin.cny-pricing.index'))
+                            @canPermission('page.settings.cny_pricing')
+                                <a class="sidebar-sublink {{ $is('admin.cny-pricing.*') }}" href="{{ route('admin.cny-pricing.index') }}">قیمت‌گذاری یوآنی</a>
+                            @endcanPermission
+                        @endif
                         @canPermission('settings.edit')
                             <a class="sidebar-sublink {{ $is('admin.invoice-payment-settings.*') }}" href="{{ route('admin.invoice-payment-settings.edit') }}">اطلاعات واریز فاکتور مشتری</a>
                         @endcanPermission

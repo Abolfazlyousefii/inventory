@@ -114,31 +114,10 @@ if (!config('services.request_driven_site_stock', false)) {
     })->name('site-stock-hold-expiry')->everyFiveMinutes()->withoutOverlapping(10);
 }
 
-if (config('cny_pricing.enabled') && config('cny_pricing.schedule_enabled') && !config('nobitex.enabled')) {
-    Schedule::call(function (): void {
-        // Shared hosting may disable proc_open; do not spawn a child PHP process.
-        if (Artisan::call('cny:reprice') !== 0) {
-            throw new \RuntimeException('CNY reprice command failed');
-        }
-    })->name('cny-reprice')->everyFiveMinutes()->withoutOverlapping(10)
-      ->onFailure(fn () => Log::error('CNY_REPRICE_SCHEDULE_FAILED'));
-}
-
-// Three daily Tehran-local updates: fetch BOTH free public feeds, then reprice
-// only when the fresh rate import succeeds and repricing is explicitly enabled.
-if (config('nobitex.enabled') && config('nobitex.schedule_enabled')) {
-    Schedule::call(function (): void {
-        if (Artisan::call('cny:fetch-rate') !== 0) {
-            throw new \RuntimeException('CNY Nobitex proxy fetch failed; prices unchanged');
-        }
-        if (config('cny_pricing.enabled') && config('cny_pricing.schedule_enabled')
-            && Artisan::call('cny:reprice') !== 0) {
-            throw new \RuntimeException('CNY scheduled repricing failed');
-        }
-    })->name('cny-nobitex-update')->cron('0 9,12,17 * * *')
-      ->timezone('Asia/Tehran')->withoutOverlapping(20)
-      ->onFailure(fn () => Log::error('CNY_NOBITEX_UPDATE_SCHEDULE_FAILED'));
-}
+// Keep the existing scheduler heartbeat; the active Tehran-local schedule is stored in Inventory.
+Schedule::call(fn () => app(\App\Services\CnyPricingRunner::class)->tick())
+    ->name('cny-dynamic-pricing')->everyMinute()->timezone('Asia/Tehran')->withoutOverlapping(60)
+    ->onFailure(fn () => Log::error('CNY_DYNAMIC_SCHEDULE_FAILED'));
 
 Schedule::call(fn () => Artisan::call('correspondence:remind'))
     ->name('correspondence-deadlines')->everyFiveMinutes()->withoutOverlapping(10);

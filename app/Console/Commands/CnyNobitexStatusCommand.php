@@ -14,12 +14,16 @@ final class CnyNobitexStatusCommand extends Command
 
     public function handle(): int
     {
+        $settingsService=app(\App\Services\CnyPricingSettings::class);
+        $settings=$settingsService->current();
+        $this->line('Settings version: '.$settings['version'].'; formula version: '.$settings['formula_version']);
         $this->line('Nobitex fetch enabled: '.(config('nobitex.enabled') ? 'yes' : 'no'));
-        $this->line('Nobitex schedule enabled: '.(config('nobitex.schedule_enabled') ? 'yes' : 'no'));
-        $this->line('Reprice schedule enabled: '.(config('cny_pricing.schedule_enabled') ? 'yes' : 'no'));
+        $this->line('Nobitex schedule enabled: '.($settings['auto_fetch'] ? 'yes' : 'no'));
+        $this->line('Reprice schedule enabled: '.($settings['auto_apply'] ? 'yes' : 'no'));
         $this->line('USD/CNY reference: automatic Frankfurter daily publication');
-        $this->line('FX publication max age: '.config('nobitex.max_fx_age_hours').' hours');
-        $this->line('Scheduled times: 09:00, 12:00, 17:00 Asia/Tehran');
+        $this->line('FX publication max age: '.$settings['max_fx_age_hours'].' hours');
+        $this->line('Daily slots: '.implode(', ',array_map(fn($slot)=>$slot['time'].($slot['enabled']?'':' (disabled)'),$settings['slots'])).' Asia/Tehran');
+        $this->line('Next slot: '.($settingsService->next($settings,\Carbon\CarbonImmutable::now('Asia/Tehran'))?->toIso8601String()??'none'));
         $this->warn('Source is USDT/IRT, NOT a direct Chinese yuan market quote.');
         if (!Schema::hasTable('cny_exchange_rates')) {
             $this->warn('CNY rates table does not exist; run approved migrations first.');
@@ -33,7 +37,7 @@ final class CnyNobitexStatusCommand extends Command
             $this->line('Last proxy rate: ID '.$rate->id.', '.$rate->rate_rial
                 .' IRR/CNY, orderbook updated '.$rate->quoted_at->toIso8601String());
             $this->line('Rate freshness: '.($rate->quoted_at->gte(now()->subMinutes(
-                (int) config('cny_pricing.max_rate_age_minutes', 30))) ? 'within limit' : 'stale'));
+                $settings['max_rate_age_minutes'])) ? 'within limit' : 'stale'));
         }
         return self::SUCCESS;
     }
