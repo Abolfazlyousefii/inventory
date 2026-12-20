@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\PersonnelAttachment;
 use App\Models\PersonnelEntry;
 use App\Models\User;
+use App\Services\Correspondence\MailboxPayments;
 use App\Services\Personnel\PersonnelAccess;
 use App\Services\Personnel\PersonnelDates;
 use App\Services\Personnel\PersonnelWorkflow;
@@ -322,9 +323,24 @@ class PersonnelWorkflowController extends Controller
         }
     }
 
+    private function mailboxContext(Request $request): array
+    {
+        $context = $request->query('mailbox', []);
+        if (! $this->correspondencePrefix($request) || ! is_array($context)
+            || ! in_array($context['box'] ?? null, MailboxPayments::BOXES, true)) {
+            return [];
+        }
+
+        return array_filter(\Illuminate\Support\Arr::only($context, [
+            'box','attention','entry_kind','read','status','page','number','sender','subject','from','until',
+        ]), 'is_scalar');
+    }
+
     private function saved(Request $request, PersonnelEntry $entry, int $status = 200)
     {
-        $url = route(($this->correspondencePrefix($request) ?? PersonnelEntry::routePrefix($entry->kind)).'.show', $entry->id);
+        $context = $this->mailboxContext($request);
+        $params = $context ? ['entry'=>$entry->id,'mailbox'=>$context] : $entry->id;
+        $url = route(($this->correspondencePrefix($request) ?? PersonnelEntry::routePrefix($entry->kind)).'.show', $params);
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'id' => $entry->id, 'version' => $entry->version, 'url' => $url, 'message' => 'اطلاعات با موفقیت ثبت شد.'], $status);
         }
@@ -335,6 +351,9 @@ class PersonnelWorkflowController extends Controller
     public function show(Request $request, PersonnelEntry $entry)
     {
         $this->authorizeView($request, $entry);
+        if (isset(MailboxPayments::LABELS[$entry->kind])) {
+            app(MailboxPayments::class)->markViewed($request->user(), $entry);
+        }
         $kind = $entry->kind;
         $entry->load(['user', 'steps', 'events.actor:id,name', 'attachments']);
         $canDecide = $kind !== 'report' && $entry->status === 'pending' && $this->access->decide($request->user(), $entry);
@@ -343,7 +362,8 @@ class PersonnelWorkflowController extends Controller
         $canFeedback = $kind === 'report' && ! $owner && $this->access->canReview($request->user(), 'report') && in_array($entry->status, ['submitted', 'read']);
         $workflowPrefix = $this->correspondencePrefix($request);
 
-        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canRecordPayment', 'canFeedback', 'workflowPrefix'));
+        $mailboxContext = $this->mailboxContext($request);
+        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canRecordPayment', 'canFeedback', 'workflowPrefix', 'mailboxContext'));
     }
 
     public function edit(Request $request, PersonnelEntry $entry)

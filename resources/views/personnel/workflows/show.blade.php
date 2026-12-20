@@ -2,6 +2,7 @@
 @php
     $paymentTitle = isset($workflowPrefix) ? \App\Services\Correspondence\MailboxPayments::LABELS[$kind] : (\App\Models\PersonnelEntry::PAYMENT_REQUESTS[$kind] ?? null);
     $backUrl = match (true) {
+        !empty($mailboxContext) => route('correspondence.index', $mailboxContext),
         isset($workflowPrefix) => route('correspondence.index', ['box'=>in_array($entry->status, \App\Models\PersonnelEntry::PAYMENT_ARCHIVE, true) ? 'archive' : ($owner && !$canRecordPayment ? 'sent' : 'inbox'), 'entry_kind'=>$kind]),
         $paymentTitle !== null => route('personnel.payments.index', ['tab'=>$owner ? 'mine' : 'team']),
         default => route(\App\Models\PersonnelEntry::routePrefix($kind).'.index'),

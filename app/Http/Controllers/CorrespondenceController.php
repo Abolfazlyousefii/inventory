@@ -55,11 +55,12 @@ class CorrespondenceController extends Controller
         $near = fn (Builder $q) => $q->whereBetween('due_at', [now(), now()->addDay()]);
         $nearLetters = fn (Builder $q) => $q->whereNull('closed_at')->where(fn ($d) => $d->where(fn ($l) => $near($l)->whereHas('mailboxes', fn ($m) => $active($m)->whereIn('status',['pending','reviewing'])))->orWhereHas('referrals', fn ($r) => $near($pending($r))));
         // Use the same attention projection as the sidebar and daily reminder.
-        $attention = app(UnreadCorrespondence::class)->letters($actor);
+        $unread = app(UnreadCorrespondence::class);
+        $attention = $unread->letters($actor);
         $counts = [
             'payouts' => $paymentMailbox->canList($actor, 'inbox')
                 ? $paymentMailbox->query($actor, 'inbox', ['status' => 'awaiting_payment'])->count() : 0,
-            'unread'=>(clone $attention)->count(),
+            'unread'=>$unread->count($actor),
             'urgent'=>(clone $base)->whereNotNull('sent_at')->whereNull('closed_at')->where('priority','urgent')->whereHas('mailboxes',$active)->count(),
             'pending'=>(clone $base)->whereNull('closed_at')->whereHas('referrals',$pending)->count(),
             'near'=>$nearLetters(clone $base)->count(),
@@ -100,12 +101,17 @@ class CorrespondenceController extends Controller
         // before selecting a kind or paginating. Only this actor's recipient row
         // is loaded for the label; other people's To/CC choices stay out of it.
         $inboxKindCounts = null;
+        $paymentKindCounts = [];
         if ($box === 'inbox') {
             $byKind = fn (Builder $q, string $kind) => $q->whereHas('recipients',
                 fn (Builder $r) => $r->where('user_id', $actor->id)->where('kind', $kind));
 
+            if ($payments) {
+                $paymentKindCounts = (clone $payments)->selectRaw('kind, count(*) as total')
+                    ->groupBy('kind')->pluck('total', 'kind')->all() + array_fill_keys(array_keys(MailboxPayments::LABELS), 0);
+            }
             $inboxKindCounts = [
-                'all' => (clone $query)->count() + ($payments?->count() ?? 0),
+                'all' => (clone $query)->count() + array_sum($paymentKindCounts),
                 'to' => $byKind(clone $query, 'to')->count(),
                 'cc' => $byKind(clone $query, 'cc')->count(),
             ];
@@ -130,9 +136,16 @@ class CorrespondenceController extends Controller
             }
             $letters = $query->latest('updated_at')->latest('id')->paginate(20)->withQueryString();
         }
+        // Opening the last unseen item on a page can remove that page from the results.
+        if ($letters->currentPage() > $letters->lastPage() && (! empty($filters['attention']) || ($filters['read'] ?? null) === 'no')) {
+            return redirect()->route('correspondence.index', $filters + ['page' => $letters->lastPage()]);
+        }
         $unreadIds = (clone $attention)->whereKey($letters->getCollection()->filter(fn ($row) => $row instanceof Letter)->pluck('id')->all())
             ->pluck('letters.id')->flip();
-        return view('correspondence.index',compact('letters','box','counts','filters','unreadIds','recipientKind','inboxKindCounts','entryKind','showPaymentFilters'));
+        $paymentIds = $letters->getCollection()->filter(fn ($row) => $row instanceof PersonnelEntry)->pluck('id');
+        $unreadPaymentIds = $paymentIds->isEmpty() ? collect()
+            : $unread->payments($actor)->whereKey($paymentIds->all())->pluck('id')->flip();
+        return view('correspondence.index',compact('letters','box','counts','filters','unreadIds','unreadPaymentIds','recipientKind','inboxKindCounts','paymentKindCounts','entryKind','showPaymentFilters'));
     }
 
     public function chooseType(Request $request, PersonnelAccess $personnelAccess)
