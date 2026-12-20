@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\AccessPermission;
+use App\Models\Customer;
 use App\Models\Letter;
+use App\Models\PersonnelAccountLink;
 use App\Models\PersonnelEntry;
 use App\Models\SystemNotification;
 use App\Models\User;
@@ -176,6 +178,9 @@ class CorrespondencePaymentAttentionTest extends TestCase
 
     public function test_author_assigned_the_payout_is_counted_once_and_only_after_executive_approval(): void
     {
+        $link = PersonnelAccountLink::create([
+            'user_id' => $this->internal->id, 'customer_id' => Customer::factory()->create()->id, 'linked_by' => $this->executive->id,
+        ]);
         $entry = $this->submitPayment($this->internal, 'advance', 'Personal advance');
         $url = route('correspondence.advances.show', $entry);
         $this->get($url)->assertOk();
@@ -189,7 +194,9 @@ class CorrespondencePaymentAttentionTest extends TestCase
         $this->get($url)->assertOk();
         $this->assertAttentionCount(0);
         $this->get('/correspondence?box=inbox')->assertOk()->assertSee($entry->description);
-        $this->postJson($url.'/decision', ['action' => 'paid', 'version' => 2, 'payment_confirmed' => 1])->assertOk();
+        $this->postJson($url.'/decision', [
+            'action' => 'paid', 'version' => 2, 'payment_confirmed' => 1, 'advance_account_link_id' => $link->id,
+        ])->assertOk();
         $this->assertAttentionCount(0);
         $this->get('/correspondence?box=archive')->assertOk()->assertSee($entry->description);
     }

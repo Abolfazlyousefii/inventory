@@ -202,17 +202,22 @@ class PersonnelWorkflow
         return $payer;
     }
 
-    public function decide(PersonnelEntry $entry, User $actor, string $action, int $version, ?string $reason): PersonnelEntry
+    public function decide(PersonnelEntry $entry, User $actor, string $action, int $version, ?string $reason,
+        ?int $advanceAccountLinkId = null, ?string $advancePayoutPeriod = null): PersonnelEntry
     {
-        return DB::transaction(function () use ($entry, $actor, $action, $version, $reason) {
+        return DB::transaction(function () use ($entry, $actor, $action, $version, $reason, $advanceAccountLinkId, $advancePayoutPeriod) {
             $entry = PersonnelEntry::whereKey($entry->id)->lockForUpdate()->firstOrFail();
             abort_if($entry->version !== $version, 409, 'اطلاعات درخواست تغییر کرده است؛ فهرست را تازه کنید.');
             $recipients = [$entry->user_id];
+            $meta = [];
             if ($action === 'paid') {
                 abort_unless($this->access->canRecordPayment($actor, $entry), 403);
                 $step = $entry->steps()->where('stage', 'payout')->where('status', 'pending')
                     ->where('approver_id', $actor->id)->lockForUpdate()->sole();
                 $step->update(['status' => 'paid', 'decided_at' => now()]);
+                if ($entry->kind === 'advance') {
+                    $meta = app(AdvancePosting::class)->record($entry, $step, $actor, $advanceAccountLinkId, $advancePayoutPeriod);
+                }
                 $entry->status = 'paid';
             } elseif ($action === 'cancel') {
                 abort_unless($entry->user_id === $actor->id && $this->access->canUse($actor, $entry->kind) && $entry->status === 'pending', 403);
@@ -245,7 +250,7 @@ class PersonnelWorkflow
             }
             $entry->version++;
             $entry->save();
-            $this->event($entry,$actor,$action,$reason);
+            $this->event($entry, $actor, $action, $reason, $meta);
             $this->notify($entry, $recipients);
 
             return $entry;

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class PersonnelAccountDocument extends Model
 {
-    protected $fillable = ['customer_id', 'type', 'amount', 'document_date', 'description', 'reference', 'created_by', 'submission_token'];
+    protected $fillable = ['customer_id', 'personnel_entry_id', 'type', 'amount', 'document_date', 'description', 'reference', 'created_by', 'submission_token'];
 
     protected $casts = ['amount' => 'integer', 'document_date' => 'date'];
 

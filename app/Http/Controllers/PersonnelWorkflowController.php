@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PersonnelAccountLink;
 use App\Models\PersonnelAttachment;
 use App\Models\PersonnelEntry;
 use App\Models\User;
@@ -358,12 +359,21 @@ class PersonnelWorkflowController extends Controller
         $entry->load(['user', 'steps', 'events.actor:id,name', 'attachments']);
         $canDecide = $kind !== 'report' && $entry->status === 'pending' && $this->access->decide($request->user(), $entry);
         $canRecordPayment = $this->access->canRecordPayment($request->user(), $entry);
+        $advanceAccount = null;
+        if ($kind === 'advance' && $canRecordPayment) {
+            $advanceAccount = PersonnelAccountLink::where('user_id', $entry->user_id)
+                ->whereHas('customer', fn ($query) => $query->active())
+                ->with('customer:id,name,first_name,last_name')->first();
+        }
+        if ($kind === 'advance' && $entry->status === 'paid') {
+            $entry->load('advanceDocument:id,personnel_entry_id,document_date');
+        }
         $owner = $entry->user_id === $request->user()->id;
         $canFeedback = $kind === 'report' && ! $owner && $this->access->canReview($request->user(), 'report') && in_array($entry->status, ['submitted', 'read']);
         $workflowPrefix = $this->correspondencePrefix($request);
 
         $mailboxContext = $this->mailboxContext($request);
-        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canRecordPayment', 'canFeedback', 'workflowPrefix', 'mailboxContext'));
+        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canRecordPayment', 'advanceAccount', 'canFeedback', 'workflowPrefix', 'mailboxContext'));
     }
 
     public function edit(Request $request, PersonnelEntry $entry)
@@ -428,12 +438,18 @@ class PersonnelWorkflowController extends Controller
         $data = $request->validate([
             'action' => ['required', Rule::in($actions)],
             'payment_confirmed' => 'exclude_unless:action,paid|required|accepted',
+            'advance_account_link_id' => 'exclude_unless:action,paid|nullable|integer|min:1',
+            'advance_payout_period' => 'exclude_unless:action,paid|nullable|in:new,previous',
             'version' => 'required|integer|min:1', 'body' => 'nullable|string|max:4000',
         ], [
             'payment_confirmed.required' => 'انجام واریز را تأیید کنید.',
             'payment_confirmed.accepted' => 'انجام واریز را تأیید کنید.',
         ]);
-        $entry = $this->workflow->decide($entry, $request->user(), $data['action'], (int) $data['version'], $data['body'] ?? null);
+        $entry = $this->workflow->decide(
+            $entry, $request->user(), $data['action'], (int) $data['version'], $data['body'] ?? null,
+            isset($data['advance_account_link_id']) ? (int) $data['advance_account_link_id'] : null,
+            $data['advance_payout_period'] ?? null,
+        );
 
         return $this->saved($request, $entry);
     }

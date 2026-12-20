@@ -16,6 +16,7 @@ final class AccountStatementAccess
         'account-statements.adjustments.edit', 'account-statements.adjustments.update', 'account-statements.adjustments.destroy',
         'persons.supplier-transactions.store',
         'account-statements.financial-documents.store', 'persons.financial-documents.store',
+        'account-statements.personnel-link.store', 'account-statements.personnel-link.destroy',
         'financial-documents.edit', 'financial-documents.update', 'financial-documents.destroy',
     ];
 
@@ -27,6 +28,13 @@ final class AccountStatementAccess
     public static function readOnly(User $user): bool
     {
         return ! $user->isAdministrator() && $user->hasRole(self::ROLE);
+    }
+
+    public static function canManagePersonnelLinks(User $user): bool
+    {
+        return ! self::readOnly($user)
+            && PageAccessCatalog::userCan($user, 'page.finance.accounts')
+            && PermissionCatalog::userHasPermission($user, 'account_statements.adjust');
     }
 
     public static function deniesRoute(User $user, ?string $route): bool

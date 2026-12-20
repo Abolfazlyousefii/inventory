@@ -10,6 +10,19 @@
     <div><dt>مبلغ درخواستی</dt><dd>{{ number_format((int) $entry->payload['amount_rial']) }} ریال</dd></div>
     <div><dt>تاریخ پیشنهادی پرداخت</dt><dd>{{ \App\Services\Personnel\PersonnelDates::display($entry->start_date) }}</dd></div>
     <div><dt>در وجه</dt><dd>{{ $entry->payload['beneficiary'] }}</dd></div>
+    @if($kind === 'advance' && $entry->status === 'paid')
+        <div class="hr-payment-purpose">
+            <dt>گردش حساب مساعده</dt>
+            <dd>
+                @if($entry->advanceDocument)
+                    سند بدهکار <bdi dir="ltr">PER-{{ $entry->advanceDocument->id }}</bdi>
+                    · {{ \App\Services\Personnel\PersonnelDates::display($entry->advanceDocument->document_date) }}
+                @else
+                    واریز پیشین · بدون ثبت خودکار در گردش حساب، برای بررسی واحد مالی
+                @endif
+            </dd>
+        </div>
+    @endif
     <div class="hr-payment-purpose"><dt>بابت</dt><dd>{{ $entry->description }}</dd></div>
 </dl>
 <div class="hr-form-actions"><a class="hr-button hr-secondary" href="{{ route($prefix.'.print', $entry->id) }}" target="_blank" rel="noopener">@include('personnel.workflows.icon',['name'=>'print']) چاپ فرم درخواست</a></div>
@@ -36,20 +49,45 @@
 @endif
 <div class="hr-feedback" role="alert" data-hr-feedback></div>
 @if($canRecordPayment ?? false)
+    @php($priorReview = (bool) ($entry->payload['payout_review_required'] ?? false))
+    @if($kind === 'advance' && !$advanceAccount && !$priorReview)
+        <div class="hr-payout">
+            <p class="hr-note" role="alert">برای {{ $entry->user?->name }} حساب مالی فعال و متصل پیدا نشد. واحد مالی باید در «گردش حساب اشخاص» پروندهٔ این کارمند را متصل کند. سپس صفحه را تازه کنید. درخواست تا آن زمان در انتظار واریز می‌ماند.</p>
+        </div>
+    @else
     <form class="hr-payout" data-hr-save method="post" action="{{ route($prefix.'.decision',$decisionParams) }}">
         @csrf
         <input type="hidden" name="version" value="{{ $entry->version }}">
-        @if($entry->payload['payout_review_required'] ?? false)
+        @if($priorReview)
             <p class="hr-note" role="alert">این درخواست از بایگانی برگشته است. پیش از هر پرداخت، سابقهٔ واریز را بررسی کنید تا وجه دوباره پرداخت نشود.</p>
+        @endif
+        @if($kind === 'advance')
+            @if($advanceAccount)
+                <input type="hidden" name="advance_account_link_id" value="{{ $advanceAccount->id }}">
+                <p>با ثبت واریز جدید، مبلغ {{ number_format((int) $entry->payload['amount_rial']) }} ریال در گردش حساب
+                    <strong>{{ $advanceAccount->customer->display_name }}</strong> (پروندهٔ {{ $advanceAccount->customer_id }}) به‌عنوان بدهی مساعده ثبت می‌شود.</p>
+            @else
+                <p class="hr-note">برای ثبت واریز جدید، ابتدا واحد مالی باید حساب کارمند را در گردش حساب اشخاص متصل کند.</p>
+            @endif
+            @if($priorReview)
+                <label class="hr-field">نتیجهٔ بررسی واریز
+                    <select name="advance_payout_period" required>
+                        <option value="">انتخاب کنید</option>
+                        <option value="new" @disabled(!$advanceAccount)>واریز جدید است و باید بدهی ثبت شود</option>
+                        <option value="previous">واریز قبلی است و بررسی سند با واحد مالی است</option>
+                    </select>
+                </label>
+            @endif
         @endif
         <label class="hr-field">توضیح یا شماره پیگیری (اختیاری)<textarea name="body" rows="2" maxlength="4000"></textarea></label>
         <label class="hr-payout-check">
             <input type="checkbox" name="payment_confirmed" value="1" required>
             <span>تأیید می‌کنم مبلغ {{ number_format((int) $entry->payload['amount_rial']) }} ریال در وجه {{ $entry->payload['beneficiary'] }} واریز شده است.</span>
         </label>
-        <p class="hr-help">این ثبت فقط انجام واریز را تأیید می‌کند و وجهی منتقل نمی‌کند.</p>
+        <p class="hr-help">{{ $kind === 'advance' ? 'این دکمه وجهی منتقل نمی‌کند. برای واریز جدید، سند بدهکار را دوباره دستی ثبت نکنید.' : 'این ثبت فقط انجام واریز را تأیید می‌کند و وجهی منتقل نمی‌کند.' }}</p>
         <div class="hr-form-actions"><button type="submit" class="hr-button" name="action" value="paid">ثبت واریز و بایگانی</button></div>
     </form>
+    @endif
 @endif
 @if($canDecide)
     @php($approvalLabel = $paymentRequest ? ($entry->steps->contains('status', 'waiting') ? 'تأیید و ارجاع به مرحله بعد' : 'تأیید نهایی') : 'تأیید این مرحله')

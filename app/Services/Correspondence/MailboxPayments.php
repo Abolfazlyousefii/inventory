@@ -162,6 +162,8 @@ class MailboxPayments
         $pageLetters = $letters->whereKey($references->get('letter', collect())->pluck('row_id')->all())->get()->keyBy('id');
         $pagePayments = $payments->whereKey($references->get('payment', collect())->pluck('row_id')->all())
             ->with(['user:id,name', 'steps', 'events' => fn ($events) => $events->where('action', 'reject')])->get()->keyBy('id');
+        $pagePayments->filter(fn ($entry) => $entry->kind === 'advance' && $entry->status === 'paid')
+            ->load('advanceDocument:id,personnel_entry_id');
 
         return $page->setCollection($page->getCollection()
             ->map(fn ($row) => ($row->row_type === 'letter' ? $pageLetters : $pagePayments)->get($row->row_id))

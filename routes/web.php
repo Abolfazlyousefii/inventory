@@ -30,6 +30,7 @@ use App\Http\Controllers\ModelListController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PersonController;
 use App\Http\Controllers\PersonAccountStatementController;
+use App\Http\Controllers\PersonnelAccountLinkController;
 use App\Http\Controllers\PreinvoiceApiController;
 use App\Http\Controllers\PreinvoiceController;
 use App\Http\Controllers\PriceChangeDocumentController;
@@ -858,6 +859,8 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::post('/account-statements/{customer}/payments', [InvoicePaymentController::class, 'storeForCustomer'])->name('account-statements.payments.store');
     Route::post('/account-statements/{customer}/adjustments', [AccountStatementController::class, 'storeAdjustment'])->name('account-statements.adjustments.store');
     Route::post('/account-statements/{customer}/financial-documents', [\App\Http\Controllers\FinancialAccountDocumentController::class, 'storeCustomer'])->name('account-statements.financial-documents.store');
+    Route::post('/account-statements/{customer}/personnel-link', [PersonnelAccountLinkController::class, 'store'])->name('account-statements.personnel-link.store');
+    Route::delete('/account-statements/{customer}/personnel-link', [PersonnelAccountLinkController::class, 'destroy'])->name('account-statements.personnel-link.destroy');
     Route::get('/account-statements/{customer}/adjustments/{adjustment}/edit', [\App\Http\Controllers\CustomerBalanceAdjustmentController::class, 'edit'])->name('account-statements.adjustments.edit');
     Route::put('/account-statements/{customer}/adjustments/{adjustment}', [\App\Http\Controllers\CustomerBalanceAdjustmentController::class, 'update'])->name('account-statements.adjustments.update');
     Route::delete('/account-statements/{customer}/adjustments/{adjustment}', [\App\Http\Controllers\CustomerBalanceAdjustmentController::class, 'destroy'])->name('account-statements.adjustments.destroy');

@@ -534,6 +534,8 @@ class PageAccessCatalog
         'account-statements.index' => ['finance.accounts'],
         'account-statements.adjustments.store' => ['finance.accounts'],
         'account-statements.financial-documents.store' => ['finance.accounts'],
+        'account-statements.personnel-link.store' => ['finance.accounts'],
+        'account-statements.personnel-link.destroy' => ['finance.accounts'],
         'persons.financial-documents.store' => ['finance.accounts'],
         'financial-documents.edit' => ['finance.accounts'],
         'financial-documents.update' => ['finance.accounts'],

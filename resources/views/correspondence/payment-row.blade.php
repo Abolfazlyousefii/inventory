@@ -6,6 +6,13 @@
             <div class="co-mail-text">
                 <strong class="co-letter-link">{{ $item->description }}</strong>
                 <span class="co-mail-sub"><span class="ci-reply-label">{{ $paymentLabels[$item->kind] }}</span><bdi>شماره {{ $fa($item->id) }}</bdi><span>{{ $fa(str_replace(',', '٬', number_format((int) $item->payload['amount_rial']))) }} ریال</span>
+                    @if($item->kind === 'advance' && $item->status === 'paid')
+                        @if($item->advanceDocument)
+                            <span>سند بدهکار <bdi dir="ltr">PER-{{ $item->advanceDocument->id }}</bdi></span>
+                        @else
+                            <span class="co-pill">واریز قبلی · بررسی مالی</span>
+                        @endif
+                    @endif
                     @if($needsView)<span class="co-unread-label"><span class="co-dot"></span>نیازمند مشاهده</span>@endif
                 </span>
                 @if($item->status === 'rejected' && ($rejection = $item->events->first()))
