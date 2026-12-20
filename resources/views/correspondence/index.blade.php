@@ -13,6 +13,9 @@
     $paymentOnly = isset($paymentLabels[$entryKind]);
     $includesPayments = $showPaymentFilters && !$recipientKind && $entryKind !== 'letter';
     $filterStatuses = $paymentOnly ? \Illuminate\Support\Arr::only(\App\Models\PersonnelEntry::STATUSES, ['pending','approved','rejected','cancelled']) : $statuses;
+    if ($includesPayments) {
+        $filterStatuses += \Illuminate\Support\Arr::only(\App\Models\PersonnelEntry::STATUSES, [$box === 'archive' ? 'paid' : 'awaiting_payment']);
+    }
     if ($includesPayments && !$paymentOnly) {
         $filterStatuses += \Illuminate\Support\Arr::only(\App\Models\PersonnelEntry::STATUSES, ['approved','rejected','cancelled']);
     }
@@ -62,6 +65,11 @@
         <div class="ci-overview">
             <div class="ci-title"><h2>{{ !empty($filters['attention']) ? 'نامه‌های نیازمند مشاهده' : $boxes[$box] }}</h2><span>{{ $fa($letters->total()) }} {{ $includesPayments ? 'مورد' : 'نامه' }}</span></div>
             <div class="ci-quick" aria-label="فیلترهای سریع">
+                @if($counts['payouts'] > 0)
+                    <a class="ci-quick-link ci-attention" href="{{ route('correspondence.index',['box'=>'inbox','status'=>'awaiting_payment']) }}">
+                        @include('correspondence.icon',['icon'=>'file'])<span>در انتظار واریز</span><strong>{{ $fa($counts['payouts']) }}</strong>
+                    </a>
+                @endif
                 @foreach([
                     ['unread','نیازمند مشاهده',['box'=>'search','attention'=>1]],
                     ['urgent','فوری',['box'=>'search','priority'=>'urgent']],

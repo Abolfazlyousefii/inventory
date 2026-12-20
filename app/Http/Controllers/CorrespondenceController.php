@@ -57,6 +57,8 @@ class CorrespondenceController extends Controller
         // Use the same attention projection as the sidebar and daily reminder.
         $attention = app(UnreadCorrespondence::class)->letters($actor);
         $counts = [
+            'payouts' => $paymentMailbox->canList($actor, 'inbox')
+                ? $paymentMailbox->query($actor, 'inbox', ['status' => 'awaiting_payment'])->count() : 0,
             'unread'=>(clone $attention)->count(),
             'urgent'=>(clone $base)->whereNotNull('sent_at')->whereNull('closed_at')->where('priority','urgent')->whereHas('mailboxes',$active)->count(),
             'pending'=>(clone $base)->whereNull('closed_at')->whereHas('referrals',$pending)->count(),

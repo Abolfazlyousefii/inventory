@@ -9,6 +9,7 @@ class PersonnelEntry extends Model
     public const SOURCE_CRM = 'ariya-crm';
 
     public const PAYMENT_REQUESTS = ['advance' => 'مساعده پرسنل', 'expense' => 'درخواست هزینه'];
+    public const PAYMENT_ARCHIVE = ['approved', 'paid'];
 
     public static function routePrefix(string $kind): string
     {
@@ -34,7 +35,7 @@ class PersonnelEntry extends Model
 
     protected $casts = ['payload' => 'array', 'start_date' => 'date', 'end_date' => 'date', 'submitted_at' => 'datetime', 'version' => 'integer'];
 
-    public const STATUSES = ['draft' => 'پیش‌نویس', 'pending' => 'در انتظار بررسی', 'submitted' => 'ارسال‌شده', 'read' => 'بررسی‌شده', 'needs_revision' => 'نیازمند اصلاح', 'approved' => 'تأیید نهایی', 'rejected' => 'ردشده', 'cancelled' => 'لغوشده'];
+    public const STATUSES = ['draft' => 'پیش‌نویس', 'pending' => 'در انتظار بررسی', 'submitted' => 'ارسال‌شده', 'read' => 'بررسی‌شده', 'needs_revision' => 'نیازمند اصلاح', 'approved' => 'تأیید نهایی', 'awaiting_payment' => 'در انتظار واریز', 'paid' => 'واریز انجام شد', 'rejected' => 'ردشده', 'cancelled' => 'لغوشده'];
 
     public function user()
     {

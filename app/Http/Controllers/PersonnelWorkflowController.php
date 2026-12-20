@@ -57,7 +57,7 @@ class PersonnelWorkflowController extends Controller
                 'q' => 'nullable|string|max:100',
             ]);
             $box = match (true) {
-                ($filters['status'] ?? null) === 'approved' => 'archive',
+                in_array($filters['status'] ?? null, PersonnelEntry::PAYMENT_ARCHIVE, true) => 'archive',
                 ($filters['tab'] ?? 'mine') === 'mine' && $canUse => 'sent',
                 default => 'inbox',
             };
@@ -183,26 +183,32 @@ class PersonnelWorkflowController extends Controller
         }
 
         if (isset(PersonnelEntry::PAYMENT_REQUESTS[$kind])) {
-            $amount = $request->input('amount_toman');
+            if ($request->has('amount_toman')) {
+                throw ValidationException::withMessages([
+                    'amount_rial' => 'واحد مبلغ به ریال تغییر کرده است. صفحه را تازه کنید و مبلغ را به ریال وارد کنید.',
+                ]);
+            }
+            $amount = $request->input('amount_rial');
             if (is_string($amount) || is_int($amount)) {
                 $amount = PersonnelDates::digits((string) $amount);
                 if (preg_match('/\A[0-9]{1,3}(?:[ ,٬،\x{00A0}\x{202F}][0-9]{3})+\z/u', $amount)) {
                     $amount = preg_replace('/[^0-9]/', '', $amount);
                 }
-                $request->merge(['amount_toman' => $amount]);
+                $request->merge(['amount_rial' => $amount]);
             }
 
             return $request->validate($common + [
-                'amount_toman' => ['bail', 'required', 'regex:/^[0-9]{1,14}$/', 'integer', 'min:1'],
+                'amount_rial' => ['bail', 'required', 'regex:/^[0-9]{1,15}$/', 'integer', 'min:1'],
                 'payment_date' => 'required|string|max:10',
                 'description' => 'required|string|max:1000',
                 'beneficiary' => $kind === 'expense' ? 'required|string|max:255' : 'exclude',
                 'attachments' => 'nullable|array|max:3',
                 'attachments.*' => 'file|max:10240|mimes:pdf,jpg,jpeg,png,webp|extensions:pdf,jpg,jpeg,png,webp',
             ], [
-                'amount_toman.regex' => 'مبلغ را به‌صورت عدد صحیح به تومان وارد کنید.',
+                'amount_rial.regex' => 'مبلغ را به ریال و به‌صورت عدد صحیح تا ۱۵ رقم وارد کنید.',
+                'amount_rial.min' => 'مبلغ باید حداقل یک ریال باشد.',
             ], [
-                'amount_toman' => 'مبلغ به تومان',
+                'amount_rial' => 'مبلغ به ریال',
                 'payment_date' => 'تاریخ پیشنهادی پرداخت',
                 'description' => 'بابت پرداخت',
                 'beneficiary' => 'نام دریافت‌کننده وجه',
@@ -295,7 +301,7 @@ class PersonnelWorkflowController extends Controller
             'description' => $data['description'],
             'start_date' => PersonnelDates::parse($data['payment_date'], 'payment_date')->toDateString(),
             'payload' => [
-                'amount_rial' => (int) $data['amount_toman'] * 10,
+                'amount_rial' => (int) $data['amount_rial'],
                 'beneficiary' => $kind === 'advance' ? $author->name : $data['beneficiary'],
             ],
         ];
@@ -332,11 +338,12 @@ class PersonnelWorkflowController extends Controller
         $kind = $entry->kind;
         $entry->load(['user', 'steps', 'events.actor:id,name', 'attachments']);
         $canDecide = $kind !== 'report' && $entry->status === 'pending' && $this->access->decide($request->user(), $entry);
+        $canRecordPayment = $this->access->canRecordPayment($request->user(), $entry);
         $owner = $entry->user_id === $request->user()->id;
         $canFeedback = $kind === 'report' && ! $owner && $this->access->canReview($request->user(), 'report') && in_array($entry->status, ['submitted', 'read']);
         $workflowPrefix = $this->correspondencePrefix($request);
 
-        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canFeedback', 'workflowPrefix'));
+        return view($request->ajax() ? 'personnel.workflows.detail' : 'personnel.workflows.show', compact('entry', 'kind', 'owner', 'canDecide', 'canRecordPayment', 'canFeedback', 'workflowPrefix'));
     }
 
     public function edit(Request $request, PersonnelEntry $entry)
@@ -394,7 +401,18 @@ class PersonnelWorkflowController extends Controller
     {
         $this->authorizeView($request, $entry);
         abort_unless($entry->kind === 'leave' || isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind]), 404);
-        $data = $request->validate(['action' => ['required', Rule::in(['approve', 'reject', 'cancel'])], 'version' => 'required|integer|min:1', 'body' => 'nullable|string|max:4000']);
+        $actions = ['approve', 'reject', 'cancel'];
+        if (isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind])) {
+            $actions[] = 'paid';
+        }
+        $data = $request->validate([
+            'action' => ['required', Rule::in($actions)],
+            'payment_confirmed' => 'exclude_unless:action,paid|required|accepted',
+            'version' => 'required|integer|min:1', 'body' => 'nullable|string|max:4000',
+        ], [
+            'payment_confirmed.required' => 'انجام واریز را تأیید کنید.',
+            'payment_confirmed.accepted' => 'انجام واریز را تأیید کنید.',
+        ]);
         $entry = $this->workflow->decide($entry, $request->user(), $data['action'], (int) $data['version'], $data['body'] ?? null);
 
         return $this->saved($request, $entry);

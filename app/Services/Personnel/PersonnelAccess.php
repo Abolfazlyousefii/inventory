@@ -44,14 +44,25 @@ class PersonnelAccess
         }
         abort_unless($this->canReview($user, $kind) || ($kind === 'leave' && $this->canUse($user, 'leave')), 403);
 
+        if ($kind === 'payment' || isset(PersonnelEntry::PAYMENT_REQUESTS[$kind])) {
+            // Only the assigned payer has work in the inbox after final approval.
+            // The payer may also be the author, but cannot approve their own request.
+            return $query->where(function (Builder $scope) use ($user) {
+                $scope->where(fn ($review) => $review->where('user_id', '!=', $user->id)
+                    ->whereNotIn('status', ['draft', 'awaiting_payment'])
+                    ->whereHas('steps', fn ($steps) => $steps->where('approver_id', $user->id)
+                        ->whereIn('status', ['pending', 'approved', 'rejected', 'paid'])))
+                    ->orWhere(fn ($payout) => $payout->where('status', 'awaiting_payment')
+                        ->whereHas('steps', fn ($steps) => $steps->where('stage', 'payout')
+                            ->where('status', 'pending')->where('approver_id', $user->id)));
+            });
+        }
+
         // Frozen assignments are the request's authority: changing the chart never silently reroutes history.
         return $query->where('user_id', '!=', $user->id)->whereNotIn('status', ['draft'])->whereHas('steps', function ($q) use ($user, $kind) {
             $q->where('approver_id', $user->id);
             if (! $this->canReview($user, $kind)) {
                 $q->where('stage', 'substitute');
-            }
-            if ($kind === 'payment' || isset(PersonnelEntry::PAYMENT_REQUESTS[$kind])) {
-                $q->whereIn('status', ['pending', 'approved', 'rejected']);
             }
         });
     }
@@ -70,13 +81,23 @@ class PersonnelAccess
 
         return $entry->status !== 'draft' && $this->canReview($user, $entry->kind) && $entry->steps()
             ->where('approver_id', $user->id)
-            ->when(isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind]), fn ($steps) => $steps->whereIn('status', ['pending', 'approved', 'rejected']))
+            ->when(isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind]), fn ($steps) => $steps->whereIn('status', ['pending', 'approved', 'rejected', 'paid']))
             ->exists();
+    }
+
+    public function canRecordPayment(User $user, PersonnelEntry $entry): bool
+    {
+        return isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind])
+            && $entry->status === 'awaiting_payment'
+            && $user->organization_level === 'internal_manager'
+            && $this->canReview($user, 'payment')
+            && $entry->steps()->where('stage', 'payout')->where('status', 'pending')
+                ->where('approver_id', $user->id)->exists();
     }
 
     public function decide(User $user, PersonnelEntry $entry): bool
     {
-        if ((int) $entry->user_id === (int) $user->id || ! self::active($user)) {
+        if ($entry->status !== 'pending' || (int) $entry->user_id === (int) $user->id || ! self::active($user)) {
             return false;
         }
         $steps = $entry->relationLoaded('steps') ? $entry->steps->where('status', 'pending') : $entry->steps()->where('status', 'pending');

@@ -36,10 +36,13 @@
     <p>با تشکر</p>
     <div class="signature">
         @php($approver = $entry->steps->where('status', 'approved')->last())
-        @if($entry->status === 'approved' && $approver)
+        @if(in_array($entry->status, ['approved', 'awaiting_payment', 'paid'], true) && $approver)
             <strong>{{ \App\Services\Personnel\OrganizationHierarchy::LEVELS[$approver->stage] ?? 'مسئول تأیید' }}</strong>
             <div>{{ $approver->approver_name }}</div>
             <div>تأیید ثبت‌شده در سامانه در {{ \App\Services\Personnel\PersonnelDates::display($approver->decided_at, 'Y/m/d H:i') }}</div>
+            @if($payer = $entry->steps->firstWhere('status', 'paid'))
+                <div>ثبت واریز توسط {{ $payer->approver_name }} در {{ \App\Services\Personnel\PersonnelDates::display($payer->decided_at, 'Y/m/d H:i') }}</div>
+            @endif
         @else
             <strong>تأیید مدیر مسئول</strong>
             <div>{{ $entry->label() }}</div>

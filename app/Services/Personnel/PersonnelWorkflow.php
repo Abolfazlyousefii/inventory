@@ -158,7 +158,13 @@ class PersonnelWorkflow
                 $message .= $step ? ' · منتظر تصمیم شما' : ' · '.$entry->label();
             } elseif (isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind])) {
                 $title = $entry->title;
-                $message = 'وضعیت درخواست '.$entry->label().' است. جزئیات در کارتابل شما قرار دارد.';
+                $message = match ($entry->status) {
+                    'awaiting_payment' => (int) $id === (int) $entry->steps()->where('stage', 'payout')->value('approver_id')
+                        ? 'تأیید نهایی انجام شد. پس از واریز، انجام آن را در کارتابل ثبت کنید.'
+                        : 'درخواست شما تأیید نهایی شد و در انتظار واریز است.',
+                    'paid' => 'انجام واریز ثبت شد و درخواست به بایگانی رفت.',
+                    default => 'وضعیت درخواست '.$entry->label().' است. جزئیات در کارتابل شما قرار دارد.',
+                };
             }
             app(NotificationService::class)->notifyUserAfterCommit($id, 'personnel.workflow', $title, $message, route(PersonnelEntry::inboxRoutePrefix($entry->kind).'.show', $entry->id), [
                 'notifiable_type' => PersonnelEntry::class, 'notifiable_id' => $entry->id,
@@ -167,18 +173,53 @@ class PersonnelWorkflow
         }
     }
 
+    /** Called under the entry lock. Keep the executive's approval and its timestamp intact. */
+    public function queuePayment(PersonnelEntry $entry): User
+    {
+        $steps = $entry->allSteps()->whereNull('superseded_at')->get();
+        if (! isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind]) || $entry->status !== 'approved'
+            || ! in_array($steps->last()?->stage, ['executive_manager', 'ceo'], true)
+            || $steps->contains(fn ($step) => $step->status !== 'approved' || ! $step->decided_at)) {
+            $this->invalid('organization', 'مراحل تأیید نهایی پرداخت کامل نیست.');
+        }
+
+        // Prefer the manager recorded on the request. Management requests can skip that step.
+        $assigned = $steps->firstWhere('stage', 'internal_manager');
+        $managers = User::query()->where('organization_level', 'internal_manager')
+            ->where('show_in_organization_chart', true)->where('is_active', true)->where('can_access_erp', true)
+            ->when($assigned, fn ($q) => $q->whereKey($assigned->approver_id))
+            ->limit(2)->get();
+        if ($managers->count() !== 1 || ! $this->access->canReview($managers->first(), 'payment')) {
+            $this->invalid('organization', 'مسئول فعال و مجاز ثبت واریز در چارت مشخص نیست. مسیر مدیر داخلی را بررسی کنید.');
+        }
+        $payer = $managers->first();
+        $entry->allSteps()->create([
+            'sequence' => (int) $entry->allSteps()->max('sequence') + 1,
+            'stage' => 'payout', 'approver_id' => $payer->id, 'approver_name' => $payer->name, 'status' => 'pending',
+        ]);
+        $entry->status = 'awaiting_payment';
+
+        return $payer;
+    }
+
     public function decide(PersonnelEntry $entry, User $actor, string $action, int $version, ?string $reason): PersonnelEntry
     {
         return DB::transaction(function () use ($entry, $actor, $action, $version, $reason) {
             $entry = PersonnelEntry::whereKey($entry->id)->lockForUpdate()->firstOrFail();
             abort_if($entry->version !== $version, 409, 'اطلاعات درخواست تغییر کرده است؛ فهرست را تازه کنید.');
             $recipients = [$entry->user_id];
-            if ($action === 'cancel') {
+            if ($action === 'paid') {
+                abort_unless($this->access->canRecordPayment($actor, $entry), 403);
+                $step = $entry->steps()->where('stage', 'payout')->where('status', 'pending')
+                    ->where('approver_id', $actor->id)->lockForUpdate()->sole();
+                $step->update(['status' => 'paid', 'decided_at' => now()]);
+                $entry->status = 'paid';
+            } elseif ($action === 'cancel') {
                 abort_unless($entry->user_id === $actor->id && $this->access->canUse($actor, $entry->kind) && $entry->status === 'pending', 403);
                 $entry->steps()->whereIn('status', ['pending', 'waiting'])->update(['status' => 'cancelled']);
                 $entry->status = 'cancelled';
             } else {
-                abort_unless($entry->status === 'pending' && $this->access->decide($actor, $entry), 403);
+                abort_unless(in_array($action, ['approve', 'reject'], true) && $entry->status === 'pending' && $this->access->decide($actor, $entry), 403);
                 $legacyPool = $entry->source === PersonnelEntry::SOURCE_CRM && ($entry->payload['crm_approval_route'] ?? null) === 'legacy';
                 $step = $entry->steps()->where('status', 'pending')->when($legacyPool, fn ($q) => $q->where('stage', 'legacy_pool')->where('approver_id', $actor->id))->firstOrFail();
                 $step->update(['status' => $action === 'approve' ? 'approved' : 'rejected', 'decided_at' => now()]);
@@ -196,6 +237,9 @@ class PersonnelWorkflow
                         $recipients[] = $next->approver_id;
                     } else {
                         $entry->status = 'approved';
+                        if (isset(PersonnelEntry::PAYMENT_REQUESTS[$entry->kind])) {
+                            $recipients[] = $this->queuePayment($entry)->id;
+                        }
                     }
                 }
             }

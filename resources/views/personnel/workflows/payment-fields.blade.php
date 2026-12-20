@@ -8,8 +8,8 @@
             </select>
         </label>
     @endif
-    <label>مبلغ به تومان
-        <input name="amount_toman" inputmode="numeric" dir="ltr" data-rial data-rial-display="fa" data-rial-unit="toman" required maxlength="20" value="{{ old('amount_toman') }}" placeholder="مثلاً ۲٬۰۰۰٬۰۰۰">
+    <label>مبلغ به ریال
+        <input name="amount_rial" inputmode="numeric" dir="ltr" data-rial data-rial-display="fa" data-rial-unit="rial" required maxlength="20" value="{{ old('amount_rial') }}" placeholder="مثلاً ۲۰٬۰۰۰٬۰۰۰">
     </label>
     <label>تاریخ پیشنهادی پرداخت
         <div class="hr-date-field">

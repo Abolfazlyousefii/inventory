@@ -435,13 +435,42 @@ class StocktakeController extends Controller
 
     public function show(Request $request, StockCountDocument $stockCountDocument)
     {
+        if (! $request->expectsJson() && $request->boolean('print')) {
+            abort_unless($stockCountDocument->status === 'finalized', 404);
+
+            return $this->printDocument($stockCountDocument, $request->boolean('all_rows'));
+        }
         if ($stockCountDocument->type === 'category') {
             return app(CategoryStocktakeController::class)->review($stockCountDocument);
         }
-        $stockCountDocument->load(['warehouse','product','items.variant','creator','updater','finalizer','canceller','history.doer']);
-        return $request->expectsJson() ? response()->json($stockCountDocument) : view('stocktake.show', ['document'=>$stockCountDocument]);
+        if ($request->expectsJson()) {
+            $stockCountDocument->load(['warehouse','product','items.variant','creator','updater','finalizer','canceller','history.doer']);
+
+            return response()->json($stockCountDocument);
+        }
+
+        $stockCountDocument->load([
+            'warehouse',
+            'product',
+            'items' => fn ($items) => $items->where('actual_quantity', '>', 0)->with('variant'),
+        ]);
+
+        return view('stocktake.show', ['document' => $stockCountDocument]);
     }
     public function view(Request $request, StockCountDocument $stockCountDocument) { return $this->show($request, $stockCountDocument); }
+
+    private function printDocument(StockCountDocument $document, bool $allRows)
+    {
+        $document->load(['warehouse:id,name', 'product:id,name', 'category:id,name', 'creator:id,name']);
+        $counted = $document->items()->whereNotNull('actual_quantity');
+        $rows = (clone $counted)->when(! $allRows, fn ($query) => $query->where(function ($query) {
+            $query->where('actual_quantity', '>', 0)->orWhere('difference_quantity', '!=', 0);
+        }))->orderBy('product_name_snapshot')->orderBy('id')->get();
+        $omittedRows = $allRows ? 0 : $counted->count() - $rows->count();
+
+        return response()->view('stocktake.document-print', compact('document', 'rows', 'allRows', 'omittedRows'))
+            ->header('Cache-Control', 'private, no-store');
+    }
 
     public function edit(StockCountDocument $stockCountDocument)
     {

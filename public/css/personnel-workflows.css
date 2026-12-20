@@ -182,3 +182,9 @@
 @media (max-width: 520px) {
     .hr-payment-summary { grid-template-columns: 1fr; }
 }
+.hr-detail .hr-status-awaiting_payment { background: #fff5e4; color: #855312; }
+.hr-detail .hr-status-paid, .hr-step-paid .hr-route-state { background: #e9f8ef; color: #186540; }
+.hr-payout { padding: 1rem; border: 1px solid #85bfb5; border-radius: .75rem; }
+.hr-payout .hr-note { color: #89500b; background: #fff5e4; padding: .75rem; border-radius: .5rem; }
+.hr-payout-check { display: flex; gap: .6rem; align-items: center; margin: .8rem 0; cursor: pointer; }
+.hr-payout-check input[type=checkbox] { flex: none; width: 1.2rem; height: 1.2rem; accent-color: #217767; }

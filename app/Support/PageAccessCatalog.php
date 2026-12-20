@@ -818,6 +818,11 @@ class PageAccessCatalog
             'personnel.expenses.index','personnel.expenses.create','personnel.expenses.store',
             'personnel.expenses.show','personnel.expenses.decision','personnel.expenses.print',
             'personnel.payments.index','personnel.payments.create','personnel.payments.store',
+            // Mailbox aliases use the same controller, operation checks and per-entry assignments.
+            'correspondence.advances.index','correspondence.advances.create','correspondence.advances.store',
+            'correspondence.advances.show','correspondence.advances.decision','correspondence.advances.print',
+            'correspondence.expenses.index','correspondence.expenses.create','correspondence.expenses.store',
+            'correspondence.expenses.show','correspondence.expenses.decision','correspondence.expenses.print',
             'personnel.attachments.download',
         ];
     }

@@ -44,7 +44,9 @@
 .as-list .as-open svg{width:16px;height:16px}
 .as-list .as-open:hover{background:#eaf4fa;color:#214d69}
 .as-list a:focus-visible,.as-list button:focus-visible{outline:2px solid #4681a4;outline-offset:3px}
-.as-list .as-results .mt-3{margin:0!important;padding:16px 20px}
+.as-list .as-scroll{padding:14px 16px;text-align:center;color:var(--bs-secondary-color,#64748b);font-size:.875rem}
+.as-list .as-scroll button{margin-inline-start:8px}
+.as-list .as-scroll [hidden]{display:none}
 .as-list [aria-busy=true]{opacity:.65}
 @media(min-width:901px) and (max-width:1200px){.as-list .table>:not(caption)>*>*{padding:13px 10px}.as-list .as-amount,.as-list .as-balance strong{font-size:11px}.as-list .as-balance{min-width:135px}}
 @media(max-width:900px){
@@ -60,9 +62,7 @@
  .as-list .as-amount:before{content:attr(data-label);display:block;color:var(--as-muted);font-size:10px;margin-bottom:5px}
  .as-list .as-person-row .as-balance{min-width:0}.as-list .as-balance strong{font-size:12px;white-space:normal}
  .as-list .as-person-row .as-action{display:flex;justify-content:flex-end;align-items:center;padding-inline-start:0}
- .as-list .as-results .mt-3{padding:12px}
  .as-list .as-search-card .card-body{padding:12px}.as-list .as-search-button{padding:8px 12px}
- .as-list .as-results .pagination{flex-wrap:wrap;gap:3px}
 }
 @media(max-width:360px){.as-list .as-search-button span{display:none}.as-list .as-person-row{margin:10px}.as-list .table .as-person-row td{padding-inline:10px}.as-list .as-open{padding:6px 8px}.as-list h1{font-size:18px}}
 
@@ -116,3 +116,31 @@
 .as-list .as-seller-badge.is-unassigned{border-color:#dbe5ed;background:#f2f6f9;color:#526b7b;font-weight:400}
 [data-bs-theme=dark] .as-list .as-seller-badge{border-color:#446c62;background:#233e35;color:#a6e2ce}
 [data-bs-theme=dark] .as-list .as-seller-badge.is-unassigned{border-color:#495f72;background:#293b4b;color:#c3d6e5}
+
+.as-list #accountStatementSearch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:end}
+.as-list #accountStatementSearch label,.as-list .as-seller-filter{display:grid;gap:6px;min-width:0;margin:0;font-size:12px;font-weight:600;color:var(--as-blue)}
+.as-list #accountStatementSearch :is(.form-control,.form-select){width:100%;margin:0;font-weight:400}
+.as-list .as-seller-filter .select2-container{min-width:0}
+.as-list .as-seller-filter .select2-selection--single{display:flex;align-items:center;height:44px;background:var(--bs-body-bg,#fff);border:1px solid #bfd1df;border-radius:10px;font-size:13px;font-weight:400}
+.as-list .as-seller-filter .select2-selection__rendered{flex:1;min-width:0;color:var(--bs-body-color);padding-inline:12px 30px}
+.as-list .as-seller-filter .select2-selection__arrow{top:50%;transform:translateY(-50%);left:6px}
+.as-list .as-seller-filter .select2-selection__placeholder{color:var(--as-muted)}
+.as-list .as-filter-actions{display:flex;gap:8px;grid-column:span 2;align-items:center}
+.as-list .as-filter-actions .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;border-radius:10px;white-space:nowrap;font-size:13px;font-weight:600}
+.as-list .as-reset{color:var(--as-blue);border:1px solid var(--as-border)}
+.as-list .as-reset:hover{background:#edf5fa;color:#163d57}
+.as-list .as-export{margin-inline-start:auto;padding-inline:18px;background:#15654f;color:white}
+.as-list .as-export:hover{background:#0d503d;color:white}
+.as-list .as-export svg{width:18px;height:18px}
+.as-list .as-period-note{margin-top:5px;font-size:12px;color:var(--as-muted)}
+[data-bs-theme=dark] .as-list #accountStatementSearch label,[data-bs-theme=dark] .as-list .as-reset{color:#d1e4f0}
+@media(max-width:1100px){
+ .as-list #accountStatementSearch{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+}
+@media(max-width:560px){
+ .as-list #accountStatementSearch{gap:10px 8px}
+ .as-list .as-query,.as-list .as-seller-filter{grid-column:1/-1}
+ .as-list .as-filter-actions{display:grid;grid-template-columns:1fr 1fr}
+ .as-list .as-filter-actions .as-export{grid-column:1/-1;width:100%}
+ .as-list .as-filter-actions .btn{font-size:12px}
+}
