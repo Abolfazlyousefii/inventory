@@ -8,10 +8,14 @@ is the union of eligible physical items at save time, including category
 descendants. Review and save the rule again to include newly introduced SKUs.
 The ten-thousand-item limit applies to the expanded selection.
 
-Product and variant searches support category filters, positive central stock
-and selecting all filtered matches across pages. Searches retain existing
-selections. Use the selection review to find or remove individual choices.
-Changing level resets the selection.
+Products and variants open in a multi-select dialog. Browse a product to see
+its variants and central stock, or switch to searching all variants. On a
+phone, use «تغییر کالا» to return to the product list. Selections persist across
+products, searches and filters. Select all applies to the filtered results
+across pages, limited to the current product when browsing by product.
+Use selection review to find or remove individual choices. Confirm to update
+the form, or cancel to discard edits in the dialog. Changing the scope level
+resets the selection. Categories remain selectable directly in the form.
 
 Set a per-document, per-seller, per-customer or company-wide limit. For the last
 three scopes choose daily reset or one cumulative allowance for an inclusive

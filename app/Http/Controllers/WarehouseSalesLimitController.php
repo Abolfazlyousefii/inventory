@@ -23,13 +23,22 @@ class WarehouseSalesLimitController extends Controller
             'level'=>['required', Rule::in(['product','variant'])],
             'q'=>['nullable','string','max:100'],
             'category_id'=>['nullable','integer','exists:categories,id'],
+            'product_id'=>['bail','nullable','prohibited_unless:level,variant','integer','min:1','exists:products,id'],
             'page'=>['nullable','integer','between:1,10000'],
             'stock_only'=>['nullable','boolean'],
             'all'=>['nullable','boolean'],
+            'chooser'=>['nullable','boolean'],
+            'with_variants'=>['nullable','boolean','prohibited_unless:level,product'],
+        ], [
+            'product_id.*'=>'برای جستجوی تنوع‌ها، کالای معتبر انتخاب کنید.',
+            'with_variants.*'=>'فیلتر کالای دارای تنوع فقط در فهرست کالاها قابل استفاده است.',
+            'chooser.*'=>'نوع نمایش فهرست معتبر نیست.',
         ]);
         return response()->json($service->lookup(
             $d['level'], $d['q'] ?? '', isset($d['category_id']) ? (int) $d['category_id'] : null,
-            (int) ($d['page'] ?? 1), (bool) ($d['stock_only'] ?? false), (bool) ($d['all'] ?? false)
+            (int) ($d['page'] ?? 1), (bool) ($d['stock_only'] ?? false), (bool) ($d['all'] ?? false),
+            isset($d['product_id']) ? (int) $d['product_id'] : null,
+            (bool) ($d['chooser'] ?? false), (bool) ($d['with_variants'] ?? false)
         ))->header('Cache-Control', 'private, no-store');
     }
 

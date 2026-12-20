@@ -20,19 +20,34 @@ class WarehouseSalesLimits
             ->where(fn($q)=>$q->where('p.is_bundle',false)->orWhereNull('p.is_bundle')->orWhereNull('p.bundle_stock_mode')->orWhere('p.bundle_stock_mode','!=','automatic'));
     }
 
-    public function lookup(string $level,string $q,?int $category,int $page,bool $stockOnly=false,bool $all=false): array
-    {
-        $query=$this->catalog();
-        if($stockOnly){
-            $central=DB::table('warehouses')->where('type','central')->get(['id','is_active']);
-            if($central->count()!==1||!$central->first()->is_active)throw ValidationException::withMessages(['stock_only'=>'انبار مرکزی فعال و یکتا برای فیلتر موجودی لازم است.']);
-            $stocks=DB::table('warehouse_stocks')->where('warehouse_id',$central->first()->id)->selectRaw('product_id, COALESCE(product_variant_id,0) variant_id, SUM(quantity) quantity')->groupBy('product_id','product_variant_id');
-            $query->joinSub($stocks,'available_stock',fn($j)=>$j->on('available_stock.product_id','=','p.id')->whereRaw('available_stock.variant_id = COALESCE(v.id,0)'))->where('available_stock.quantity','>',0);
+    public function lookup(
+        string $level, string $q, ?int $category, int $page,
+        bool $stockOnly = false, bool $all = false, ?int $productId = null,
+        bool $chooser = false, bool $withVariants = false,
+    ): array {
+        $query = $this->catalog();
+        if ($productId !== null) $query->where('p.id', $productId);
+        if ($level === 'variant' || $withVariants) $query->whereNotNull('v.id');
+        if ($stockOnly || ($chooser && $level === 'variant')) {
+            $central = DB::table('warehouses')->where('type', 'central')->get(['id', 'is_active']);
+            if ($central->count() !== 1 || !$central->first()->is_active) {
+                throw ValidationException::withMessages(['stock_only'=>'انبار مرکزی فعال و یکتا برای نمایش موجودی لازم است.']);
+            }
+            $stocks = DB::table('warehouse_stocks')->where('warehouse_id', $central->first()->id)
+                ->selectRaw('product_id, COALESCE(product_variant_id,0) variant_id, SUM(quantity) quantity')
+                ->groupBy('product_id', 'product_variant_id');
+            if ($productId !== null) $stocks->where('product_id', $productId);
+            $query->leftJoinSub($stocks, 'available_stock', fn ($j) => $j->on('available_stock.product_id', '=', 'p.id')
+                ->whereRaw('available_stock.variant_id = COALESCE(v.id,0)'));
+            if ($stockOnly) $query->where('available_stock.quantity', '>', 0);
         }
         if($category)$query->whereIntegerInRaw('p.category_id',Category::selfAndDescendantIds($category));
         $q=ProductFinderSearchNormalizer::normalize($q);
+        // A variant code may find the product. Count all variants available when
+        // opening that product, even when only one matched the product search.
+        $matches = $chooser && $level === 'product' && $q !== '' ? clone $query : $query;
         if($q!=='') foreach(explode(' ',$q) as $word){
-            $query->where(function($match)use($word){
+            $matches->where(function($match)use($word){
                 // Literal searches keep "select all matches" safe for codes containing _ or %.
                 foreach (ProductFinderSearchNormalizer::databaseVariants($word) ?: [$word] as $term) {
                     $pattern = '%'.strtr($term, ['!'=>'!!', '_'=>'!_', '%'=>'!%']).'%';
@@ -42,27 +57,42 @@ class WarehouseSalesLimits
                 }
             });
         }
-        if($level==='variant')$query->whereNotNull('v.id')->select('v.id','p.name','v.variant_name','v.variant_code','p.code','p.sku')->orderBy('p.name')->orderBy('v.id');
-        else $query->select('p.id','p.name','p.code','p.sku')->groupBy('p.id','p.name','p.code','p.sku')->orderBy('p.name')->orderBy('p.id');
+        if ($matches !== $query) $query->whereIn('p.id', $matches->select('p.id'));
+        if ($level === 'variant') {
+            $query->select('v.id','p.name','v.variant_name','v.variant_code','p.code','p.sku')
+                ->orderBy('p.name')->orderBy('v.id');
+            if ($chooser) $query->addSelect('available_stock.quantity as stock');
+        } else {
+            $query->select('p.id','p.name','p.code','p.sku')->groupBy('p.id','p.name','p.code','p.sku')
+                ->orderBy('p.name')->orderBy('p.id');
+            if ($chooser) $query->selectRaw('COUNT(v.id) AS variant_count');
+        }
+        $format = fn ($row) => $this->catalogLabel($level, $row, $chooser);
         if ($all) {
             $rows = $query->limit(10001)->get();
             if ($rows->count() > 10000) {
                 throw ValidationException::withMessages(['all' => 'نتایج بیش از ۱۰٬۰۰۰ مورد است. جستجو یا فیلتر دسته را محدودتر کنید.']);
             }
-            return ['data'=>$rows->map(fn ($row) => $this->catalogLabel($level, $row)),
+            return ['data'=>$rows->map($format),
                 'has_more'=>false, 'page'=>1, 'total'=>$rows->count()];
         }
         $result=$query->paginate(25,['*'],'page',$page);
-        return ['data'=>$result->getCollection()->map(fn($row) => $this->catalogLabel($level, $row))->values(),
+        return ['data'=>$result->getCollection()->map($format)->values(),
             'has_more'=>$result->hasMorePages(),'page'=>$result->currentPage(),'total'=>$result->total()];
     }
 
-    private function catalogLabel(string $level, object $row): array
+    private function catalogLabel(string $level, object $row, bool $chooser = false): array
     {
-        $name = $row->name;
-        if ($level === 'variant') $name .= ' · '.($row->variant_name ?: 'بدون نام تنوع');
+        $label = $level === 'variant' ? ($row->variant_name ?: 'بدون نام تنوع') : $row->name;
+        $name = $level === 'variant' ? $row->name.' · '.$label : $label;
         $code = ($row->variant_code ?? null) ?: ($row->sku ?: $row->code);
-        return ['id'=>(int) $row->id, 'name'=>$name.($code ? ' · '.$code : '')];
+        $item = ['id'=>(int) $row->id, 'name'=>$name.($code ? ' · '.$code : '')];
+        if ($chooser) {
+            $item += ['label'=>$label, 'code'=>(string) $code];
+            if ($level === 'variant') $item['stock'] = max(0, (int) $row->stock);
+            else $item['variant_count'] = (int) $row->variant_count;
+        }
+        return $item;
     }
 
     public function preview(array $s): array

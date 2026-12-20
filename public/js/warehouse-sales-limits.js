@@ -234,6 +234,7 @@ $('#test-order').onclick=()=>{
 $('#rule-form').onsubmit=e=>e.preventDefault();
 $('#level').onchange=()=>{
   picker.setLevel($('#level').value);changed([]);
+  if(['product','variant'].includes($('#level').value))picker.focus();
 };
 ['allocation','scope','period'].forEach(id=>$('#'+id).onchange=schedule);
 ['percent','fixed','minimum','date-from','date-to'].forEach(id=>$('#'+id).oninput=schedule);

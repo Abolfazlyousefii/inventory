@@ -33,46 +33,6 @@
 
     window.SalesLimitPicker = function ({root, api, categories = [], onChange}) {
         const paths = categoryPaths(categories);
-        root.classList.add('slp');
-        root.innerHTML = `
-            <div class="slp-filters" id="catalog-filters" hidden>
-                <label>دستهٔ اصلی<select id="catalog-main"><option value="">همهٔ دسته‌ها</option></select></label>
-                <label>زیردسته<select id="catalog-category" disabled></select></label>
-                <div class="slp-filter-row">
-                    <label class="stock-filter"><input type="checkbox" id="catalog-stock"> فقط کالاهای موجود</label>
-                    <button type="button" class="slp-link" id="catalog-filter-reset">پاک‌کردن فیلترها</button>
-                </div>
-            </div>
-            <label id="catalog-label" for="catalog-search" class="slp-label"></label>
-            <div class="slp-input">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                    <circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/>
-                </svg>
-                <input id="catalog-search" type="search" role="combobox" autocomplete="off" maxlength="100"
-                    enterkeyhint="search" aria-autocomplete="list" aria-expanded="false"
-                    aria-controls="catalog-results" aria-describedby="catalog-hint catalog-status">
-                <button type="button" class="slp-x" id="catalog-reset" aria-label="پاک‌کردن جست‌وجو" hidden>×</button>
-            </div>
-            <span class="sr-only" id="catalog-hint">با کلیدهای بالا و پایین حرکت کنید و با اینتر انتخاب را تغییر دهید.</span>
-            <div class="slp-panel" id="catalog-panel" hidden>
-                <div class="slp-head">
-                    <span id="catalog-status" role="status" aria-atomic="true"></span>
-                    <button type="button" class="slp-link" id="catalog-select-all" hidden></button>
-                    <button type="button" class="slp-link" id="catalog-retry" hidden>تلاش دوباره</button>
-                </div>
-                <div class="slp-list" id="catalog-results" role="listbox" aria-label="نتایج جست‌وجو" aria-multiselectable="true"></div>
-                <button type="button" id="lookup-more" class="slp-link slp-more" hidden>نتایج بیشتر</button>
-            </div>
-            <div class="slp-picked" id="catalog-selection" hidden>
-                <div class="slp-picked-head">
-                    <button type="button" class="slp-link" id="catalog-review" aria-pressed="false"></button>
-                    <button type="button" class="slp-link slp-clear" id="catalog-clear">پاک‌کردن انتخاب‌ها</button>
-                </div>
-                <div id="catalog-chips" class="slp-chips"></div>
-            </div>
-            <div id="catalog-error" class="slp-error" role="alert" hidden></div>
-            <span id="catalog-announcement" class="sr-only" role="status"></span>`;
-
         const get = name => root.querySelector('#catalog-' + name);
         const search = get('search'), list = get('results'), panel = get('panel'), more = root.querySelector('#lookup-more');
         const all = get('select-all'), retry = get('retry'), status = get('status'), reviewButton = get('review');
@@ -80,10 +40,221 @@
         let level, selection = new Map(), review = false, previousQuery = '';
         let page = 0, total = 0, hasMore = false, active = -1, rows = [], matches = [];
         let controller = null, timer = null, bulk = false, ready = false, bulkIds = null;
-        const selected = () => Array.from(selection, ([id, name]) => ({id, name}));
+        const dialog = get('dialog'), pane = get('pane'), choices = get('choices');
+        const productList = get('products'), productSearch = get('product-search');
+        const productStatus = get('product-status'), productMore = get('products-more');
+        const apply = get('apply'), opener = get('open'), filters = get('filters');
+        const narrow = window.matchMedia('(max-width: 720px)');
+        let confirmed = new Map(), byProduct = false, product = null, productPage = 0;
+        let productTimer, productController, filterExpanded = false;
+        const browsing = () => byProduct && !review;
+        const toArray = map => Array.from(map, ([id, name]) => ({id, name}));
+        const selected = () => toArray(dialog.open ? confirmed : selection);
         const isCatalog = () => level === 'product' || level === 'variant';
         const local = () => review || !isCatalog();
 
+        function syncDialog() {
+            if (!dialog.open) return;
+            const split = browsing();
+            dialog.dataset.split = String(split);
+            dialog.dataset.detail = String(split && !!product);
+            get('parents').hidden = !split;
+            get('placeholder').hidden = !split || !!product;
+            pane.hidden = split && !product;
+            get('mode').hidden = level !== 'variant' || review;
+            get('by-product').setAttribute('aria-pressed', String(byProduct));
+            get('flat').setAttribute('aria-pressed', String(!byProduct));
+            get('filters-toggle').hidden = review;
+            filters.hidden = review || !filterExpanded;
+            get('filters-toggle').setAttribute('aria-expanded', String(!filters.hidden));
+            const activeFilters = [main.value, sub.value, stock.checked].filter(Boolean).length;
+            get('filters-toggle').querySelector('span').textContent = 'فیلترها' + (activeFilters ? ' (' + num(activeFilters) + ')' : '');
+            get('title').textContent = review ? 'بررسی انتخاب‌ها' : level === 'variant' ? 'انتخاب تنوع‌ها' : 'انتخاب کالاها';
+            get('actions').hidden = !selection.size;
+            apply.disabled = bulk || (!selection.size && !confirmed.size);
+            apply.textContent = selection.size ? 'تأیید ' + num(selection.size) + (level === 'product' ? ' کالا' : ' تنوع') :
+                confirmed.size ? 'تأیید حذف انتخاب‌ها' : 'تأیید انتخاب‌ها';
+        }
+
+        function showDialog() {
+            if (dialog.open) return;
+            confirmed = new Map(selection);
+            selection = new Map(confirmed);
+            review = false;
+            filterExpanded = false;
+            search.value = productSearch.value = '';
+            get('product-reset').hidden = true;
+            resetFilters();
+            product = null;
+            byProduct = level === 'variant';
+            // Set the initial pane before showModal so a hidden control never takes focus.
+            pane.hidden = byProduct;
+            get('parents').hidden = !byProduct;
+            dialog.showModal();
+            drawSelection();
+            if (byProduct) loadProducts();
+            else refresh();
+            (byProduct ? productSearch : search).focus({preventScroll:true});
+        }
+
+        function finish(save) {
+            if (!dialog.open || (save && apply.disabled)) return;
+            cancel();
+            cancelProducts();
+            if (!save) selection = confirmed;
+            confirmed = new Map();
+            dialog.close();
+            product = null;
+            review = byProduct = false;
+            message();
+            open(false);
+            drawSelection();
+            if (save) onChange(selected());
+            opener.focus({preventScroll:true});
+        }
+
+        function chooseProduct(row) {
+            product = row;
+            for (const button of productList.children) {
+                button.setAttribute('aria-pressed', String(Number(button.dataset.productId) === Number(row.id)));
+            }
+            search.value = '';
+            syncDialog();
+            refresh();
+            if (narrow.matches) get('products-back').focus({preventScroll:true});
+        }
+
+        function cancelProducts() {
+            clearTimeout(productTimer);
+            productController?.abort();
+            productController = null;
+            productSearch.removeAttribute('aria-busy');
+        }
+
+        function parameters(kind, query, nextPage) {
+            const params = new URLSearchParams({level:kind, q:query.trim(), page:nextPage,
+                chooser:'1', stock_only:stock.checked ? '1' : '0'});
+            const category = sub.value || main.value;
+            if (category) params.set('category_id', category);
+            return params;
+        }
+
+        function loadProducts(delay = 0, append = false) {
+            cancelProducts();
+            if (!append) {
+                cancel();
+                product = null;
+                productList.replaceChildren();
+                search.value = '';
+                open(false);
+                syncDialog();
+            }
+            message();
+            get('product-reset').hidden = !productSearch.value;
+            get('product-retry').hidden = true;
+            productSearch.setAttribute('aria-busy','true');
+            productStatus.textContent = 'در حال جست‌وجوی کالا…';
+            productMore.hidden = true;
+            productTimer = setTimeout(async () => {
+                const request = new AbortController();
+                productController = request;
+                const params = parameters('product', productSearch.value, append ? productPage + 1 : 1);
+                params.set('with_variants','1');
+                try {
+                    const result = await api('/lookup?' + params, 'GET', undefined, request.signal);
+                    if (productController !== request) return;
+                    productPage = result.page;
+                    const first = productList.childElementCount;
+                    for (const item of result.data) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.dataset.productId = item.id;
+                        button.setAttribute('aria-pressed','false');
+                        const title = document.createElement('strong');
+                        title.textContent = fa(item.label || item.name);
+                        const description = document.createElement('small');
+                        description.textContent = [item.code ? 'کد ' + fa(item.code) : '', num(item.variant_count) + ' تنوع'].filter(Boolean).join(' · ');
+                        button.append(title, description);
+                        button.onclick = () => chooseProduct(item);
+                        productList.append(button);
+                    }
+                    productStatus.textContent = result.total ? num(result.total) + ' کالا' : 'کالایی پیدا نشد.';
+                    productMore.hidden = !result.has_more;
+                    if (append) productList.children[first]?.scrollIntoView({block:'nearest'});
+                    else if (result.data.length && !narrow.matches && !review) chooseProduct(result.data[0]);
+                } catch (e) {
+                    if (productController !== request) return;
+                    productStatus.textContent = 'دریافت کالاها انجام نشد.';
+                    get('product-retry').hidden = false;
+                    get('product-retry').onclick = () => loadProducts(0,append);
+                    message(e.message);
+                } finally {
+                    if (productController === request) {
+                        productController = null;
+                        productSearch.removeAttribute('aria-busy');
+                    }
+                }
+            }, delay);
+        }
+
+        function switchMode(value) {
+            if (byProduct === value) return;
+            byProduct = value;
+            cancelProducts();
+            product = null;
+            search.value = '';
+            filterExpanded = false;
+            syncDialog();
+            if (byProduct) loadProducts();
+            else refresh();
+            (byProduct ? productSearch : search).focus({preventScroll:true});
+        }
+
+        function changeFilters() {
+            syncDialog();
+            if (browsing()) loadProducts();
+            else refresh();
+        }
+
+        opener.onclick = showDialog;
+        apply.onclick = () => finish(true);
+        get('cancel').onclick = get('close').onclick = () => finish(false);
+        dialog.oncancel = e => { e.preventDefault(); finish(false); };
+        // Search inputs otherwise consume Escape to clear their text before the dialog sees it.
+        dialog.addEventListener('keydown', e => {
+            if (e.key !== 'Escape' || e.isComposing) return;
+            e.preventDefault();
+            e.stopPropagation();
+            finish(false);
+        }, true);
+        get('by-product').onclick = () => switchMode(true);
+        get('flat').onclick = () => switchMode(false);
+        get('filters-toggle').onclick = () => { filterExpanded = !filterExpanded; syncDialog(); };
+        productSearch.oninput = () => loadProducts(230);
+        productSearch.onkeydown = e => {
+            if (!['Enter','ArrowDown'].includes(e.key) || e.isComposing) return;
+            e.preventDefault();
+            const first = productList.firstElementChild;
+            if (e.key === 'Enter' && productList.childElementCount === 1) first.click();
+            else first?.focus();
+        };
+        get('product-reset').onclick = () => {
+            productSearch.value = '';
+            loadProducts();
+            productSearch.focus();
+        };
+        productMore.onclick = () => loadProducts(0,true);
+        get('products-back').onclick = () => {
+            cancel();
+            const previous = productList.querySelector('[aria-pressed=true]');
+            product = null;
+            message();
+            syncDialog();
+            previous?.focus();
+        };
+        get('filter-reset').onclick = () => { resetFilters(); changeFilters(); };
+        main.onchange = () => { setSubcategories(); changeFilters(); };
+        sub.onchange = stock.onchange = changeFilters;
         function setSubcategories() {
             sub.replaceChildren(new Option('همهٔ زیردسته‌ها', ''));
             sub.disabled = !main.value;
@@ -100,6 +271,10 @@
         function drawSelection() {
             const size = selection.size;
             get('selection').hidden = !size;
+            get('open-label').textContent = size
+                ? (level === 'product' ? num(size) + ' کالا' : num(size) + ' تنوع') + ' انتخاب شده · ویرایش'
+                : level === 'product' ? 'جست‌وجو و انتخاب کالاها' : 'انتخاب کالا و تنوع‌های آن';
+            syncDialog();
             reviewButton.textContent = review ? 'بازگشت به نتایج' : 'بررسی انتخاب‌ها (' + num(size) + ')';
             reviewButton.setAttribute('aria-pressed', String(review));
             const chips = get('chips');
@@ -126,10 +301,13 @@
         }
 
         function updateLabel() {
-            get('filters').hidden = review || !isCatalog();
-            get('label').textContent = review ? 'جست‌وجو در ' + num(selection.size) + ' انتخاب' : 'جست‌وجو و انتخاب ' + labels[level];
+            syncDialog();
+            get('label').textContent = review ? 'جست‌وجو در ' + num(selection.size) + ' انتخاب' :
+                browsing() && product ? fa(product.label || product.name) :
+                isCatalog() ? (level === 'product' ? 'نام یا کد کالا' : 'نام کالا، مدل یا کد تنوع') : 'جست‌وجو و انتخاب ' + labels[level];
             search.placeholder = review ? 'جست‌وجو در انتخاب‌ها…' :
-                isCatalog() ? 'نام یا کد ' + labels[level] + '…' : 'نام ' + labels[level] + '…';
+                browsing() ? 'جست‌وجوی مدل، رنگ یا کد تنوع…' :
+                level === 'variant' ? 'جست‌وجو در همهٔ تنوع‌ها…' : 'نام یا کد ' + labels[level] + '…';
             get('reset').hidden = !search.value;
         }
 
@@ -184,7 +362,23 @@
                 option.setAttribute('aria-selected', String(selection.has(id)));
                 option.dataset.id = id;
                 option.dataset.option = rows.length;
-                option.textContent = fa(name);
+                if (isCatalog() && !review) {
+                    const content = document.createElement('span');
+                    const title = document.createElement('bdi');
+                    title.textContent = fa(level === 'variant' && !browsing() ? name : item.label || name);
+                    content.append(title);
+                    if (item.code && (level === 'product' || browsing())) {
+                        const code = document.createElement('small');
+                        code.textContent = 'کد ' + fa(item.code);
+                        content.append(code);
+                    }
+                    const metric = document.createElement('span');
+                    metric.className = 'slp-metric';
+                    metric.textContent = level === 'product' ? num(item.variant_count) + ' تنوع' :
+                        item.stock > 0 ? num(item.stock) + ' عدد' : 'ناموجود';
+                    metric.classList.toggle('slp-zero', level === 'variant' && !item.stock);
+                    option.append(content, metric);
+                } else option.textContent = fa(name);
                 fragment.append(option);
                 rows.push({id, name});
             });
@@ -195,7 +389,7 @@
 
         function localResults(size = chunk) {
             const words = normalize(search.value).split(' ');
-            const source = review ? selected() : paths.filter(c => c.main === (level === 'main'));
+            const source = review ? toArray(selection) : paths.filter(c => c.main === (level === 'main'));
             matches = source.filter(row => {
                 const name = normalize(row.name);
                 return words.every(w => name.includes(w));
@@ -210,6 +404,7 @@
             controller?.abort();
             controller = null;
             bulk = false;
+            syncDialog();
             search.removeAttribute('aria-busy');
         }
 
@@ -224,12 +419,9 @@
             more.disabled = all.disabled = true;
             status.textContent = bulk ? 'در حال انتخاب همهٔ نتایج…' : 'در حال جست‌وجو…';
             search.setAttribute('aria-busy', 'true');
-            const params = new URLSearchParams({level, q: search.value.trim(), page: append ? page + 1 : 1});
-            if (isCatalog()) {
-                const category = sub.value || main.value;
-                if (category) params.set('category_id', category);
-                params.set('stock_only', stock.checked ? '1' : '0');
-            }
+            syncDialog();
+            const params = parameters(level, search.value, append ? page + 1 : 1);
+            if (browsing()) params.set('product_id', product.id);
             if (bulk) params.set('all', '1');
             try {
                 const result = await api('/lookup?' + params, 'GET', undefined, request.signal);
@@ -249,7 +441,8 @@
                 }
             } catch (e) {
                 if (controller !== request) return;
-                drawStatus();
+                if (ready) drawStatus();
+                else status.textContent = 'دریافت نتایج انجام نشد.';
                 message(e.message || 'دریافت اطلاعات انجام نشد.');
                 retry.hidden = false;
                 retry.onclick = () => fetchRows(action);
@@ -257,6 +450,7 @@
                 if (controller === request) {
                     controller = null;
                     bulk = false;
+                    syncDialog();
                     search.removeAttribute('aria-busy');
                 }
             }
@@ -270,6 +464,8 @@
             open(true);
             ready = false;
             bulkIds = null;
+            page = total = 0;
+            hasMore = false;
             rows = [];
             list.replaceChildren();
             more.hidden = all.hidden = retry.hidden = true;
@@ -280,18 +476,26 @@
         }
 
         function showResults() {
-            if (!panel.hidden) return;
+            if (!panel.hidden || (isCatalog() && !dialog.open)) return;
             if (ready) open(true);
             else refresh();
         }
 
         function setReview(value) {
-            if (value) previousQuery = search.value;
+            if (value) {
+                cancelProducts();
+                previousQuery = search.value;
+            }
             review = value;
             search.value = value ? '' : previousQuery;
             drawSelection();
-            refresh();
-            search.focus({preventScroll:true});
+            if (browsing() && (!product || !productList.childElementCount)) {
+                loadProducts();
+                productSearch.focus({preventScroll:true});
+            } else {
+                refresh();
+                search.focus({preventScroll:true});
+            }
         }
 
         function changed() {
@@ -313,7 +517,7 @@
                 }
             }
             get('announcement').textContent = num(selection.size) + ' مورد انتخاب شده';
-            onChange(selected());
+            if (!dialog.open) onChange(selected());
         }
 
         function toggle(row) {
@@ -338,9 +542,6 @@
         }
 
         paths.filter(c => c.main).forEach(c => main.add(new Option(fa(c.name), c.id)));
-        main.onchange = () => { setSubcategories(); refresh(); };
-        sub.onchange = stock.onchange = () => refresh();
-        get('filter-reset').onclick = () => { resetFilters(); refresh(); };
         search.onfocus = search.onclick = showResults;
         search.oninput = () => refresh(230);
         search.onkeydown = event => {
@@ -366,13 +567,13 @@
             if (bulk) cancel();
             selection.clear();
             changed();
-            search.focus();
+            if (!pane.hidden) search.focus();
         };
         get('chips').onclick = event => {
             const chip = event.target.closest('[data-remove]');
             if (!chip) return;
             toggle({id:Number(chip.dataset.remove)});
-            search.focus({preventScroll:true});
+            (isCatalog() ? opener : search).focus({preventScroll:true});
         };
         list.onmousedown = e => { if (e.target.closest('[role=option]')) e.preventDefault(); };
         list.onclick = e => {
@@ -393,15 +594,28 @@
         };
         // Closing the inline result list on pointerdown would move the wizard's Next
         // button before its click has fired.
-        document.addEventListener('click', event => { if (!event.composedPath().includes(root)) open(false); }, true);
+        document.addEventListener('click', event => { if (!dialog.open && !event.composedPath().includes(root)) open(false); }, true);
         root.addEventListener('keydown', event => {
-            if (event.key === 'Tab') requestAnimationFrame(() => { if (!root.contains(document.activeElement)) open(false); });
+            if (event.key === 'Tab') requestAnimationFrame(() => { if (!dialog.open && !root.contains(document.activeElement)) open(false); });
         });
         return {
             setLevel(next, items = []) {
                 cancel();
                 open(false);
                 level = next;
+                byProduct = false;
+                opener.hidden = !isCatalog();
+                pane.hidden = false;
+                if (isCatalog()) {
+                    choices.append(pane);
+                    get('basket').append(get('actions'));
+                    get('notice').append(get('feedback'));
+                } else {
+                    get('inline').append(pane);
+                    get('selection').prepend(get('actions'));
+                    get('actions').hidden = false;
+                    root.append(get('feedback'));
+                }
                 selection = byId(items);
                 ready = review = false;
                 bulkIds = null;
@@ -414,9 +628,9 @@
                 drawSelection();
             },
             selected,
-            focus() { search.focus(); showResults(); },
+            focus() { if (isCatalog()) showDialog(); else {search.focus(); showResults();} },
             busy: () => bulk,
-            close: () => open(false)
+            close: () => dialog.open ? finish(false) : open(false)
         };
     };
 })();

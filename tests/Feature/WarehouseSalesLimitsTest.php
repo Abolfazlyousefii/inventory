@@ -221,6 +221,11 @@ class WarehouseSalesLimitsTest extends TestCase
             ->assertJsonPath('has_more', true)->assertJsonPath('total', 27);
         $items = $this->getJson($url.'&all=1')->assertOk()->assertJsonCount(27, 'data')
             ->assertJsonPath('has_more', false)->assertJsonPath('total', 27)->json('data');
+        $chooser = $url.'&chooser=1&product_id='.$this->product->id;
+        $this->getJson($chooser.'&page=2')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.stock', 0)->assertJsonPath('data.0.id', $items[25]['id'])
+            ->assertJsonPath('has_more', false)->assertJsonPath('total', 27);
+        $this->getJson($chooser.'&all=1')->assertOk()->assertJsonCount(27, 'data')->assertJsonPath('page', 1);
         $this->assertStringContainsString('BULK-', $items[0]['name']);
         $this->getJson($url.'&all=1&stock_only=1')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson($this->base.'/lookup?level=variant&q=BULK_&all=1')->assertOk()->assertJsonCount(0, 'data');
@@ -230,6 +235,67 @@ class WarehouseSalesLimitsTest extends TestCase
         $this->postJson($this->base.'/preview', $this->input([
             'level'=>'variant', 'target_ids'=>array_column($items, 'id'),
         ]))->assertOk()->assertJsonPath('targets', $items)->assertJsonPath('count', 27);
+    }
+
+    public function test_product_chooser_counts_only_selectable_variants_and_optionally_omits_simple_products(): void
+    {
+        Product::withoutEvents(fn () => Product::create([
+            'category_id'=>$this->category->id, 'name'=>'ساده', 'sku'=>'PLAIN', 'price'=>10, 'is_sellable'=>true,
+        ]));
+        DB::table('product_variants')->where('id', $this->variants[0])->update(['sales_enabled'=>false]);
+        DB::table('product_variants')->where('id', $this->variants[1])->update(['is_active'=>false]);
+        $before = $this->stockFingerprint();
+        $url = $this->base.'/lookup?level=product&chooser=1';
+        $this->getJson($url.'&q=PLAIN')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.variant_count', 0);
+        $this->getJson($url.'&with_variants=1&all=1')->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.id', $this->product->id)->assertJsonPath('data.0.label', 'گارد تست')
+            ->assertJsonPath('data.0.name', 'گارد تست · LIMIT-P')->assertJsonPath('data.0.code', 'LIMIT-P')
+            ->assertJsonPath('data.0.variant_count', 2);
+        $this->getJson($url.'&with_variants=1&q=LIMIT-2')->assertOk()->assertJsonPath('data.0.variant_count', 2);
+        $this->getJson($url.'&with_variants=1&q=LIMIT-2&stock_only=1')->assertOk()->assertJsonPath('data.0.variant_count', 1);
+        $this->getJson($url.'&with_variants=1&q=LIMIT-3&stock_only=1')->assertOk()->assertJsonPath('total', 0);
+        $this->getJson($this->base.'/lookup?level=product&with_variants=1')->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonMissingPath('data.0.label')->assertJsonMissingPath('data.0.variant_count');
+        $this->assertSame($before, $this->stockFingerprint());
+    }
+
+    public function test_variant_chooser_uses_exact_product_even_with_matching_titles_and_reads_central_stock(): void
+    {
+        $other = Product::withoutEvents(fn () => Product::create([
+            'category_id'=>$this->product->category_id, 'name'=>$this->product->name,
+            'sku'=>'OTHER-P', 'price'=>10, 'is_sellable'=>true,
+        ]));
+        ProductVariant::withoutEvents(fn () => ProductVariant::create([
+            'product_id'=>$other->id, 'variant_name'=>'مدل 0', 'variant_code'=>'OTHER-V',
+            'sell_price'=>10, 'is_active'=>true, 'sales_enabled'=>true,
+        ]));
+        $category = Category::create(['name'=>'متفرقه']);
+        DB::table('warehouse_stocks')->where('warehouse_id', $this->central)
+            ->where('product_variant_id', $this->variants[1])->delete();
+        $before = $this->stockFingerprint();
+        $url = $this->base.'/lookup?level=variant&product_id='.$this->product->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('total', 4)
+            ->assertJsonMissingPath('data.0.label')->assertJsonMissingPath('data.0.stock');
+        $url .= '&chooser=1&all=1';
+        $items = $this->getJson($url.'&category_id='.$this->category->id)->assertOk()->assertJsonPath('total', 4)
+            ->assertJsonPath('data.0.name', 'گارد تست · مدل 0 · LIMIT-0')
+            ->assertJsonPath('data.0.label', 'مدل 0')->assertJsonPath('data.0.code', 'LIMIT-0')->json('data');
+        $this->assertSame($this->variants, array_column($items, 'id'));
+        $this->assertSame([87, 0, 7, 0], array_column($items, 'stock'));
+        $this->getJson($url.'&category_id='.$category->id)->assertOk()->assertJsonPath('total', 0);
+        $this->getJson($url.'&stock_only=1')->assertOk()->assertJsonPath('total', 2)->assertJsonPath('data.1.stock', 7);
+        $this->getJson($url.'&q=OTHER-V')->assertOk()->assertJsonPath('total', 0);
+        $this->getJson($url.'&q=LIMIT-2')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.stock', 7);
+        $this->assertSame($before, $this->stockFingerprint());
+    }
+
+    public function test_chooser_rejects_invalid_ids_and_filters_for_the_wrong_level(): void
+    {
+        foreach (['variant&product_id=0', 'variant&product_id=99999999', 'variant&product_id[]=1',
+            'product&product_id='.$this->product->id, 'variant&chooser=invalid',
+            'product&with_variants=invalid', 'variant&with_variants=1'] as $query) {
+            $this->getJson($this->base.'/lookup?level='.$query)->assertUnprocessable();
+        }
     }
 
     public function test_rejects_malformed_or_stale_bulk_selections_before_saving(): void

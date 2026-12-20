@@ -31,7 +31,9 @@
                             <option value="variant">تنوع</option>
                         </select>
                     </label>
-                    <div id="scope-picker"><input id="catalog-search" type="search" role="combobox" aria-label="جستجوی کالا" disabled></div>
+                    <div id="scope-picker" class="slp">
+                        @include('warehouse.sales-limits.picker')
+                    </div>
                     <input id="target" type="hidden">
                 </div>
                 <div data-wizard-panel="2" hidden>

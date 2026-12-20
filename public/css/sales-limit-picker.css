@@ -141,3 +141,127 @@ html[data-app-theme=dark] .sl-app .slp {
 @media(forced-colors:active) {
     .slp .slp-option[aria-selected=true]::before {content:"✓";line-height:1;text-align:center;border-color:currentColor}
 }
+
+/* Catalogue chooser: one browsing surface, a single confirmation for all selected rows. */
+html:has(#catalog-dialog[open]) {overflow:hidden;scrollbar-gutter:stable}
+.sl-app .slp svg {width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sl-app .slp .slp-open {
+    display:flex;align-items:center;width:100%;gap:12px;padding:14px 16px;
+    background:var(--pick-paper);color:var(--pick-accent);border:1px solid var(--pick-border);
+    border-radius:10px;font-size:14px;min-height:54px;font-weight:600;
+}
+.sl-app .slp .slp-open:hover {background:var(--pick-tint);border-color:var(--pick-accent)}
+.slp .slp-open svg:last-child {margin-inline-start:auto}
+.sl-app #catalog-dialog {
+    --pick-accent:#002fa7;
+    --pick-wash:#f7f7f8;
+    --pick-tint:#edf3ff;
+    --pick-border:#dfe4ec;
+    display:none;position:fixed;inset:0;margin:auto;direction:rtl;text-align:start;
+    padding:0;width:min(760px,94vw);max-width:100vw;height:min(724px,90dvh);max-height:100dvh;
+    overflow:hidden;border:0;border-radius:16px;background:var(--pick-paper);color:var(--pick-text);
+    font:inherit;font-variant-numeric:tabular-nums;box-shadow:0 20px 70px #11244238;
+}
+.sl-app #catalog-dialog[data-split=true] {width:min(1040px,94vw)}
+.sl-app #catalog-dialog[open] {display:flex;flex-direction:column}
+.sl-app #catalog-dialog::backdrop {background:rgba(15,29,53,.42);backdrop-filter:blur(2px)}
+html[data-app-theme=dark] .sl-app #catalog-dialog {
+    --pick-accent:#afcaff;--pick-wash:#102131;--pick-tint:#203a59;--pick-border:#3b536d;
+}
+.slp .slp-title,.slp .slp-toolstrip,.slp .slp-foot,.slp .slp-buttons {
+    display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;
+}
+.sl-app #catalog-dialog .slp-title {padding:15px 24px;border-bottom:1px solid var(--pick-border);margin:0}
+.sl-app #catalog-dialog h2 {margin:0;font:inherit;font-size:19px;font-weight:700;color:var(--pick-text)}
+.sl-app #catalog-dialog :is(#catalog-close,#catalog-filters-toggle,#catalog-products-back) {
+    display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    background:transparent;color:var(--pick-muted);border:1px solid var(--pick-border);
+    padding:6px 12px;border-radius:9px;font-size:13px;font-weight:500;min-height:37px
+}
+.sl-app #catalog-dialog #catalog-close {border-color:transparent;padding:5px;width:38px}
+.sl-app #catalog-dialog :is(#catalog-close,#catalog-filters-toggle):hover,
+.sl-app #catalog-dialog #catalog-filters-toggle[aria-expanded=true] {background:var(--pick-tint);color:var(--pick-accent)}
+.sl-app #catalog-dialog .slp-toolstrip {padding:13px 24px;min-height:0}
+.sl-app #catalog-dialog .slp-toolstrip:has(#catalog-filters-toggle[hidden]) {display:none}
+.sl-app #catalog-mode {display:flex;gap:4px;padding:4px;border-radius:10px;background:var(--pick-wash);border:1px solid var(--pick-border)}
+.sl-app #catalog-mode button {font-size:13px;padding:5px 16px;border:0;background:transparent;color:var(--pick-muted);border-radius:7px;min-height:34px}
+.sl-app #catalog-mode button[aria-pressed=true] {background:var(--pick-paper);box-shadow:0 1px 5px #172f5420;color:var(--pick-accent);font-weight:700}
+.sl-app #catalog-dialog #catalog-filters {padding:4px 24px 8px;gap:0 12px;flex-shrink:0;margin:0}
+.sl-app #catalog-dialog .slp-workspace {
+    display:grid;flex:1;min-height:0;grid-template-columns:minmax(0,1fr);
+    border-top:1px solid var(--pick-border);
+}
+.sl-app #catalog-dialog[data-split=true] .slp-workspace {grid-template-columns:minmax(0,35%) minmax(0,1fr)}
+.sl-app #catalog-dialog :is(#catalog-parents,#catalog-choices,#catalog-pane,#catalog-panel) {
+    min-height:0;min-width:0;display:flex;flex-direction:column;flex:1;overflow:hidden;
+}
+.sl-app #catalog-dialog :is(#catalog-parents,#catalog-choices) {padding:16px 22px 0}
+.sl-app #catalog-dialog #catalog-parents {background:var(--pick-wash);border-inline-end:1px solid var(--pick-border)}
+.sl-app #catalog-dialog .slp-label {font-size:14px;line-height:24px;color:var(--pick-text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-app #catalog-dialog :is(.slp-input,.slp-label,.slp-head,.slp-more) {flex-shrink:0}
+.sl-app #catalog-dialog input[type=search] {
+    display:block;padding-inline:42px;width:100%;min-height:44px;
+    border:1px solid var(--pick-border);background:var(--pick-paper);
+    color:var(--pick-text);border-radius:9px;font-size:14px;outline-offset:-2px;
+}
+.sl-app #catalog-dialog .slp-input input:focus {border-color:var(--pick-accent);outline:2px solid color-mix(in srgb,var(--pick-accent) 15%,transparent);outline-offset:1px}
+.sl-app #catalog-dialog #catalog-panel {border:0;border-radius:0;margin:0;padding:0}
+.sl-app #catalog-dialog .slp-head {padding:0 2px;font-size:12px;min-height:44px;color:var(--pick-muted);border-bottom:1px solid var(--pick-border)}
+.sl-app #catalog-dialog :is(#catalog-results,#catalog-products) {
+    flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;
+    scrollbar-width:thin;padding:0 0 6px;scroll-padding:4px;
+}
+.sl-app #catalog-products button,.sl-app #catalog-dialog .slp-option {
+    text-align:start;width:100%;color:var(--pick-text);font-size:14px;
+    border:0;border-bottom:1px solid var(--pick-border);background:transparent;
+    border-radius:0;padding:10px 12px;line-height:1.65;min-height:55px;outline-offset:-2px;
+}
+.sl-app #catalog-products button {display:block;position:relative;padding-inline-end:28px;overflow-wrap:anywhere}
+.sl-app #catalog-products button::after {
+    content:"";position:absolute;inset-inline-end:12px;top:calc(50% - 4px);width:7px;height:7px;
+    border:solid currentColor;border-width:0 0 1.5px 1.5px;transform:rotate(45deg);
+}
+.sl-app #catalog-dialog #catalog-products button strong {display:block;font-weight:600}
+.sl-app #catalog-dialog :is(#catalog-products button,.slp-option) small {display:block;color:var(--pick-muted);font-size:12px;font-weight:400;margin-top:2px}
+.sl-app #catalog-dialog :is(#catalog-products button,.slp-option):hover {background:color-mix(in srgb,var(--pick-tint) 62%,var(--pick-paper))}
+.sl-app #catalog-dialog :is(#catalog-products button[aria-pressed=true],.slp-option[aria-selected=true]) {color:var(--pick-accent);background:var(--pick-tint);font-weight:600}
+.sl-app #catalog-products button[aria-pressed=true] {box-shadow:inset -3px 0 var(--pick-accent)}
+.sl-app #catalog-dialog .slp-option {gap:12px}
+.sl-app #catalog-dialog .slp-option::before {width:18px;height:18px}
+.sl-app #catalog-dialog .slp-option .slp-metric {white-space:nowrap;flex-shrink:0;margin-inline-start:auto;font-size:13px;font-weight:600}
+.sl-app #catalog-dialog .slp-option .slp-zero {color:var(--pick-muted);font-weight:400}
+.sl-app #catalog-dialog #catalog-placeholder {margin:auto;display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--pick-muted)}
+.sl-app #catalog-placeholder svg {width:32px;height:32px}
+.sl-app #catalog-dialog #catalog-products-back {display:none}
+.sl-app #catalog-dialog #catalog-notice .slp-error {margin:0;padding:10px 24px;background:var(--pick-wash)}
+.sl-app #catalog-dialog .slp-foot {padding:14px 24px;min-height:74px;border-top:1px solid var(--pick-border)}
+.sl-app #catalog-dialog #catalog-actions {gap:10px;justify-content:flex-start}
+.sl-app #catalog-dialog .slp-buttons button {min-width:94px;min-height:44px;font-size:13px;font-weight:600}
+.sl-app #catalog-dialog .slp-buttons .primary {min-width:146px;color:#fff;background:#254ecc;border-color:#254ecc}
+.sl-app #catalog-dialog .slp-buttons .primary:disabled {background:var(--pick-wash);border-color:var(--pick-border);color:var(--pick-muted);box-shadow:none}
+@media (max-width:720px) {
+    .sl-app #catalog-dialog,.sl-app #catalog-dialog[data-split=true] {width:100%;height:100dvh;border-radius:0}
+    .sl-app #catalog-dialog .slp-title {padding:10px 15px}
+    .sl-app #catalog-dialog h2 {font-size:17px}
+    .sl-app #catalog-dialog .slp-toolstrip {padding:10px 15px;gap:6px}
+    .sl-app #catalog-dialog #catalog-filters {padding:0 15px 6px;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+    .sl-app #catalog-dialog #catalog-filters select {font-size:13px;padding-inline:7px}
+    .sl-app #catalog-mode button {font-size:12px;padding-inline:9px;min-height:36px}
+    .sl-app #catalog-dialog #catalog-filters-toggle {font-size:12px;padding-inline:8px;min-height:42px}
+    .sl-app #catalog-dialog[data-split=true] .slp-workspace {grid-template-columns:minmax(0,1fr)}
+    .sl-app #catalog-dialog[data-split=true][data-detail=true] #catalog-parents,
+    .sl-app #catalog-dialog[data-split=true][data-detail=false] #catalog-choices {display:none}
+    .sl-app #catalog-dialog :is(#catalog-parents,#catalog-choices) {padding:10px 15px 0;border:0;background:var(--pick-paper)}
+    .sl-app #catalog-dialog[data-detail=true] #catalog-products-back {display:flex;align-self:start;padding:0;border:0;margin-bottom:4px;min-height:32px;color:var(--pick-accent)}
+    .sl-app #catalog-dialog input[type=search] {font-size:16px}
+    .sl-app #catalog-dialog .slp-foot {display:block;min-height:0;padding:10px 15px max(12px,env(safe-area-inset-bottom))}
+    .sl-app #catalog-dialog .slp-buttons {display:grid;grid-template-columns:1fr 1.6fr}
+    .sl-app #catalog-dialog #catalog-actions {justify-content:space-between;gap:4px;margin-bottom:6px}
+    .sl-app #catalog-dialog #catalog-actions button {min-height:36px;padding:2px}
+    .sl-app #catalog-dialog .slp-option {font-size:13px;gap:9px;padding:9px 7px}
+}
+@media (max-height:570px) {
+    .sl-app #catalog-dialog[open] {height:100dvh;overflow-y:auto;overscroll-behavior:contain}
+    .sl-app #catalog-dialog .slp-workspace {min-height:300px}
+    .sl-app #catalog-dialog .slp-foot {position:sticky;bottom:0;background:var(--pick-paper)}
+}

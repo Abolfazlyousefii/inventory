@@ -26,32 +26,54 @@ class WarehouseSalesLimitFixtureTest extends TestCase
         $warehouse = Warehouse::firstOrCreate(['type' => 'central'], ['name' => 'انبار مرکزی', 'is_active' => true]);
         $main = Category::create(['name' => 'لوازم جانبی']);
         $sub = Category::create(['name' => 'گارد گوشی', 'parent_id' => $main->id]);
-        foreach (['گارد اقیانوسی', 'گارد دوتکه'] as $index => $name) {
+        $products = ['گارد اقیانوسی', 'گارد دوتکه', 'گارد ژله‌ای', 'گارد شفاف مگ‌سیف', 'گارد ضدضربه', 'گارد مات'];
+        $models = ['A14', 'A15', 'A25', 'A35', 'A55', 'S24 FE', 'S25 Ultra', 'S26'];
+        $colors = ['مشکی', 'آبی نفتی', 'یاسی', 'سبز زیتونی', 'نقره‌ای', 'سفید', 'سرمه‌ای'];
+        $stock = [126, 34, 8, 217, 51, 72, 185, 29, 104, 35, 38, 90, 12, 84, 0];
+        $serial = 0;
+        foreach ($products as $index => $name) {
             $product = Product::withoutEvents(fn () => Product::create([
-                'category_id' => $sub->id, 'name' => $name, 'sku' => 'GUARD-'.$index, 'price' => 1000, 'is_sellable' => true,
+                'category_id' => $sub->id, 'name' => $name, 'sku' => 'GUARD-'.(120 + $index), 'price' => 1000, 'is_sellable' => true,
             ]));
-            foreach (range(1, 14) as $n) {
+            $variantCount = [14, 15][$index] ?? 2;
+            for ($n = 0; $n < $variantCount; ++$n) {
+                ++$serial;
                 $variant = ProductVariant::withoutEvents(fn () => ProductVariant::create([
-                    'product_id' => $product->id, 'variant_name' => 'سامسونگ A'.($n + 10).' مشکی',
-                    'variant_code' => sprintf('CASE-%02d', $index * 14 + $n), 'sell_price' => 1000,
+                    'product_id' => $product->id, 'variant_name' => 'سامسونگ '.$models[intdiv($n, 2)].' · '.$colors[$n % 7],
+                    'variant_code' => sprintf('CASE-%02d', $serial), 'sell_price' => 1000,
                     'is_active' => true, 'sales_enabled' => true,
                 ]));
                 DB::table('warehouse_stocks')->insert([
                     'warehouse_id' => $warehouse->id, 'product_id' => $product->id,
-                    'product_variant_id' => $variant->id, 'quantity' => 100,
+                    'product_variant_id' => $variant->id, 'quantity' => $stock[$n],
                 ]);
             }
         }
 
         $base = '/warehouse/sales-limits';
-        File::ensureDirectoryExists(base_path('tmp'));
-        File::put(base_path('tmp/warehouse-limits.html'), $this->get($base)->assertOk()->getContent());
-        $fixtures = [];
-        foreach (['products' => ['level' => 'product'], 'first' => [], 'next' => ['page' => 2],
-            'all' => ['all' => 1], 'single' => ['q' => 'CASE-28']] as $name => $query) {
-            $fixtures[$name] = $this->getJson($base.'/lookup?'.http_build_query($query + ['level' => 'variant']))->assertOk()->json();
+        $lookup = fn (array $query) => $this->getJson($base.'/lookup?'.http_build_query(
+            $query + ['chooser' => 1, 'level' => 'variant']
+        ))->assertOk()->json();
+        $parents = ['level' => 'product', 'with_variants' => 1];
+        $fixtures = [
+            'products' => $lookup(['level' => 'product']),
+            'parents' => $lookup($parents),
+            'parentSearch' => $lookup($parents + ['q' => 'دوتکه']),
+            'unfiltered' => $lookup([]),
+        ];
+        foreach ($fixtures['parents']['data'] as $parent) {
+            $group = $lookup(['product_id' => $parent['id']]);
+            $this->assertSame($parent['variant_count'], $group['total']);
+            $fixtures['groups'][$parent['id']] = $group;
         }
-        $this->assertSame(28, $fixtures['all']['total']);
+        $this->assertCount(1, $fixtures['parentSearch']['data']);
+        $this->assertSame(126, $fixtures['groups'][$fixtures['parents']['data'][0]['id']]['data'][0]['stock']);
+        $filtered = ['stock_only' => 1, 'category_id' => $sub->id];
+        foreach (['first' => [], 'next' => ['page' => 2], 'all' => ['all' => 1], 'single' => ['q' => 'CASE-28']] as $name => $query) {
+            $fixtures[$name] = $lookup($query + $filtered);
+        }
+        $this->assertSame(36, $fixtures['all']['total']);
+        $this->assertSame(37, $fixtures['unfiltered']['total']);
         $ids = [$fixtures['first']['data'][0]['id'], $fixtures['next']['data'][0]['id'], $fixtures['single']['data'][0]['id']];
         $this->assertCount(3, array_unique($ids));
         $body = [
@@ -69,6 +91,8 @@ class WarehouseSalesLimitFixtureTest extends TestCase
         $fixtures['activated'] = $this->postJson($rule.'/activation', ['version' => 1, 'enabled' => true])
             ->assertOk()->assertJsonPath('enforced', true)->json();
         $fixtures['enabled'] = $this->getJson($base.'/rules')->assertOk()->json();
+        File::ensureDirectoryExists(base_path('tmp'));
+        File::put(base_path('tmp/warehouse-limits.html'), $this->get($base)->assertOk()->getContent());
         File::put(base_path('tmp/warehouse-limits.json'), json_encode($fixtures, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 }
