@@ -20,6 +20,7 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
                 const state = u.searchParams.get('condition') === 'healthy' ? 'healthy' :
                     u.searchParams.get('page') === '2' ? 'page2' : u.searchParams.has('many') ? 'many' :
                     sellers.length === 1 && sellers[0] === firstSellerId ? 'single' :
+                    u.searchParams.get('invoice_filter') === 'returned' ? 'returned' :
                     u.searchParams.get('invoice_filter') === 'without' ? 'no-returns' : u.searchParams.has('empty') ? 'empty' : 'main';
                 return route.fulfill({contentType:'text/html', body: fs.readFileSync('tmp/sr-'+state+'.html', 'utf8')});
             }
@@ -34,6 +35,8 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         const chart = page.locator('#sr-chart');
         const detail = page.locator('#sr-detail');
         const columns = chart.locator('.sr-column');
+        const highlights = page.locator('#sr-highlights');
+        const stats = highlights.locator('.sr-stat');
         const invoices = page.locator('.sr-invoice');
         const filters = page.locator('#sr-filters');
         const view = page.locator('#sr-view');
@@ -48,16 +51,20 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
             for (const stage of [table, chart, detail]) assert.equal(await stage.isVisible(), active === stage, 'Only one comparison stage should be visible');
             await checkLayout('comparison');
         };
-        const openChart = async () => {
-            await view.click();
+        const expectChart = async () => {
             await expectStage(chart);
             await columns.first().waitFor({state:'visible'});
+            assert.equal(await highlights.isVisible(), true);
+            assert.equal(await highlights.locator('.sr-stat:visible').count(), 3);
         };
         await page.goto(base);
-        await expectStage(table);
-        assert.equal(await page.locator('.sr-highlights > div:visible').count(), 3);
-        assert.equal(await table.locator('tbody tr:visible').count(), 5);
-        assert.equal(await table.locator('thead th').count(), 5);
+        await expectChart();
+        const left = await highlights.boundingBox(), right = await chart.boundingBox();
+        assert.ok(left.x + left.width <= right.x + 1, 'Summary should be on the physical left of the chart');
+        const cards = await stats.evaluateAll(nodes => nodes.map(n=>n.getBoundingClientRect().top));
+        assert.ok(cards[0] < cards[1] && cards[1] < cards[2], 'Summary figures should be stacked vertically');
+        assert.equal(await columns.count(), 5);
+        assert.equal(await chart.locator('.sr-cap').count(), 5);
         assert.equal(await filters.isVisible(), false);
         assert.equal(await invoices.first().isVisible(), false);
         assert.equal(await page.locator('.sr-months table').isVisible(), false);
@@ -68,6 +75,27 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         const seller = series.sellers.find(row => row.seller === 'فروشنده نمونه اول');
         firstSellerId = String(seller.seller_id);
         const sellerLink = table.locator('[data-seller="'+firstSellerId+'"]');
+        const sellerColumn = chart.locator('a.sr-column[data-seller="'+firstSellerId+'"]');
+        assert.equal(await stats.first().getAttribute('href'), '#sr-invoices');
+        for (const index of [1,2]) {
+            const target = new URL(await stats.nth(index).getAttribute('href'),base);
+            assert.equal(target.hash, '#sr-invoices');
+            assert.equal(target.searchParams.get('invoice_filter'), 'returned');
+        }
+        await stats.first().click();
+        await invoices.first().waitFor({state:'visible'});
+        assert.equal(await invoices.count(), 30);
+        await stats.nth(1).click();
+        await page.waitForURL(/invoice_filter=returned.*#sr-invoices$/);
+        await invoices.first().waitFor({state:'visible'});
+        assert.equal(await invoices.count(), 27);
+        assert.equal(await invoices.locator('.sr-lines').count(), 27);
+        await page.goto(base+'#sr-chart');
+        await expectChart();
+        await view.click();
+        await expectStage(table);
+        assert.equal(await table.locator('tbody tr:visible').count(), 5);
+        assert.equal(await table.locator('thead th').count(), 5);
         await sellerLink.click();
         await expectStage(detail);
         assert.equal(await page.locator('#sr-highlights').isVisible(), false);
@@ -80,44 +108,49 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         assert.equal(await drill.getAttribute('href'), seller.url);
         await back.click();
         await expectStage(table);
-        assert.equal(await sellerLink.evaluate(el => el === document.activeElement),true);
+        await sellerLink.and(page.locator(':focus')).waitFor({state:'visible'});
         for (const format of ['print','xlsx']) {
             const href = await page.locator('[data-export='+format+']').getAttribute('href');
             assert.equal(new URL(href).searchParams.has('seller_ids[0]'),false);
         }
+        await view.click();
+        await expectChart();
         await page.locator('#sr-overview').click();
         await expectStage(detail);
         assert.equal(await detail.locator('.sr-ring-surface path').count(), 2);
         await drill.click();
         await invoices.first().waitFor({state:'visible'});
-        await page.goto(base);
-        await expectStage(table);
-        await openChart();
-        assert.equal(await columns.count(), 5);
-        assert.equal(await chart.locator('.sr-cap').count(), 5);
-        await chart.screenshot({path:'tmp/sr-chart-desktop.png'});
+        await page.goto(base+'?dashboard');
+        await expectChart();
+        await page.screenshot({path:'tmp/sr-chart-desktop.png'});
         for (const key of ['rate','sales','quantity_rate','return_quantity','return_amount']) {
             const metric = chart.locator('[data-metric='+key+']');
             await metric.click();
             const ids = await columns.evaluateAll(nodes => nodes.map(n=>Number(n.dataset.seller)));
             const sorted = [...series.sellers].sort((a,b)=>b[key]-a[key] || b.sales-a.sales);
             assert.deepEqual(ids, sorted.map(s=>s.seller_id));
-            await columns.first().press('Enter');
-            await expectStage(detail);
-            assert.equal(await page.locator('#sr-focus-title').innerText(), sorted[0].seller);
-            assert.equal(await drill.getAttribute('href'), sorted[0].url);
-            if (key === 'rate') {
-                await detail.screenshot({path:'tmp/sr-detail-desktop.png'});
-                await page.goBack();
-            } else {
-                await back.click();
-            }
-            await expectStage(chart);
-            assert.equal(await metric.getAttribute('aria-pressed'), 'true');
+            assert.deepEqual(await columns.evaluateAll(nodes => nodes.map(n=>n.href)), sorted.map(s=>s.url));
         }
+        const checkColumnDrill = async keyboard => {
+            if (keyboard) await sellerColumn.press('Enter');
+            else await sellerColumn.click();
+            await page.waitForURL(seller.url);
+            await invoices.first().waitFor({state:'visible'});
+            assert.equal(await detail.isVisible(),false);
+            assert.equal(await invoices.count(),seller.count);
+            for (const content of await invoices.allInnerTexts()) assert.ok(content.includes(seller.seller));
+            await page.goBack();
+            await expectChart();
+        };
+        await chart.locator('[data-metric=rate]').click();
+        await checkColumnDrill(true);
+        assert.equal(await chart.locator('[data-metric=rate]').getAttribute('aria-pressed'),'true');
+        await chart.locator('[data-metric=return_amount]').click();
         await chart.locator('#sr-depth').click();
         assert.equal(await chart.locator('.sr-cap,.sr-side,.sr-ring-edge').count(), 0);
-        await columns.first().click();
+        await checkColumnDrill(false);
+        assert.equal(await chart.locator('#sr-depth').getAttribute('aria-pressed'),'false');
+        await page.locator('#sr-overview').click();
         await expectStage(detail);
         assert.equal(await detail.locator('.sr-ring-edge').count(), 0);
         await back.click();
@@ -128,6 +161,7 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         await expectStage(table);
         await sellerLink.click();
         await expectStage(detail);
+        await detail.screenshot({path:'tmp/sr-detail-desktop.png'});
         await drill.click();
         await page.waitForURL(/#sr-invoices$/);
         await invoices.first().waitFor({state:'visible'});
@@ -162,24 +196,30 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
             assert.equal(new URL(href).searchParams.get('condition'), 'healthy');
         }
         assert.equal(await page.locator('.sr-kind-damaged').count(), 0);
-        await openChart();
+        await expectChart();
         assert.equal(await chart.locator('.sr-color-damaged').count(), 0);
-        await columns.first().click();
+        assert.equal(new URL(await sellerColumn.getAttribute('href')).searchParams.get('condition'),'healthy');
+        assert.equal(new URL(await stats.nth(1).getAttribute('href'),base).searchParams.get('condition'),'healthy');
+        await view.click();
+        await expectStage(table);
+        await sellerLink.click();
         await expectStage(detail);
         assert.equal(await detail.locator('.sr-ring-surface path').count(), 1);
         assert.equal(new URL(await drill.getAttribute('href')).searchParams.get('condition'), 'healthy');
         await page.goto(base+'?invoice_filter=without');
         assert.equal(await filters.isVisible(), false);
-        await openChart();
+        await expectChart();
         assert.equal(await chart.locator('.sr-cap,.sr-face,.sr-side').count(), 0);
-        await columns.first().click();
+        assert.equal(await highlights.locator('a.sr-stat[href]').count(),1);
+        assert.equal(await highlights.locator('.sr-stat[aria-disabled=true]').count(),2);
+        await page.locator('#sr-overview').click();
         await expectStage(detail);
         assert.equal(await detail.locator('.sr-ring-surface .sr-color-empty').count(), 1);
         await page.goto(base+'?empty');
         assert.equal(await chart.count(), 0);
         await page.setViewportSize({width:1180, height:950});
         await page.goto(base+'?many');
-        await openChart();
+        await expectChart();
         const firstPageCount = await columns.count();
         assert.ok(firstPageCount > 0 && firstPageCount < 15);
         const pageCount = Math.ceil(15 / firstPageCount);
@@ -189,21 +229,32 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
             for (const id of await columns.evaluateAll(nodes => nodes.map(n=>n.dataset.seller))) seen.add(id);
         }
         assert.equal(seen.size, 15);
+        await chart.locator('[data-metric=sales]').click();
+        for (let i=1; i<pageCount && !await sellerColumn.isVisible(); i++) await chart.locator('#sr-next').click();
+        const previousRange = await chart.locator('#sr-range').innerText();
+        await checkColumnDrill(false);
+        assert.equal(await chart.locator('#sr-range').innerText(), previousRange);
+        assert.ok(await sellerColumn.isVisible());
         await chart.locator('[data-metric=rate]').click();
         for (let i=1; i<pageCount; i++) await chart.locator('#sr-next').click();
         assert.equal(await columns.last().locator('.sr-value').innerText(), '—');
         await chart.locator('#sr-prev').click();
         await page.locator('#appThemeToggle').click();
-        await chart.screenshot({path:'tmp/sr-chart-dark.png'});
-        await columns.first().click();
+        await page.screenshot({path:'tmp/sr-chart-dark.png'});
+        await page.locator('#sr-overview').click();
         await expectStage(detail);
         await detail.screenshot({path:'tmp/sr-detail-dark.png'});
         await page.locator('#appThemeToggle').click();
         await page.goto(base);
-        await openChart();
+        await expectChart();
         await page.locator('.sr-comparison a[href*="condition=healthy"]').first().click();
         await page.waitForURL(/condition=healthy.*#sr-chart$/);
         await expectStage(chart);
+        await page.goto(base+'#sr-compare');
+        await expectStage(table);
+        await page.locator('.sr-comparison a[href*="condition=healthy"]').first().click();
+        await page.waitForURL(/condition=healthy.*#sr-compare$/);
+        await expectStage(table);
         await page.goto(base);
         await page.locator('.sr-months > summary').click();
         assert.equal(await page.locator('.sr-months tbody tr:visible').count(), 2);
@@ -218,14 +269,18 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
             await page.setViewportSize({width,height:930});
             await checkLayout('invoices');
             await page.goto(base+'?viewport='+width);
-            await expectStage(table);
+            await expectChart();
             if(width === 390) {
                 await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.playState === 'running' && a.effect.getTiming().iterations === 1).map(a => a.finished.catch(()=>{}))));
+                const top = await chart.boundingBox(), bottom = await highlights.boundingBox();
+                assert.ok(top.y + top.height <= bottom.y + 1, 'Mobile summary should follow the chart');
                 await page.screenshot({path:'tmp/sr-mobile.png'});
+                await page.screenshot({path:'tmp/sr-chart-mobile.png',fullPage:true});
+                await chart.locator('#sr-metric').selectOption('sales');
+                assert.match(await chart.locator('#sr-unit').innerText(),/مبلغ فروش/);
+                await chart.locator('#sr-metric').selectOption('return_amount');
             }
-            await openChart();
-            if(width === 390) await chart.screenshot({path:'tmp/sr-chart-mobile.png'});
-            await columns.first().click();
+            await page.locator('#sr-overview').click();
             await expectStage(detail);
             if(width === 390) await detail.screenshot({path:'tmp/sr-detail-mobile.png'});
             await back.click();
@@ -256,6 +311,6 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         assert.equal(await page.locator('#invoices').isVisible(), false);
         assert.deepEqual(writes, []);
         assert.deepEqual(errors, []);
-        console.log('Seller returns: summary, staged charts, seller detail, navigation, filters, dates, exports, invoices, return links, paging, monthly detail and responsive layouts passed.');
+        console.log('Seller returns: chart-first layout, summary links, direct seller invoices, history, filters, exports, paging, monthly detail and responsive layouts passed.');
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

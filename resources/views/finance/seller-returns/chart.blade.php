@@ -1,5 +1,6 @@
 @php
     // Chart totals must follow the full filter set, even when only one invoice page is visible.
+    $metricLabels = ['return_amount'=>'مبلغ برگشت', 'rate'=>'درصد ریالی', 'return_quantity'=>'تعداد برگشت', 'quantity_rate'=>'درصد تعدادی', 'sales'=>'مبلغ فروش'];
     $chartData = [
         'condition' => $kind,
         'summary' => $summary,
@@ -15,10 +16,15 @@
     <section id="sr-chart" aria-label="نمودار مقایسهٔ فروشندگان" hidden>
         <header class="sr-tools sr-chart-head">
             <div class="sr-chart-modes" role="group" aria-label="معیار مقایسه">
-                @foreach(['return_amount'=>'مبلغ برگشت', 'rate'=>'درصد ریالی', 'return_quantity'=>'تعداد برگشت', 'quantity_rate'=>'درصد تعدادی', 'sales'=>'مبلغ فروش'] as $metric=>$title)
+                @foreach($metricLabels as $metric=>$title)
                     <button type="button" data-metric="{{ $metric }}" aria-pressed="{{ $loop->first?'true':'false' }}">{{ $title }}</button>
                 @endforeach
             </div>
+            <select id="sr-metric" aria-label="معیار مقایسه">
+                @foreach($metricLabels as $metric=>$title)
+                    <option value="{{ $metric }}">{{ $title }}</option>
+                @endforeach
+            </select>
             <button id="sr-depth" type="button" aria-pressed="true" aria-label="نمای سه‌بعدی" title="تغییر بین نمای سه‌بعدی و تخت">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>
                 سه‌بعدی
@@ -31,10 +37,10 @@
             </div>
             <div class="sr-chart-plot" id="sr-plot">
                 <div id="sr-axis" aria-hidden="true"></div>
-                <div id="sr-columns" role="group" aria-label="انتخاب فروشنده برای دیدن جزئیات"></div>
+                <div id="sr-columns" role="group" aria-label="ریز فاکتورهای هر فروشنده"></div>
             </div>
             <div class="sr-tools sr-chart-foot">
-                <span>برای دیدن جزئیات، ستون فروشنده را انتخاب کنید.</span>
+                <span>برای دیدن ریز فاکتورها، روی ستون فروشنده بزنید.</span>
                 <div class="sr-chart-pager">
                     <button id="sr-prev" type="button" aria-label="فروشندگان قبلی"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
                     <span id="sr-range" aria-live="polite"></span>

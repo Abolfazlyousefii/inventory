@@ -173,7 +173,7 @@
         const width = columns.clientWidth;
         if (!width) return;
         const height = parseFloat(getComputedStyle(plot).getPropertyValue('--plot-height'));
-        const pageSize = Math.max(1, Math.floor(width / (width < 380 ? 82 : 106)));
+        const pageSize = Math.max(1, Math.floor(width / (width < 530 ? 84 : 106)));
         const pages = Math.ceil(rows.length / pageSize);
         page = Math.min(Math.max(0,page),pages-1);
         const start = page * pageSize;
@@ -202,18 +202,16 @@
         columns.style.gridTemplateColumns = 'repeat('+slots+', minmax(0, '+colWidth+'px))';
         for (const row of visible) {
             const value = row[metric];
-            const button = element('button','sr-column');
-            button.type = 'button';
-            button.dataset.seller = row.seller_id;
-            const description = name(row)+'، '+get('unit').textContent.split(' (')[0]+' '+fullValue(row);
-            button.title = description;
-            button.setAttribute('aria-label',description);
-            button.setAttribute('aria-controls','sr-detail');
+            const link = element('a','sr-column');
+            link.href = row.url;
+            link.dataset.seller = row.seller_id;
+            const description = 'ریز فاکتورهای '+name(row)+'، '+get('unit').textContent.split(' (')[0]+' '+fullValue(row);
+            link.title = description;
+            link.setAttribute('aria-label',description);
             const number = element('bdi','sr-value',format(value));
             number.style.bottom = height * (value || 0) / limit + (value && depth ? 12 : 4) + 'px';
-            button.append(column(row,limit,colWidth,height), number, element('span','sr-name',name(row)));
-            button.addEventListener('click', () => inspect(row.seller_id));
-            columns.append(button);
+            link.append(column(row,limit,colWidth,height), number, element('span','sr-name',name(row)));
+            columns.append(link);
         }
         get('prev').disabled = page === 0;
         get('next').disabled = page + 1 === pages;
@@ -221,13 +219,19 @@
         get('range').textContent = (pages > 1 ? exact.format(start+1)+' تا '+exact.format(start+visible.length)+' از ' : '') +
             exact.format(rows.length)+' فروشنده';
     }
-    for (const button of metrics) button.addEventListener('click', () => {
-        if (metric === button.dataset.metric) return;
-        metric = button.dataset.metric;
-        for (const other of metrics) other.setAttribute('aria-pressed',String(other === button));
+    function selectMetric(key) {
+        metric = key;
+        get('metric').value = key;
+        for (const button of metrics) button.setAttribute('aria-pressed',String(button.dataset.metric === key));
+    }
+    function changeMetric(key) {
+        if (metric === key) return;
+        selectMetric(key);
         page = 0;
         render();
-    });
+    }
+    for (const button of metrics) button.addEventListener('click', () => changeMetric(button.dataset.metric));
+    get('metric').addEventListener('change', event => changeMetric(event.target.value));
     get('depth').addEventListener('click', () => {
         depth = !depth;
         get('depth').setAttribute('aria-pressed',String(depth));
@@ -243,7 +247,7 @@
     let activeSeller = null;
     const showStage = () => {
         const match = /^#sr-(chart|compare)(?:-(all|\d+))?$/.exec(location.hash);
-        const chartMode = match?.[1] === 'chart';
+        const chartMode = match?.[1] !== 'compare';
         const id = match?.[2];
         const row = id === 'all' ? summary : sellers.find(s => String(s.seller_id) === id);
         const previous = activeSeller;
@@ -262,10 +266,10 @@
             get('more').setAttribute('aria-expanded','false');
         }
         for (const [link,original] of exports) link.href = row?.[link.dataset.export] || original;
-        view.querySelector('span').textContent = chartMode ? 'بازگشت به جدول' : depth ? 'نمودار سه‌بعدی' : 'نمایش نمودار';
+        view.querySelector('span').textContent = chartMode ? 'نمای جدول' : depth ? 'نمودار سه‌بعدی' : 'نمایش نمودار';
         view.querySelector('svg').toggleAttribute('hidden', chartMode);
         for (const link of get('comparison-tools').querySelectorAll('[data-condition]')) {
-            link.hash = chartMode ? 'sr-chart' : '';
+            link.hash = chartMode ? 'sr-chart' : 'sr-compare';
         }
         if (row) {
             get('show-all').textContent = chartMode ? 'بازگشت به نمودار' : 'بازگشت به جدول';
@@ -277,7 +281,8 @@
         if (previous && !row && location.hash !== '#sr-invoices') {
             const parent = chartMode ? columns : table;
             const link = previous === summary ? overview : parent.querySelector('[data-seller="'+previous.seller_id+'"]');
-            (link || view).focus({preventScroll:true});
+            // Browser history can focus the fragment target after popstate.
+            requestAnimationFrame(() => (link || view).focus({preventScroll:true}));
         }
     };
     function inspect(id) {
@@ -288,6 +293,12 @@
         showStage();
         get('compare').scrollIntoView({block:'start'});
     }
+    // Keep the selected metric, projection and seller page when returning from an invoice list.
+    const rememberView = () => history.replaceState({metric,depth,page}, '', location.href);
+    columns.addEventListener('click', rememberView);
+    get('highlights').addEventListener('click', event => {
+        if (event.target.closest('a[href]')) rememberView();
+    });
     for (const link of table.querySelectorAll('[data-seller]')) {
         link.addEventListener('click', event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -312,10 +323,9 @@
     function restore() {
         const state = history.state;
         if (metrics.some(button => button.dataset.metric === state?.metric)) {
-            metric = state.metric;
+            selectMetric(state.metric);
             depth = state.depth;
             page = state.page;
-            for (const button of metrics) button.setAttribute('aria-pressed',String(button.dataset.metric === metric));
             get('depth').setAttribute('aria-pressed',String(depth));
         }
         showStage();

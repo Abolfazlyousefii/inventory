@@ -101,51 +101,69 @@
         @if(!$summary['count'])
             <div class="sr-box sr-empty">فاکتوری با این فیلترها پیدا نشد. <a href="{{ route('finance.reports.seller-returns') }}">بازنشانی گزارش</a></div>
         @else
-            <section class="sr-box sr-highlights" id="sr-highlights" aria-label="خلاصه فروش و برگشت">
-                <div><span>جمع فروش</span><strong>{{ $num($summary['sales']) }}</strong><small>{{ $num($summary['count']) }} فاکتور</small></div>
-                <div><span>مبلغ {{ $returnLabel }}</span><strong>{{ $num($summary['return_amount']) }}</strong><small>{{ $num($summary['returned_count']) }} فاکتور با برگشت</small></div>
-                <div><span>درصد {{ $returnLabel }} از فروش</span><strong><bdi>{{ $rate($summary['rate']) }}</bdi></strong>
-                    <button class="sr-link" id="sr-overview" type="button" aria-controls="sr-detail" hidden>جزئیات کل فروش</button>
-                </div>
-            </section>
-            <section class="sr-box sr-comparison" id="sr-compare" aria-label="مقایسهٔ فروشندگان">
-                <div class="sr-tools sr-inset" id="sr-comparison-tools">
-                    <h2>مقایسهٔ فروشندگان</h2>
-                    <div class="sr-pills" aria-label="نوع برگشت">
-                        @foreach($conditions as $key=>$label)
-                            @if($key!=='unknown'||$summary['unknown_quantity']||$kind==='unknown')
-                                <a href="{{ $url(['condition'=>$key]) }}" data-condition="{{ $key }}" @if($kind===$key) aria-current="true" @endif>{{ $label }}</a>
-                            @endif
-                        @endforeach
+            <div class="sr-dashboard">
+                <section class="sr-box sr-comparison" id="sr-compare" aria-label="مقایسهٔ فروشندگان">
+                    <div class="sr-tools sr-inset" id="sr-comparison-tools">
+                        <h2>مقایسهٔ فروشندگان</h2>
+                        <div class="sr-pills" aria-label="نوع برگشت">
+                            @foreach($conditions as $key=>$label)
+                                @if($key!=='unknown'||$summary['unknown_quantity']||$kind==='unknown')
+                                    <a href="{{ $url(['condition'=>$key]) }}" data-condition="{{ $key }}" @if($kind===$key) aria-current="true" @endif>{{ $label }}</a>
+                                @endif
+                            @endforeach
+                        </div>
+                        <button id="sr-view" class="sr-btn sr-compact" type="button" aria-controls="sr-chart sr-table-panel" hidden>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16v-4h3v4zM11 16V4h3v12zM17 16V8h3v8z"/></svg>
+                            <span>نمای جدول</span>
+                        </button>
                     </div>
-                    <button id="sr-view" class="sr-btn sr-compact" type="button" aria-controls="sr-chart sr-table-panel" hidden>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M5 16v-4h3v4zM11 16V4h3v12zM17 16V8h3v8z"/></svg>
-                        <span>نمودار سه‌بعدی</span>
+                    <noscript><style>.sr #sr-table-panel[hidden] { display:block!important; }</style></noscript>
+                    <div class="sr-scroll" id="sr-table-panel" hidden>
+                        <table class="sr-table sr-sellers" aria-label="مقایسهٔ فروش و برگشت به ریال">
+                            <thead><tr><th>فروشنده</th><th aria-sort="descending">فروش</th><th>مبلغ {{ $returnLabel }}</th><th>درصد برگشت</th><th aria-label="جزئیات"></th></tr></thead>
+                            <tbody>
+                            @foreach($report['sellers'] as $s)
+                                <tr>
+                                    <td><strong>{{ $s['seller'] }}</strong></td>
+                                    <td data-label="فروش"><bdi>{{ $num($s['sales']) }}</bdi></td>
+                                    <td data-label="مبلغ {{ $returnLabel }}"><bdi>{{ $num($s['return_amount']) }}</bdi></td>
+                                    <td data-label="درصد برگشت"><bdi>{{ $rate($s['rate']) }}</bdi></td>
+                                    <td>
+                                        <a class="sr-inspect" data-seller="{{ $s['seller_id'] }}" aria-label="جزئیات {{ $s['seller'] }}"
+                                           href="{{ $url(['seller_ids'=>[$s['seller_id']]]) }}#sr-invoices">
+                                            جزئیات <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg>
+                                        </a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                    @include('finance.seller-returns.chart')
+                </section>
+                <section class="sr-box sr-highlights" id="sr-highlights" aria-label="خلاصه فروش و برگشت">
+                    @php
+                        $returnedUrl = $summary['returned_count'] ? $url(['invoice_filter'=>'returned']).'#sr-invoices' : null;
+                        $totals = [
+                            ['جمع فروش', $num($summary['sales']), $num($summary['count']).' فاکتور', '#sr-invoices'],
+                            ['مبلغ '.$returnLabel, $num($summary['return_amount']), $num($summary['returned_count']).' فاکتور با برگشت', $returnedUrl],
+                            ['درصد '.$returnLabel.' از فروش', $rate($summary['rate']), $returnedUrl ? 'مشاهدهٔ فاکتورهای دارای برگشت' : 'بدون برگشت', $returnedUrl],
+                        ];
+                    @endphp
+                    @foreach($totals as [$title, $value, $hint, $href])
+                        <a class="sr-stat" @if($href) href="{{ $href }}" @else aria-disabled="true" @endif>
+                            <span>{{ $title }}</span>
+                            <strong><bdi>{{ $value }}</bdi></strong>
+                            <small>{{ $hint }}</small>
+                            @if($href)<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg>@endif
+                        </a>
+                    @endforeach
+                    <button class="sr-link" id="sr-overview" type="button" aria-controls="sr-detail" hidden>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a9 9 0 1 0 11 11H10ZM14 3v7h7a9 9 0 0 0-7-7Z"/></svg>
+                        جزئیات کل فروش
                     </button>
-                </div>
-                <div class="sr-scroll" id="sr-table-panel">
-                    <table class="sr-table sr-sellers" aria-label="مقایسهٔ فروش و برگشت به ریال">
-                        <thead><tr><th>فروشنده</th><th aria-sort="descending">فروش</th><th>مبلغ {{ $returnLabel }}</th><th>درصد برگشت</th><th aria-label="جزئیات"></th></tr></thead>
-                        <tbody>
-                        @foreach($report['sellers'] as $s)
-                            <tr>
-                                <td><strong>{{ $s['seller'] }}</strong></td>
-                                <td data-label="فروش"><bdi>{{ $num($s['sales']) }}</bdi></td>
-                                <td data-label="مبلغ {{ $returnLabel }}"><bdi>{{ $num($s['return_amount']) }}</bdi></td>
-                                <td data-label="درصد برگشت"><bdi>{{ $rate($s['rate']) }}</bdi></td>
-                                <td>
-                                    <a class="sr-inspect" data-seller="{{ $s['seller_id'] }}" aria-label="جزئیات {{ $s['seller'] }}"
-                                       href="{{ $url(['seller_ids'=>[$s['seller_id']]]) }}#sr-invoices">
-                                        جزئیات <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg>
-                                    </a>
-                                </td>
-                            </tr>
-                        @endforeach
-                        </tbody>
-                    </table>
-                </div>
-                @include('finance.seller-returns.chart')
-            </section>
+                </section>
+            </div>
             <div class="sr-box sr-folds" id="sr-folds">
                 @if(count($report['months'])>1)
                     <details class="sr-months">

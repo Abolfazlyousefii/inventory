@@ -18,7 +18,9 @@
             invoices.scrollIntoView({block:'start'});
         }
     };
-    revealInvoices();
+    // Wait until the comparison has its final height before positioning the invoice header.
+    if (document.readyState === 'complete') revealInvoices();
+    else document.addEventListener('DOMContentLoaded', revealInvoices, {once:true});
     window.addEventListener('hashchange', revealInvoices);
     invoices?.addEventListener('toggle', () => {
         if (!invoices.open && location.hash === '#sr-invoices') {

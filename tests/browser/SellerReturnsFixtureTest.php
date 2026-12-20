@@ -53,6 +53,7 @@ class SellerReturnsFixtureTest extends TestCase
         File::ensureDirectoryExists(base_path('tmp'));
         foreach (['main' => [], 'page2' => ['page' => 2], 'healthy' => ['condition' => 'healthy'],
             'single' => ['seller_ids' => [$sellers[0]]],
+            'returned' => ['invoice_filter' => 'returned'],
             'no-returns' => ['invoice_filter' => 'without'], 'empty' => ['q' => 'بدون نتیجه']] as $name => $filters) {
             $view = $this->get(route('finance.reports.seller-returns', $filters))->assertOk();
             file_put_contents(base_path("tmp/sr-{$name}.html"), $view->getContent());
