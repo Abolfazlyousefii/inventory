@@ -428,6 +428,7 @@ class PageAccessCatalog
         'warehouse.sales-limits.show' => ['warehouse.sales_limits'],
         'warehouse.sales-limits.update' => ['warehouse.sales_limits'],
         'warehouse.sales-limits.archive' => ['warehouse.sales_limits'],
+        'warehouse.sales-limits.activation' => ['warehouse.sales_limits'],
         'warehouse.stock-flow.rows' => ['warehouse.stocktake'],
         'stocktake.index' => ['warehouse.stocktake'],
         'stock-count-documents.index' => ['warehouse.stocktake'],

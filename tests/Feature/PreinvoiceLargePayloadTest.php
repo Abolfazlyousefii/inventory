@@ -1,7 +1,9 @@
 <?php
 
+use App\Models\Customer;
 use App\Models\PreinvoiceDraftReservation;
 use App\Models\PreinvoiceOrder;
+use App\Models\User;
 use App\Http\Middleware\RoutePermissionMiddleware;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -14,10 +16,20 @@ beforeEach(function () {
     $this->withoutMiddleware(RoutePermissionMiddleware::class);
 });
 
+function largePayloadSaleFixture(): array
+{
+    $seller = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => true]);
+    $customer = Customer::factory()->create(['mobile' => '09120000000']);
+    $customer->assignment()->create(['seller_id' => $seller->id]);
+
+    return [$seller, ['customer_id' => $customer->id, 'customer_mobile' => $customer->mobile]];
+}
+
 it('submits 220 products through a complete json payload without products 198 validation loss', function () {
-    $user = largePayloadUser(); $rows = largePayloadProducts(220);
+    [$user, $customer] = largePayloadSaleFixture();
+    $rows = largePayloadProducts(220);
     $gross = collect($rows)->sum(fn ($row) => (int) $row['quantity'] * (int) $row['price']);
-    $this->actingAs($user)->post(route('preinvoice.draft.save'), largePayloadPost($rows))->assertSessionHasNoErrors();
+    $this->actingAs($user)->post(route('preinvoice.draft.save'), largePayloadPost($rows, $customer))->assertSessionHasNoErrors();
     $order = PreinvoiceOrder::query()->where('created_by', $user->id)->latest('id')->firstOrFail();
     expect($order->status)->toBe(PreinvoiceOrder::STATUS_PENDING_FINANCE)->and($order->items()->count())->toBe(220)
         ->and((int) $order->items()->sum('quantity'))->toBe(440)->and((int) $order->total_price)->toBe($gross)
@@ -36,16 +48,16 @@ it('updates a large draft without deleting tail items and allows intentional del
 });
 
 it('blocks changing a submitted document back to a draft while official reservations remain', function () {
-    $user = largePayloadUser();
+    [$user, $customer] = largePayloadSaleFixture();
     $rows = largePayloadProducts(1);
-    $this->actingAs($user)->post(route('preinvoice.draft.save'), largePayloadPost($rows))->assertSessionHasNoErrors();
+    $this->actingAs($user)->post(route('preinvoice.draft.save'), largePayloadPost($rows, $customer))->assertSessionHasNoErrors();
     $order = PreinvoiceOrder::query()->where('created_by', $user->id)->latest('id')->firstOrFail();
     $order->update(['status' => PreinvoiceOrder::STATUS_RETURNED_TO_SALES]);
     $variantId = $rows[0]['variant_id'];
     $stock = fn () => (int) \App\Models\WarehouseStock::query()->where('product_variant_id', $variantId)->value('quantity');
     expect($stock())->toBe(998);
 
-    $this->actingAs($user)->put(route('preinvoice.draft.update', $order->uuid), largePayloadPost($rows, ['intent' => 'draft']))->assertSessionHasErrors('preinvoice');
+    $this->actingAs($user)->put(route('preinvoice.draft.update', $order->uuid), largePayloadPost($rows, ['intent' => 'draft'] + $customer))->assertSessionHasErrors('preinvoice');
 
     expect($order->fresh()->status)->toBe(PreinvoiceOrder::STATUS_RETURNED_TO_SALES)
         ->and($stock())->toBe(998)

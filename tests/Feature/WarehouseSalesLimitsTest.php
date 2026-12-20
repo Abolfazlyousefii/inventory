@@ -5,6 +5,9 @@ namespace Tests\Feature;
 use App\Models\{Category, Product, ProductVariant, User, Warehouse, WarehouseSalesLimitRule};
 use App\Services\WarehouseSalesLimits;
 use App\Support\PageAccessCatalog;
+use App\Support\JalaliDate;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -74,6 +77,284 @@ class WarehouseSalesLimitsTest extends TestCase
         foreach ([['percent'=>'10.001'],['percent'=>101],['minimum'=>-1],['enforced'=>true],['active'=>true],['date_from'=>'1405/13/01'],['date_from'=>'1405/10/01','date_to'=>'1405/09/01'],['level'=>'sub','target_id'=>$this->category->id]] as $bad) {
             $this->postJson($this->base.'/preview',$this->input($bad))->assertUnprocessable();
         }
+    }
+
+    public function test_live_projection_reads_only_saved_keys_in_bulk_and_keeps_the_saved_basis(): void
+    {
+        $service = app(WarehouseSalesLimits::class);
+        $stock = DB::table('warehouse_stocks')->where('warehouse_id', $this->central)
+            ->where('product_variant_id', $this->variants[0]);
+        $stock->update(['quantity'=>1000]);
+        $created = $this->postJson($this->base.'/rules', $this->input(['request_key'=>(string) Str::uuid()]))
+            ->assertCreated()->assertJsonPath('snapshot.rows.0.limit', 100)->json();
+        $settings = $created['settings'];
+        $snapshot = $created['snapshot'];
+        $stock->update(['quantity'=>2000]);
+        DB::table('warehouse_stocks')->where('warehouse_id', $this->central)
+            ->where('product_variant_id', $this->variants[1])->delete();
+        $new = ProductVariant::withoutEvents(fn () => ProductVariant::create([
+            'product_id'=>$this->product->id, 'variant_name'=>'جدید', 'variant_code'=>'NEW-VARIANT',
+            'sell_price'=>10, 'is_active'=>true, 'sales_enabled'=>true,
+        ]));
+        DB::table('warehouse_stocks')->insert([
+            'warehouse_id'=>$this->central, 'product_id'=>$this->product->id,
+            'product_variant_id'=>$new->id, 'quantity'=>999,
+        ]);
+        $before = $this->stockFingerprint();
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $live = $service->withCurrentStock($settings, $snapshot, true);
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $this->assertCount(2, $queries);
+        $this->assertStringNotContainsString('sum(', strtolower($queries[1]['query']));
+        $this->assertSame(array_column($snapshot['rows'], 'key'), array_column($live['rows'], 'key'));
+        $this->assertSame([2000, 0, 7, 0], array_column($live['rows'], 'stock'));
+        $this->assertSame([200, 0, 0, 0], array_column($live['rows'], 'remaining'));
+        $this->assertSame(2007, $live['stock']);
+        $this->assertSame(200, $live['remaining']);
+        $this->assertSame(200, $live['limit']);
+        $this->assertSame(100, WarehouseSalesLimitRule::findOrFail($created['id'])->snapshot['rows'][0]['limit']);
+        $this->assertSame($before, $this->stockFingerprint());
+    }
+
+    public function test_live_limits_recompute_hybrid_and_shared_caps_and_minimum_conflicts(): void
+    {
+        $service = app(WarehouseSalesLimits::class);
+        $settings = $this->input(['mode'=>'hybrid', 'fixed'=>6, 'percent_bps'=>1000, 'minimum'=>2]);
+        $snapshot = $service->preview($settings);
+        $this->assertSame(8, $snapshot['limit']);
+        DB::table('warehouse_stocks')->where('warehouse_id', $this->central)
+            ->where('product_variant_id', $this->variants[0])->update(['quantity'=>9]);
+        $live = $service->withCurrentStock($settings, $snapshot);
+        $this->assertSame(2, $live['limit']);
+        $this->assertSame(2, $live['conflicts']);
+        $settings['allocation'] = 'shared';
+        $shared = $service->withCurrentStock($settings, $snapshot);
+        $this->assertSame(40, $shared['stock']);
+        $this->assertSame(4, $shared['limit']);
+        $this->assertSame(4, $shared['remaining']);
+        $this->assertSame(0, $shared['conflicts']);
+        $this->assertSame([4, 4, 4, 0], array_column($shared['rows'], 'limit'));
+        $settings['minimum'] = 5;
+        $this->assertSame(1, $service->withCurrentStock($settings, $snapshot)['conflicts']);
+        $snapshot['rows'] = [2=>$snapshot['rows'][2]];
+        $only = $service->withCurrentStock($settings, $snapshot, true);
+        $this->assertSame(1, $only['count']);
+        $this->assertSame(7, $only['stock']);
+        $this->assertSame(0, $only['limit']);
+    }
+
+    public function test_fixed_quota_is_independent_of_stock_when_issuing_but_preview_remains_sellable(): void
+    {
+        $service = app(WarehouseSalesLimits::class);
+        $settings = $this->input(['mode'=>'count', 'fixed'=>5, 'percent_bps'=>null]);
+        $snapshot = $service->preview($settings);
+        $this->assertSame(15, $snapshot['limit']);
+        DB::table('warehouse_stocks')->where('warehouse_id', $this->central)
+            ->whereNotNull('product_variant_id')->update(['quantity'=>1]);
+        $live = $service->withCurrentStock($settings, $snapshot, true);
+        $this->assertSame([5, 5, 5, 5], array_column($live['rows'], 'limit'));
+        $this->assertSame(20, $live['limit']);
+        $this->assertSame(4, $live['stock']);
+        $settings['allocation'] = 'shared';
+        $this->assertSame(4, $service->preview($settings)['limit']);
+        $this->assertSame(5, $service->withCurrentStock($settings, $snapshot, true)['limit']);
+    }
+
+    public function test_multi_variant_range_saves_the_union_in_order_and_uses_one_fixed_shared_cap(): void
+    {
+        $ids = [$this->variants[1], $this->variants[0]];
+        $body = $this->input([
+            'level'=>'variant', 'allocation'=>'shared',
+            'target_ids'=>[$ids[0], (string) $ids[1], $ids[0]],
+            'period'=>'range', 'date_from'=>'۱۴۰۵/۰۹/۰۱', 'date_to'=>'۱۴۰۵/۰۹/۱۵',
+            'request_key'=>(string) Str::uuid(),
+        ]);
+        unset($body['target_id']);
+        $before = $this->stockFingerprint();
+        $this->postJson($this->base.'/preview', $body)->assertOk()
+            ->assertJsonCount(2, 'targets')->assertJsonPath('stock', 111)->assertJsonPath('limit', 11);
+        $created = $this->postJson($this->base.'/rules', $body)->assertCreated()
+            ->assertJsonPath('settings.target_ids', $ids)->assertJsonPath('settings.target_id', $ids[0])
+            ->assertJsonPath('settings.allocation', 'shared')->assertJsonPath('settings.period', 'range')
+            ->assertJsonPath('settings.date_from', JalaliDate::toGregorianDate('1405/09/01'))
+            ->assertJsonPath('settings.date_to', JalaliDate::toGregorianDate('1405/09/15'))
+            ->assertJsonPath('enabled', false)->assertJsonPath('enforced', false)
+            ->assertJsonPath('snapshot.targets.0.id', $ids[0])->json();
+        $this->assertStringContainsString('LIMIT-1', $created['snapshot']['targets'][0]['name']);
+        $this->getJson($this->base.'/rules/'.$created['id'])->assertOk()
+            ->assertJsonPath('snapshot.targets', $created['snapshot']['targets']);
+        $this->postJson($this->base.'/rules', $body)->assertCreated()->assertJsonPath('id', $created['id']);
+        $this->assertSame($before, $this->stockFingerprint());
+    }
+
+    public function test_product_union_and_overlapping_descendants_are_counted_once(): void
+    {
+        $sub = $this->product->category_id;
+        $grandchild = Category::create(['name'=>'زیر دسته', 'parent_id'=>$sub]);
+        $product = Product::withoutEvents(fn () => Product::create([
+            'category_id'=>$grandchild->id, 'name'=>'قاب ساده', 'sku'=>'PLAIN', 'price'=>10, 'is_sellable'=>true,
+        ]));
+        DB::table('warehouse_stocks')->insert([
+            'warehouse_id'=>$this->central, 'product_id'=>$product->id, 'product_variant_id'=>null, 'quantity'=>20,
+        ]);
+        foreach (['sub'=>[$sub, $grandchild->id], 'product'=>[$this->product->id, $product->id]] as $level=>$targets) {
+            $result = $this->postJson($this->base.'/preview', $this->input(['level'=>$level,'target_ids'=>$targets]))
+                ->assertOk()->assertJsonPath('stock', 138)->assertJsonPath('limit', 12)
+                ->assertJsonPath('count', 5)->assertJsonCount(2,'targets')->json();
+            $this->assertSame($targets, array_column($result['targets'], 'id'));
+            $this->assertSame(5, count(array_unique(array_column($result['rows'], 'key'))));
+        }
+    }
+
+    public function test_bulk_selection_retains_filters_across_pages_and_omits_inactive_rows(): void
+    {
+        for ($i=0; $i<29; $i++) {
+            ProductVariant::withoutEvents(fn () => ProductVariant::create([
+                'product_id'=>$this->product->id, 'variant_name'=>'متعدد '.$i, 'variant_code'=>'BULK-'.$i,
+                'sell_price'=>1000, 'is_active'=>$i !== 0, 'sales_enabled'=>$i !== 1,
+            ]));
+        }
+        $url = $this->base.'/lookup?level=variant&q=BULK&category_id='.$this->category->id;
+        $this->getJson($url)->assertOk()->assertJsonCount(25, 'data')
+            ->assertJsonPath('has_more', true)->assertJsonPath('total', 27);
+        $items = $this->getJson($url.'&all=1')->assertOk()->assertJsonCount(27, 'data')
+            ->assertJsonPath('has_more', false)->assertJsonPath('total', 27)->json('data');
+        $this->assertStringContainsString('BULK-', $items[0]['name']);
+        $this->getJson($url.'&all=1&stock_only=1')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->base.'/lookup?level=variant&q=BULK_&all=1')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($this->base.'/lookup?level=variant&q=۰&all=1')->assertOk()->assertJsonCount(3, 'data');
+        $this->getJson($this->base.'/lookup?level=customer')->assertUnprocessable();
+        $this->getJson($this->base.'/lookup?level=seller')->assertUnprocessable();
+        $this->postJson($this->base.'/preview', $this->input([
+            'level'=>'variant', 'target_ids'=>array_column($items, 'id'),
+        ]))->assertOk()->assertJsonPath('targets', $items)->assertJsonPath('count', 27);
+    }
+
+    public function test_rejects_malformed_or_stale_bulk_selections_before_saving(): void
+    {
+        $one = $this->variants[0];
+        DB::table('product_variants')->where('id', $this->variants[1])->update(['sales_enabled'=>false]);
+        foreach ([[], null, '1,2', [$one, 0], [$one, true], [$one, ['id'=>$one]], [$one, 999999],
+            [$one, $this->variants[1]], [$one, '3.2'], range(1,10001)] as $ids) {
+            $this->postJson($this->base.'/preview', $this->input([
+                'level'=>'variant', 'target_ids'=>$ids,
+            ]))->assertUnprocessable();
+        }
+        $this->postJson($this->base.'/preview', $this->input([
+            'level'=>'main','target_ids'=>[$this->category->id, $this->product->category_id],
+        ]))->assertUnprocessable();
+        $this->assertSame(0, WarehouseSalesLimitRule::count());
+    }
+
+    public function test_large_catalog_supports_ten_thousand_results_without_silent_truncation(): void
+    {
+        foreach (array_chunk(range(1, 10000), 100) as $batch) {
+            DB::table('product_variants')->insert(array_map(fn ($n) => [
+                'product_id'=>$this->product->id, 'variant_name'=>'M-'.$n, 'variant_code'=>'MANY-'.$n,
+                'sell_price'=>10, 'is_active'=>true, 'sales_enabled'=>true,
+            ], $batch));
+        }
+        $url = $this->base.'/lookup?level=variant&all=1';
+        $ids = array_column($this->getJson($url.'&q=MANY')->assertOk()->json('data'), 'id');
+        $this->assertCount(10000, $ids);
+        $this->postJson($this->base.'/preview', $this->input(['level'=>'variant', 'target_ids'=>$ids]))
+            ->assertOk()->assertJsonPath('count', 10000);
+        $this->getJson($url)->assertUnprocessable()->assertJsonValidationErrors('all');
+        $this->postJson($this->base.'/preview', $this->input())->assertUnprocessable();
+    }
+
+    public function test_range_has_two_required_inclusive_dates_and_document_rules_remain_independent(): void
+    {
+        $range = ['period'=>'range', 'date_from'=>'1405/09/01', 'date_to'=>'1405/09/01'];
+        foreach (['seller', 'customer', 'company'] as $scope) {
+            $this->postJson($this->base.'/preview', $this->input($range + ['scope'=>$scope]))->assertOk();
+        }
+        foreach ([['period'=>'other'], ['scope'=>'document'], ['date_from'=>null], ['date_to'=>null],
+            ['date_to'=>'1405/08/30'], ['date_from'=>'1405/13/01'], ['enabled'=>true], ['enabled_at'=>now()->toDateString()]] as $bad) {
+            $this->postJson($this->base.'/preview', $this->input($bad + $range))->assertUnprocessable();
+        }
+        $this->postJson($this->base.'/rules', $this->input(['scope'=>'document', 'request_key'=>(string) Str::uuid()]))
+            ->assertCreated()->assertJsonPath('settings.period', 'day');
+        $this->postJson($this->base.'/preview', $this->input(['date_to'=>'0']))->assertUnprocessable();
+    }
+
+    public function test_scheduled_activation_keeps_basis_and_archive_restores_a_disabled_rule(): void
+    {
+        $this->travelTo(Carbon::parse(JalaliDate::toGregorianDate('1405/09/01').' 23:59:59'));
+        $body = $this->input([
+            'period'=>'range', 'date_from'=>'1405/09/02', 'date_to'=>'1405/09/05',
+            'request_key'=>(string) Str::uuid(),
+        ]);
+        $id = $this->postJson($this->base.'/rules', $body)->assertCreated()->json('id');
+        $service = app(WarehouseSalesLimits::class);
+        DB::table('warehouse_stocks')->where('warehouse_id', $this->central)->update(['quantity'=>1000]);
+        $rule = $service->changeActivation(WarehouseSalesLimitRule::findOrFail($id), $this->reader->id, 1, true);
+        $url = $this->base.'/rules/'.$id;
+        $this->getJson($url)->assertOk()->assertJsonPath('enabled', true)
+            ->assertJsonPath('enforced', false)->assertJsonPath('snapshot.stock', 118);
+        $live = $this->getJson($url.'?current=1')->assertOk()->assertJsonPath('snapshot.stock', 118)
+            ->assertJsonPath('current.stock', 4000)->assertJsonPath('current.limit', 400)
+            ->assertJsonCount(4, 'current.limits')->json('current');
+        $this->assertSame(400, array_sum($live['limits']));
+        $this->putJson($url, $body + ['version'=>2])->assertConflict();
+        $this->travel(1)->second();
+        $this->getJson($url)->assertOk()->assertJsonPath('enforced', true);
+        $this->travelTo(Carbon::parse(JalaliDate::toGregorianDate('1405/09/05').' 23:59:59'));
+        $this->getJson($url)->assertOk()->assertJsonPath('enforced', true);
+        $this->travel(1)->second();
+        $this->getJson($url)->assertOk()->assertJsonPath('enforced', false);
+        $this->postJson($url.'/archive', ['version'=>2, 'archive'=>true])->assertOk()
+            ->assertJsonPath('enabled', false)->assertJsonPath('archived', true);
+        $this->postJson($url.'/archive', ['version'=>3, 'archive'=>false])->assertOk()
+            ->assertJsonPath('enabled', false)->assertJsonPath('archived', false);
+        $this->getJson($url)->assertJsonPath('history.2.action', 'enabled');
+        $this->expectException(ValidationException::class);
+        $service->changeActivation($rule, $this->reader->id, 4, true);
+    }
+
+    public function test_legacy_plan_needs_review_but_remains_readable(): void
+    {
+        $id = $this->postJson($this->base.'/rules', $this->input(['request_key'=>(string) Str::uuid()]))
+            ->assertCreated()->json('id');
+        $rule = WarehouseSalesLimitRule::findOrFail($id);
+        $old = $rule->settings;
+        $projection = $rule->snapshot;
+        unset($old['period'], $old['target_ids'], $projection['targets']);
+        $rule->update(['settings'=>$old, 'snapshot'=>$projection]);
+        $this->getJson($this->base.'/rules/'.$id)->assertOk()
+            ->assertJsonPath('settings.target_ids', [$this->category->id])
+            ->assertJsonPath('snapshot.targets.0.name', $this->category->name)
+            ->assertJsonMissingPath('settings.period')->assertJsonPath('enabled', false);
+        $this->expectException(ValidationException::class);
+        app(WarehouseSalesLimits::class)->changeActivation($rule, $this->reader->id, 1, true);
+    }
+
+    public function test_activation_is_explicit_versioned_and_requires_page_access_and_csrf(): void
+    {
+        $before = $this->stockFingerprint();
+        $id = $this->postJson($this->base.'/rules', $this->input(['request_key'=>(string) Str::uuid()]))
+            ->assertCreated()->assertJsonPath('enabled', false)->json('id');
+        $url = $this->base.'/rules/'.$id.'/activation';
+        foreach ([['enabled'=>true], ['version'=>0,'enabled'=>true], ['version'=>1], ['version'=>1,'enabled'=>'invalid']] as $invalid) {
+            $this->postJson($url, $invalid)->assertUnprocessable();
+        }
+        $body = ['version'=>1, 'enabled'=>true];
+        $this->withHeader('X-CSRF-TOKEN', 'wrong')->postJson($url, $body)->assertStatus(419);
+        $this->withHeader('X-CSRF-TOKEN', 'sales-limit-test-token');
+        $this->actingAs(User::factory()->create())->postJson($url, $body)->assertForbidden();
+        $this->actingAs($this->reader->fresh());
+        $this->postJson($url, $body)->assertOk()->assertJsonPath('enabled', true)
+            ->assertJsonPath('enforced', true)->assertJsonPath('version', 2);
+        $this->postJson($url, $body)->assertConflict();
+        $this->postJson($url, ['version'=>2, 'enabled'=>false])->assertOk()
+            ->assertJsonPath('enabled', false)->assertJsonPath('enforced', false)->assertJsonPath('version', 3);
+        $this->postJson($this->base.'/rules/'.$id.'/archive', ['version'=>3, 'archive'=>true])->assertOk();
+        $this->postJson($url, ['version'=>4, 'enabled'=>true])->assertConflict();
+        $this->assertSame(['created','enabled','disabled','archived'],
+            DB::table('warehouse_sales_limit_revisions')->where('rule_id',$id)->orderBy('version')->pluck('action')->all());
+        $this->assertSame($before, $this->stockFingerprint());
     }
 
     public function test_validation_errors_explain_the_field_and_conflicting_stock_in_persian(): void

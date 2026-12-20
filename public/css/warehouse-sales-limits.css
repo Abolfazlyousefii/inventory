@@ -31,3 +31,42 @@ body:has(#sales-limits-app) jdp-container{width:308px!important;min-width:0!impo
 @media(forced-colors:active){.sl-app .stock-filter input[type="checkbox"]{appearance:auto;-webkit-appearance:auto}}
 
 .sl-app #form-error{padding:18px 20px;text-align:right;font-size:13px;line-height:1.9;border:1px solid #efcad2;border-radius:12px}.sl-app #form-error p{margin:6px 0}.sl-app .error-title{font-size:15px;display:block}.sl-app .conflict-item{background:#fffafa;border:1px solid #f1dce1;border-radius:9px;padding:12px 14px;margin:12px 0}.sl-app .conflict-item p{font-size:12px}.sl-app .error-explanation{color:#7d5761}.sl-app .error-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.sl-app .error-actions .button{background:#fff;min-height:44px;font-size:12px}.sl-app .error-link{border:0;background:transparent;color:#9e3e54;text-decoration:underline;padding:8px;cursor:pointer}.sl-app input[aria-invalid=true]{border-color:#c44562;box-shadow:0 0 0 2px #c4456212}
+
+/* Date shortcuts, quota simulation and the explicit activation review. */
+.sl-app #builder, .sl-app #rules {scroll-margin-top:78px}
+.sl-app .audience-fields label:only-child,.sl-app .audience-fields:has(#period-group[hidden]) label:first-child {grid-column:1/-1}
+.sl-app .sl-durations {display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;color:#516482}
+.sl-app .sl-durations button {min-height:36px;border:1px solid #dfe6f5;border-radius:9px;padding:5px 13px;background:#fff;color:#354d72}
+.sl-app .sl-durations button:hover {background:#f3f6ff;border-color:#94afed}
+.sl-app .sl-durations [aria-pressed=true] {border-color:#3a60d9;background:#edf2ff;color:#2446be;font-weight:700}
+.sl-app .sl-durations #clear-dates {margin-inline-start:auto;border-color:transparent;color:#60718d;background:transparent}
+.sl-app .sl-durations #clear-dates:hover {text-decoration:underline}
+.sl-app .sl-period-summary {color:#3554ad;margin-top:10px;font-size:12px}
+.sl-app .sl-period-summary:empty {display:none}
+.sl-app #period-help,.sl-app #cap-help,.sl-app #allocation-help,.sl-app #basis-date {font-size:12px;line-height:1.9;color:#526383}
+.sl-app .saved-card>div:first-child,.sl-app .simulator-fields>* {min-width:0;overflow-wrap:anywhere}
+.sl-app .saved-card .saved-actions {flex-wrap:wrap;justify-content:flex-end;flex-shrink:0;max-width:49%}
+.sl-app .saved-card .sl-on {color:#106b56;background:#e4f6ed}
+.sl-app .saved-card p {font-size:12px;color:#526383}
+.sl-app #history-content p {margin:5px 0;color:#526383;line-height:2}
+.sl-app .sl-lines summary {cursor:pointer;font-size:12px;color:#2d4ebf;padding:14px 0}
+.sl-app .sl-detail-row {display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-block:10px;border-top:1px solid var(--line);font-size:12px}
+.sl-app .sl-detail-row strong {white-space:nowrap}
+.sl-app .sl-confirm {display:flex;justify-content:flex-end;padding-top:14px;border-top:1px solid var(--line)}
+.sl-app .simulator-fields {grid-template-columns:minmax(0,1fr) 130px 110px auto}
+.sl-app .simulator-fields:has(#spent-field[hidden]) {grid-template-columns:minmax(0,1fr) 110px auto}
+.sl-app .simulator-fields select {width:100%;text-overflow:ellipsis}
+@media (max-width:1000px) {
+  .sl-app .simulator .simulator-fields,.sl-app .simulator .simulator-fields:has(#spent-field[hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sl-app .simulator-fields label:first-child,.sl-app .simulator-fields:has(#spent-field[hidden]) label:last-of-type,.sl-app .simulator-fields .button {grid-column:1/-1}
+  .sl-app .saved-card {flex-direction:column;align-items:stretch}
+  .sl-app .saved-card .saved-actions {max-width:100%;justify-content:flex-start}
+}
+@media (max-width:620px) {
+  .sl-app .sl-durations {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+  .sl-app .sl-durations span {grid-column:1/3}
+  .sl-app .sl-durations #clear-dates {grid-column:3/5;grid-row:1}
+  .sl-app .sl-durations [data-days] {padding-inline:3px;min-height:41px}
+  .sl-app .wizard-selection {overflow-wrap:anywhere}
+  .sl-app #rule-history {padding:16px}
+}

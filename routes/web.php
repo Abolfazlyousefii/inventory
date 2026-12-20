@@ -724,6 +724,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
         Route::get('/rules/{rule}','show')->whereNumber('rule')->name('show');
         Route::put('/rules/{rule}','update')->whereNumber('rule')->name('update');
         Route::post('/rules/{rule}/archive','archive')->whereNumber('rule')->name('archive');
+        Route::post('/rules/{rule}/activation','activation')->whereNumber('rule')->name('activation');
     });
     Route::get('/inventory-stock-flow', [\App\Http\Controllers\WarehouseStockFlowController::class, 'index'])->name('warehouse.stock-flow.index');
     Route::get('/inventory-stock-flow/rows', [\App\Http\Controllers\WarehouseStockFlowController::class, 'rows'])->name('warehouse.stock-flow.rows');
