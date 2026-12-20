@@ -2,6 +2,7 @@
     <x-slot name="title">فروش و برگشت به تفکیک فروشنده</x-slot>
     @push('styles')
         <link rel="stylesheet" href="{{ asset('css/seller-returns.css') }}?v={{ filemtime(public_path('css/seller-returns.css')) }}">
+        <link rel="stylesheet" href="{{ asset('css/seller-comparison.css') }}?v={{ filemtime(public_path('css/seller-comparison.css')) }}">
     @endpush
     @php
         $summary = $report['summary'];
@@ -40,7 +41,13 @@
                            @if($filters['date_from']===$start && $filters['date_to']===$end) aria-current="true" @endif>{{ $label }}</a>
                     @endforeach
                 </div>
-                <a class="sr-reset" href="{{ route('finance.reports.seller-returns') }}">پاک کردن فیلترها</a>
+                <div class="sr-actions">
+                    <button class="sr-link" id="sr-more" type="button" aria-controls="sr-extra-filters" aria-expanded="true" hidden>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6m4 0h8M3 18h6m4 0h8M3 12h11m4 0h3"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>
+                        فیلترهای بیشتر
+                    </button>
+                    <a class="sr-reset" href="{{ route('finance.reports.seller-returns') }}">پاک کردن فیلترها</a>
+                </div>
             </div>
             <div class="sr-fields">
                 <div class="sr-seller-field">
@@ -61,13 +68,18 @@
                 </div>
                 <label>از تاریخ فاکتور<input class="sr-date" name="date_from" required autocomplete="off" dir="ltr" value="{{ $fa($filters['date_from']) }}"></label>
                 <label>تا تاریخ فاکتور<input class="sr-date" name="date_to" required autocomplete="off" dir="ltr" value="{{ $fa($filters['date_to']) }}"></label>
-                @foreach(['condition'=>['نوع برگشت',$conditions],'status'=>['وضعیت ارسال',$statuses],'invoice_filter'=>['فاکتورها',$invoiceFilters]] as $key=>[$label,$choices])
+                <label>نوع برگشت<select name="condition">
+                    @foreach($conditions as $value=>$option)<option value="{{ $value }}" @selected($kind===$value)>{{ $option }}</option>@endforeach
+                </select></label>
+                <button class="sr-btn sr-primary" type="submit">نمایش گزارش</button>
+            </div>
+            <div class="sr-fields" id="sr-extra-filters">
+                @foreach(['status'=>['وضعیت ارسال',$statuses],'invoice_filter'=>['فاکتورها',$invoiceFilters]] as $key=>[$label,$choices])
                     <label>{{ $label }}<select name="{{ $key }}">
                         @foreach($choices as $value=>$option)<option value="{{ $value }}" @selected($filters[$key]===$value)>{{ $option }}</option>@endforeach
                     </select></label>
                 @endforeach
                 <label class="sr-search">جست‌وجو<input type="search" name="q" value="{{ $filters['q'] }}" placeholder="شماره فاکتور یا نام مشتری" maxlength="120"></label>
-                <button class="sr-btn sr-primary" type="submit">نمایش گزارش</button>
             </div>
         </form>
         <div class="sr-context">
@@ -90,7 +102,8 @@
                 <div><span>تعداد واحد برگشتی</span><strong>{{ $num($summary['return_quantity']) }} <small>از {{ $num($summary['quantity']) }} عدد</small></strong><small>{{ $rate($summary['quantity_rate']) }} از تعداد فروش</small></div>
                 <div><span>مانده پس از کسر برگشت{{ $kind!=='all'?' انتخابی':'' }}</span><strong>{{ $num($summary['net']) }}</strong><small>مبلغ ارسال‌شده {{ $num($summary['shipped']) }}</small></div>
             </section>
-            <section class="sr-box sr-comparison" aria-label="مقایسهٔ فروشندگان">
+            @include('finance.seller-returns.chart')
+            <section class="sr-box sr-comparison" aria-label="جدول مقایسهٔ فروشندگان">
                 <div class="sr-tools sr-inset">
                     <h2>عملکرد فروشندگان <small>{{ $num(count($report['sellers'])) }} نفر</small></h2>
                     <div class="sr-pills">
@@ -152,5 +165,8 @@
             @include('finance.seller-returns.invoices')
         @endif
     </section>
-    @push('scripts')<script defer src="{{ asset('js/seller-returns.js') }}?v={{ filemtime(public_path('js/seller-returns.js')) }}"></script>@endpush
+    @push('scripts')
+        <script defer src="{{ asset('js/seller-returns.js') }}?v={{ filemtime(public_path('js/seller-returns.js')) }}"></script>
+        <script defer src="{{ asset('js/seller-comparison.js') }}?v={{ filemtime(public_path('js/seller-comparison.js')) }}"></script>
+    @endpush
 </x-app-layout>

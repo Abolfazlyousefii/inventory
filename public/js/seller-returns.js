@@ -2,6 +2,15 @@
     'use strict';
     const form = document.getElementById('sr-filters');
     if (!form) return;
+    const more = document.getElementById('sr-more');
+    const extra = document.getElementById('sr-extra-filters');
+    const toggleExtra = show => {
+        extra.hidden = !show;
+        more.setAttribute('aria-expanded', String(show));
+    };
+    more.hidden = false;
+    toggleExtra(form.elements.status.value !== 'all' || form.elements.invoice_filter.value !== 'all' || !!form.elements.q.value);
+    more.addEventListener('click', () => toggleExtra(extra.hidden));
     window.jalaliDatepicker?.startWatch({selector: '#sr-filters .sr-date', persianDigits: true, time: false, hideAfterChange: true, zIndex: 3000});
     const sellers = document.getElementById('sr-sellers');
     const label = document.getElementById('sr-selection');

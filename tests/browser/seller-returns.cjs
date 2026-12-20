@@ -15,7 +15,9 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
                 return route.fulfill({contentType:'text/html', body:fs.readFileSync('tmp/sr-print.html', 'utf8')});
             }
             if (u.pathname === '/finance/reports/seller-returns') {
-                const state = u.searchParams.get('condition') === 'healthy' ? 'healthy' : u.searchParams.get('page') === '2' ? 'page2' : 'main';
+                const state = u.searchParams.get('condition') === 'healthy' ? 'healthy' :
+                    u.searchParams.get('page') === '2' ? 'page2' : u.searchParams.has('many') ? 'many' :
+                    u.searchParams.get('invoice_filter') === 'without' ? 'no-returns' : u.searchParams.has('empty') ? 'empty' : 'main';
                 return route.fulfill({contentType:'text/html', body: fs.readFileSync('tmp/sr-'+state+'.html', 'utf8')});
             }
             const file = path.resolve('public', '.'+decodeURIComponent(u.pathname));
@@ -29,6 +31,30 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         assert.equal(await page.locator('.sr-comparison tbody tr').count(), 5);
         assert.equal(await page.locator('[name=date_from]').inputValue(), '۱۴۰۵/۰۸/۰۱');
         await page.screenshot({path:'tmp/sr-desktop.png'});
+        const chart = page.locator('#sr-chart');
+        const columns = chart.locator('.sr-column');
+        const series = await page.locator('#sr-chart-data').evaluate(el => JSON.parse(el.textContent));
+        assert.equal(await columns.count(), 5);
+        assert.equal(await chart.locator('.sr-cap').count(), 5);
+        assert.equal(await chart.locator('.sr-ring-surface path').count(), 2);
+        assert.equal(series.summary.count, 41);
+        for (const key of ['rate','sales','quantity_rate','return_quantity','return_amount']) {
+            await chart.locator('[data-metric='+key+']').click();
+            const ids = await columns.evaluateAll(nodes => nodes.map(n=>Number(n.dataset.seller)));
+            const sorted = [...series.sellers].sort((a,b)=>b[key]-a[key] || b.sales-a.sales);
+            assert.deepEqual(ids, sorted.map(s=>s.seller_id));
+            await columns.first().press('Enter');
+            assert.equal(await chart.locator('#sr-focus-title').innerText(), sorted[0].seller);
+            assert.equal(await chart.locator('#sr-drill').getAttribute('href'), sorted[0].url);
+            await chart.locator('#sr-show-all').click();
+        }
+        await chart.locator('#sr-depth').click();
+        assert.equal(await chart.locator('.sr-cap,.sr-side,.sr-ring-edge').count(), 0);
+        await chart.locator('#sr-depth').click();
+        assert.equal(await chart.locator('.sr-side').count(), 10);
+        await page.locator('#sr-more').click();
+        assert.ok(await page.locator('input[name=q]').isVisible());
+        await page.locator('#sr-more').click();
         await page.locator('#sr-sellers summary').click();
         const find = page.locator('#sr-find');
         await find.fill('اول');
@@ -48,6 +74,28 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
             assert.equal(new URL(href).searchParams.get('condition'), 'healthy');
         }
         assert.equal(await page.locator('.sr-kind-damaged').count(), 0);
+        assert.equal(await chart.locator('.sr-color-damaged').count(), 0);
+        assert.equal(await chart.locator('.sr-ring-surface path').count(), 1);
+        await columns.first().click();
+        assert.equal(new URL(await chart.locator('#sr-drill').getAttribute('href')).searchParams.get('condition'), 'healthy');
+        await page.goto(base+'?invoice_filter=without');
+        assert.equal(await chart.locator('.sr-cap,.sr-face,.sr-side').count(), 0);
+        assert.ok(await page.locator('input[name=q]').isVisible());
+        await page.goto(base+'?empty');
+        assert.equal(await chart.count(), 0);
+        await page.goto(base+'?many');
+        const firstPageCount = await columns.count();
+        assert.ok(firstPageCount < 15);
+        await chart.locator('#sr-next').click();
+        assert.equal(firstPageCount + await columns.count(), 15);
+        await chart.locator('[data-metric=rate]').click();
+        await chart.locator('#sr-next').click();
+        assert.equal(await columns.last().locator('.sr-value').innerText(), '—');
+        await chart.locator('#sr-prev').click();
+        await columns.first().click();
+        await page.locator('#appThemeToggle').click();
+        await chart.screenshot({path:'tmp/sr-chart-dark.png'});
+        await page.locator('#appThemeToggle').click();
         await page.goto(base);
         await page.locator('.sr-months summary').click();
         assert.equal(await page.locator('.sr-months tbody tr:visible').count(), 2);
@@ -62,6 +110,9 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false,'overflow at '+width);
             if(width === 390) {
                 await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.playState === 'running' && a.effect.getTiming().iterations === 1).map(a => a.finished.catch(()=>{}))));
+                await columns.first().click();
+                await chart.screenshot({path:'tmp/sr-chart-mobile.png'});
+                await chart.locator('#sr-show-all').click();
                 await first.evaluate(el=>el.scrollIntoView({behavior: 'instant', block:'center'}));
                 await page.screenshot({path:'tmp/sr-mobile-lines.png'});
                 await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
