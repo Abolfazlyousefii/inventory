@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\AccessPermission;
+use App\Models\Customer;
 use App\Models\Letter;
+use App\Models\PersonnelAccountLink;
 use App\Models\PersonnelEntry;
 use App\Models\User;
 use App\Support\PermissionCatalog;
@@ -150,6 +152,9 @@ class PersonnelPaymentRequestTest extends TestCase
         $internal = $this->person('internal_manager', $executive, ['review']);
         $supervisor = $this->person('supervisor', $internal, ['review']);
         $staff = $this->person('staff', $supervisor, ['use']);
+        $link = PersonnelAccountLink::create([
+            'user_id' => $staff->id, 'customer_id' => Customer::factory()->create()->id, 'linked_by' => $executive->id,
+        ]);
         $this->actingAs($staff);
 
         $this->travelTo(now()->subMinutes(3));
@@ -190,7 +195,9 @@ class PersonnelPaymentRequestTest extends TestCase
             foreach ([$supervisor, $internal, $executive] as $stage => $approver) {
                 $this->actingAs($approver)->postJson($decision, ['action'=>'approve','version'=>$stage + 1])->assertOk();
             }
-            $this->actingAs($internal)->postJson($decision, ['action'=>'paid','version'=>4,'payment_confirmed'=>1])->assertOk();
+            $payload = ['action'=>'paid','version'=>4,'payment_confirmed'=>1];
+            if ($payment->kind === 'advance') $payload['advance_account_link_id'] = $link->id;
+            $this->actingAs($internal)->postJson($decision, $payload)->assertOk();
         }
         $this->actingAs($staff)->post(route('correspondence.archive', $letter))->assertRedirect();
         $this->get('/correspondence?box=archive')->assertOk()->assertViewHas('letters', fn ($page) => $page->total() === 3)
@@ -203,6 +210,9 @@ class PersonnelPaymentRequestTest extends TestCase
     {
         $executive = $this->person('executive_manager', null, ['review']);
         $internal = $this->person('internal_manager', $executive, ['use', 'review']);
+        $link = PersonnelAccountLink::create([
+            'user_id' => $internal->id, 'customer_id' => Customer::factory()->create()->id, 'linked_by' => $executive->id,
+        ]);
         $data = $this->requestData();
         $this->actingAs($internal)->postJson('/correspondence/advances', $data)->assertCreated();
         $entry = PersonnelEntry::sole();
@@ -221,7 +231,10 @@ class PersonnelPaymentRequestTest extends TestCase
         $this->assertFalse(app(\App\Services\Personnel\PersonnelRoutingReconciliation::class)->reconcile($entry, $executive));
         $this->actingAs($internal)->get('/correspondence?box=inbox&entry_kind=advance')->assertOk()->assertSee($data['description']);
         $this->get($url)->assertOk()->assertSee('ثبت واریز و بایگانی');
-        $this->postJson($url.'/decision', ['action'=>'paid','version'=>2,'payment_confirmed'=>1])->assertOk();
+        $this->postJson($url.'/decision', [
+            'action'=>'paid','version'=>2,'payment_confirmed'=>1,'advance_account_link_id'=>$link->id,
+        ])->assertOk();
+        $this->assertSame($link->customer_id, $entry->advanceDocument()->sole()->customer_id);
         $this->get('/correspondence?box=inbox')->assertOk()->assertDontSee($data['description']);
         $this->get('/correspondence?box=archive')->assertOk()->assertSee($data['description']);
     }

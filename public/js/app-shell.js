@@ -253,10 +253,15 @@
             document.querySelectorAll('[data-correspondence-badge]').forEach(badge => {
                 badge.dataset.count = String(count);
                 badge.textContent = count > 99 ? `${faNumber(99)}+` : faNumber(count);
-                const label = `${faNumber(count)} نامه نیازمند مشاهده`;
+                const label = `${faNumber(count)} مورد نیازمند مشاهده`;
                 badge.title = label;
                 badge.setAttribute('aria-label', label);
                 badge.hidden = count === 0;
+            });
+            document.querySelectorAll('[data-co-unread-count]').forEach(link => {
+                link.dataset.coUnreadCount = String(count);
+                const number = link.querySelector('strong');
+                if (number) number.textContent = faNumber(count);
             });
         };
         const updateNotificationCount = count => {

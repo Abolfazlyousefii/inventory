@@ -108,15 +108,15 @@ class SystemNotification extends Model
         }
     }
 
-    public static function markAllAsReadFor(User $user, ?Letter $letter = null): void
+    public static function markAllAsReadFor(User $user, Letter|PersonnelEntry|null $subject = null): void
     {
         $at = now();
         $query = static::query()->forUser($user);
-        if ($letter !== null) {
+        if ($subject !== null) {
             $query->where('notifications.user_id', $user->id)
-                ->where('notifications.type', 'correspondence')
-                ->where('notifications.notifiable_type', Letter::class)
-                ->where('notifications.notifiable_id', $letter->id);
+                ->where('notifications.type', $subject instanceof Letter ? 'correspondence' : 'personnel.workflow')
+                ->where('notifications.notifiable_type', $subject::class)
+                ->where('notifications.notifiable_id', $subject->id);
         }
         // Snapshot the upper ID so notifications arriving during this operation stay unread.
         $lastId = (clone $query)->max('notifications.id');

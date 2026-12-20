@@ -6,10 +6,18 @@ use App\Models\Letter;
 use App\Models\SystemNotification;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /** One read-only projection for the dashboard, sidebar and correspondence inbox. */
 final class UnreadCorrespondence
 {
+    public function __construct(private MailboxPayments $mailbox) {}
+
+    public function payments(User $user): Builder
+    {
+        return $this->mailbox->query($user, 'search', ['attention' => 1]);
+    }
+
     private function notices(User $user): Builder
     {
         // Correspondence notifications are always personal, never role-wide.
@@ -37,13 +45,18 @@ final class UnreadCorrespondence
 
     public function count(User $user): int
     {
-        return Eligibility::allows($user) ? $this->letters($user)->count() : 0;
+        if (! Eligibility::allows($user)) {
+            return 0;
+        }
+
+        return $this->letters($user)->count()
+            + ($this->mailbox->canList($user, 'search') ? $this->payments($user)->count() : 0);
     }
 
     public function snapshot(User $user): array
     {
         if (!Eligibility::allows($user)) {
-            return ['items' => collect(), 'count' => 0, 'latestNoticeId' => 0, 'latestLetterId' => 0];
+            return ['items' => collect(), 'count' => 0, 'latestNoticeId' => 0, 'latestLetterId' => 0, 'latestPaymentEventId' => 0, 'paymentCount' => 0];
         }
 
         $letters = $this->letters($user);
@@ -57,10 +70,29 @@ final class UnreadCorrespondence
             ->withCasts(['notice_created_at' => 'datetime'])
             ->orderByDesc('latest_notice_id')->orderByDesc('letters.id')->limit(5)->get();
 
+        $latestNoticeId = (int) $items->max('latest_notice_id');
+        $paymentCount = $latestPaymentEventId = 0;
+        if ($this->mailbox->canList($user, 'search')) {
+            $payments = $this->payments($user);
+            $paymentCount = (clone $payments)->count();
+            if ($paymentCount) {
+                $latestPaymentEventId = (int) DB::table('personnel_events')
+                    ->whereIn('personnel_entry_id', (clone $payments)->select('personnel_entries.id'))->max('id');
+                $requests = $payments->select(['id','kind','status','title','updated_at','user_id'])
+                    ->with('user:id,name')->latest('updated_at')->latest('id')->limit(5)->get();
+                // Letter and request primary keys can overlap. Keep both records.
+                $items = $items->toBase()->concat($requests)
+                    ->sortByDesc(fn ($item) => ($item->notice_created_at ?? $item->updated_at ?? $item->sent_at)?->getTimestamp())
+                    ->take(5)->values();
+            }
+        }
+
         return [
             'items' => $items,
-            'count' => (int) $summary->total,
-            'latestNoticeId' => (int) $items->max('latest_notice_id'),
+            'count' => (int) $summary->total + $paymentCount,
+            'paymentCount' => $paymentCount,
+            'latestPaymentEventId' => $latestPaymentEventId,
+            'latestNoticeId' => $latestNoticeId,
             'latestLetterId' => (int) $summary->latest_letter_id,
         ];
     }

@@ -402,5 +402,7 @@
 .app-sidebar .sidebar-correspondence-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:19px;height:19px;padding:0 5px;box-sizing:border-box;border-radius:999px;background:#be123c;color:#fff;border:1px solid var(--app-surface);font-size:10px;font-weight:750;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;direction:ltr}
 .app-sidebar .sidebar-correspondence-badge[hidden]{display:none!important}
 .app-sidebar .sidebar-correspondence-badge--parent{position:absolute;z-index:1;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;box-shadow:0 0 0 1px var(--app-surface)}
-.app-sidebar .sidebar-correspondence-link{gap:8px}
-.app-sidebar .sidebar-correspondence-badge--child{margin-inline-start:2px}
+.app-sidebar .sidebar-correspondence-row{display:flex;align-items:center;gap:8px}
+.app-sidebar .sidebar-correspondence-link{flex:1}
+.app-sidebar .sidebar-correspondence-badge--child{min-width:24px;height:24px;text-decoration:none}
+.app-sidebar .sidebar-correspondence-badge--child:focus-visible{outline:2px solid currentColor;box-shadow:0 0 0 4px var(--sidebar-tone)}

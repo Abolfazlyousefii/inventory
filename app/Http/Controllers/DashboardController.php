@@ -49,7 +49,7 @@ class DashboardController extends Controller
         ]);
     }
 
-    /** Dashboard presentation only; the native notification system owns read state. */
+    /** Showing or dismissing the reminder never marks any item as viewed. */
     private function correspondencePopup(Request $request, User $user): array
     {
         $snapshot = app(UnreadCorrespondence::class)->snapshot($user);
@@ -60,8 +60,10 @@ class DashboardController extends Controller
         $sameDay = ($previous['scope'] ?? null) === $scope && ($previous['date'] ?? null) === $today;
         $lastNotice = $sameDay ? (int) ($previous['last_id'] ?? 0) : 0;
         $lastLetter = $sameDay ? (int) ($previous['last_letter_id'] ?? 0) : 0;
+        $lastPayment = $sameDay ? (int) ($previous['last_payment_event_id'] ?? 0) : 0;
         $autoOpen = $snapshot['count'] > 0 && (!$sameDay
-            || $snapshot['latestNoticeId'] > $lastNotice || $snapshot['latestLetterId'] > $lastLetter);
+            || $snapshot['latestNoticeId'] > $lastNotice || $snapshot['latestLetterId'] > $lastLetter
+            || $snapshot['latestPaymentEventId'] > $lastPayment);
 
         // Password setup has first priority. Do not mark correspondence as
         // shown until a subsequent dashboard GET actually opens the reminder.
@@ -71,6 +73,7 @@ class DashboardController extends Controller
                 'scope' => $scope, 'date' => $today,
                 'last_id' => max($lastNotice, $snapshot['latestNoticeId']),
                 'last_letter_id' => max($lastLetter, $snapshot['latestLetterId']),
+                'last_payment_event_id' => max($lastPayment, $snapshot['latestPaymentEventId']),
             ]);
         }
 

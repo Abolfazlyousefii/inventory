@@ -1,4 +1,5 @@
 @php
+    $tabCounts = ($inboxKindCounts ?? []) + $paymentKindCounts;
     $tabs = ['all'=>['همه','inbox'], 'letter'=>['مکاتبه','office-mail']];
     if ($box === 'inbox') {
         $tabs += ['to'=>['مستقیم','mail'], 'cc'=>['رونوشت','copy']];
@@ -19,13 +20,16 @@
                 $params['entry_kind'] = $tabKey;
             }
             if (isset($paymentLabels[$tabKey])) {
-                $params = \Illuminate\Support\Arr::except($params, ['priority','read','near','attention']);
+                $params = \Illuminate\Support\Arr::except($params, ['priority','near']);
+            }
+            if ($tabKey !== 'all' && !isset($paymentLabels[$tabKey]) && in_array($params['status'] ?? null, ['awaiting_payment','paid','approved','rejected','cancelled'], true)) {
+                unset($params['status']);
             }
             $activeTab = ($recipientKind ?? $entryKind ?? 'all') === $tabKey;
         @endphp
         <a @class(['ci-kind-link', 'is-active' => $activeTab]) href="{{ route('correspondence.index', $params) }}" data-ci-kind-filter="{{ $tabKey }}" @if($activeTab) aria-current="page" @endif>
             @include('correspondence.icon',['icon'=>$icon])<span>{{ $label }}</span>
-            @if(isset($inboxKindCounts[$tabKey]))<strong>{{ $fa($inboxKindCounts[$tabKey]) }}</strong>@endif
+            @if(isset($tabCounts[$tabKey]))<strong>{{ $fa($tabCounts[$tabKey]) }}</strong>@endif
         </a>
     @endforeach
 </nav>

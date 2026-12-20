@@ -112,6 +112,8 @@ class CustomerWorkspace
         foreach ($models as $key => $model) {
             $query = $model::query()->where('customer_id', $customer->id)->whereIn('id', $rows->where('reference_type', $model)->pluck('reference_id'));
             if ($key === 'payments') $query->with(['invoice', 'cheque']);
+            // Keep the balance visible without exposing advance requests or their approvers to sales.
+            if ($key === 'personnelDocuments') $query->whereNull('personnel_entry_id');
             if (in_array($key, ['financialDocuments', 'personnelDocuments'], true)) $query->with('creator');
             $references[$key] = $query->get()->keyBy('id');
         }

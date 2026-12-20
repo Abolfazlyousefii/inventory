@@ -1,10 +1,20 @@
-<li class="co-mail-item" data-co-payment-kind="{{ $item->kind }}">
-    <a class="co-mail-row" href="{{ route(\App\Models\PersonnelEntry::inboxRoutePrefix($item->kind).'.show', $item) }}">
+@php($needsView = $unreadPaymentIds->has($item->id))
+<li @class(['co-mail-item', 'co-unread'=>$needsView]) data-co-payment-kind="{{ $item->kind }}" data-co-attention="{{ $needsView ? '1' : '0' }}">
+    <a class="co-mail-row" href="{{ route(\App\Models\PersonnelEntry::inboxRoutePrefix($item->kind).'.show', ['entry'=>$item->id, 'mailbox'=>$mailboxContext]) }}">
         <div class="co-mail-main">
             <span class="co-mail-icon">@include('correspondence.icon',['icon'=>'file'])</span>
             <div class="co-mail-text">
                 <strong class="co-letter-link">{{ $item->description }}</strong>
-                <span class="co-mail-sub"><span class="ci-reply-label">{{ $paymentLabels[$item->kind] }}</span><bdi>شماره {{ $fa($item->id) }}</bdi><span>{{ $fa(str_replace(',', '٬', number_format((int) $item->payload['amount_rial']))) }} ریال</span></span>
+                <span class="co-mail-sub"><span class="ci-reply-label">{{ $paymentLabels[$item->kind] }}</span><bdi>شماره {{ $fa($item->id) }}</bdi><span>{{ $fa(str_replace(',', '٬', number_format((int) $item->payload['amount_rial']))) }} ریال</span>
+                    @if($item->kind === 'advance' && $item->status === 'paid')
+                        @if($item->advanceDocument)
+                            <span>سند بدهکار <bdi dir="ltr">PER-{{ $item->advanceDocument->id }}</bdi></span>
+                        @else
+                            <span class="co-pill">واریز قبلی · بررسی مالی</span>
+                        @endif
+                    @endif
+                    @if($needsView)<span class="co-unread-label"><span class="co-dot"></span>نیازمند مشاهده</span>@endif
+                </span>
                 @if($item->status === 'rejected' && ($rejection = $item->events->first()))
                     <span class="co-mail-sub">علت رد: {{ $rejection->body }}</span>
                 @endif

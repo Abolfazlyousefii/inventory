@@ -7,9 +7,11 @@ use App\Models\CustomerLedger;
 use App\Models\ActivityLog;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
+use App\Models\PersonnelAccountLink;
 use App\Models\SalesReturnDocument;
 use App\Models\WarehouseTransfer;
 use App\Services\SalesDocumentAccessService;
+use App\Support\AccountStatementAccess;
 use App\Support\PageAccessCatalog;
 use App\Exports\PersonAccountDirectoryExport;
 use App\Models\User;
@@ -483,6 +485,22 @@ class AccountStatementController extends Controller
             ]);
 
         $canAdjustBalance = \App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'account_statements.adjust');
+        $canManagePersonnelLinks = ! $printStatement
+            && AccountStatementAccess::canManagePersonnelLinks($request->user());
+        $personnelLink = null;
+        $availableEmployees = collect();
+        if ($canManagePersonnelLinks) {
+            $personnelLink = PersonnelAccountLink::with('user:id,name,personnel_code')
+                ->where('customer_id', $customer->id)->first();
+            // An inactive account cannot receive a new link, but finance can release an existing one.
+            if (! $personnelLink && ! $customer->is_active) {
+                $canManagePersonnelLinks = false;
+            } elseif (! $personnelLink) {
+                $availableEmployees = User::activeErpUsers()->where('show_in_organization_chart', true)
+                    ->whereNotIn('id', PersonnelAccountLink::select('user_id'))
+                    ->orderBy('name')->orderBy('id')->get(['id', 'name', 'personnel_code']);
+            }
+        }
 
         $statementTotals = [
             'opening_balance' => (int) $customer->opening_balance,
@@ -513,6 +531,9 @@ class AccountStatementController extends Controller
             'totalCredit',
             'adjustments',
             'canAdjustBalance',
+            'canManagePersonnelLinks',
+            'personnelLink',
+            'availableEmployees',
             'customerInvoices',
             'paymentInvoiceOptions',
             'invoiceSummaries',

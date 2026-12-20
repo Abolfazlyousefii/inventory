@@ -42,6 +42,11 @@ class PersonnelEntry extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function advanceDocument(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(PersonnelAccountDocument::class);
+    }
+
     public function steps()
     {
         return $this->allSteps()->whereNull('personnel_steps.superseded_at')->whereNotIn('personnel_steps.stage',['migration_observer','rehearsal_viewer'])->whereHas('approver',fn($q)=>$q->where('show_in_organization_chart',true));

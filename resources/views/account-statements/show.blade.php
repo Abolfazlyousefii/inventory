@@ -20,6 +20,11 @@
             @if($canAdjustBalance)<button type="button" class="btn asd-secondary" data-bs-toggle="modal" data-bs-target="#financialDocumentModal">+ افزودن سند مالی</button>@endif
             @if($financeActor && \App\Support\AccountStatementAccess::readOnly($financeActor))<span class="badge bg-light text-secondary">فقط مشاهده</span>@endif
             @if($canAdjustBalance)<button type="button" class="btn asd-secondary" data-bs-toggle="modal" data-bs-target="#balanceAdjustmentModal">اصلاح مانده</button>@endif
+            @if($canManagePersonnelLinks)
+                <button type="button" class="btn asd-secondary" data-bs-toggle="modal" data-bs-target="#personnelAccountLinkModal">
+                    {{ $personnelLink ? 'اتصال پرسنلی · '.$personnelLink->user->name : 'اتصال به پرسنل' }}
+                </button>
+            @endif
             <a href="{{ route('account-statements.index') }}" class="btn asd-secondary">بازگشت</a>
         </div>
     </header>
@@ -35,6 +40,7 @@
     </section>
     @if(!$printStatement)@include('account-statements.partials.balance-adjustment', ['collapseBalanceHistory' => true])@endif
 </div>
+@if($canManagePersonnelLinks)@include('account-statements.partials.personnel-link')@endif
 @if($canAddPayment)@include('payments.entry-modal', ['paymentModalId' => 'paymentModal', 'paymentAction' => route('account-statements.payments.store', $customer->id), 'paymentInvoiceOptions' => $paymentInvoiceOptions])@endif
 @if($canAdjustBalance)@include('account-statements.partials.financial-document-modal', ['financialDocumentAction'=>route('account-statements.financial-documents.store',$customer), 'financialDocumentRoles'=>['customer'=>'دفتر مشتری'], 'financialDocumentPersonName'=>$customer->display_name])@endif
 @endsection

@@ -6,15 +6,20 @@
 @endpush
 @section('content')
 @php
+    $correspondenceUnreadCount = $counts['unread'];
     $boxes = \App\Http\Controllers\CorrespondenceController::BOXES;
     $priorities = \App\Models\Letter::PRIORITIES;
     $statuses = \App\Models\Letter::STATUSES;
     $paymentLabels = \App\Services\Correspondence\MailboxPayments::LABELS;
     $paymentOnly = isset($paymentLabels[$entryKind]);
+    $mailboxContext = array_filter($filters) + ['box' => $box];
+    if ($letters->currentPage() > 1) $mailboxContext['page'] = $letters->currentPage();
     $includesPayments = $showPaymentFilters && !$recipientKind && $entryKind !== 'letter';
     $filterStatuses = $paymentOnly ? \Illuminate\Support\Arr::only(\App\Models\PersonnelEntry::STATUSES, ['pending','approved','rejected','cancelled']) : $statuses;
     if ($includesPayments) {
-        $filterStatuses += \Illuminate\Support\Arr::only(\App\Models\PersonnelEntry::STATUSES, [$box === 'archive' ? 'paid' : 'awaiting_payment']);
+        $filterStatuses += \Illuminate\Support\Arr::only(\App\Models\PersonnelEntry::STATUSES, match ($box) {
+            'archive' => ['paid'], 'search' => ['paid','awaiting_payment'], default => ['awaiting_payment'],
+        });
     }
     if ($includesPayments && !$paymentOnly) {
         $filterStatuses += \Illuminate\Support\Arr::only(\App\Models\PersonnelEntry::STATUSES, ['approved','rejected','cancelled']);
@@ -42,7 +47,7 @@
                 <div class="ci-filter-heading">
                     <h2 id="ci-filter-title">فیلترهای جست‌وجو</h2>
                     <div class="ci-filter-actions">
-                        @if($box !== 'search' && !$paymentOnly)<a class="ci-filter-all" href="{{ route('correspondence.index', array_merge(\Illuminate\Support\Arr::except($filters, ['recipient_kind','entry_kind']), ['box'=>'search'])) }}">همه مکاتبات</a>@endif
+                        @if($box !== 'search')<a class="ci-filter-all" href="{{ route('correspondence.index', array_merge(\Illuminate\Support\Arr::except($filters, ['recipient_kind','entry_kind']), ['box'=>'search'])) }}">همه مکاتبات</a>@endif
                         @if($hasFilters)<a class="ci-filter-clear" href="{{ route('correspondence.index',['box'=>$box,'entry_kind'=>$entryKind,'recipient_kind'=>$recipientKind]) }}">پاک کردن فیلترها</a>@endif
                     </div>
                 </div>
@@ -52,8 +57,10 @@
                     <label>نام فرستنده<input class="co-input" name="sender" maxlength="255" value="{{ $filters['sender'] ?? '' }}" placeholder="نام و نام خانوادگی"></label>
                     @unless($paymentOnly)
                     <label>اولویت<select class="co-input" name="priority"><option value="">همه اولویت‌ها</option>@foreach($priorities as $key=>$label)<option value="{{ $key }}" @selected(($filters['priority']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
-                    <label>{{ $box === 'sent' ? 'وضعیت مطالعه من' : 'وضعیت مطالعه' }}<select class="co-input" name="read"><option value="">همه</option><option value="no" @selected(($filters['read']??'')==='no')>خوانده‌نشده</option><option value="yes" @selected(($filters['read']??'')==='yes')>خوانده شده</option></select></label>
                     @endunless
+                    @if(empty($filters['attention']))
+                    <label>{{ $box === 'sent' ? 'وضعیت مطالعه من' : 'وضعیت مطالعه' }}<select class="co-input" name="read"><option value="">همه</option><option value="no" @selected(($filters['read']??'')==='no')>خوانده‌نشده</option><option value="yes" @selected(($filters['read']??'')==='yes')>خوانده شده</option></select></label>
+                    @endif
                     <label>وضعیت اقدام<select class="co-input" name="status"><option value="">همه وضعیت‌ها</option>@foreach($filterStatuses as $key=>$label)<option value="{{ $key }}" @selected(($filters['status']??'')===$key)>{{ $label }}</option>@endforeach</select></label>
                     <label>از تاریخ<input class="co-input" type="date" name="from" value="{{ $filters['from']??'' }}"></label>
                     <label>تا تاریخ<input class="co-input" type="date" name="until" value="{{ $filters['until']??'' }}"></label>
@@ -63,7 +70,13 @@
         </form>
         @include('correspondence.mailbox-nav')
         <div class="ci-overview">
-            <div class="ci-title"><h2>{{ !empty($filters['attention']) ? 'نامه‌های نیازمند مشاهده' : $boxes[$box] }}</h2><span>{{ $fa($letters->total()) }} {{ $includesPayments ? 'مورد' : 'نامه' }}</span></div>
+            <div class="ci-title">
+                <h2>{{ !empty($filters['attention']) ? 'نیازمند مشاهده' : ($box === 'sent' && $includesPayments ? 'ارسالی‌ها' : $boxes[$box]) }}</h2>
+                <span>{{ $fa($letters->total()) }} {{ $includesPayments ? 'مورد' : 'نامه' }}</span>
+                @if(!empty($filters['attention']))
+                    <a class="ci-filter-clear" href="{{ route('correspondence.index', \Illuminate\Support\Arr::except($filters, ['attention','read'])) }}">حذف فیلتر مشاهده</a>
+                @endif
+            </div>
             <div class="ci-quick" aria-label="فیلترهای سریع">
                 @if($counts['payouts'] > 0)
                     <a class="ci-quick-link ci-attention" href="{{ route('correspondence.index',['box'=>'inbox','status'=>'awaiting_payment']) }}">
