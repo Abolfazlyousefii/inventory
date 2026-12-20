@@ -449,6 +449,8 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::prefix('finance/reports')
         ->name('finance.reports.')
         ->group(function () {
+            Route::get('/seller-returns', [\App\Http\Controllers\SellerReturnsReportController::class, 'index'])->name('seller-returns');
+            Route::get('/seller-returns/export', [\App\Http\Controllers\SellerReturnsReportController::class, 'export'])->name('seller-returns.export');
             Route::get('/invoice-flow', [\App\Http\Controllers\InvoiceFlowReportController::class, 'index'])->name('invoice-flow');
             Route::get('/invoice-flow/detail', [\App\Http\Controllers\InvoiceFlowReportController::class, 'detail'])->name('invoice-flow.detail');
             Route::get('/invoice-flow/export', [\App\Http\Controllers\InvoiceFlowReportController::class, 'export'])->name('invoice-flow.export');

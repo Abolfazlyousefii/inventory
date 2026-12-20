@@ -237,6 +237,8 @@ class PageAccessCatalog
         'finance.invoices.reapprove' => ['sales.preinvoice_finance_review'],
         'finance.cheques.registered' => ['finance.payments'],
         'finance.reports.index' => ['finance.accounts'],
+        'finance.reports.seller-returns' => ['finance.accounts'],
+        'finance.reports.seller-returns.export' => ['finance.accounts'],
         'finance.reports.invoice-flow' => ['finance.accounts'],
         'finance.reports.invoice-flow.detail' => ['finance.accounts'],
         'finance.reports.invoice-flow.export' => ['finance.accounts'],

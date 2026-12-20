@@ -43,7 +43,8 @@ class FinanceReportsDirectoryTest extends TestCase
             ->assertDontSee('finance-report-stats', false)
             ->assertDontSee('name="date_from"', false);
 
-        $this->assertCount(3, $response->viewData('reports'));
+        $response->assertSee(route('finance.reports.seller-returns'), false)->assertSee('فروش و برگشت به تفکیک فروشنده');
+        $this->assertCount(4, $response->viewData('reports'));
         $this->assertStringContainsString(
             '.finance-reports-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr));',
             file_get_contents(public_path('css/finance-reports.css'))

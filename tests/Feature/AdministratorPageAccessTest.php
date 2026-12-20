@@ -14,6 +14,7 @@ class AdministratorPageAccessTest extends TestCase
     use RefreshDatabase;
 
     private const REPORTS = [
+        'finance.reports.seller-returns','finance.reports.seller-returns.export',
         'finance.reports.receipts','finance.reports.receipts.detail','finance.reports.receipts.export',
         'finance.reports.top-products','finance.reports.top-products.detail','finance.reports.top-products.export','finance.reports.top-products.image',
     ];

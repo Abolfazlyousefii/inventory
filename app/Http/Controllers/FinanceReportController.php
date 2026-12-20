@@ -32,6 +32,10 @@ class FinanceReportController extends Controller
                 'title' => 'تحلیل مسیر فاکتورها در انبار',
                 'description' => 'ارسال مستقیم، تأیید مجدد مالی و دلایل تغییر اقلام در جمع‌آوری',
                 'url' => route('finance.reports.invoice-flow'),
+            ], [
+                'title' => 'فروش و برگشت به تفکیک فروشنده',
+                'description' => 'مبلغ و تعداد برگشت سالم و معیوب، سهم از فروش و ریز فاکتورهای هر فروشنده',
+                'url' => route('finance.reports.seller-returns'),
             ]],
         ]);
     }
