@@ -27,8 +27,9 @@ class SellerReturnsFixtureTest extends TestCase
         $this->actingAs($user);
         $this->travelTo(now()->setDate(2026, 12, 20));
         $sellers = [];
+        $sales = ['is_seller' => true, 'is_active' => true, 'can_access_erp' => true, 'department' => 'فروش'];
         foreach (['اول', 'دوم', 'سوم', 'چهارم', 'پنجم'] as $name) {
-            $sellers[] = User::factory()->create(['name' => 'فروشنده نمونه '.$name, 'is_active' => true, 'is_seller' => true])->id;
+            $sellers[] = User::factory()->create(['name' => 'فروشنده نمونه '.$name] + $sales)->id;
         }
         $customer = Customer::factory()->create();
         $warehouse = Warehouse::firstOrCreate(['type' => 'central'], ['name' => 'انبار', 'is_active' => true]);
@@ -51,6 +52,7 @@ class SellerReturnsFixtureTest extends TestCase
         }
         File::ensureDirectoryExists(base_path('tmp'));
         foreach (['main' => [], 'page2' => ['page' => 2], 'healthy' => ['condition' => 'healthy'],
+            'single' => ['seller_ids' => [$sellers[0]]],
             'no-returns' => ['invoice_filter' => 'without'], 'empty' => ['q' => 'بدون نتیجه']] as $name => $filters) {
             $view = $this->get(route('finance.reports.seller-returns', $filters))->assertOk();
             file_put_contents(base_path("tmp/sr-{$name}.html"), $view->getContent());
@@ -59,7 +61,7 @@ class SellerReturnsFixtureTest extends TestCase
         file_put_contents(base_path('tmp/sr-print.html'), $print->getContent());
         file_put_contents(base_path('tmp/finance-directory-fixture.html'), $this->get(route('finance.reports.index'))->assertOk()->getContent());
         foreach (range(1, 10) as $i) {
-            $seller = User::factory()->create(['name' => $i < 3 ? 'نام مشترک' : 'فروشنده '.$i, 'is_active' => true, 'is_seller' => true]);
+            $seller = User::factory()->create(['name' => $i < 3 ? 'نام مشترک' : 'فروشنده '.$i] + $sales);
             DB::table('invoices')->insert([
                 'uuid' => (string) (80100 + $i), 'seller_id' => $seller->id, 'customer_id' => $customer->id,
                 'status' => 'shipped', 'document_date' => $date, 'created_at' => $date, 'updated_at' => $date,

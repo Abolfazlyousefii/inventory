@@ -5,24 +5,25 @@
         'summary' => $summary,
         'sellers' => array_map(fn($seller) => $seller + [
             'url' => $url(['seller_ids'=>[$seller['seller_id']]]).'#sr-invoices',
+            'print' => $export('print', ['seller_ids'=>[$seller['seller_id']]]),
+            'xlsx' => $export('xlsx', ['seller_ids'=>[$seller['seller_id']]]),
         ], $report['sellers']),
     ];
 @endphp
-<section id="sr-chart" class="sr-box sr-chart" aria-labelledby="sr-chart-heading" hidden>
+<div class="sr-chart">
     <script type="application/json" id="sr-chart-data">{!! \Illuminate\Support\Js::encode($chartData) !!}</script>
-    <header class="sr-tools sr-chart-head">
-        <h2 id="sr-chart-heading">مقایسهٔ فروشندگان</h2>
-        <div class="sr-chart-modes" role="group" aria-label="معیار مقایسه">
-            @foreach(['return_amount'=>'مبلغ برگشت', 'rate'=>'درصد ریالی', 'return_quantity'=>'تعداد برگشت', 'quantity_rate'=>'درصد تعدادی', 'sales'=>'مبلغ فروش'] as $metric=>$title)
-                <button type="button" data-metric="{{ $metric }}" aria-pressed="{{ $loop->first?'true':'false' }}">{{ $title }}</button>
-            @endforeach
-        </div>
-        <button id="sr-depth" type="button" aria-pressed="true" aria-label="نمای سه‌بعدی" title="تغییر بین نمای سه‌بعدی و تخت">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>
-            سه‌بعدی
-        </button>
-    </header>
-    <div class="sr-chart-body">
+    <section id="sr-chart" aria-label="نمودار مقایسهٔ فروشندگان" hidden>
+        <header class="sr-tools sr-chart-head">
+            <div class="sr-chart-modes" role="group" aria-label="معیار مقایسه">
+                @foreach(['return_amount'=>'مبلغ برگشت', 'rate'=>'درصد ریالی', 'return_quantity'=>'تعداد برگشت', 'quantity_rate'=>'درصد تعدادی', 'sales'=>'مبلغ فروش'] as $metric=>$title)
+                    <button type="button" data-metric="{{ $metric }}" aria-pressed="{{ $loop->first?'true':'false' }}">{{ $title }}</button>
+                @endforeach
+            </div>
+            <button id="sr-depth" type="button" aria-pressed="true" aria-label="نمای سه‌بعدی" title="تغییر بین نمای سه‌بعدی و تخت">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>
+                سه‌بعدی
+            </button>
+        </header>
         <div class="sr-chart-main">
             <div class="sr-tools sr-chart-key">
                 <span id="sr-unit"></span>
@@ -41,16 +42,30 @@
                 </div>
             </div>
         </div>
-        <div class="sr-chart-detail" id="sr-detail" aria-live="polite" aria-atomic="true">
-            <div class="sr-tools">
-                <h3 id="sr-focus-title"></h3>
-                <button type="button" class="sr-link" id="sr-show-all" hidden>نمای کلی</button>
-            </div>
-            <div class="sr-focus-value"><span id="sr-focus-label"></span><strong id="sr-focus-number"></strong></div>
-            <div class="sr-ring" id="sr-ring" aria-hidden="true"></div>
-            <span id="sr-mix-label"></span>
-            <div id="sr-split"></div>
-            <a class="sr-btn sr-compact" id="sr-drill" href="#sr-invoices">ریز فاکتورها</a>
+    </section>
+    <section id="sr-detail" aria-labelledby="sr-focus-title" hidden>
+        <div class="sr-tools sr-inset">
+            <h2 id="sr-focus-title" tabindex="-1"></h2>
+            <button type="button" class="sr-link" id="sr-show-all">بازگشت به جدول</button>
         </div>
-    </div>
-</section>
+        <div class="sr-detail-body">
+            <div class="sr-detail-stats">
+                <dl>
+                    <div><dt>فروش</dt><dd id="sr-sales"></dd></div>
+                    <div><dt>مبلغ {{ $returnLabel }}</dt><dd id="sr-return-amount"></dd></div>
+                    <div><dt>فروش پس از کسر {{ $returnLabel }}</dt><dd id="sr-net"></dd></div>
+                    <div><dt>درصد ریالی برگشت</dt><dd id="sr-rate"></dd></div>
+                    <div><dt>تعداد کالاهای برگشتی</dt><dd id="sr-units"></dd></div>
+                    <div><dt>فاکتورهای دارای برگشت</dt><dd id="sr-returned"></dd></div>
+                    <div><dt>فاکتورهای ارسال‌شده</dt><dd id="sr-sent"></dd></div>
+                </dl>
+                <a class="sr-btn sr-primary" id="sr-drill" href="#sr-invoices">ریز فاکتورها</a>
+            </div>
+            <div class="sr-mix">
+                <h3 id="sr-mix-label"></h3>
+                <div class="sr-ring" id="sr-ring" aria-hidden="true"></div>
+                <div id="sr-split"></div>
+            </div>
+        </div>
+    </section>
+</div>

@@ -10,7 +10,6 @@ use App\Support\JalaliDate;
 use App\Support\PageAccessCatalog;
 use App\Support\SellerReturnsAccess;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
@@ -30,7 +29,7 @@ final class SellerReturnsReportController extends Controller
     {
         $user = $request->user();
         abort_unless($user && PageAccessCatalog::userCanRoute($user, SellerReturnsAccess::REPORT), 403);
-        $sellers = $this->sellers();
+        $sellers = $service->sellers();
         $filters = $this->filters($request, $sellers);
         $report = $service->report($filters);
         $canOpen = static fn ($route) => PageAccessCatalog::userCanRoute($user, $route);
@@ -64,7 +63,7 @@ final class SellerReturnsReportController extends Controller
         $user = $request->user();
         abort_unless($user && PageAccessCatalog::userCanRoute($user, SellerReturnsAccess::EXPORT), 403);
         $request->validate(['format' => ['required', Rule::in(['print', 'xlsx'])]]);
-        $filters = $this->filters($request, $this->sellers());
+        $filters = $this->filters($request, $service->sellers());
         $report = $service->report($filters);
         $headers = ['Cache-Control' => 'private, no-store'];
         if ($request->input('format') === 'print') {
@@ -73,24 +72,6 @@ final class SellerReturnsReportController extends Controller
 
         return Excel::download(new SellerReturnsExport($report, $filters),
             'seller-returns-'.$filters['from'].'-'.$filters['to'].'.xlsx', null, $headers);
-    }
-
-    private function sellers(): array
-    {
-        // Keep former owners of historical invoices available without listing unrelated staff.
-        $owners = DB::table('invoices as i')->leftJoin('preinvoice_orders as p', 'p.id', 'i.preinvoice_order_id')
-            ->selectRaw(Invoice::effectiveSellerSql('i', 'p').' as owner_id')->distinct()->pluck('owner_id');
-        $users = DB::table('users')->where(fn ($q) => $q->where('is_active', 1)->where('is_seller', 1))
-            ->orWhereIntegerInRaw('id', $owners->filter()->all())->orderByDesc('is_active')->orderBy('name')->get(['id', 'name', 'is_active']);
-        $sellers = [];
-        foreach ($users as $user) {
-            $sellers[$user->id] = $user->name.($user->is_active ? '' : ' (غیرفعال)');
-        }
-        foreach ($owners as $id) {
-            $sellers[(int) $id] ??= $id ? 'کاربر حذف‌شده #'.$id : 'بدون فروشنده';
-        }
-
-        return $sellers;
     }
 
     private function periods(): array
@@ -111,15 +92,19 @@ final class SellerReturnsReportController extends Controller
 
     private function filters(Request $request, array $sellers): array
     {
+        $eligible = Rule::in(array_keys($sellers));
         $data = $request->validate([
             'date_from' => ['nullable', 'string', 'max:16'], 'date_to' => ['nullable', 'string', 'max:16'],
-            'seller_id' => ['nullable', 'integer', 'min:0'], 'seller_ids' => ['nullable', 'array'],
-            'seller_ids.*' => ['required', 'integer', 'min:0'],
+            'seller_id' => ['nullable', 'integer', $eligible], 'seller_ids' => ['nullable', 'array'],
+            'seller_ids.*' => ['required', 'integer', $eligible],
             'condition' => ['nullable', Rule::in(array_keys(self::CONDITIONS))],
             'status' => ['nullable', Rule::in(array_keys(self::STATUS))],
             'invoice_filter' => ['nullable', Rule::in(array_keys(self::INVOICES))],
             'q' => ['nullable', 'string', 'max:120'], 'sort' => ['nullable', Rule::in(array_keys(self::SORT))],
             'page' => ['nullable', 'integer', 'min:1'],
+        ], [
+            'seller_id.in' => 'فروشندهٔ انتخاب‌شده یافت نشد.',
+            'seller_ids.*.in' => 'فروشندهٔ انتخاب‌شده یافت نشد.',
         ]);
         [$defaultFrom, $defaultTo] = $this->periods()['این ماه و ماه قبل'];
         $from = JalaliDate::toGregorianDate($data['date_from'] ?? $defaultFrom);
@@ -128,9 +113,6 @@ final class SellerReturnsReportController extends Controller
             throw ValidationException::withMessages(['date_from' => 'بازهٔ تاریخ فاکتور را به شمسی و به ترتیب شروع و پایان وارد کنید.']);
         }
         $ids = isset($data['seller_id']) ? [(int) $data['seller_id']] : array_values(array_unique(array_map('intval', $data['seller_ids'] ?? [])));
-        if (array_diff($ids, array_keys($sellers))) {
-            throw ValidationException::withMessages(['seller_id' => 'فروشندهٔ انتخاب‌شده یافت نشد.']);
-        }
         $condition = $data['condition'] ?? 'all';
         $status = $data['status'] ?? 'all';
         $invoiceFilter = $data['invoice_filter'] ?? 'all';

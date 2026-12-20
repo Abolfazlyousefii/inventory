@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Models\User;
 use App\Support\JalaliDate;
 use App\Support\PhoneNormalizer;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 final class SellerReturnsReportService
@@ -17,6 +19,18 @@ final class SellerReturnsReportService
 
     public function __construct(private InvoiceReturnLines $returnLines) {}
 
+    private function salesTeam(): Builder
+    {
+        // Other departments can issue invoices but do not belong in this comparison.
+        return User::query()->activeSellers()->where('department', 'فروش');
+    }
+
+    /** @return array<int, string> */
+    public function sellers(): array
+    {
+        return $this->salesTeam()->orderBy('name')->pluck('name', 'id')->all();
+    }
+
     /** One row per invoice, regardless of how many items and return documents it has. */
     public function report(array $filters): array
     {
@@ -24,17 +38,17 @@ final class SellerReturnsReportService
         $date = 'COALESCE(i.document_date, i.created_at)';
         $query = DB::table('invoices as i')
             ->leftJoin('preinvoice_orders as p', 'p.id', 'i.preinvoice_order_id')
-            ->leftJoin('users as u', 'u.id', DB::raw($seller))
+            ->joinSub($this->salesTeam()->select('id', 'name'), 'u', 'u.id', '=', DB::raw($seller))
             ->whereNull('i.cancelled_at')
             ->where(fn ($q) => $q->whereNull('i.status')->orWhereNotIn('i.status', Invoice::cancelledStatuses()))
             ->whereRaw("$date >= ? AND $date < ?", [$filters['from'], CarbonImmutable::parse($filters['to'])->addDay()->toDateString()])
-            ->select('i.id', 'i.uuid', 'i.total', 'i.status', 'i.customer_name', 'u.name as seller')
-            ->selectRaw("$date as sale_date, COALESCE($seller, 0) as seller_id")
+            ->select('i.id', 'i.uuid', 'i.total', 'i.status', 'i.customer_name', 'u.name as seller', 'u.id as seller_id')
+            ->selectRaw("$date as sale_date")
             ->selectSub(DB::table('invoice_items as items')->selectRaw('SUM(items.quantity)')
                 ->whereColumn('items.invoice_id', 'i.id'), 'quantity');
 
         if ($filters['seller_ids']) {
-            $query->whereIntegerInRaw(DB::raw("COALESCE($seller, 0)"), $filters['seller_ids']);
+            $query->whereIntegerInRaw('u.id', $filters['seller_ids']);
         }
         if ($filters['status'] === 'shipped') {
             $query->where('i.status', Invoice::STATUS_SHIPPED);
@@ -51,7 +65,7 @@ final class SellerReturnsReportService
             $id = (int) $row->id;
             $invoices[$id] = [
                 'id' => $id, 'number' => (string) $row->uuid, 'seller_id' => (int) $row->seller_id,
-                'seller' => $row->seller ?? ($row->seller_id ? 'کاربر حذف‌شده #'.$row->seller_id : 'بدون فروشنده'),
+                'seller' => $row->seller,
                 'customer' => $row->customer_name ?: 'بدون نام',
                 'date' => JalaliDate::date($row->sale_date), 'status' => $labels[$row->status] ?? 'نامشخص',
                 'is_shipped' => $row->status === Invoice::STATUS_SHIPPED,

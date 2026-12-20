@@ -3,14 +3,28 @@
     const form = document.getElementById('sr-filters');
     if (!form) return;
     const more = document.getElementById('sr-more');
-    const extra = document.getElementById('sr-extra-filters');
-    const toggleExtra = show => {
-        extra.hidden = !show;
+    const showFilters = show => {
+        form.hidden = !show;
         more.setAttribute('aria-expanded', String(show));
     };
     more.hidden = false;
-    toggleExtra(form.elements.status.value !== 'all' || form.elements.invoice_filter.value !== 'all' || !!form.elements.q.value);
-    more.addEventListener('click', () => toggleExtra(extra.hidden));
+    showFilters(!!document.querySelector('.sr-error,.sr-empty'));
+    more.addEventListener('click', () => showFilters(form.hidden));
+    form.addEventListener('invalid', () => showFilters(true), true);
+    const invoices = document.getElementById('sr-invoices');
+    const revealInvoices = () => {
+        if (invoices && location.hash === '#sr-invoices') {
+            invoices.open = true;
+            invoices.scrollIntoView({block:'start'});
+        }
+    };
+    revealInvoices();
+    window.addEventListener('hashchange', revealInvoices);
+    invoices?.addEventListener('toggle', () => {
+        if (!invoices.open && location.hash === '#sr-invoices') {
+            history.replaceState(history.state, '', location.pathname + location.search);
+        }
+    });
     window.jalaliDatepicker?.startWatch({selector: '#sr-filters .sr-date', persianDigits: true, time: false, hideAfterChange: true, zIndex: 3000});
     const sellers = document.getElementById('sr-sellers');
     const label = document.getElementById('sr-selection');

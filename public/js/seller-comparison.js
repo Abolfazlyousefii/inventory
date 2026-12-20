@@ -14,7 +14,12 @@
     const names = new Map();
     for (const row of sellers) names.set(row.seller, (names.get(row.seller) || 0) + 1);
     const name = row => row.seller + (names.get(row.seller) > 1 ? ' · ' + exact.format(row.seller_id) : '');
-    let metric = 'return_amount', depth = true, page = 0, selected = null, pageSize = 0;
+    let metric = 'return_amount', depth = true, page = 0;
+    const table = get('table-panel');
+    const detail = get('detail');
+    const view = get('view');
+    const overview = get('overview');
+    const exports = Array.from(document.querySelectorAll('.sr-head [data-export]'), link => [link,link.href]);
     const isCount = () => metric === 'return_quantity' || metric === 'quantity_rate';
     const isRate = () => metric === 'rate' || metric === 'quantity_rate';
     const breakdown = () => isCount() ? 'quantity' : 'amount';
@@ -127,13 +132,20 @@
         get('ring').replaceChildren(scene);
     }
 
-    function showDetail() {
-        const row = selected || summary;
+    const money = n => exact.format(n) + ' ریال';
+    const rate = n => n == null ? '—' : percent.format(n) + '٪';
+    function showDetail(row) {
         const measure = breakdown();
-        get('focus-title').textContent = selected ? name(row) : sellers.length === 1 ? name(sellers[0]) : 'مجموع فروشندگان';
-        get('show-all').hidden = !selected;
-        get('focus-label').textContent = isRate() ? titles[metric] : label();
-        get('focus-number').textContent = fullValue(row);
+        get('focus-title').textContent = row.seller_id ? name(row) :
+            sellers.length === 1 ? name(sellers[0]) : 'مجموع فروشندگان';
+        get('sales').textContent = money(row.sales);
+        get('return-amount').textContent = money(row.return_amount);
+        get('net').textContent = money(row.net);
+        get('rate').textContent = rate(row.rate);
+        get('units').textContent = exact.format(row.return_quantity) + ' از ' + exact.format(row.quantity) +
+            ' عدد (' + rate(row.quantity_rate) + ')';
+        get('returned').textContent = exact.format(row.returned_count) + ' از ' + exact.format(row.count) + ' فاکتور';
+        get('sent').textContent = exact.format(row.shipped_count) + ' فاکتور · ' + money(row.shipped);
         const split = get('split');
         split.replaceChildren();
         const total = row['return_' + measure];
@@ -148,23 +160,20 @@
                 element('strong','',exact.format(value)+' '+unit()));
             split.append(line);
         }
-        get('drill').href = selected?.url || '#sr-invoices';
-        get('drill').textContent = 'ریز فاکتورها'+' ('+exact.format(row.count)+')';
+        get('drill').href = row.url || '#sr-invoices';
+        get('drill').textContent = 'ریز فاکتورها ('+exact.format(row.count)+')';
         ring(row);
-        for (const button of get('columns').children) {
-            button.setAttribute('aria-pressed',String(selected?.seller_id === Number(button.dataset.seller)));
-        }
     }
 
     const plot = get('plot');
     const columns = get('columns');
     function render() {
+        if (root.hidden) return;
         const rows = sorted();
         const width = columns.clientWidth;
         if (!width) return;
         const height = parseFloat(getComputedStyle(plot).getPropertyValue('--plot-height'));
-        pageSize = Math.max(1, Math.floor(width / (width < 380 ? 82 : 106)));
-        if (selected) page = Math.floor(rows.indexOf(selected) / pageSize);
+        const pageSize = Math.max(1, Math.floor(width / (width < 380 ? 82 : 106)));
         const pages = Math.ceil(rows.length / pageSize);
         page = Math.min(Math.max(0,page),pages-1);
         const start = page * pageSize;
@@ -203,13 +212,7 @@
             const number = element('bdi','sr-value',format(value));
             number.style.bottom = height * (value || 0) / limit + (value && depth ? 12 : 4) + 'px';
             button.append(column(row,limit,colWidth,height), number, element('span','sr-name',name(row)));
-            button.addEventListener('click', () => {
-                selected = selected === row ? null : row;
-                showDetail();
-                if (selected && window.matchMedia('(max-width: 940px)').matches) {
-                    get('detail').scrollIntoView({block:'nearest'});
-                }
-            });
+            button.addEventListener('click', () => inspect(row.seller_id));
             columns.append(button);
         }
         get('prev').disabled = page === 0;
@@ -217,7 +220,6 @@
         get('prev').hidden = get('next').hidden = pages <= 1;
         get('range').textContent = (pages > 1 ? exact.format(start+1)+' تا '+exact.format(start+visible.length)+' از ' : '') +
             exact.format(rows.length)+' فروشنده';
-        showDetail();
     }
     for (const button of metrics) button.addEventListener('click', () => {
         if (metric === button.dataset.metric) return;
@@ -231,26 +233,103 @@
         get('depth').setAttribute('aria-pressed',String(depth));
         render();
     });
-    get('show-all').addEventListener('click', () => {
-        const active = columns.querySelector('[aria-pressed="true"]');
-        selected = null;
-        showDetail();
-        active?.focus({preventScroll:true});
-    });
     for (const [id,delta] of [['prev',-1],['next',1]]) get(id).addEventListener('click', () => {
         page += delta;
-        selected = null;
         render();
         if (get(id).disabled) get(delta > 0 ? 'prev' : 'next').focus({preventScroll:true});
     });
-    root.hidden = false;
+
+    // A fragment restores the same comparison on browser Back without changing the report query.
+    let activeSeller = null;
+    const showStage = () => {
+        const match = /^#sr-(chart|compare)(?:-(all|\d+))?$/.exec(location.hash);
+        const chartMode = match?.[1] === 'chart';
+        const id = match?.[2];
+        const row = id === 'all' ? summary : sellers.find(s => String(s.seller_id) === id);
+        const previous = activeSeller;
+        activeSeller = row;
+        get('comparison-tools').hidden = !!row;
+        table.hidden = !!row || chartMode;
+        root.hidden = !!row || !chartMode;
+        detail.hidden = !row;
+        // Keep group totals, invoice lists and export links out of an individual seller's view.
+        get('highlights').hidden = !!row;
+        get('folds').hidden = !!row?.seller_id;
+        get('applied-sellers')?.toggleAttribute('hidden', !!row?.seller_id);
+        get('more').hidden = !!row;
+        if (row) {
+            get('filters').hidden = true;
+            get('more').setAttribute('aria-expanded','false');
+        }
+        for (const [link,original] of exports) link.href = row?.[link.dataset.export] || original;
+        view.querySelector('span').textContent = chartMode ? 'بازگشت به جدول' : depth ? 'نمودار سه‌بعدی' : 'نمایش نمودار';
+        view.querySelector('svg').toggleAttribute('hidden', chartMode);
+        for (const link of get('comparison-tools').querySelectorAll('[data-condition]')) {
+            link.hash = chartMode ? 'sr-chart' : '';
+        }
+        if (row) {
+            get('show-all').textContent = chartMode ? 'بازگشت به نمودار' : 'بازگشت به جدول';
+            showDetail(row);
+            get('focus-title').focus({preventScroll:true});
+        } else if (chartMode) {
+            render();
+        }
+        if (previous && !row && location.hash !== '#sr-invoices') {
+            const parent = chartMode ? columns : table;
+            const link = previous === summary ? overview : parent.querySelector('[data-seller="'+previous.seller_id+'"]');
+            (link || view).focus({preventScroll:true});
+        }
+    };
+    function inspect(id) {
+        const origin = root.hidden ? 'compare' : 'chart';
+        const state = {metric, depth, page};
+        history.replaceState(state, '', location.href);
+        history.pushState({...state, sellerOrigin:origin}, '', '#sr-'+origin+'-'+id);
+        showStage();
+        get('compare').scrollIntoView({block:'start'});
+    }
+    for (const link of table.querySelectorAll('[data-seller]')) {
+        link.addEventListener('click', event => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            inspect(link.dataset.seller);
+        });
+    }
+    overview.addEventListener('click', () => inspect('all'));
+    view.addEventListener('click', () => {
+        history.pushState({metric,depth,page}, '', root.hidden ? '#sr-chart' : '#sr-compare');
+        showStage();
+        get('compare').scrollIntoView({block:'nearest'});
+    });
+    get('show-all').addEventListener('click', () => {
+        if (history.state?.sellerOrigin) {
+            history.back();
+            return;
+        }
+        history.replaceState(null, '', location.hash.startsWith('#sr-chart-') ? '#sr-chart' : '#sr-compare');
+        showStage();
+    });
+    function restore() {
+        const state = history.state;
+        if (metrics.some(button => button.dataset.metric === state?.metric)) {
+            metric = state.metric;
+            depth = state.depth;
+            page = state.page;
+            for (const button of metrics) button.setAttribute('aria-pressed',String(button.dataset.metric === metric));
+            get('depth').setAttribute('aria-pressed',String(depth));
+        }
+        showStage();
+    }
+    window.addEventListener('popstate', restore);
+    overview.hidden = view.hidden = false;
+    restore();
     let lastSize;
     const resize = () => {
+        if (root.hidden) return;
         const size = plot.clientWidth + ':' + plot.clientHeight;
         if (lastSize === size) return;
         lastSize = size;
         render();
     };
-    resize();
     new ResizeObserver(resize).observe(plot);
 })();

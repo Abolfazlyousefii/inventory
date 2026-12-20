@@ -1,8 +1,9 @@
-<section class="sr-box sr-invoices" id="sr-invoices">
+<details class="sr-invoices" id="sr-invoices" @if($page > 1) open @endif>
+    <summary>ریز فاکتورها <small>{{ $num($summary['count']) }} فاکتور</small></summary>
     <div class="sr-tools sr-inset">
-        <h2>ریز فاکتورها <small>{{ $selectedLabel }} · {{ $num($summary['count']) }} فاکتور</small></h2>
+        <h2>{{ $selectedLabel }} <small>{{ $filters['condition_label'] }} · مبالغ به ریال</small></h2>
         <div class="sr-actions">
-            @if($selected)<a href="{{ $url(['seller_ids'=>[]]) }}#sr-invoices">همهٔ فروشندگان</a>@endif
+            @if($selected)<a href="{{ $url(['seller_ids'=>[]]) }}#sr-compare">مقایسهٔ همهٔ فروشندگان</a>@endif
             <label>ترتیب
                 <select form="sr-filters" name="sort" id="sr-sort">
                     @foreach($sortOptions as $key=>$name)<option value="{{ $key }}" @selected($filters['sort']===$key)>{{ $name }}</option>@endforeach
@@ -63,4 +64,4 @@
             @if($page<$pages)<a class="sr-btn sr-compact" href="{{ $url(['page'=>$page+1]) }}#sr-invoices">بعدی</a>@endif
         </nav>
     @endif
-</section>
+</details>

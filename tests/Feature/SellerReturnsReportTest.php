@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -103,8 +104,9 @@ class SellerReturnsReportTest extends TestCase
         config(['seller_returns.user_ids' => [$owner->id]]);
         $owner->assignRole(Role::findOrCreate('Owner', 'web'));
         $this->actingAs($owner);
-        $this->first = User::factory()->create(['name' => 'فروشنده یک', 'is_seller' => true, 'is_active' => true]);
-        $this->second = User::factory()->create(['name' => 'فروشنده دو', 'is_seller' => true, 'is_active' => true]);
+        $sales = ['is_seller' => true, 'is_active' => true, 'can_access_erp' => true, 'department' => 'فروش'];
+        $this->first = User::factory()->create(['name' => 'فروشنده یک'] + $sales);
+        $this->second = User::factory()->create(['name' => 'فروشنده دو'] + $sales);
         $category = Category::create(['name' => 'گارد']);
         $product = Product::create(['category_id' => $category->id, 'name' => 'گارد نمونه', 'sku' => 'TEST-G', 'price' => 10000]);
         $this->variant = ProductVariant::create(['product_id' => $product->id, 'variant_name' => 'آبی',
@@ -127,6 +129,66 @@ class SellerReturnsReportTest extends TestCase
         foreach (['pending_warehouse', 'draft', 'cancelled'] as $status) {
             $this->returned($line, 'healthy', 1, 10000, $status);
         }
+    }
+
+    public function test_only_current_sales_team_appears_in_filters_totals_print_and_excel(): void
+    {
+        $this->seedSales();
+        $sales = ['is_seller' => true, 'is_active' => true, 'can_access_erp' => true, 'department' => 'فروش'];
+        $date = '2026-12-01 11:00:00';
+        foreach ([
+            ['department' => 'انبار'], ['department' => null], ['is_active' => false],
+            ['can_access_erp' => false], ['is_seller' => false],
+        ] as $i => $attributes) {
+            $other = User::factory()->create($attributes + $sales);
+            // An excluded explicit owner must not fall through to an eligible preinvoice creator.
+            $invoice = $this->invoice('0800'.$i, 'خارج از گروه', $other->id, $this->first->id, $date);
+            $this->returned($invoice->items()->sole(), 'healthy', 1, 20000);
+        }
+        $this->invoice('08999', 'بدون مالک', null, null, $date)->update(['preinvoice_order_id' => null]);
+
+        $response = $this->report()->assertDontSee('خارج از گروه')->assertDontSee('بدون مالک');
+        $this->assertEqualsCanonicalizing([$this->first->id, $this->second->id], array_keys($response->viewData('sellers')));
+        $report = $response->viewData('report');
+        $this->assertSame(300000, $report['summary']['sales']);
+        $this->assertSame(50000, $report['summary']['return_amount']);
+        $this->assertCount(3, $report['invoices']);
+        $this->assertSame(3, array_sum(array_column($report['months'], 'count')));
+        $this->assertEqualsCanonicalizing([$this->first->id, $this->second->id], array_column($report['sellers'], 'seller_id'));
+
+        $query = $response->viewData('query');
+        $this->get(route(self::ROUTE.'.export', ['format' => 'print'] + $query))->assertOk()
+            ->assertViewHas('report', $report)->assertDontSee('خارج از گروه')->assertDontSee('بدون مالک');
+        $download = $this->get(route(self::ROUTE.'.export', ['format' => 'xlsx'] + $query))->assertDownload();
+        $book = IOFactory::load($download->baseResponse->getFile()->getPathname());
+        $this->assertSame(6, $book->getSheetByName('خلاصه فروشندگان')->getHighestDataRow());
+        $this->assertSame(7, $book->getSheetByName('فاکتورهای فروش')->getHighestDataRow());
+        $this->assertSame(7, $book->getSheetByName('اقلام برگشتی')->getHighestDataRow());
+        $book->disconnectWorksheets();
+    }
+
+    public function test_filters_cannot_reintroduce_former_sellers_or_unassigned_invoices(): void
+    {
+        $this->seedSales();
+        $this->second->update(['department' => 'مالی']);
+        foreach ([
+            ['seller_id' => $this->second->id],
+            ['seller_id' => 0],
+            ['seller_ids' => [$this->first->id, $this->second->id]],
+            ['seller_id' => $this->first->id, 'seller_ids' => [$this->second->id]],
+        ] as $params) {
+            $this->getJson(route(self::ROUTE, $params))->assertUnprocessable();
+            foreach (['print', 'xlsx'] as $format) {
+                $this->getJson(route(self::ROUTE.'.export', ['format' => $format] + $params))->assertUnprocessable();
+            }
+        }
+
+        $this->first->update(['is_seller' => false]);
+        $empty = $this->report()->assertViewHas('sellers', [])->viewData('report');
+        $this->assertSame([], $empty['invoices']);
+        $this->assertSame([], $empty['sellers']);
+        $this->assertSame(0, $empty['summary']['sales']);
+        $this->assertSame(0, $empty['summary']['return_amount']);
     }
 
     public function test_report_requires_the_financial_accounts_page_grant(): void
