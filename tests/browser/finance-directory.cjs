@@ -15,7 +15,7 @@ const fs=require('fs'),path=require('path'),assert=require('assert');
  const hrefs=await page.locator('.frd-card-footer a').evaluateAll(nodes=>nodes.map(n=>new URL(n.href).pathname));assert.deepEqual(hrefs,['/finance/reports/receipts','/finance/reports/top-products','/finance/reports/invoice-flow']);
  await page.screenshot({path:'tmp/finance-directory-desktop.png',fullPage:true});
  await page.keyboard.press('/');assert.equal(await page.locator('#frd-search').evaluate(e=>e===document.activeElement),true);
- await page.locator('#frd-search').fill('كم');assert.equal(await page.locator('.frd-card:visible').count(),1);
+ await page.locator('#frd-search').fill('گردش موجودي');assert.equal(await page.locator('.frd-card:visible').count(),1);
  await page.locator('#frd-search').fill('ناموجود');await page.locator('#frd-empty:visible').waitFor();await page.locator('#frd-reset').click();
  await page.locator('[data-save=receipts]').click();await page.locator('#frd-saved').click();assert.equal(await page.locator('.frd-card:visible').count(),1);
  await page.locator('[data-frd-view=list]').click();await page.reload();await page.locator('#finance-report-directory[data-view=list]').waitFor();

@@ -31,7 +31,7 @@ class FinanceReportsDirectoryTest extends TestCase
         $response->assertOk()
             ->assertSee('class="finance-reports-grid"', false)
             ->assertDontSee('اسناد فروش و پورسانت فروشندگان')
-            ->assertSee('دریافت‌های نقدی و چکی')->assertSee('کالاهای پرفروش')
+            ->assertSee('دریافت‌های نقدی و چکی')->assertSee('تحلیل فروش و گردش موجودی')
             ->assertDontSee(route('finance.seller-sales.index'), false)
             ->assertDontSee(route('finance.reports.sales-visitors'), false)
             ->assertDontSee('ماشین حساب فروش شرایطی')
@@ -64,7 +64,7 @@ class FinanceReportsDirectoryTest extends TestCase
             ->assertSee(route('finance.saeidian-cheques.index'), false)
             ->assertSee(route('finance.reports.payment-calculator.index'), false)
             ->assertDontSee('دریافت‌های نقدی و چکی')
-            ->assertDontSee('کالاهای پرفروش')
+            ->assertDontSee('تحلیل فروش و گردش موجودی')
             ->assertSee('class="sidebar-sublink active" href="'.route('finance.operations.index').'"', false);
 
         $this->get(route('finance.reports.payment-calculator.index'))

@@ -25,8 +25,8 @@ class FinanceReportController extends Controller
                 'description' => 'روند دریافت‌ها، سهم نقدی و چکی و بررسی سررسید چک‌ها',
                 'url' => route('finance.reports.receipts'),
             ], [
-                'title' => 'کالاهای پرفروش و کم‌فروش',
-                'description' => 'رتبه‌بندی کالا و تنوع بر اساس تاریخ ارسال، تعداد و مبلغ فروش',
+                'title' => 'تحلیل فروش و گردش موجودی',
+                'description' => 'سرعت فروش کالا و تنوع، تکرار خرید، موجودی راکد و نیاز به تأمین',
                 'url' => route('finance.reports.top-products'),
             ], [
                 'title' => 'تحلیل مسیر فاکتورها در انبار',

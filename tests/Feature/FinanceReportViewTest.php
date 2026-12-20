@@ -43,9 +43,11 @@ class FinanceReportViewTest extends TestCase
         });
         $response=$this->actingAs($this->owner())->get(route('finance.reports.top-products',['ranking'=>'least']));
         $response->assertOk()->assertSee('۲۰۰٬۰۰۰')->assertSee('id="tp-bars"',false)
-            ->assertSee('نبض فروش آریا')->assertSee('id="tp-donut"',false)->assertSee('id="tp-trend"',false)
+            ->assertSee('تحلیل فروش و گردش موجودی')->assertSee('id="tp-donut"',false)->assertSee('id="tp-trend"',false)
             ->assertDontSee('<table',false)->assertDontSee('tp-optional-chart',false)
-            ->assertSee('کم‌فروش')->assertSee('data-chart-mode="least"',false);
+            ->assertSee('فقط فروش فعال')->assertSee('سرعت فروش')->assertSee('data-chart-mode="least"',false)
+            ->assertSee('name="scope"',false)->assertSee('format=print',false)
+            ->assertSee('سابقهٔ ناکافی')->assertSee('موجودی راکد')->assertSee('نیازمند تأمین');
     }
 
     public function test_chart_contains_all_ranked_products_for_progressive_loading(): void
