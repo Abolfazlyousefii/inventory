@@ -61,7 +61,8 @@ class InventoryProductsSyncService {
         $verifiedProductCount = 0;
         $failedChunks         = [];
 
-        Product::where(function ( $query ): void {
+        // The V2 payload has no protected bundle stock or publication schedule.
+        Product::unmanaged()->where(function ( $query ): void {
             $query->where('inventory_to_site_synced', false);
         })
             ->with([

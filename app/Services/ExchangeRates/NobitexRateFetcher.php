@@ -3,7 +3,6 @@
 namespace App\Services\ExchangeRates;
 
 use App\Models\CnyExchangeRate;
-use App\Services\CnyPricingSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +22,12 @@ final class NobitexRateFetcher
     /** @return array{status:string,rate:CnyExchangeRate} */
     public function fetch(?array $settings=null): array
     {
-        $settings??=app(CnyPricingSettings::class)->current();
+        $settings ??= [
+            'max_quote_age_minutes' => config('nobitex.max_quote_age_minutes'),
+            'max_fx_age_hours' => config('nobitex.max_fx_age_hours'),
+            'max_spread_percent' => config('nobitex.max_spread_percent'),
+            'max_change_percent' => config('nobitex.max_change_percent'),
+        ];
         if (!config('nobitex.enabled')) {
             throw new RuntimeException('nobitex_disabled');
         }
@@ -39,7 +43,7 @@ final class NobitexRateFetcher
             throw new RuntimeException('nobitex_configuration_unconfirmed');
         }
 
-        $lock = Cache::lock('exchange-rates:nobitex:usdtirt', 40);
+        $lock = Cache::lock('exchange-rates:nobitex:usdtirt', 180);
         if (!$lock->get()) {
             throw new RuntimeException('nobitex_fetch_already_running');
         }
@@ -84,7 +88,16 @@ final class NobitexRateFetcher
     {
         try {
             $response = Http::acceptJson()->withHeaders(['User-Agent' => 'Inventory-CNY/1.0'])
-                ->connectTimeout(3)->timeout(8)->withOptions(['allow_redirects' => false])
+                ->connectTimeout(15)
+                ->timeout(30)
+                ->retry(
+                    2,
+                    500,
+                    static fn (\Throwable $e): bool =>
+                        $e instanceof \Illuminate\Http\Client\ConnectionException,
+                    throw: false
+                )
+                ->withOptions(['allow_redirects' => false])
                 ->get($url);
         } catch (Throwable) {
             Log::warning('CNY_RATE_FETCH_FAILED', ['source' => $source, 'code' => 'transport']);

@@ -42,7 +42,7 @@ class PreinvoiceApiController extends Controller
 
     public function productModelList(Product $product)
     {
-        abort_unless($product->is_sellable, 404);
+        abort_unless($product->allowsErpSales(), 404);
         app(InventoryCountFreezeService::class)->assertProduct((int) $product->id);
         $query = $product->variants()->with(['modelList', 'color'])->where('sell_price', '>', 0);
         if ($product->is_bundle && $product->bundle_stock_mode === 'automatic') {
@@ -79,7 +79,7 @@ class PreinvoiceApiController extends Controller
 
         $products = Product::query()
             ->select(['id', 'name', 'is_bundle', 'sku', 'short_barcode', 'code', 'price'])
-            ->where('is_sellable', true)
+            ->forErpSales()
             ->tap(fn ($query) => app(InventoryCountFreezeService::class)->excludeBlockedProducts($query))
             ->whereHas('variants', fn ($q) => $bundleStock->constrainSalesVariants($q))
             ->when($q !== '', function ($query) use ($q, $isPureNumeric) {
@@ -186,7 +186,8 @@ class PreinvoiceApiController extends Controller
                                                    ->all() ?? [];
         }
 
-        abort_unless((bool) $product->is_sellable || ! empty($currentPreinvoiceItemVariantIds), 404);
+        $channelBlocked = $product->isManagedBundle() && ! $product->allowsErpSales();
+        abort_unless(($product->is_sellable && ! $channelBlocked) || ! empty($currentPreinvoiceItemVariantIds), 404);
         $countFreeze = app(InventoryCountFreezeService::class);
         $stocktakeBlocked = $countFreeze->blocked((int) $product->id);
         if ($stocktakeBlocked && empty($currentPreinvoiceItemVariantIds)) {
@@ -199,7 +200,11 @@ class PreinvoiceApiController extends Controller
         $reservedVariantIds = array_keys($reservedByVariant + ($showroomForVisibility ? $this->activeReservationQuantities($reservationToken,$showroomForVisibility) : []));
 
         $bundleStock = app(PreinvoiceBundleStockService::class);
-        $applyVariantVisibility = function ($outerQuery) use ($bundleStock, $reservedVariantIds, $currentPreinvoiceItemVariantIds, $includeUnavailable) {
+        $applyVariantVisibility = function ($outerQuery) use ($bundleStock, $reservedVariantIds, $currentPreinvoiceItemVariantIds, $includeUnavailable, $channelBlocked) {
+            if ($channelBlocked) {
+                $outerQuery->whereIn('id', $currentPreinvoiceItemVariantIds);
+                return;
+            }
             if ($includeUnavailable) {
                 return;
             }
@@ -255,11 +260,11 @@ class PreinvoiceApiController extends Controller
             'code' => $product->code,
 
             'price' => (int) ($product->price ?? 0),
-            'quantity' => $stocktakeBlocked ? 0 : ((bool) $product->is_bundle && $product->bundle_stock_mode === 'automatic'
+            'quantity' => $channelBlocked || $stocktakeBlocked ? 0 : ((bool) $product->is_bundle && $product->bundle_stock_mode === 'automatic'
                 ? $product->variants->sum(fn ($variant) => $bundleStock->free((int) $product->id, (int) $variant->id)) : $centralStock),
 
-            'varieties' => $product->variants->map(function ($v) use ($product, $bundleStock, $reservedByVariant, $currentPreinvoiceItemVariantIds, $stocktakeBlocked, $showroomId, $showroomStocks, $showroomReserved) {
-                $isSellableVariant = ! $stocktakeBlocked && (bool) ($v->is_active ?? false) && (bool) ($v->sales_enabled ?? false);
+            'varieties' => $product->variants->map(function ($v) use ($product, $bundleStock, $reservedByVariant, $currentPreinvoiceItemVariantIds, $stocktakeBlocked, $showroomId, $showroomStocks, $showroomReserved, $channelBlocked) {
+                $isSellableVariant = ! $channelBlocked && ! $stocktakeBlocked && (bool) ($v->is_active ?? false) && (bool) ($v->sales_enabled ?? false);
                 $freeStock = $isSellableVariant ? $bundleStock->free((int) $product->id, (int) $v->id) : 0;
                 $totalReservedIncludingCurrent = max(0, (int) ($v->reserved ?? 0));
                 $currentTokenReserved = max(0, (int) ($reservedByVariant[(int) $v->id] ?? 0));
@@ -289,7 +294,7 @@ class PreinvoiceApiController extends Controller
 
                     'is_current_preinvoice_item' => in_array((int) $v->id, $currentPreinvoiceItemVariantIds, true),
                     'is_active' => (bool) ($v->is_active ?? false),
-                    'sales_enabled' => ! $stocktakeBlocked && (bool) ($v->sales_enabled ?? false),
+                    'sales_enabled' => ! $channelBlocked && ! $stocktakeBlocked && (bool) ($v->sales_enabled ?? false),
                     'stocktake_blocked' => $stocktakeBlocked,
                     'variant_name' => (string) ($v->variant_name ?? ''),
                     'variety_name' => (string) ($v->variety_name ?? ''),

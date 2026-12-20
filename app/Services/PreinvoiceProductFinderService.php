@@ -27,7 +27,7 @@ class PreinvoiceProductFinderService
         $query = Product::query()
             ->select(['products.id', 'products.is_bundle', 'products.bundle_stock_mode', 'products.name', 'products.code', 'products.short_barcode', 'products.sku', 'products.barcode', 'products.image_path', 'products.category_id'])
             ->with('category:id,name,parent_id')
-            ->where('products.is_sellable', true)
+            ->forErpSales()
             ->withCount(['variants as sellable_variants_count' => fn (Builder $q) => $bundleStock->constrainSalesVariants($q)])
             ->withSum(['variants as total_available_stock' => fn (Builder $q) => $q->active()->where('sales_enabled', true)->where('stock', '>', 0)], 'stock');
         app(InventoryCountFreezeService::class)->excludeBlockedProducts($query);

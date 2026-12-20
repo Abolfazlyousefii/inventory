@@ -4,8 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\PreinvoiceOrder;
 use App\Models\ProductVariant;
-use App\Models\PreinvoiceDraftReservation;
 use App\Services\SalesDocumentAccessService;
+use App\Services\PreinvoiceBundleStockService;
 use App\Services\PreinvoiceReservationService;
 use App\Services\PreinvoiceDraftReservationService;
 use App\Services\PreinvoiceDiscountService;
@@ -70,6 +70,7 @@ class CollaborativePreinvoiceController extends Controller
         $query = trim((string) $request->query('q', ''));
         if (mb_strlen($query) < 2) return response()->json(['items' => []]);
         $variants = ProductVariant::with('product:id,name')->where('is_active', true)
+            ->whereHas('product', fn ($p) => $p->forErpSales(false))
             ->where(function ($builder) use ($query) {
                 $builder->where('variant_name', 'like', '%'.$query.'%')
                     ->orWhereHas('product', fn ($p) => $p->where('name', 'like', '%'.$query.'%'));
@@ -110,6 +111,7 @@ class CollaborativePreinvoiceController extends Controller
                 $variant = ProductVariant::whereKey((int) ($data['variant_id'] ?? 0))->where('is_active', true)->lockForUpdate()->firstOrFail();
                 if ($items->contains('variant_id', $variant->id)) return ['conflict' => 'این کالا قبلاً اضافه شده است.', 'document' => $this->document($order)];
                 if ((int) $variant->sell_price <= 0) throw ValidationException::withMessages(['price' => 'قیمت فروش کالا را ابتدا تعیین کنید.']);
+                if (! $finance) app(PreinvoiceBundleStockService::class)->assertErpIncrease((int) $variant->product_id, (int) $variant->id);
                 $item = $order->items()->create(['product_id' => $variant->product_id, 'variant_id' => $variant->id,
                                                  'quantity' => 1, 'price' => (int) $variant->sell_price, 'line_total' => (int) $variant->sell_price,
                                                  'line_discount_amount' => 0, 'sort_order' => ((int) $items->max('sort_order')) + 1]);
@@ -131,30 +133,22 @@ class CollaborativePreinvoiceController extends Controller
                 if ((int) $item->{$field} !== $data['expected'] && (int) $item->{$field} !== $data['value']) {
                     return ['conflict' => 'این مقدار در تب دیگری تغییر کرده است.', 'document' => $this->document($order)];
                 }
-                if ($field === 'quantity' && $finance) app(PreinvoiceReservationService::class)->adjustOfficialReservationDelta($order, $item, $data['value'] - (int) $item->quantity, auth()->user());
+                if ($field === 'quantity') {
+                    $delta = $data['value'] - (int) $item->quantity;
+                    if ($finance) app(PreinvoiceReservationService::class)->adjustOfficialReservationDelta($order, $item, $delta, auth()->user());
+                    elseif ($delta > 0) app(PreinvoiceBundleStockService::class)->assertErpIncrease((int) $item->product_id, (int) $item->variant_id);
+                }
                 $item->update([$field => $data['value']]);
             }
-            if (!$finance) {
-                $hasOfficial = PreinvoiceDraftReservation::where('preinvoice_order_id', $order->id)->where('reservation_scope', 'official')->whereNull('released_at')->whereNull('release_reason')->exists();
-                if ($order->is_auto_draft && $order->draft_token) {
-                    // Collaborative draft edits persist selections only. If an older client
-                    // left a temporary hold behind, unwind it through the release service.
-                    app(PreinvoiceDraftReservationService::class)->releaseTokenReservations(
-                        (string) $order->draft_token,
-                        (int) $order->created_by,
-                        'draft_no_reservation',
-                        'ویرایش همزمان پیش‌نویس بدون رزرو موجودی انجام شد؛ رزرو موقت قدیمی آزاد شد.'
-                    );
-                }                if ($order->is_auto_draft && $order->draft_token) {
-                    // Collaborative draft edits persist selections only. If an older client
-                    // left a temporary hold behind, unwind it through the release service.
-                    app(PreinvoiceDraftReservationService::class)->releaseTokenReservations(
-                        (string) $order->draft_token,
-                        (int) $order->created_by,
-                        'draft_no_reservation',
-                        'ویرایش همزمان پیش‌نویس بدون رزرو موجودی انجام شد؛ رزرو موقت قدیمی آزاد شد.'
-                    );
-                }
+            // Active drafts sync the delta below. Releasing first would turn a
+            // previously held unit into a new sale after a channel change.
+            if (! $finance && $order->status !== PreinvoiceOrder::STATUS_DRAFT && $order->is_auto_draft && $order->draft_token) {
+                app(PreinvoiceDraftReservationService::class)->releaseTokenReservations(
+                    (string) $order->draft_token,
+                    (int) $order->created_by,
+                    'draft_no_reservation',
+                    'ویرایش همزمان پیش‌نویس بدون رزرو موجودی انجام شد؛ رزرو موقت قدیمی آزاد شد.'
+                );
             }
             // Preserve the existing discount contract; recalculate allocations against new items.
             $order->load('items.product', 'items.variant');

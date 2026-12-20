@@ -12,6 +12,7 @@ use App\Support\HoldLinePlan;
 use App\Support\AutomaticBundlePlan;
 use App\Models\Product;
 use App\Services\BundleComponentAllocationService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -74,35 +75,22 @@ class SiteOrderStockHoldService
         }
         // Fingerprint is COMMERCIAL order lines, while held stock is COMPONENT lines.
         $hash = HoldLinePlan::fingerprint($plan);
-        $physicalPlan = $this->physicalPlan($plan);
-        $bundleRequirements = $this->allocatedBundleRequirements($plan);
-        // All items are kept in hold lines for invoice verification, but allocated
-        // bundle components must NOT be deducted from ordinary warehouse stock twice.
-        $allocatedTotals = [];
-        foreach ($bundleRequirements as $parts) foreach ($parts as $id => $units) {
-            $allocatedTotals[$id] = ($allocatedTotals[$id] ?? 0) + $units;
-        }
-        $normalPlan = $physicalPlan;
-        foreach ($allocatedTotals as $id => $units) {
-            $normalPlan[$id] -= $units;
-            if ($normalPlan[$id] < 0) throw new \LogicException('Allocated kit demand exceeds the physical plan.');
-            if ($normalPlan[$id] === 0) unset($normalPlan[$id]);
-        }
         try {
-            return DB::transaction(function () use ($siteOrderId, $physicalPlan, $normalPlan, $bundleRequirements, $plan, $hash, $ttlMinutes) {
-                foreach(ProductVariant::whereIn('id',array_keys($physicalPlan))->pluck('product_id')->unique()as$id)app(InventoryCountFreezeService::class)->assertProduct((int)$id);
+            return DB::transaction(function () use ($siteOrderId, $plan, $hash, $ttlMinutes) {
                 $existing = SiteStockHold::query()->where('site_order_id', $siteOrderId)->lockForUpdate()->first();
                 if ($existing) return $this->sameReservation($existing, $hash);
+
+                // Replays keep their original decision. Only a new hold reads the locked catalog.
+                $freeze = app(InventoryCountFreezeService::class);
+                $freeze->fence();
+                [$physicalPlan, $bundleRequirements, $variants] = $this->physicalPlan($plan);
+                foreach ($variants->pluck('product_id')->unique() as $id) $freeze->assertProduct((int) $id);
+                // Automatic SKUs consume allocations, never warehouse stock for their components.
+                $normalPlan = array_diff_key($plan, $bundleRequirements);
 
                 // Reserve already-protected component units; ordinary stock was reduced
                 // when the administrator allocated these units to the bundle.
                 app(BundleComponentAllocationService::class)->reserve($bundleRequirements);
-
-                $variants = ProductVariant::query()->whereIn('id', array_keys($physicalPlan))
-                    ->orderBy('id')->get()->keyBy('id');
-                if ($variants->count() !== count($physicalPlan)) {
-                    throw ValidationException::withMessages(['lines' => 'Unknown inventory variant.']);
-                }
 
                 $warehouseId = WarehouseStockService::centralWarehouseId();
                 $rows = WarehouseStock::query()->where('warehouse_id', $warehouseId)
@@ -145,61 +133,64 @@ class SiteOrderStockHoldService
         }
     }
 
-    /** @return array<int,array<int,int>> bundle variant => protected component consumption */
-    private function allocatedBundleRequirements(array $commercial): array
+    /** Match the product → variant lock order used when changing a bundle. */
+    private function lockedVariants(array $ids): Collection
     {
-        $variants = ProductVariant::query()->with('product')->whereIn('id', array_keys($commercial))->get()->keyBy('id');
-        $requirements = [];
-        foreach ($commercial as $variantId => $units) {
-            $variant = $variants->get($variantId);
-            if (!$variant?->product?->is_bundle || $variant->product->bundle_stock_mode !== 'automatic') continue;
-            $recipe = DB::table('product_bundle_components')->where('bundle_variant_id', $variantId)
-                ->pluck('quantity', 'component_variant_id');
-            if ($recipe->isEmpty()) throw ValidationException::withMessages(['lines' => 'بسته بدون قطعه است.']);
-            foreach ($recipe as $partId => $perBundle) {
-                if ($units > intdiv(PHP_INT_MAX, (int) $perBundle)) {
-                    throw ValidationException::withMessages(['lines' => 'تعداد بسته بیش از حد مجاز است.']);
-                }
-                $requirements[(int) $variantId][(int) $partId] = (int) $perBundle * $units;
-            }
-        }
-        return $requirements;
-    }
-
-    /** Expand automatic bundles before row locks; no virtual SKU stock row is decremented. */
-    private function physicalPlan(array $commercial): array
-    {
-        $variants = ProductVariant::query()->with('product')->whereIn('id', array_keys($commercial))->get()->keyBy('id');
-        if ($variants->count() !== count($commercial)) {
+        $items = ProductVariant::query()->whereIn('id', $ids);
+        $products = Product::query()->whereIn('id', (clone $items)->select('product_id'))
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $variants = $items->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        if ($variants->count() !== count($ids)) {
             throw ValidationException::withMessages(['lines' => 'Unknown Inventory variant.']);
         }
+        foreach ($variants as $variant) {
+            $variant->setRelation('product', $products->get($variant->product_id));
+        }
+        return $variants;
+    }
+
+    /** Use one locked recipe for both the physical hold lines and protected allocations. */
+    private function physicalPlan(array $commercial): array
+    {
+        $variants = $this->lockedVariants(array_keys($commercial));
         $recipes = [];
-        foreach ($commercial as $variantId => $quantity) {
-            $variant = $variants->get($variantId);
-            if (!$variant->is_active || !$variant->sales_enabled || !$variant->product?->is_sellable) {
+        $managedParts = [];
+        foreach ($variants as $variantId => $variant) {
+            $product = $variant->product;
+            if (! $variant->is_active || ! $variant->sales_enabled || ! $product?->allowsSiteSales()
+                || ($product->isManagedBundle() && (int) $variant->sell_price <= 0)) {
                 throw ValidationException::withMessages(['lines' => 'Inactive or unsellable variant.']);
             }
-            if (!$variant->product?->is_bundle || $variant->product->bundle_stock_mode !== 'automatic') continue;
+            if (! $product->is_bundle || $product->bundle_stock_mode !== 'automatic') continue;
             $recipes[$variantId] = DB::table('product_bundle_components')
-                ->where('bundle_variant_id', $variantId)
+                ->where('bundle_variant_id', $variantId)->orderBy('component_variant_id')->lockForUpdate()
                 ->pluck('quantity', 'component_variant_id')
                 ->mapWithKeys(fn ($qty, $id) => [(int) $id => (int) $qty])->all();
-            if (!$recipes[$variantId]) throw ValidationException::withMessages(['lines' => 'Automatic bundle has no components.']);
+            if ($product->isManagedBundle()) $managedParts += $recipes[$variantId];
         }
+        if (! $recipes) return [$commercial, [], $variants];
+
         try {
             $physical = AutomaticBundlePlan::expand($commercial, $recipes);
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['lines' => $e->getMessage()]);
         }
-        $physicalVariants = ProductVariant::query()->with('product')->whereIn('id', array_keys($physical))->get();
-        if ($physicalVariants->count() !== count($physical)) throw ValidationException::withMessages(['lines' => 'A component variant is missing.']);
+        $requirements = [];
+        foreach ($recipes as $variantId => $recipe) {
+            foreach ($recipe as $partId => $perBundle) {
+                // expand() above already validated per-unit counts and overflow.
+                $requirements[$variantId][$partId] = $perBundle * $commercial[$variantId];
+            }
+        }
+        $physicalVariants = $this->lockedVariants(array_keys($physical));
         foreach ($physicalVariants as $component) {
             if (!$component->is_active || !$component->sales_enabled || !$component->product?->is_sellable
-                || ($component->product?->is_bundle && $component->product->bundle_stock_mode === 'automatic')) {
+                || (isset($managedParts[$component->id]) && ($component->product->is_bundle || (int) $component->sell_price <= 0))
+                || ($component->product->is_bundle && $component->product->bundle_stock_mode === 'automatic')) {
                 throw ValidationException::withMessages(['lines' => 'Component is unavailable for sale.']);
             }
         }
-        return $physical;
+        return [$physical, $requirements, $physicalVariants];
     }
 
     public function confirm(int $siteOrderId, int $holdId): SiteStockHold

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use App\Services\ProductVariantStructureService;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
@@ -17,6 +18,8 @@ class Product extends Model
         'is_bundle',
         'bundle_stock_mode',
         'bundle_site_auto_publish',
+        'bundle_erp_sales_enabled',
+        'bundle_site_publish_at',
         'bundle_archived_at',
         'bundle_quantity_mode',
         'bundle_discount_type',
@@ -65,6 +68,7 @@ class Product extends Model
     protected $casts = [
         'is_bundle' => 'boolean',
         'bundle_site_auto_publish' => 'boolean',
+        'bundle_erp_sales_enabled' => 'boolean',
         'bundle_archived_at' => 'datetime',
         'bundle_shared_remaining' => 'integer',
         'bundle_discount_value' => 'integer',
@@ -89,6 +93,48 @@ class Product extends Model
         'inventory_to_site_synced' => 'boolean',
         'site_to_inventory_verified' => 'boolean',
     ];
+
+    public function isManagedBundle(): bool
+    {
+        return $this->is_bundle && $this->bundle_stock_mode === 'automatic'
+            && $this->bundle_site_auto_publish !== null;
+    }
+
+    // The column is UTC DATETIME. A normal Eloquent datetime cast assumes the app timezone.
+    public function bundlePublicationTime(): ?CarbonImmutable
+    {
+        return $this->bundle_site_publish_at === null
+            ? null : CarbonImmutable::parse($this->bundle_site_publish_at, 'UTC');
+    }
+
+    public function allowsErpSales(): bool
+    {
+        return $this->is_sellable && (!$this->isManagedBundle()
+            || (!$this->bundle_archived_at && ($this->bundle_erp_sales_enabled ?? true)));
+    }
+
+    public function allowsSiteSales(): bool
+    {
+        return $this->is_sellable && (!$this->isManagedBundle()
+            || (!$this->bundle_archived_at && $this->bundle_site_auto_publish
+                && !($this->bundlePublicationTime()?->isFuture() ?? false)));
+    }
+
+    public function scopeUnmanaged(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->where('products.is_bundle', false)
+            ->orWhereNull('products.bundle_stock_mode')->orWhere('products.bundle_stock_mode', '!=', 'automatic')
+            ->orWhereNull('products.bundle_site_auto_publish'));
+    }
+
+    public function scopeForErpSales(Builder $query, bool $requireSellable = true): Builder
+    {
+        if ($requireSellable) $query->where('products.is_sellable', true);
+
+        return $query->where(fn (Builder $q) => $q->unmanaged()
+            ->orWhere(fn (Builder $managed) => $managed->where('products.is_sellable', true)
+                ->whereNull('products.bundle_archived_at')->where('products.bundle_erp_sales_enabled', true)));
+    }
 
     public function category()
     {

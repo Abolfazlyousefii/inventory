@@ -717,6 +717,7 @@ class SalesHavalehService
 
     private function assertItemStockAvailable(int $productId, int $variantId, int $quantity, ?int $source): void
     {
+        app(PreinvoiceBundleStockService::class)->assertErpIncrease($productId, $variantId);
         if (! $source) {
             $this->centralInventoryService->assertVariantAvailable($variantId, $quantity);
             return;

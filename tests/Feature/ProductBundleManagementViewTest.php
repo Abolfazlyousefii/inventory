@@ -22,6 +22,7 @@ class ProductBundleManagementViewTest extends TestCase
         });
         Schema::create('products', function (Blueprint $t) {
             $t->id();
+            $t->string('code')->nullable();
             $t->string('name');
         });
         Schema::create('product_variants', function (Blueprint $t) {
@@ -88,16 +89,16 @@ class ProductBundleManagementViewTest extends TestCase
 
     public function test_bundle_panel_preserves_saved_recipe_on_initial_visit(): void
     {
-        $expected = [['id' => 20, 'name' => 'Component', 'variant' => 'Blue', 'code' => 'C1', 'quantity' => 2,
-            'discount_type' => 'percent', 'discount_value' => 5, 'sell_price' => 1000, 'stock' => 30, 'allocated_quantity' => 0]];
+        $expected = [['id' => 20, 'product_id' => 2, 'name' => 'Component', 'variant' => 'Blue', 'code' => 'C1',
+            'sell_price' => 1000, 'stock' => 30, 'quantity' => 2, 'discount_type' => 'percent', 'discount_value' => 5, 'allocated_quantity' => 0]];
         $this->assertStringContainsString('const initial = '.Js::from($expected).';', $this->renderPanel(true));
     }
 
     public function test_validation_redirect_restores_submitted_recipe_and_labels(): void
     {
-        $old = [['variant_id' => 20, 'quantity' => 7, 'discount_type' => 'final', 'discount_value' => 90, 'allocated_quantity' => 3]];
-        $expected = [['id' => 20, 'name' => 'Component', 'variant' => 'Blue', 'code' => 'C1', 'quantity' => 7,
-            'discount_type' => 'final', 'discount_value' => 90, 'sell_price' => 1000, 'allocated_quantity' => 3]];
+        $old = [['variant_id' => 20, 'quantity' => 7, 'discount_type' => 'fixed', 'discount_value' => 90, 'allocated_quantity' => 3]];
+        $expected = [['id' => 20, 'product_id' => 2, 'name' => 'Component', 'variant' => 'Blue', 'code' => 'C1',
+            'sell_price' => 1000, 'stock' => 30, 'quantity' => 7, 'discount_type' => 'fixed', 'discount_value' => 90, 'allocated_quantity' => 0]];
         $this->assertStringContainsString('const initial = '.Js::from($expected).';', $this->renderPanel(true, $old));
     }
 

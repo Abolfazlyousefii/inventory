@@ -14,22 +14,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     config(['app.key' => 'base64:'.base64_encode(str_repeat('a', 32))]);
-    foreach (['is_bundle', 'bundle_stock_mode'] as $column) {
-        if (! \Illuminate\Support\Facades\Schema::hasColumn('products', $column)) \Illuminate\Support\Facades\Schema::table('products', function ($t) use ($column) {
-            $column === 'is_bundle' ? $t->boolean($column)->default(false) : $t->string($column)->default('physical');
-        });
-    }
-    // These legacy bundle tables are present in production but absent from the recovered baseline.
-    if (! \Illuminate\Support\Facades\Schema::hasTable('product_bundle_components')) {
-        \Illuminate\Support\Facades\Schema::create('product_bundle_components', function ($t) {
-            $t->id(); $t->integer('bundle_variant_id'); $t->integer('component_variant_id'); $t->integer('quantity');
-        });
-    }
-    if (! \Illuminate\Support\Facades\Schema::hasTable('bundle_component_allocations')) {
-        \Illuminate\Support\Facades\Schema::create('bundle_component_allocations', function ($t) {
-            $t->id(); $t->integer('bundle_variant_id'); $t->integer('component_variant_id'); $t->integer('remaining');
-        });
-    }
+    \Tests\Support\InventorySqliteTestSchema::forReservationProductLookup();
 });
 
 function signInForProductFinder(bool $allowed = true): User
@@ -282,4 +267,44 @@ it('uses free central stock for model lists rather than reserved or stale projec
         'product_variant_id' => $variants[2]->id, 'quantity' => 8]);
     $this->getJson(route('preinvoice.api.product-finder.models', $product))->assertOk()
         ->assertJsonCount(1, 'data.models')->assertJsonPath('data.models.0.name', 'آزاد مرکزی');
+});
+
+it('blocks site-only bundles in all direct pickers and rejects new reservations without losing earlier holds', function () {
+    signInForProductFinder();
+    $category = Category::query()->create(['name' => 'Channel test']);
+    $component = finderProduct($category, 'Cable', '8801', [['name' => 'Black', 'stock' => 6]]);
+    $bundle = finderProduct($category, 'Cable Kit', '8802', [['name' => 'Kit', 'stock' => 0]]);
+    $bundle->forceFill([
+        'is_bundle' => true, 'bundle_stock_mode' => 'automatic', 'bundle_site_auto_publish' => true,
+        'bundle_erp_sales_enabled' => true, 'bundle_site_publish_at' => now('UTC')->addDay()->toDateTimeString(),
+    ])->saveQuietly();
+    $key = ['bundle_variant_id' => $bundle->variants()->sole()->id, 'component_variant_id' => $component->variants()->sole()->id];
+    DB::table('product_bundle_components')->insert($key + ['quantity' => 2]);
+    DB::table('bundle_component_allocations')->insert($key + ['remaining' => 6]);
+
+    $token = (string) \Illuminate\Support\Str::uuid();
+    $sync = fn (int $quantity) => $this->postJson(route('preinvoice.api.reservations.sync'), [
+        'reservation_token' => $token, 'submission_token' => $token,
+        'items' => $quantity ? [['product_id' => $bundle->id, 'variant_id' => $key['bundle_variant_id'], 'quantity' => $quantity]] : [],
+    ]);
+    $finder = route('preinvoice.api.product-finder', ['q' => '8802', 'in_stock_only' => 0]);
+    $this->getJson($finder)->assertOk()->assertJsonPath('data.0.id', $bundle->id);
+    $sync(1)->assertOk();
+    $this->assertDatabaseHas('bundle_component_allocations', $key + ['remaining' => 4]);
+
+    $bundle->forceFill(['bundle_erp_sales_enabled' => false])->saveQuietly();
+    $this->getJson($finder)->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson(route('preinvoice.api.products', ['q' => '8802']))->assertOk()->assertJsonCount(0, 'data.products.data');
+    $this->getJson(route('preinvoice.api.product', [$bundle, 'include_unavailable' => 1]))->assertNotFound();
+    $this->getJson(route('preinvoice.api.product-finder.models', $bundle))->assertNotFound();
+    $sync(1)->assertOk();
+    $sync(2)->assertUnprocessable();
+    $this->assertDatabaseHas('bundle_component_allocations', $key + ['remaining' => 4]);
+    $sync(0)->assertOk();
+    $sync(1)->assertUnprocessable();
+    $this->assertDatabaseHas('bundle_component_allocations', $key + ['remaining' => 6]);
+
+    $bundle->forceFill(['bundle_site_auto_publish' => false, 'bundle_erp_sales_enabled' => true])->saveQuietly();
+    $sync(1)->assertOk();
+    $this->assertDatabaseHas('bundle_component_allocations', $key + ['remaining' => 4]);
 });

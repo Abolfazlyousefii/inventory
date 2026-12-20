@@ -693,6 +693,7 @@ class WarehouseCollectionService
 
     private function sourceAvailableStockForUpdate(Invoice $invoice, int $productId, int $variantId, ?string $stockKey = null): int
     {
+        app(PreinvoiceBundleStockService::class)->assertErpIncrease($productId, $variantId);
         $warehouse = $this->sourceWarehouseForVariant($invoice, $stockKey ?? $variantId);
         if ($warehouse === WarehouseStockService::centralWarehouseId()) {
             return $this->centralAvailableStockForUpdate($productId, $variantId);

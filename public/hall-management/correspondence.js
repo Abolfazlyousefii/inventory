@@ -428,22 +428,71 @@
             }
         }
     }
+    function applyCnyFrameChrome() {
+        const cnyFrame = $("hall-cny-frame");
+        if (!cnyFrame) return;
+
+        try {
+            const frameWindow = cnyFrame.contentWindow;
+            const frameDocument = cnyFrame.contentDocument;
+            if (
+                !frameWindow ||
+                frameWindow.location.origin !== location.origin ||
+                !frameWindow.location.pathname.startsWith("/admin/cny-pricing") ||
+                !frameDocument?.head
+            ) {
+                cnyFrame.classList.remove("is-chrome-pending");
+                return;
+            }
+
+            frameWindow.addEventListener("beforeunload", () => {
+                cnyFrame.classList.add("is-chrome-pending");
+            }, { once: true });
+
+            if (frameDocument.getElementById("hall-cny-embedded-style")) {
+                cnyFrame.classList.remove("is-chrome-pending");
+                return;
+            }
+
+            const stylesheet = frameDocument.createElement("link");
+            stylesheet.id = "hall-cny-embedded-style";
+            stylesheet.rel = "stylesheet";
+            stylesheet.href = new URL(
+                "/hall-management/cny-embedded.css",
+                location.origin,
+            ).href;
+            stylesheet.addEventListener("load", () => {
+                cnyFrame.classList.remove("is-chrome-pending");
+            }, { once: true });
+            stylesheet.addEventListener("error", () => {
+                cnyFrame.classList.remove("is-chrome-pending");
+            }, { once: true });
+            frameDocument.head.append(stylesheet);
+        } catch {
+            // If the page redirects cross-origin, leave it untouched and visible.
+            cnyFrame.classList.remove("is-chrome-pending");
+        }
+    }
+
     function selectTab(name, focus = false) {
-        const next = name === "correspondence";
-        if (active === next) return;
+        const next = name === "correspondence",
+            isCny = name === "cny",
+            isOrders = name === "orders";
+        if (root.dataset.activeTab === name) return;
         active = next;
-        root.dataset.activeTab = next ? "correspondence" : "orders";
+        root.dataset.activeTab = name;
         document.querySelectorAll("[data-hall-tab]").forEach((button) => {
             const selected = button.dataset.hallTab === name;
             button.setAttribute("aria-selected", String(selected));
             button.tabIndex = selected ? 0 : -1;
             if (selected && focus) button.focus();
         });
-        $("hall-orders-panel").hidden = next;
+        $("hall-orders-panel").hidden = !isOrders;
         $("hall-letters-panel").hidden = !next;
+        $("hall-cny-panel").hidden = !isCny;
         $("letters-rail").hidden = !next;
         root.querySelectorAll("[data-orders-only]").forEach(
-            (e) => (e.hidden = next),
+            (e) => (e.hidden = !isOrders),
         );
         clearTimeout(timer);
         clearTimeout(debounce);
@@ -459,22 +508,34 @@
             $("connection-label").textContent = "در حال دریافت مکاتبات";
             load();
         }
+        if (isCny) {
+            const cnyFrame = $("hall-cny-frame");
+            if (cnyFrame && !cnyFrame.getAttribute("src")) {
+                cnyFrame.addEventListener("load", applyCnyFrameChrome);
+                cnyFrame.addEventListener("error", () => {
+                    cnyFrame.classList.remove("is-chrome-pending");
+                }, { once: true });
+                cnyFrame.classList.add("is-chrome-pending");
+                cnyFrame.setAttribute("src", cnyFrame.dataset.src);
+            }
+        }
     }
+    const tabNames = [...root.querySelectorAll("[data-hall-tab]")].map(
+        (button) => button.dataset.hallTab,
+    );
     root.querySelectorAll("[data-hall-tab]").forEach((button) => {
         button.onclick = () => selectTab(button.dataset.hallTab);
         button.onkeydown = (e) => {
             if (["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
                 e.preventDefault();
-                selectTab(
+                const current = tabNames.indexOf(button.dataset.hallTab);
+                const nextIndex =
                     e.key === "Home"
-                        ? "orders"
+                        ? 0
                         : e.key === "End"
-                          ? "correspondence"
-                          : active
-                            ? "orders"
-                            : "correspondence",
-                    true,
-                );
+                          ? tabNames.length - 1
+                          : (current + (e.key === "ArrowLeft" ? 1 : -1) + tabNames.length) % tabNames.length;
+                selectTab(tabNames[nextIndex], true);
             }
         };
     });

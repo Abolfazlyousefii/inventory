@@ -14,6 +14,7 @@ use App\Models\Warehouse;
 use App\Models\User;
 use App\Exports\SalesReturnsExport;
 use App\Models\WarehouseTransfer;
+use App\Services\PreinvoiceBundleStockService;
 use App\Services\WarehouseStockService;
 use App\Support\SalesDocumentTotals;
 use App\Support\JalaliDate;
@@ -169,6 +170,8 @@ class VoucherController extends Controller
                 if ($deltaQty !== 0) {
                     if ($deltaQty < 0) {
                         $invoice->assertStockDeducted();
+                    } else {
+                        app(PreinvoiceBundleStockService::class)->assertErpIncrease((int) $item->product_id, $variantId);
                     }
 
                     $stock = WarehouseStockService::change(
@@ -1243,6 +1246,8 @@ class VoucherController extends Controller
                     // Decreasing an invoice quantity credits stock. Require the original debit.
                     if ($delta < 0) {
                         $invoice->assertStockDeducted();
+                    } else {
+                        app(PreinvoiceBundleStockService::class)->assertErpIncrease((int) $item->product_id, $variantId);
                     }
 
                     $stock = WarehouseStockService::change(

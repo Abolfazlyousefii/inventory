@@ -30,6 +30,7 @@
     <nav class="hall-tabs" role="tablist" aria-label="جریان‌های آریا">
         <button type="button" role="tab" id="hall-tab-orders" aria-controls="hall-orders-panel" aria-selected="true" data-hall-tab="orders">جریان فاکتورها</button>
         <button type="button" role="tab" id="hall-tab-letters" aria-controls="hall-letters-panel" aria-selected="false" tabindex="-1" data-hall-tab="correspondence">جریان مکاتبات</button>
+        <button type="button" role="tab" id="hall-tab-cny" aria-controls="hall-cny-panel" aria-selected="false" tabindex="-1" data-hall-tab="cny">مدیریت قیمت یوان</button>
     </nav>
     <section id="letters-rail" hidden><span class="rail-eyebrow">مکاتبات کل شرکت</span><h2>از ارسال تا نتیجه</h2><p>وضعیت گردش شرکت و پیگیری اقدام‌های باز.</p></section>
     @endif
@@ -89,6 +90,9 @@
         <form class="letters-filters" id="letters-filters"><label>جستجو<input id="letters-search" type="search" placeholder="موضوع، شماره نامه یا نام شخص…" maxlength="100" autocomplete="off"></label><label>وضعیت<select id="letters-status"><option value="open">نامه‌های باز</option><option value="all">همه نامه‌ها</option><option value="pending">در انتظار اقدام</option><option value="reviewing">در حال بررسی</option><option value="answered">پاسخ داده‌شده</option><option value="completed">تکمیل‌شده</option><option value="closed">مختومه</option><option value="sent">ارسال‌شده</option><option value="overdue">مهلت گذشته</option></select></label><label>اولویت<select id="letters-priority"><option value="">همه اولویت‌ها</option><option value="normal">عادی</option><option value="important">مهم</option><option value="urgent">فوری</option><option value="directive">ابلاغی</option></select></label><input type="hidden" id="letters-owner" value=""></form>
         <div class="letters-count" id="letters-count" role="status"></div><div class="letters-feed" id="letters-feed" aria-busy="false"></div><nav class="letters-pagination" aria-label="صفحه‌بندی مکاتبات"><button type="button" id="letters-previous" disabled>صفحه قبل</button><span id="letters-page">صفحه ۱</span><button type="button" id="letters-next" disabled>صفحه بعد</button></nav>
         </section>
+    </section>
+    <section class="hall-cny-panel" id="hall-cny-panel" role="tabpanel" aria-labelledby="hall-tab-cny" hidden>
+        <iframe class="hall-cny-frame" id="hall-cny-frame" title="مدیریت قیمت یوان" data-src="{{ url('/admin/cny-pricing') }}" loading="lazy" referrerpolicy="same-origin"></iframe>
     </section>
     <dialog id="letter-flow-dialog" aria-labelledby="letter-flow-title"><header class="letter-flow-heading"><h2 id="letter-flow-title">روند نامه</h2><button type="button" id="letter-flow-close">بستن ×</button></header><div id="letter-flow-summary"></div><h3>آخرین رویدادهای ثبت‌شده</h3><p id="letter-flow-status" role="status"></p><ol id="letter-flow-events"></ol><button type="button" id="letter-flow-more" hidden>رویدادهای قدیمی‌تر</button><p class="letters-scope">این نما فقط روند نامه را نشان می‌دهد؛ متن پاسخ‌ها و پیوست‌ها در کارتابل مکاتبات قرار دارند.</p></dialog>
     @endif

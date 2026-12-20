@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\WarehouseStock;
 use App\Support\BundleRecipe;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,12 +19,52 @@ use InvalidArgumentException;
  */
 class ProductBundleService
 {
+    /** One representation for search, saved recipes and validation redirects. */
+    public function componentRows(Collection $variants, ?array $submitted = null, Collection|array $allocations = []): Collection
+    {
+        $saved = $variants->mapWithKeys(fn ($variant) => [(int) $variant->id => $variant->pivot ?? []]);
+        $rows = $saved;
+        if ($submitted !== null) {
+            $rows = collect($submitted)->filter(fn ($row) => is_array($row)
+                && filter_var($row['variant_id'] ?? null, FILTER_VALIDATE_INT))->keyBy('variant_id');
+            if ($rows->isEmpty()) return collect();
+            $variants = ProductVariant::with('product:id,name,code')->whereIn('id', $rows->keys())->get();
+        }
+        if ($variants->isEmpty()) return collect();
+        $variants = $variants->keyBy('id');
+        $stocks = WarehouseStock::query()
+            ->where('warehouse_id', WarehouseStockService::centralWarehouseId())
+            ->whereIn('product_variant_id', $variants->keys())
+            ->groupBy('product_variant_id')
+            ->selectRaw('product_variant_id, SUM(quantity) as available')
+            ->pluck('available', 'product_variant_id');
+
+        return $rows->map(function ($row, $id) use ($variants, $stocks, $allocations, $saved) {
+            $variant = $variants->get($id);
+            if (!$variant) return null;
+            $discount = $row['discount_type'] ?? $saved[$id]['discount_type'] ?? 'percent';
+            return [
+                'id' => (int) $id,
+                'product_id' => (int) $variant->product_id,
+                'name' => (string) ($variant->product?->name ?? '—'),
+                'variant' => (string) ($variant->variant_name ?: $variant->variety_name ?: 'تنوع اصلی'),
+                'code' => (string) ($variant->variant_code ?: $variant->product?->code ?: ''),
+                'sell_price' => BundleDiscountService::effectiveComponentPrice($variant),
+                'stock' => max(0, (int) ($stocks[$id] ?? 0)),
+                'quantity' => is_scalar($row['quantity'] ?? 1) ? ($row['quantity'] ?? 1) : '',
+                'discount_type' => $discount === 'fixed' ? 'fixed' : 'percent',
+                'discount_value' => (int) ($row['discount_value'] ?? $saved[$id]['discount_value'] ?? 0),
+                'allocated_quantity' => (int) ($allocations[$id] ?? 0),
+            ];
+        })->filter()->values();
+    }
+
     /**
      * Explain why a stopped bundle cannot resume selling. Read-only: stock and
      * historical reservations are never modified by this check.
      * @return list<array{step:string,message:string}>
      */
-    public function resumeReadinessIssues(Product $product, ProductVariant $variant): array
+    public function resumeReadinessIssues(Product $product, ProductVariant $variant, bool $requireCapacity = true): array
     {
         if ($product->bundle_archived_at !== null) {
             return [['step' => 'actions', 'message' => 'سبد بایگانی شده است؛ ابتدا از بایگانی بازگردانید.']];
@@ -43,8 +84,7 @@ class ProductBundleService
         }
 
         if ($product->bundle_stock_mode === 'automatic') {
-            $freePacks = $recipe ? app(BundleComponentAllocationService::class)->available((int) $variant->id, $recipe) : 0;
-            if ($recipe && $freePacks < 1) {
+            if ($requireCapacity && $recipe && app(BundleComponentAllocationService::class)->available((int) $variant->id, $recipe) < 1) {
                 $issues[] = ['step' => 'stock', 'message' => 'سهمیه آزاد قطعات برای یک بسته کامل کافی نیست؛ در بخش موجودی حداقل یک بسته اختصاص دهید.'];
             }
             if (WarehouseStock::query()->where('product_variant_id', $variant->id)->where('quantity', '>', 0)->exists()) {
@@ -88,7 +128,7 @@ class ProductBundleService
      * operators must reconcile their actual contents when changing composition.
      * @param array<int,array{variant_id:int,quantity:int}> $components
      */
-    public function defineRecipe(int $bundleVariantId, array $components): void
+    public function defineRecipe(int $bundleVariantId, array $components, bool $canReleaseStock = true): void
     {
         try {
             $recipe = BundleRecipe::normalize($bundleVariantId, $components);
@@ -96,14 +136,17 @@ class ProductBundleService
             throw ValidationException::withMessages(['components' => $exception->getMessage()]);
         }
 
-        DB::transaction(function () use ($bundleVariantId, $recipe, $components): void {
-            $bundle = ProductVariant::query()->with('product')->lockForUpdate()->findOrFail($bundleVariantId);
-            if (!$bundle->is_active || (!$bundle->product?->is_sellable && !$bundle->product?->is_bundle)
-                || $bundle->product?->bundle_archived_at !== null) {
-                throw ValidationException::withMessages(['bundle_variant_id' => 'The finished product must be active and sellable.']);
+        DB::transaction(function () use ($bundleVariantId, $recipe, $components, $canReleaseStock): void {
+            // Lock in the same order as channel, quota and pricing edits.
+            $product = Product::query()->whereHas('variants', fn ($query) => $query->whereKey($bundleVariantId))
+                ->lockForUpdate()->firstOrFail();
+            $bundle = $product->variants()->lockForUpdate()->findOrFail($bundleVariantId);
+            if (!$bundle->is_active || (!$product->is_sellable && !$product->is_bundle)
+                || $product->bundle_archived_at !== null) {
+                throw ValidationException::withMessages(['bundle_variant_id' => 'تنوع فروش بسته باید فعال و خارج از بایگانی باشد.']);
             }
-            if ($bundle->product->variants()->count() !== 1) {
-                throw ValidationException::withMessages(['bundle_variant_id' => 'A physical bundle must have exactly one selling variant.']);
+            if ($product->variants()->count() !== 1) {
+                throw ValidationException::withMessages(['bundle_variant_id' => 'بسته باید فقط یک تنوع فروش داشته باشد.']);
             }
             // A historic assembly or completed Site order is not a permanent recipe lock.
             // Compare actual composition separately from component-level discounts: price
@@ -117,11 +160,14 @@ class ProductBundleService
             ])->all();
             $compositionChanged = $currentRecipe !== $recipe;
 
+            $currentDiscountRows = $currentRows->keyBy('component_variant_id');
             $discounts = [];
             foreach ($components as $component) {
-                $discounts[(int) $component['variant_id']] = [
-                    'type' => (string) ($component['discount_type'] ?? 'percent'),
-                    'value' => (int) ($component['discount_value'] ?? 0),
+                $id = (int) $component['variant_id'];
+                $previous = $currentDiscountRows->get($id);
+                $discounts[$id] = [
+                    'type' => (string) ($component['discount_type'] ?? $previous?->discount_type ?? 'percent'),
+                    'value' => (int) ($component['discount_value'] ?? $previous?->discount_value ?? 0),
                 ];
             }
             $discountsChanged = $currentRows->count() !== count($discounts);
@@ -133,57 +179,54 @@ class ProductBundleService
                     break;
                 }
             }
-            if (!$compositionChanged && !$discountsChanged && $bundle->product->is_bundle) {
+            if (!$compositionChanged && !$discountsChanged && $product->is_bundle) {
                 return;
             }
-            // Do not silently republish a changed recipe with a stale saved price.
-            // Creating the first recipe is still allowed to use automatic publication.
-            if ($currentRows->isNotEmpty() && $bundle->product->is_bundle
-                && $bundle->product->bundle_stock_mode === 'automatic') {
-                if (DB::connection('site')->table('products')->where('id', $bundle->product_id)
-                    ->where('published', 1)->exists()) {
-                    throw ValidationException::withMessages(['components' => 'برای ویرایش دستور ساخت یا تخفیف قطعات ابتدا انتشار سایت را متوقف کنید.']);
+            // Editing a recipe must never change ownership, channels or the publication time.
+            if ($product->is_bundle && $product->bundle_stock_mode === 'automatic') {
+                if ($product->isManagedBundle()) {
+                    $live = $currentRows->isNotEmpty() && $product->is_sellable && $product->bundle_site_auto_publish;
+                } else {
+                    try {
+                        $live = DB::connection('site')->table('products')->where('id', $product->id)->where('published', 1)->exists();
+                    } catch (\Throwable $e) {
+                        report($e);
+                        throw ValidationException::withMessages(['components' => 'وضعیت انتشار این بسته قدیمی در سایت قابل بررسی نیست. پس از برقراری ارتباط دوباره تلاش کنید.']);
+                    }
                 }
-                Product::query()->whereKey($bundle->product_id)->update(['bundle_site_auto_publish' => false]);
-            }
-
-            if ($compositionChanged) {
-                if ($bundle->product->is_bundle && $bundle->product->bundle_stock_mode === 'automatic') {
-                    // Serialize recipe changes with allocation edits and bundle checkout.
-                    Product::query()->whereKey($bundle->product_id)->lockForUpdate()->firstOrFail();
-                    // Both current and legacy Site holds must keep their original recipe.
+                if ($live) {
+                    throw ValidationException::withMessages(['components' => 'برای ویرایش ترکیب یا تخفیف قطعات ابتدا فروش را متوقف کنید یا کانال فقط ERP را انتخاب کنید.']);
+                }
+                if ($compositionChanged) {
                     try {
                         app(UnusedBundleAllocationReleaseService::class)->assertNoActiveReservations($bundleVariantId);
                     } catch (InvalidArgumentException $exception) {
                         throw ValidationException::withMessages(['components' => 'سفارش یا رزرو فعال این بسته باید پیش از تغییر ترکیب تعیین تکلیف شود.']);
                     }
                 }
-                if ($bundle->product->is_bundle && $bundle->product->bundle_stock_mode === 'automatic'
-                    && Schema::connection('site')->hasColumn('products', 'published')
-                    && DB::connection('site')->table('products')->where('id', $bundle->product_id)->where('published', 1)->exists()) {
-                    throw ValidationException::withMessages(['components' => 'برای تغییر ترکیب بسته خودکار ابتدا آن را از انتشار سایت خارج کنید. سفارش‌های در جریان را نیز بررسی کنید.']);
-                }
-                // Positive finished stock does not lock the catalog recipe. This edit
-                // must NOT consume component stock or change the already-made units:
-                // they may still physically contain the previous recipe. The UI asks
-                // for confirmation of that inventory reconciliation responsibility.
             }
 
             $variants = ProductVariant::query()->with('product')
                 ->whereIn('id', array_keys($recipe))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             if ($variants->count() !== count($recipe)) {
-                throw ValidationException::withMessages(['components' => 'Unknown component variant.']);
+                throw ValidationException::withMessages(['components' => 'یکی از تنوع‌های انتخاب‌شده یافت نشد.']);
             }
             foreach ($variants as $component) {
-                if (!$component->is_active || $component->product_id === $bundle->product_id
-                    || $component->product?->is_bundle) {
-                    throw ValidationException::withMessages(['components' => 'Component must be an active ordinary product variant.']);
+                if (!$component->is_active || !$component->product || $component->product_id === $bundle->product_id
+                    || $component->product->is_bundle || ($product->isManagedBundle()
+                        && (!$component->sales_enabled || !$component->product->is_sellable))) {
+                    throw ValidationException::withMessages(['components' => 'فقط تنوع فعال و مجاز کالای عادی را انتخاب کنید.']);
+                }
+                $discount = $discounts[$component->id];
+                if ($product->isManagedBundle() && $currentRows->isNotEmpty() && $discount['value'] > 0) {
+                    BundleDiscountService::componentUnitDiscount(
+                        BundleDiscountService::effectiveComponentPrice($component), $discount['type'], $discount['value']
+                    );
                 }
             }
 
             // Discount-only edits preserve each component row and all allocation data.
             if (!$compositionChanged) {
-                $currentDiscountRows = $currentRows->keyBy('component_variant_id');
                 foreach ($discounts as $componentVariantId => $discount) {
                     $previous = $currentDiscountRows->get($componentVariantId);
                     if ($previous && $discount['type'] === (string) $previous->discount_type
@@ -199,7 +242,7 @@ class ProductBundleService
                             'updated_at' => now(),
                         ]);
                 }
-                if (!$bundle->product->is_bundle) {
+                if (!$product->is_bundle) {
                     Product::query()->whereKey($bundle->product_id)->update(['is_bundle' => true]);
                 }
                 return;
@@ -219,6 +262,7 @@ class ProductBundleService
                     $variantId = (int) $row->component_variant_id;
                     $quantity = (int) $row->remaining;
                     if ($quantity > 0) {
+                        abort_unless($canReleaseStock, 403);
                         $productId = $partProductIds->get($variantId);
                         if (!$productId) {
                             throw ValidationException::withMessages(['components' => 'تنوع قطعه حذف‌شده یافت نشد.']);
@@ -236,7 +280,7 @@ class ProductBundleService
                 // Only FREE (remaining) allocations are adjusted here. Active
                 // preinvoice / Site holds are guarded above, and no new stock is
                 // reserved automatically if a per-bundle quantity increases.
-                if ($bundle->product->bundle_stock_mode === 'automatic') {
+                if ($product->bundle_stock_mode === 'automatic') {
                     $retained = DB::table('bundle_component_allocations')
                         ->where('bundle_variant_id', $bundleVariantId)
                         ->whereIn('component_variant_id', array_keys($recipe))
@@ -257,6 +301,7 @@ class ProductBundleService
                         if ($released <= 0) {
                             continue;
                         }
+                        abort_unless($canReleaseStock, 403);
                         $productId = $retainedProductIds->get($variantId);
                         if (!$productId) {
                             throw ValidationException::withMessages(['components' => 'تنوع قطعه یافت نشد.']);

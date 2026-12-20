@@ -103,13 +103,75 @@ class BundleReleasedComponentStockTest extends TestCase
         return [$bundle, $a, $b, $central, $c];
     }
 
+    public function test_managed_publication_sync_is_repeatable_and_keeps_real_stock_and_tehran_time(): void
+    {
+        [$sku, $a] = $this->createBundle();
+        $product = $sku->product;
+        $product->forceFill([
+            'bundle_site_auto_publish' => true, 'bundle_erp_sales_enabled' => true,
+            'bundle_site_publish_at' => '2026-12-20 17:30:00',
+            'uniform_sale_price' => 1000, 'bundle_discount_type' => 'percent', 'bundle_discount_value' => 10,
+        ])->saveQuietly();
+        $sku->forceFill(['variant_name' => '—', 'variety_name' => '—'])->saveQuietly();
+        $schema = Schema::connection('site');
+        $schema->table('products', function (Blueprint $t) {
+            foreach (['title','product_code','image','type','price_type','unit','special','rounding_type',
+                'rounding_amount','slug','lang','bundle_stock_mode','bundle_contents'] as $name) {
+                $t->text($name)->nullable();
+            }
+            $t->boolean('is_bundle')->default(false);
+            $t->integer('category_id')->nullable();
+            $t->text('description')->nullable();
+            $t->timestamps();
+        });
+        $schema->create('prices', function (Blueprint $t) {
+            $t->id();
+            foreach (['product_id','price','regular_price','discount','discount_price','stock'] as $name) $t->integer($name);
+            foreach (['external_variant_id','variant_code','variant_name','discount_expire_at'] as $name) $t->text($name)->nullable();
+            $t->softDeletes();
+            $t->timestamps();
+        });
+        $schema->create('attribute_groups', function (Blueprint $t) {
+            $t->id(); $t->string('name'); $t->string('lang');
+        });
+
+        $sync = new SyncProductsToSite();
+        $site = DB::connection('site')->table('products')->where('id', $product->id);
+        $sync->syncProduct($product->id);
+        $this->assertSame('2026-12-20 21:00:00', $site->value('publish_date'));
+        $this->assertTrue((bool) $site->value('published'));
+        $this->assertDatabaseHas('prices', ['id' => $sku->id, 'price' => 13500, 'stock' => 5], 'site');
+        $this->assertSame(13500, $sku->fresh()->sell_price);
+        $this->assertSame(1, $sync->syncProduct($product->id)['products_skipped']);
+        $site->update(['publish_date' => null, 'category_id' => 42, 'slug' => 'guard-set', 'description' => 'Store copy']);
+        $this->assertFalse($sync->bundlePublicationMatches($product));
+        $sync->syncProduct($product->id);
+        $this->assertTrue($sync->bundlePublicationMatches($product));
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'category_id' => 42,
+            'slug' => 'guard-set', 'description' => 'Store copy'], 'site');
+
+        foreach ([false, true] as $enabled) {
+            $product->forceFill(['is_sellable' => $enabled])->saveQuietly();
+            $sync->syncProduct($product->id);
+            $this->assertSame($enabled, (bool) $site->value('published'));
+            $this->assertSame('2026-12-20 21:00:00', $site->value('publish_date'));
+            $this->assertDatabaseHas('bundle_component_allocations', [
+                'bundle_variant_id' => $sku->id, 'component_variant_id' => $a->id, 'remaining' => 50,
+            ]);
+        }
+        $product->forceFill(['bundle_site_auto_publish' => false, 'bundle_site_publish_at' => null])->saveQuietly();
+        $sync->syncProduct($product->id);
+        $this->assertFalse((bool) $site->value('published'));
+        $this->assertNull($site->value('publish_date'));
+    }
+
     /** Resuming is read-only until every precondition is met. */
     public function test_stopped_bundle_gets_actionable_stock_guidance_and_can_resume_after_allocation(): void
     {
         [$bundle, $a, $b, $central, $c] = $this->createBundle(true);
         $product = Product::findOrFail($bundle->product_id);
         $product->forceFill(['is_sellable' => false, 'bundle_site_auto_publish' => false])->saveQuietly();
-        $this->mock(SyncProductsToSite::class)->shouldReceive('syncProduct')->andReturn(true);
+        $this->mock(SyncProductsToSite::class)->shouldReceive('syncProduct')->andReturn([]);
         $user = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
         $user->assignRole(Role::findOrCreate('Owner', 'web'));
         $this->actingAs($user);
@@ -146,7 +208,7 @@ class BundleReleasedComponentStockTest extends TestCase
         $user = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
         $user->assignRole(Role::findOrCreate('Owner', 'web'));
         $this->actingAs($user);
-        $this->mock(SyncProductsToSite::class)->shouldReceive('syncProduct')->andReturn(true);
+        $this->mock(SyncProductsToSite::class)->shouldReceive('syncProduct')->andReturn([]);
         $before = WarehouseStockService::available($central, (int) $a->product_id, (int) $a->id);
 
         $this->assertContains('price', array_column(
@@ -241,7 +303,7 @@ class BundleReleasedComponentStockTest extends TestCase
         $user = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
         $user->assignRole(Role::findOrCreate('Owner', 'web'));
         $this->actingAs($user);
-        $this->mock(SyncProductsToSite::class)->shouldReceive('syncProduct')->andReturn(true);
+        $this->mock(SyncProductsToSite::class)->shouldReceive('syncProduct')->andReturn([]);
         $product = Product::findOrFail($bundle->product_id);
         $expected = [$a->id => 10, $b->id => 15, $c->id => 25];
         $post = fn (int $count, array $snapshot) => $this->post(route('products.bundle.policy', $product), [
@@ -396,7 +458,7 @@ class BundleReleasedComponentStockTest extends TestCase
         $user = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
         $user->assignRole(Role::findOrCreate('Owner', 'web'));
         $this->actingAs($user);
-        $this->mock(SyncProductsToSite::class)->shouldReceive('syncProduct')->andReturn(true);
+        $this->mock(SyncProductsToSite::class)->shouldReceive('syncProduct')->andReturn([]);
 
         $read = fn () => app(\App\Http\Controllers\ProductStockLedgerController::class)
             ->index(\Illuminate\Http\Request::create('/products/'.$product->id.'/stock-ledger'), $product->fresh())

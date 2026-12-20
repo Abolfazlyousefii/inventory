@@ -122,7 +122,7 @@ class PreinvoiceController extends Controller
         ]);
 
         $products = Product::query()
-            ->where('is_sellable', true)
+            ->forErpSales()
             ->whereHas('variants', fn($q) => $q->where('is_active', true)->where('sales_enabled', true))
             ->with(['variants' => fn($q) => $q->where('is_active', true)->where('sales_enabled', true)->orderBy('variant_name')])
             ->orderBy('name')
@@ -1774,17 +1774,18 @@ class PreinvoiceController extends Controller
             }
         }
 
+        $sellableProductIds = Product::query()->forErpSales()
+            ->whereIn('id', array_column($validated['products'], 'id'))->pluck('id')->flip();
         foreach (($validated['products'] ?? []) as $index => $productRow) {
             $productId = (int) $productRow['id'];
             $variantId = (int) $productRow['variety_id'];
             $requestedQty = (int) $productRow['quantity'];
             $existingQty = (int) ($existingQtyByProductVariant[\App\Services\SalesWarehouseSource::key($productId,$variantId,$productRow['source_warehouse_id'] ?? null)] ?? 0);
 
-            $product = Product::query()->whereKey($productId)->first(['id', 'is_sellable']);
             $variant = ProductVariant::query()->whereKey($variantId)->first(['id', 'product_id', 'is_active', 'sales_enabled']);
             $isExistingNonIncrease = $existingQty > 0 && $requestedQty <= $existingQty;
 
-            if (! $product || (! (bool) $product->is_sellable && ! $isExistingNonIncrease)) {
+            if (! $isExistingNonIncrease && ! $sellableProductIds->has($productId)) {
                 throw ValidationException::withMessages([
                     "products.{$index}.id" => 'کالا قابل فروش نیست؛ فقط کاهش یا حذف آیتم‌های قبلی مجاز است.',
                 ]);
@@ -1824,7 +1825,7 @@ class PreinvoiceController extends Controller
         // concurrent deactivation or price change cannot bypass validation.
         $products = Product::query()
             ->whereIn('id', collect($rows)->pluck('id')->unique())
-            ->orderBy('id')->lockForUpdate()->get(['id', 'name', 'is_sellable'])->keyBy('id');
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $variants = ProductVariant::query()
             ->whereIn('id', collect($rows)->pluck('variety_id')->unique())
             ->orderBy('id')->lockForUpdate()
@@ -1836,7 +1837,7 @@ class PreinvoiceController extends Controller
             $product = $products->get((int) $row['id']);
             $variant = $variants->get((int) $row['variety_id']);
             if ($product && $variant && (int) $variant->product_id === (int) $product->id
-                && $product->is_sellable && $variant->is_active && $variant->sales_enabled) {
+                && $product->allowsErpSales() && $variant->is_active && $variant->sales_enabled) {
                 continue;
             }
 

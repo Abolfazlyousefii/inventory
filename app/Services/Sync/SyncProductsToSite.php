@@ -10,6 +10,7 @@ use App\Models\WarehouseStock;
 use App\Services\AutomaticBundleAvailabilityService;
 use App\Services\WarehouseStockService;
 use App\Services\BundleDiscountService;
+use App\Support\BundlePublication;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -61,7 +62,6 @@ class SyncProductsToSite {
 
         try {
             $this->syncProducts($stats);
-            $this->syncVariants($stats);
             $this->recordCnyReconciliation($cnyWatermark);
 
             $stats['finished_at'] = CarbonImmutable::now()
@@ -98,7 +98,6 @@ class SyncProductsToSite {
         $cnyWatermark=$this->cnyWatermark($productId);
         try {
             $this->syncProducts($stats, $productId);
-            $this->syncVariants($stats, $productId);
             $this->recordCnyReconciliation($cnyWatermark,$productId);
             return $stats;
         } catch (Throwable $e) {
@@ -111,10 +110,11 @@ class SyncProductsToSite {
      * Reconciles all products against the Site connection in chunks.
      */
     private function syncProducts( array &$stats, ?int $onlyProductId = null ): void {
+        $handled = [];
         Product::query()
             ->when($onlyProductId !== null, fn ($q) => $q->whereKey($onlyProductId))
             ->orderBy('id')
-            ->chunkById(self::CHUNK_SIZE, function ( EloquentCollection $products ) use ( &$stats ): void {
+            ->chunkById(self::CHUNK_SIZE, function ( EloquentCollection $products ) use ( &$stats, &$handled, $onlyProductId ): void {
                 if ( $products->isEmpty() ) {
                     return;
                 }
@@ -132,21 +132,69 @@ class SyncProductsToSite {
                 foreach ( $products as $sourceProduct ) {
                     $stats['products_checked'] ++;
 
-                    /** @var SiteProduct|null $siteProduct */
-                    $siteProduct = $siteProducts->get((int) $sourceProduct->id);
-                    $desiredData = $this->makeProductData($sourceProduct);
-
-                    if ( $siteProduct !== null && !$this->productHasDifferences($siteProduct, $desiredData) ) {
-                        $stats['products_skipped'] ++;
-                        continue;
+                    if ($sourceProduct->isManagedBundle()) {
+                        $handled[] = (int) $sourceProduct->id;
+                        try {
+                            $this->syncManagedBundle((int) $sourceProduct->id, $stats);
+                        } catch (Throwable $e) {
+                            if ($onlyProductId !== null) throw $e;
+                            // One invalid kit cannot prevent the next reconciliation of the rest.
+                            $stats['errors']++;
+                            Log::warning('Bundle Site sync pending', ['product_id' => $sourceProduct->id, 'error' => $e->getMessage()]);
+                        }
+                    } else {
+                        $this->reconcileProduct($sourceProduct, $siteProducts->get($sourceProduct->id), $stats);
                     }
-
-                    $created = $siteProduct === null;
-                    $this->saveProduct($sourceProduct, $siteProduct, $desiredData);
-
-                    $stats[$created ? 'products_created' : 'products_updated'] ++;
                 }
             });
+        if ($onlyProductId === null || !$handled) $this->syncVariants($stats, $onlyProductId, $handled);
+    }
+
+    private function reconcileProduct(Product $source, ?SiteProduct $site, array &$stats): void
+    {
+        $data = $this->makeProductData($source);
+        if ($site && $source->isManagedBundle()) {
+            // These are creation defaults. Keep the storefront's URL and merchandising on retries.
+            unset($data['slug'], $data['lang'], $data['special'], $data['rounding_type'], $data['rounding_amount'], $data['unit']);
+        }
+        if ($site && !$this->productHasDifferences($site, $data)) {
+            $stats['products_skipped']++;
+            return;
+        }
+        $this->saveProduct($source, $site, $data);
+        $stats[$site ? 'products_updated' : 'products_created']++;
+    }
+
+    /** Serialize with edits. Make the Site SKU, price, quota and start visible together. */
+    private function syncManagedBundle(int $id, array &$stats): void
+    {
+        DB::transaction(function () use ($id, &$stats) {
+            $source = Product::query()->lockForUpdate()->findOrFail($id);
+            DB::connection('site')->transaction(function () use ($source, $id, &$stats) {
+                $this->reconcileProduct($source, SiteProduct::query()->lockForUpdate()->find($id), $stats);
+                $this->syncVariants($stats, $id);
+                if ($source->isManagedBundle() && !$this->bundlePublicationMatches($source)) {
+                    throw new \RuntimeException("Site did not confirm bundle {$id} publication, price and stock.");
+                }
+            });
+        });
+    }
+
+    public function bundlePublicationMatches(Product $source, ?ProductVariant $variant = null, ?int $available = null): bool
+    {
+        $expected = BundlePublication::siteFields($source);
+        $site = SiteProduct::query()->find($source->id, ['published', 'publish_date']);
+        if (!$site || (bool) $site->published !== $expected['published']
+            || $site->publish_date !== $expected['publish_date']) return false;
+        if (!$expected['published']) return true;
+
+        $variant ??= $source->variants()->sole();
+        $available ??= app(AutomaticBundleAvailabilityService::class)->available((int) $variant->id);
+        $price = $source->bundle_discount_type !== null && $source->bundle_discount_value !== null
+            ? (int) $variant->sell_price : ($this->makePriceData($variant, $available, null)['price'] ?? 0);
+        return $price > 0 && SitePrice::query()->whereKey($variant->id)
+            ->where('product_id', $source->id)->where('price', $price)
+            ->where('stock', $available)->exists();
     }
 
     /**
@@ -154,8 +202,9 @@ class SyncProductsToSite {
      * so a stock mismatch is also fixed even when product_variants.updated_at did
      * not change.
      */
-    private function syncVariants( array &$stats, ?int $onlyProductId = null ): void {
+    private function syncVariants(array &$stats, ?int $onlyProductId = null, array $handled = []): void {
         ProductVariant::query()
+            ->when($handled, fn ($q) => $q->whereIntegerNotInRaw('product_id', $handled))
             ->when($onlyProductId !== null, fn ($q) => $q->where('product_id', $onlyProductId))
             ->orderBy('id')
             ->chunkById(self::CHUNK_SIZE, function ( EloquentCollection $variants ) use ( &$stats ): void {
@@ -221,11 +270,15 @@ class SyncProductsToSite {
                         $bundleQuote = app(BundleDiscountService::class)->quoteForBundle(
                             $variantId, (string) $sourceProduct->bundle_discount_type, (int) $sourceProduct->bundle_discount_value, false
                         );
+                        // ProductVariant::saving enforces the parent's uniform price.
+                        // Keep that lock aligned with the existing automatic quote before saving the SKU.
+                        if ($sourceProduct->isManagedBundle() && $sourceProduct->uniform_sale_price !== null) {
+                            $sourceProduct->uniform_sale_price = $bundleQuote['final'];
+                        }
+                        $sourceProduct->price = $bundleQuote['final'];
+                        if ($sourceProduct->isDirty()) $sourceProduct->save();
                         if ((int) $variant->sell_price !== $bundleQuote['final']) {
                             $variant->forceFill(['sell_price' => $bundleQuote['final']])->save();
-                        }
-                        if ((int) $sourceProduct->price !== $bundleQuote['final']) {
-                            $sourceProduct->forceFill(['price' => $bundleQuote['final']])->save();
                         }
                     }
                     $priceData = $this->makePriceData($variant, $siteStock, $sourceTimestamp);
@@ -343,10 +396,8 @@ class SyncProductsToSite {
         if (!$source->is_sellable) {
             $data['published'] = false;
         }
-        if ($source->is_bundle && $source->bundle_stock_mode === 'automatic'
-            && $source->bundle_site_auto_publish !== null) {
-            $data['published'] = (bool) $source->is_sellable && (bool) $source->bundle_site_auto_publish;
-            if ($data['published']) $data['publish_date'] = null;
+        if ($source->isManagedBundle()) {
+            $data = array_replace($data, BundlePublication::siteFields($source));
         }
         if ($this->siteSupportsBundleFields()) {
             $data['is_bundle'] = (bool) $source->is_bundle;
@@ -601,7 +652,7 @@ class SyncProductsToSite {
             $fields[] = 'bundle_contents';
         }
 
-        foreach ( $fields as $field ) {
+        foreach ( array_intersect($fields, array_keys($desired)) as $field ) {
             if ( !$this->valuesMatch($field, $siteProduct->getAttribute($field), $desired[$field] ?? null) ) {
                 return true;
             }

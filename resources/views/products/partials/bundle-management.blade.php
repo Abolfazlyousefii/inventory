@@ -1,6 +1,7 @@
 @once
-<link rel="stylesheet" href="{{ asset('css/bundle-management.css') }}?v=20261121c">
-<script src="{{ asset('js/bundle-form-payload.js') }}?v=20261024"></script>
+<link rel="stylesheet" href="{{ asset('css/bundle-management.css') }}?v=20261220">
+<script src="{{ asset('js/bundle-form-payload.js') }}?v=20261220"></script>
+<script src="{{ asset('js/bundle-items.js') }}?v=20261220"></script>
 @endonce
 @php
     // The commercial bundle is one selling SKU; availability can be automatic or physically assembled.
@@ -20,43 +21,11 @@
     $totalPieces = $components->sum(fn ($part) => (int) $part->pivot->quantity);
     $allocations = $bundleVariant && $isAutomatic ? \Illuminate\Support\Facades\DB::table('bundle_component_allocations')->where('bundle_variant_id', $bundleVariant->id)->pluck('remaining','component_variant_id') : collect();
     $componentCapacity = $components->isNotEmpty() ? $components->map(fn ($part) => intdiv(max(0, (int) ($allocations[$part->id] ?? 0)), max(1, (int) $part->pivot->quantity)))->min() : 0;
-    $sitePublished = $product->is_bundle ? \Illuminate\Support\Facades\DB::connection('site')->table('products')->where('id', $product->id)->where('published', 1)->exists() : false;
     $finishedStockExists = $bundleVariant && \App\Models\WarehouseStock::where('product_variant_id', $bundleVariant->id)->where('quantity', '>', 0)->exists();
-    $compositionNeedsStockRelease = $isAutomatic && ($sitePublished || $allocations->sum() > 0);
-    $componentStock = $components->isNotEmpty() ? \Illuminate\Support\Facades\DB::table('warehouse_stocks')->where('warehouse_id', \App\Services\WarehouseStockService::centralWarehouseId())->whereIn('product_variant_id', $components->pluck('id'))->groupBy('product_variant_id')->selectRaw('product_variant_id, SUM(quantity) AS available')->pluck('available','product_variant_id') : collect();
-    $selectedComponents = $components->map(fn ($component) => [
-        'id' => (int) $component->id,
-        'name' => (string) ($component->product?->name ?? 'کالای نامشخص'),
-        'variant' => (string) ($component->variant_name ?: $component->variety_name ?: 'تنوع اصلی'),
-        'code' => (string) ($component->variant_code ?? ''),
-        'quantity' => (int) $component->pivot->quantity,
-        'discount_type' => (string) ($component->pivot->discount_type ?: 'percent'),
-        'discount_value' => (int) ($component->pivot->discount_value ?? 0),
-        'sell_price' => \App\Services\BundleDiscountService::effectiveComponentPrice($component),
-        'stock' => max(0, (int) ($componentStock[$component->id] ?? 0)),
-        'allocated_quantity' => max(0, (int) ($allocations[$component->id] ?? 0)),
-    ])->values()->all();
-
-    // Preserve selected components and their labels after validation redirects.
-    $submittedComponents = old('components');
-    if (is_array($submittedComponents)) {
-        $oldIds = collect($submittedComponents)->pluck('variant_id')->filter(fn ($id) => filter_var($id, FILTER_VALIDATE_INT))->unique()->values();
-        $oldVariants = \App\Models\ProductVariant::with('product')->whereIn('id', $oldIds)->get()->keyBy('id');
-        $selectedComponents = collect($submittedComponents)->filter(fn ($row) => is_array($row) && ($row['variant_id'] ?? '') !== '')->map(function ($row) use ($oldVariants) {
-            $variant = $oldVariants->get((int) ($row['variant_id'] ?? 0));
-            return $variant ? [
-                'id' => (int) $variant->id,
-                'name' => (string) ($variant->product?->name ?? 'کالای نامشخص'),
-                'variant' => (string) ($variant->variant_name ?: $variant->variety_name ?: 'تنوع اصلی'),
-                'code' => (string) ($variant->variant_code ?? ''),
-                'quantity' => $row['quantity'] ?? 1,
-                'discount_type' => $row['discount_type'] ?? 'percent',
-                'discount_value' => $row['discount_value'] ?? 0,
-                'sell_price' => \App\Services\BundleDiscountService::effectiveComponentPrice($variant),
-                'allocated_quantity' => $row['allocated_quantity'] ?? 0,
-            ] : null;
-        })->filter()->values()->all();
-    }
+    $bundleService = app(\App\Services\ProductBundleService::class);
+    $savedComponents = $bundleService->componentRows($components, null, $allocations);
+    $componentStock = $savedComponents->pluck('stock', 'id');
+    $selectedComponents = (is_array(old('components')) ? $bundleService->componentRows($components, old('components'), $allocations) : $savedComponents)->all();
 @endphp
 
 <section class="card mt-4 bundle-shell" aria-label="Bundle configuration" dir="rtl">
@@ -77,7 +46,7 @@
             <button type="button" role="tab" data-bundle-tab="price" aria-selected="true" class="bundle-action-chip is-active">قیمت و تخفیف</button>
             <button type="button" role="tab" data-bundle-tab="stock" aria-selected="false" class="bundle-action-chip">موجودی</button>
             <button type="button" role="tab" data-bundle-tab="recipe" aria-selected="false" class="bundle-action-chip">قطعات</button>
-            <button type="button" role="tab" data-bundle-tab="site" aria-selected="false" class="bundle-action-chip">فروش در سایت</button>
+            <button type="button" role="tab" data-bundle-tab="site" aria-selected="false" class="bundle-action-chip">کانال فروش و انتشار</button>
             <button type="button" role="tab" data-bundle-tab="actions" aria-selected="false" class="bundle-action-chip">مدیریت</button>
             <button type="button" role="tab" data-bundle-tab="basic" aria-selected="false" class="bundle-action-chip bundle-basic-nav">نام و تصویر</button>
         </div>
@@ -118,36 +87,10 @@
             })();
             </script>
         @endif
-        @if($product->is_bundle && $isAutomatic && $sitePublished && !$product->is_sellable)
-            <div class="alert alert-danger" role="alert">ناهماهنگی انبار/سایت: فروش در انبار متوقف است اما سبد هنوز در سایت منتشر شده است.</div>
-        @endif
         @if($product->is_bundle)
             @if($isAutomatic)
-                <details class="bundle-card" data-bundle-panel="site" id="bundle-resume-site-{{ $product->id }}"><summary>انتشار در سایت</summary>
-                <section class="rounded border p-3 mb-3" aria-label="Website publication status">
-                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <h6 class="mb-0">انتشار و همگام‌سازی در سایت</h6>
-                        <span class="badge {{ $sitePublished ? 'bg-success' : 'bg-secondary' }}">{{ $sitePublished ? 'منتشر شده در سایت' : 'منتشر نشده در سایت' }}</span>
-                    </div>
-                    <p class="small text-muted mt-2 mb-2">قیمت و موجودی بسته با سایت همگام‌سازی می‌شود.</p>
-                    @if($product->bundle_site_auto_publish === null)
-                        <div class="alert alert-info py-2 small">این بسته قدیمی هنوز انتشارش را از سایت می‌گیرد. با گزینه زیر کنترل انتشار را به انبار منتقل کنید.</div>
-                    @elseif(!$product->bundle_site_auto_publish)
-                        <div class="alert alert-warning py-2 small">انتشار برای ویرایش متوقف است. پس از ذخیره ترکیب جدید و تعیین سهمیه قطعات تازه، دوباره از همین‌جا منتشر کنید.</div>
-                    @endif
-                    <form method="POST" action="{{ route('products.bundle.site-publication', $product) }}" class="d-flex flex-wrap gap-2 align-items-center">
-                        @csrf
-                        @if($sitePublished || $product->bundle_site_auto_publish)
-                            <input type="hidden" name="enabled" value="0">
-                            <button type="submit" class="btn btn-outline-warning btn-sm" onclick="return confirm('بسته فوراً از حالت انتشار در سایت خارج می‌شود. سفارش‌های قبلی تغییر نمی‌کنند. ادامه؟')">توقف انتشار برای ویرایش ترکیب</button>
-                        @else
-                            <input type="hidden" name="enabled" value="1">
-                            <button type="submit" class="btn btn-success btn-sm">انتشار خودکار در سایت</button>
-                        @endif
-                    </form>
-                    @if($errors->has('enabled'))<div class="alert alert-danger mt-2">{{ $errors->first('enabled') }}</div>@endif
-                    <div class="small text-muted mt-2">برای تغییر قطعات: ۱. توقف انتشار ۲. تغییر و ذخیره قطعات (سهمیه قطعات حذف‌شده خودکار آزاد می‌شود) ۳. تعیین سهمیه قطعات جدید ۴. انتشار مجدد.</div>
-                </section>
+                <details class="bundle-card" data-bundle-panel="site" id="bundle-resume-site-{{ $product->id }}"><summary>کانال فروش و انتشار</summary>
+                    @include('products.partials.bundle-publication', ['product' => $product])
                 </details>
                 <details class="bundle-card" data-bundle-panel="stock" id="bundle-resume-stock-{{ $product->id }}"><summary>تعداد بسته و موجودی قطعات</summary>
                 @if(($product->bundle_quantity_mode ?? 'custom') !== 'shared')
@@ -161,8 +104,8 @@
                         @endforeach
                         <h6>موجودی اختصاصی این بسته</h6>
                         <p class="small text-muted">کاهش تعداد، قطعات آزادشده را به موجودی عادی برمی‌گرداند. افزایش، قطعات موردنیاز را کنار می‌گذارد؛ رزروهای قبلی محفوظ‌اند.</p>
-                        <label class="form-label" for="sharedQty-{{ $product->id }}">تعداد بسته قابل فروش (موجودی یکسان)</label>
-                        <input id="sharedQty-{{ $product->id }}" class="form-control" style="max-width:230px" type="number" name="bundle_shared_quantity" min="0" max="1000000" required value="{{ old('bundle_shared_quantity', $componentCapacity) }}">
+                        <label class="form-label" for="sharedQty-{{ $product->id }}">تعداد بسته قابل عرضه (سهمیه واقعی انبار)</label>
+                        <input id="sharedQty-{{ $product->id }}" class="form-control" style="max-width:230px" type="text" inputmode="numeric" pattern="[0-9۰-۹٠-٩]+" name="bundle_shared_quantity" required value="{{ old('bundle_shared_quantity', $componentCapacity) }}">
                         <div class="mt-2 small text-muted">موجودی آزاد جداگانه برای هر قطعه:</div>
                         @foreach($components as $component)
                             <div class="d-flex justify-content-between flex-wrap small border-bottom py-1 gap-2" data-bundle-part data-per="{{ (int) $component->pivot->quantity }}" data-free="{{ max(0, (int) ($componentStock[$component->id] ?? 0)) }}" data-remaining="{{ max(0, (int) ($allocations[$component->id] ?? 0)) }}"><span>{{ $component->product?->name }} — {{ $component->variant_name }}</span><span>در هر بسته: {{ number_format((int) $component->pivot->quantity) }} · آزاد: {{ number_format($componentStock[$component->id] ?? 0) }} · سهم فعلی: {{ number_format($allocations[$component->id] ?? 0) }} <strong data-stock-change></strong></span></div>
@@ -186,8 +129,9 @@
                         const submit = form.querySelector('[data-allocation-submit]');
                         const parts = form.querySelectorAll('[data-bundle-part]');
                         const update = () => {
+                            qty.value = RialInput.raw(qty.value);
                             const count = Number(qty.value);
-                            let returning = 0, taking = 0, short = 0, valid = qty.value.trim() !== '' && Number.isSafeInteger(count) && count >= 0 && count <= 1000000;
+                            let returning = 0, taking = 0, short = 0, valid = /^\d+$/.test(qty.value) && Number.isSafeInteger(count) && count >= 0 && count <= 1000000;
                             for (const row of parts) {
                                 const per = Number(row.dataset.per), free = Number(row.dataset.free), current = Number(row.dataset.remaining);
                                 const desired = count * per, delta = current - desired;
@@ -252,13 +196,12 @@
                     const type=form.querySelector('[name="bundle_discount_type"]'),input=form.querySelector('[data-discount-display]'),raw=form.querySelector('[name="bundle_discount_value"]'),label=form.querySelector('[data-discount-label]'),preview=form.querySelector('[data-discount-preview]');
                     const unit=form.querySelector('[data-discount-unit]'),checker=form.querySelector('[data-discount-check]');
                     const original=Number(form.dataset.original),base=Number(form.dataset.base),fmt=n=>Math.round(n).toLocaleString('fa-IR');
-                    const digits=s=>String(s||'').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[^0-9]/g,'');
                     const update=()=>{
-                      const pct=type.value==='percent',d=digits(input.value);raw.value=d;
-                      input.value=!pct&&d?Number(d).toLocaleString('en-US'):d;
+                      const pct=type.value==='percent',d=RialInput.raw(input.value);raw.value=d;
+                      input.value=RialInput.format(d,pct?'percent':'amount');
                       label.textContent=pct?'درصد تخفیف (۰ تا ۹۹)':'قیمت نهایی بسته (ریال)';unit.textContent=pct?'٪':'ریال';
-                      const v=Number(d),final=pct?base-Math.round(base*v/100):v;
-                      const ok=d!==''&&base>0&&Number.isSafeInteger(final)&&final>0&&final<=base&&(!pct||v<=99);
+                      const final=BundleItems.finalPrice(base,type.value,d);
+                      const ok=Number.isSafeInteger(final)&&final>0;
                       preview.textContent=ok?`قیمت نهایی: ${fmt(final)} ریال · صرفه‌جویی: ${fmt(original-final)} ریال`:'قیمت نهایی نامعتبر است.';
                       checker.textContent=ok?'✓ مقدار معتبر است.':'درصد تخفیف باید بین ۰ و ۹۹، یا قیمت نهایی بین ۱ و مجموع قیمت قطعات باشد.';
                       checker.className=ok?'small mt-1 text-success':'small mt-1 text-danger';input.setAttribute('aria-invalid',ok?'false':'true');
@@ -372,54 +315,30 @@
                         <div class="col-md-4"><div class="rounded border bg-white p-2"><div class="small text-muted">محدودیت سهمیه اختصاصی</div><div class="fs-4 fw-bold">{{ number_format((int) $componentCapacity) }}</div></div></div>
                     </div>
                     <div class="small text-muted mt-2">تعداد کالا در هر بسته با تعداد بسته قابل فروش فرق دارد. تعداد بسته فقط از سهمیه اختصاصی قطعات محاسبه می‌شود؛ با خرید، سهمیه مربوطه کم خواهد شد.</div>
-                    @if($automaticAvailable === 0)<div class="alert alert-warning mt-2 mb-0 py-2">موجودی اختصاصی برای ساخت یک بسته کامل کافی نیست. از فرم بالا موجودی واقعی و آزاد قطعات را به این بسته اختصاص دهید.</div>@endif
+                    @if($componentCapacity === 0)<div class="alert alert-warning mt-2 mb-0 py-2">موجودی اختصاصی برای ساخت یک بسته کامل کافی نیست. از فرم بالا موجودی واقعی و آزاد قطعات را به این بسته اختصاص دهید.</div>@endif
                 @else
                     <div class="fs-4 fw-bold">{{ number_format((int) $bundleVariant->stock) }} <small class="fs-6">بسته آماده</small></div>
                 @endif
             </div>
-            @if ($compositionNeedsStockRelease)
-                <div class="alert alert-warning">برای تغییر نوع قطعات یا تعدادشان، ابتدا انتشار سایت را متوقف کنید. سهمیه قطعات باقی‌مانده حفظ و سهمیه قطعات حذف‌شده خودکار آزاد می‌شود؛ قطعات جدید باید سهمیه بگیرند.</div>
+            @if ($isAutomatic)
+                <div class="alert alert-warning" data-bundle-panel="recipe">
+                    برای تغییر ترکیب یا تخفیف قطعات، ابتدا فروش کلی را متوقف یا کانال «فقط ERP» را انتخاب کنید. اگر انتشار هنوز در اختیار سایت است، ابتدا آن را در سایت متوقف کنید.
+                    سهمیه قطعات حذف‌شده به انبار برمی‌گردد. پس از ثبت، قیمت و سهمیه قطعات را بررسی کنید.
+                </div>
             @endif
             @if ($finishedStockExists && !$isAutomatic)
                 <div class="alert alert-warning" role="alert">موجودی بسته آماده مانع ویرایش ترکیب نیست. با این حال، بسته‌های آماده موجود ممکن است از ترکیب قبلی ساخته شده باشند. ثبت دستور ساخت جدید، موجودی یا محتویات فیزیکی بسته‌های قبلی را تغییر نمی‌دهد. پیش از فروش یا دمونتاژ، محتوای بسته‌های موجود را با دستور جدید تطبیق دهید.</div>
             @endif
                 <details class="bundle-card" data-bundle-panel="recipe" id="bundle-resume-recipe-{{ $product->id }}"><summary>قطعات بسته و تخفیف هر قطعه</summary>
-                <form method="POST" action="{{ route('products.bundle.recipe', $product) }}" data-bundle-payload="components" class="mb-4" id="bundle-recipe-form-{{ $product->id }}">
+                <form method="POST" action="{{ route('products.bundle.recipe', $product) }}" class="mb-4" id="bundle-recipe-form-{{ $product->id }}">
                     @csrf
                     <input type="hidden" name="bundle_variant_id" value="{{ $bundleVariant->id }}">
-                    <h6>قطعات مورد نیاز برای ساخت یک بسته</h6>
-                    <p class="small text-muted">کالای موردنظر و مدل/رنگ دقیق آن را انتخاب کنید. تعداد هر تنوع <strong>در یک بسته</strong> را تعیین کنید. موجودی قابل فروش از تعداد بسته‌های اختصاص‌یافته محاسبه می‌شود.</p>
                     @unless($product->is_bundle)
                         <div class="alert alert-info py-2 small">با ثبت این دستور ساخت، <strong>همین کالای فعلی</strong> به بسته فیزیکی تبدیل می‌شود؛ کالای جدیدی ایجاد نمی‌شود. برای حفظ کالای عادی، ابتدا یک کالای مجزا برای بسته بسازید.</div>
                     @endunless
 
-                    <div id="bundle-editor-{{ $product->id }}"
-                         data-search-url="{{ route('products.bundle.search') }}"
-                         data-bundle-variant="{{ $bundleVariant->id }}"
-                         data-confirm-conversion="{{ $product->is_bundle ? '0' : '1' }}"
-                         data-has-finished-stock="{{ $finishedStockExists && !$isAutomatic ? '1' : '0' }}">
-                        <label for="bundle-component-search-{{ $product->id }}" class="form-label fw-semibold">افزودن قطعه به بسته</label>
-                        <div class="position-relative mb-3">
-                            <input id="bundle-component-search-{{ $product->id }}" type="search" class="form-control" placeholder="جستجو با نام کالا، کد یا SKU (حداقل ۲ حرف)" autocomplete="off" aria-controls="bundle-component-results-{{ $product->id }}" aria-expanded="false">
-                            <div class="d-flex gap-2 align-items-center my-2"><label class="small" for="bundle-stock-filter-{{ $product->id }}">فیلتر جستجو</label><select class="form-select form-select-sm" style="max-width:230px" id="bundle-stock-filter-{{ $product->id }}"><option value="all">همه تنوع‌های فعال (حتی صفر)</option><option value="available">فقط موجود</option></select></div>
-                            <div id="bundle-component-results-{{ $product->id }}" class="list-group position-absolute w-100 shadow-sm overflow-auto" style="z-index: 25;max-height: 280px;display: none;" role="listbox" aria-label="نتایج جستجوی کالا"></div>
-                        </div>
-                        <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-2">
-                            <strong>قطعات انتخاب‌شده</strong>
-                            <span class="text-muted small" id="bundle-selected-summary-{{ $product->id }}"></span>
-                        </div>
-                        <div class="d-flex flex-wrap gap-2 align-items-end my-2">
-                            <label class="small">جستجو در انتخاب‌شده‌ها<input id="bundle-edit-filter-{{ $product->id }}" class="form-control form-control-sm" type="search"></label>
-                            <label class="small">تعداد گروهی<input id="bundle-edit-bulk-{{ $product->id }}" class="form-control form-control-sm" type="number" value="10" min="1" max="100000" style="max-width:110px"></label>
-                            <button type="button" class="btn btn-outline-primary btn-sm" id="bundle-edit-apply-{{ $product->id }}">اعمال به انتخاب‌ها</button>
-                            <button type="button" class="btn btn-outline-secondary btn-sm" id="bundle-edit-undo-{{ $product->id }}" disabled>برگشت</button>
-                            <button type="button" class="btn btn-outline-danger btn-sm" id="bundle-edit-remove-{{ $product->id }}">حذف انتخاب‌ها</button>
-                        </div>
-                        <div id="bundle-edit-price-{{ $product->id }}" class="kit-preview small mb-2" aria-live="polite"></div>
-                        <div id="bundle-selected-items-{{ $product->id }}" class="mb-3" aria-live="polite"></div>
-                        <div class="d-flex justify-content-between align-items-center mb-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="bundle-edit-prev-{{ $product->id }}">قبلی</button><span id="bundle-edit-page-{{ $product->id }}" class="small text-muted"></span><button type="button" class="btn btn-sm btn-outline-secondary" id="bundle-edit-next-{{ $product->id }}">بعدی</button></div>
-                        <div id="bundle-empty-{{ $product->id }}" class="text-muted small border rounded p-3 mb-3">هنوز هیچ قطعه‌ای اضافه نشده است. از جستجوی بالا استفاده کنید.</div>
-                    </div>
+                    @include('products.partials.bundle-items')
+                    <div id="bundle-edit-price-{{ $product->id }}" class="kit-preview small mb-2" aria-live="polite"></div>
                     @if($errors->has('bundle_variant_id') || $errors->has('components') || $errors->has('components.*.variant_id') || $errors->has('components.*.quantity') || $errors->has('components.*.discount_value'))
                         <div class="alert alert-danger">{{ $errors->first('bundle_variant_id') ?: $errors->first('components') ?: $errors->first('components.*.variant_id') ?: $errors->first('components.*.quantity') ?: $errors->first('components.*.discount_value') }}</div>
                     @endif
@@ -427,181 +346,27 @@
                 </form>
                 <script>
                 (() => {
-                    const root = document.getElementById('bundle-editor-{{ $product->id }}');
-                    if (!root) return;
                     const form = document.getElementById('bundle-recipe-form-{{ $product->id }}');
-                    const search = document.getElementById('bundle-component-search-{{ $product->id }}');
-                    const results = document.getElementById('bundle-component-results-{{ $product->id }}');
-                    const selectedList = document.getElementById('bundle-selected-items-{{ $product->id }}');
-                    const summary = document.getElementById('bundle-selected-summary-{{ $product->id }}');
-                    const empty = document.getElementById('bundle-empty-{{ $product->id }}');
-                    const selected = new Map(), checked=new Set();
-                    const filter=document.getElementById('bundle-edit-filter-{{ $product->id }}'),stockFilter=document.getElementById('bundle-stock-filter-{{ $product->id }}');
-                    let page=0,beforeBulk=null;const pageSize=25;
-                    const pricePreview=document.getElementById('bundle-edit-price-{{ $product->id }}'),savedPrice={{ (int) ($bundleVariant->sell_price ?? 0) }};
                     const initial = {{ \Illuminate\Support\Js::from($selectedComponents) }};
-                    for (const item of initial) if (Number(item.id) > 0) selected.set(Number(item.id), {...item, quantity: Number(item.quantity) || 1});
-                    const digits=s=>String(s??'').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632));
-                    const bundleVariantId = Number(root.dataset.bundleVariant);
-                    let delay;
-                    let controller;
-                    let revision = 0;
-                    const info = (message) => { results.replaceChildren(); const el = document.createElement('div'); el.className = 'list-group-item text-muted small'; el.textContent = message; results.append(el); results.style.display = 'block'; search.setAttribute('aria-expanded', 'true'); };
-                    const hide = () => { results.style.display = 'none'; search.setAttribute('aria-expanded', 'false'); };
-                    const renderPrice=()=>{
-                        let base=0,regular=0,valid=true;
-                        for(const i of selected.values()){
-                            const price=Number(i.sell_price||0),value=Number(i.discount_value||0),qty=Number(i.quantity||0),discount=i.discount_type==='fixed'?value:Math.round(price*value/100);
-                            if(!Number.isSafeInteger(qty)||qty<1||qty>100000||!Number.isSafeInteger(value)||value<0||discount>=price||value>(i.discount_type==='fixed'?price-1:99))valid=false;
-                            regular+=price*qty;base+=(price-discount)*qty;
-                        }
-                        const pieces=[...selected.values()].reduce((n,i)=>n+(Number(i.quantity)||0),0);
-                        summary.textContent=`${selected.size} تنوع · ${pieces} قطعه در هر بسته`;
-                        pricePreview.textContent=`قیمت ذخیره‌شده: ${savedPrice.toLocaleString('fa-IR')} ریال · قیمت عادی قطعات: ${regular.toLocaleString('fa-IR')} · پس از تخفیف قطعات: ${valid?base.toLocaleString('fa-IR'):'نامعتبر'} ریال · قیمت کل در کارت قیمت‌گذاری پس از ثبت دستور ساخت محاسبه و ذخیره می‌شود.`;
-                    };
-                    const render = () => {
-                        selectedList.replaceChildren();
-                        const all=[...selected.values()],pieces=all.reduce((n,item)=>n+(Number(item.quantity)||0),0);
-                        const q=filter.value.trim().toLowerCase();
-                        const filtered=all.map((item,index)=>({item,index})).filter(({item})=>[item.name,item.variant,item.code].join(' ').toLowerCase().includes(q));
-                        const pages=Math.max(1,Math.ceil(filtered.length/pageSize));page=Math.min(page,pages-1);
-                        document.getElementById('bundle-edit-page-{{ $product->id }}').textContent=`صفحه ${page+1} از ${pages} · ${filtered.length} مورد`;
-                        document.getElementById('bundle-edit-prev-{{ $product->id }}').disabled=page===0;
-                        document.getElementById('bundle-edit-next-{{ $product->id }}').disabled=page>=pages-1;
-                        const shown=new Set(filtered.slice(page*pageSize,(page+1)*pageSize).map(x=>x.index));
-                        all.forEach((item, index) => {
-                            if(!shown.has(index)){
-                                for(const [key,val] of Object.entries({variant_id:item.id,quantity:item.quantity,discount_type:item.discount_type||'percent',discount_value:item.discount_value??0})){
-                                    const hidden=document.createElement('input');hidden.type='hidden';hidden.name=`components[${index}][${key}]`;hidden.value=val;selectedList.append(hidden);
-                                }
-                                return;
-                            }
-                            const row = document.createElement('div');
-                            row.className = 'd-flex flex-wrap align-items-center gap-2 border rounded p-2 mb-2';
-                            const title = document.createElement('div');
-                            title.className = 'flex-grow-1';
-                            const strong = document.createElement('strong');
-                            strong.textContent = item.name;
-                            const detail = document.createElement('div');
-                            detail.className = 'small text-muted';
-                            detail.textContent = `${item.variant || 'تنوع اصلی'}${item.code ? ' · ' + item.code : ''} · موجودی: ${item.stock ?? 'نامشخص'}`;
-                            const check=document.createElement('input');check.type='checkbox';check.checked=checked.has(Number(item.id));check.setAttribute('aria-label',`انتخاب ${item.name}`);
-                            check.addEventListener('change',()=>{if(check.checked)checked.add(Number(item.id));else checked.delete(Number(item.id));});
-                            title.append(strong, detail);
-                            const id = document.createElement('input');
-                            id.type = 'hidden'; id.name = `components[${index}][variant_id]`; id.value = item.id;
-                            const quantity = document.createElement('input');
-                            quantity.type = 'text';quantity.inputMode='numeric';quantity.pattern='[0-9]+';quantity.required = true;
-                            quantity.className = 'form-control'; quantity.style.maxWidth = '125px'; quantity.style.direction = 'ltr';
-                            quantity.name = `components[${index}][quantity]`; quantity.value = item.quantity;
-                            quantity.setAttribute('aria-label', `تعداد ${item.name} در هر بسته`);
-                            quantity.addEventListener('input', () => {const normalized=digits(quantity.value);if(/^[0-9]*$/.test(normalized))quantity.value=normalized;item.quantity=quantity.value;renderPrice();});
-                            const discountWrap=document.createElement('div');discountWrap.className='d-flex flex-wrap gap-1 align-items-center';
-                            const discountLabel=document.createElement('label');discountLabel.className='small text-muted';discountLabel.textContent='تخفیف هر عدد';
-                            const discountType=document.createElement('select');discountType.className='form-select form-select-sm';discountType.style.width='94px';discountType.name=`components[${index}][discount_type]`;
-                            for(const [value,label] of [['percent','درصد ٪'],['fixed','ریال']]){const option=document.createElement('option');option.value=value;option.textContent=label;discountType.append(option);}
-                            discountType.value=item.discount_type||'percent';
-                            const discountValue=document.createElement('input');discountValue.type='text';discountValue.dataset.rial='';discountWrap.dataset.rialDiscount='';discountValue.min='0';discountValue.step='1';discountValue.required=true;discountValue.className='form-control form-control-sm';discountValue.style.width='105px';discountValue.dir='ltr';
-                            discountValue.value=item.discount_value??0;discountValue.name=`components[${index}][discount_value]`;
-                            discountValue.setAttribute('aria-label',`تخفیف هر عدد ${item.name}`);
-                            const limit=()=>{discountValue.max=discountType.value==='percent'?'99':String(Math.max(0,Number(item.sell_price||0)-1));};
-                            discountType.addEventListener('change',()=>{item.discount_type=discountType.value;item.discount_value=0;discountValue.value='0';limit();renderPrice();});
-                            discountValue.addEventListener('input',()=>{item.discount_value=RialInput.raw(discountValue.value);renderPrice();});
-                            limit();discountWrap.append(discountLabel,discountType,discountValue);
-                            const less = document.createElement('button');
-                            less.type = 'button'; less.className = 'btn btn-sm btn-outline-secondary'; less.textContent = '−';
-                            const more = document.createElement('button');
-                            more.type = 'button'; more.className = 'btn btn-sm btn-outline-secondary'; more.textContent = '+';
-                            less.addEventListener('click', () => { quantity.value= Math.max(1, (Number(quantity.value) || 1) - 1); quantity.dispatchEvent(new Event('input')); });
-                            more.addEventListener('click', () => { quantity.value = Math.min(100000, (Number(quantity.value) || 1) + 1); quantity.dispatchEvent(new Event('input')); });
-                            const remove = document.createElement('button');
-                            remove.type = 'button'; remove.className = 'btn btn-outline-danger btn-sm'; remove.textContent = 'حذف';
-                            remove.setAttribute('aria-label', `حذف ${item.name}`);
-                            remove.addEventListener('click', () => { selected.delete(item.id); render(); });
-                            row.append(check, title, id, less, quantity, more, discountWrap, remove);
-                            selectedList.append(row);
-                        });
-                        empty.hidden = selected.size > 0;
-                        summary.textContent = `${selected.size} تنوع · ${pieces} قطعه در هر بسته`;
-                        renderPrice();
-                    };
-                    const add = item => {
-                        if (selected.has(Number(item.id))) { hide(); search.value = ''; search.focus(); return; }
-                        selected.set(Number(item.id), {...item, quantity: 1, discount_type:'percent', discount_value:0});
-                        render(); hide(); search.value = ''; search.focus();
-                    };
-                    const fetchResults = async term => {
-                        const thisRevision = ++revision;
-                        if (controller) controller.abort();
-                        if (term.length < 2) { hide(); return; }
-                        controller = new AbortController();
-                        info('در حال جستجو...');
-                        try {
-                            const url = new URL(root.dataset.searchUrl, location.origin);
-                            url.searchParams.set('q', term);
-                            url.searchParams.set('exclude_variant_id', String(bundleVariantId));url.searchParams.set('stock_filter',stockFilter.value);url.searchParams.set('complete_products','1');
-                            const response = await fetch(url, {headers: {'Accept': 'application/json'}, credentials: 'same-origin', signal: controller.signal});
-                            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                            const payload = await response.json();
-                            if (thisRevision !== revision) return;
-                            results.replaceChildren();
-                            if (!(payload.results || []).length) { info('کالایی پیدا نشد.'); return; }
-                            const byProduct = new Map();
-                            for (const item of payload.results) {
-                                const id = Number(item.product_id);
-                                if (!byProduct.has(id)) byProduct.set(id, {name:item.name, variants:[]});
-                                byProduct.get(id).variants.push(item);
-                            }
-                            for (const group of byProduct.values()) {
-                                const groupEl = document.createElement('details');groupEl.className='list-group-item';
-                                const heading = document.createElement('summary');heading.className='fw-semibold';heading.style.cursor='pointer';heading.textContent=`${group.name} — انتخاب تنوع (${group.variants.length})`;
-                                const groupAdd=document.createElement('button');groupAdd.type='button';groupAdd.className='btn btn-sm btn-outline-secondary my-1';groupAdd.textContent='افزودن همه تنوع‌های این محصول';groupAdd.addEventListener('click',()=>{for(const item of group.variants){if(!selected.has(Number(item.id)))selected.set(Number(item.id),{...item,quantity:1,discount_type:'percent',discount_value:0});}render();hide();});groupEl.append(heading,groupAdd);
-                                for (const item of group.variants) {
-                                    const option=document.createElement('button');option.type='button';option.className='btn btn-sm btn-outline-primary d-block w-100 text-end my-1';
-                                    option.disabled=selected.has(Number(item.id));option.setAttribute('role','option');
-                                    option.textContent=`${item.variant||'اصلی'} · ${item.code||''} · موجودی آزاد: ${item.stock}`;
-                                    option.addEventListener('click',()=>add(item));groupEl.append(option);
-                                }
-                                if(byProduct.size===1)groupEl.open=true;
-                                results.append(groupEl);
-                            }
-                            results.style.display = 'block'; search.setAttribute('aria-expanded', 'true');
-                        } catch (error) {
-                            if (error.name !== 'AbortError' && thisRevision === revision) info('جستجو انجام نشد؛ دوباره تلاش کنید.');
-                        }
-                    };
-                    filter.addEventListener('input',()=>{page=0;render();});
-                    document.getElementById('bundle-edit-prev-{{ $product->id }}').addEventListener('click',()=>{page--;render();});
-                    document.getElementById('bundle-edit-next-{{ $product->id }}').addEventListener('click',()=>{page++;render();});
-                    document.getElementById('bundle-edit-apply-{{ $product->id }}').addEventListener('click',()=>{
-                        const n=Number(document.getElementById('bundle-edit-bulk-{{ $product->id }}').value);
-                        if(!Number.isSafeInteger(n)||n<1||n>100000){alert('تعداد گروهی نامعتبر است.');return;}
-                        beforeBulk=new Map([...selected.values()].map(i=>[Number(i.id),i.quantity]));
-                        for(const id of checked)if(selected.has(id))selected.get(id).quantity=n;
-                        document.getElementById('bundle-edit-undo-{{ $product->id }}').disabled=false;render();
+                    const pricePreview = document.getElementById('bundle-edit-price-{{ $product->id }}');
+                    const savedPrice = {{ (int) ($bundleVariant->sell_price ?? 0) }};
+                    const fmt = value => Number.isSafeInteger(value) ? value.toLocaleString('fa-IR') : 'نامعتبر';
+                    const editor = BundleItems.mount(form, initial, ({regular,base}) => {
+                        pricePreview.textContent = `قیمت ذخیره‌شده: ${fmt(savedPrice)} ریال · قیمت عادی قطعات: ${fmt(regular)} · پس از تخفیف قطعات: ${fmt(base)} ریال · پس از ثبت ترکیب، قیمت نهایی را در بخش قیمت و تخفیف بررسی کنید.`;
                     });
-                    document.getElementById('bundle-edit-undo-{{ $product->id }}').addEventListener('click',()=>{
-                        if(beforeBulk){for(const [id,qty] of beforeBulk)if(selected.has(id))selected.get(id).quantity=qty;beforeBulk=null;render();}
-                        document.getElementById('bundle-edit-undo-{{ $product->id }}').disabled=true;
-                    });
-                    document.getElementById('bundle-edit-remove-{{ $product->id }}').addEventListener('click',()=>{for(const id of checked)selected.delete(id);checked.clear();render();});
-                    stockFilter.addEventListener('change',()=>{if(search.value.trim().length>=2)fetchResults(search.value.trim());});
-                    search.addEventListener('input', () => { clearTimeout(delay); const term = search.value.trim(); if (term.length < 2) { revision++; if (controller) controller.abort(); hide(); return; } delay = setTimeout(() => fetchResults(term), 250); });
-                    search.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
-                    document.addEventListener('click', event => { if (!root.contains(event.target)) hide(); });
+                    const {selected} = editor;
                     form.addEventListener('submit', event => {
-                        if (selected.size === 0) { event.preventDefault(); window.alert('ابتدا حداقل یک قطعه انتخاب کنید.'); search.focus(); return; }
-                        if (root.dataset.confirmConversion === '1' && !window.confirm('این کالای فعلی به بسته فیزیکی تبدیل می‌شود. ادامه می‌دهید؟')) { event.preventDefault(); return; }
+                        if (event.defaultPrevented) return;
+                        if ({{ $product->is_bundle ? 'false' : 'true' }} && !window.confirm('این کالای فعلی به بسته فیزیکی تبدیل می‌شود. ادامه می‌دهید؟')) { event.preventDefault(); return; }
                         const initialRecipe = new Map(initial.map(item => [Number(item.id), Number(item.quantity)]));
-                        if([...selected.values()].some(i=>!Number.isSafeInteger(Number(i.quantity))||Number(i.quantity)<1||Number(i.quantity)>100000)){event.preventDefault();alert('تعداد هر قطعه باید بین ۱ تا ۱۰۰۰۰۰ باشد.');return;}
                         const compositionChanged = selected.size !== initialRecipe.size ||
                             [...selected.values()].some(item => Number(item.quantity) !== initialRecipe.get(Number(item.id)));
-                        if (root.dataset.hasFinishedStock === '1' && compositionChanged &&
+                        if ({{ $finishedStockExists && !$isAutomatic ? 'true' : 'false' }} && compositionChanged &&
                             !window.confirm('این بسته موجودی آماده دارد. ترکیب جدید ذخیره می‌شود اما موجودی فعلی و محتویات واقعی بسته‌های آماده تغییر نمی‌کند. مسئولیت تطبیق بسته‌های موجود با ترکیب جدید پیش از فروش یا دمونتاژ با شماست. ادامه می‌دهید؟')) {
                             event.preventDefault();
                         }
                     });
-                    render();
+                    editor.refresh();
                 })();
                 </script>
                 </details>
@@ -655,10 +420,10 @@
         const reasonGroup = {{ \Illuminate\Support\Js::from(old('bundle_shared_quantity') !== null ? 'stock' : 'actions') }};
         const enabledGroup = {{ \Illuminate\Support\Js::from(old('reason') !== null ? 'actions' : 'site') }};
         const groupFor = (name) => {
-            if (/^(components|recipe|component_)/.test(name)) return 'recipe';
+            if (/^(components|recipe|component_|bundle_variant_id|bundle_form_payload)/.test(name)) return 'recipe';
             if (/^(bundle_discount|sell_price|discount_)/.test(name)) return 'price';
             if (/^(bundle_shared_quantity|bundle_quantity_mode|allocations|expected_allocations)/.test(name)) return 'stock';
-            if (/^(bundle_site_auto_publish|site_)/.test(name)) return 'site';
+            if (/^(bundle_channel|bundle_publish_|bundle_site_auto_publish|site_)/.test(name)) return 'site';
             if (name === 'reason') return reasonGroup;
             if (name === 'enabled') return enabledGroup;
             if (/^(keep|preview_token|restore|bundle_stock_mode)/.test(name)) return 'actions';
@@ -707,7 +472,8 @@
             tab?.classList.add('has-error');
             tab?.setAttribute('aria-label', `${tab.textContent.trim()} - دارای خطا`);
         }
-        const initial = uniqueErrors[0] || (groups.has('price') ? 'price' : groups.has('stock') ? 'stock' : groups.has('recipe') ? 'recipe' : 'actions');
+        const oldPanel = {{ \Illuminate\Support\Js::from(is_array(old('components')) ? 'recipe' : (old('bundle_channel') !== null ? 'site' : null)) }};
+        const initial = (errors.length && groups.has(oldPanel) && oldPanel) || uniqueErrors[0] || (groups.has('price') ? 'price' : groups.has('stock') ? 'stock' : groups.has('recipe') ? 'recipe' : 'actions');
         show(initial);
         root.querySelectorAll('[data-bundle-resume-target]').forEach(link => {
             link.addEventListener('click', event => {

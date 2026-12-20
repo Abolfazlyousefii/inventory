@@ -122,6 +122,7 @@ class ProductStockLedgerController extends Controller
         $labels = [
             'allocation_adjust' => 'تغییر سهمیه قطعات بسته', 'release' => 'آزادسازی قطعات بسته',
             'pause' => 'توقف فروش بسته', 'resume' => 'ادامه فروش بسته',
+            'channels' => 'کانال فروش و زمان انتشار بسته',
             'archive' => 'بایگانی بسته', 'restore' => 'بازگردانی از بایگانی',
         ];
         $events->getCollection()->transform(function ($event) use ($decoded, $parts, $labels) {

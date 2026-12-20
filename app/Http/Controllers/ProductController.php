@@ -14,6 +14,9 @@ use App\Services\ProductSearchService;
 use App\Services\ProductVariantStructureService;
 use App\Services\ReservationQueryService;
 use App\Services\WarehouseStockService;
+use App\Support\BundleFormPayload;
+use App\Support\BundlePublication;
+use App\Support\PermissionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -22,6 +25,8 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 class ProductController extends Controller {
+    use Concerns\ManagesProductBundles;
+
     public function index( Request $request, ProductSearchService $searchService ) {
         $categoryTree = $searchService->categoriesTree();
 
@@ -360,7 +365,7 @@ class ProductController extends Controller {
     }
 
     public function store( Request $request ) {
-        \App\Support\BundleFormPayload::merge($request, ['components']);
+        BundleFormPayload::merge($request, ['components']);
         $isBundle = $request->input('product_type', 'regular') === 'bundle';
         $data = $request->validate([
             'product_type' => ['nullable', Rule::in(['regular', 'bundle'])],
@@ -369,12 +374,7 @@ class ProductController extends Controller {
             'bundle_discount_type' => [$isBundle ? 'required' : 'nullable', Rule::in(['percent', 'final'])],
             'bundle_discount_value' => [$isBundle ? 'required' : 'nullable', 'integer', 'min:0', 'max:999999999999'],
             'bundle_shared_quantity' => ['nullable', 'integer', 'min:0', 'max:1000000'],
-            'components' => [$isBundle ? 'required' : 'nullable', 'array', ...($isBundle ? ['min:1'] : [])],
-            'components.*.variant_id' => ['required', 'integer', 'distinct', 'exists:product_variants,id'],
-            'components.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
-            'components.*.discount_type' => ['nullable', Rule::in(['percent', 'fixed'])],
-            'components.*.discount_value' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
-            'components.*.allocated_quantity' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            ...BundleFormPayload::componentRules($isBundle),
             'category_id' => [ 'required', 'exists:categories,id' ],
             'name'        => [ 'required', 'string', 'max:255' ],
             'image'       => [ 'nullable', 'image', 'max:4096' ],
@@ -398,10 +398,22 @@ class ProductController extends Controller {
         // The single bundle stock quantity allocates (packs × units per pack) for each variant.
         // Component counts are explicitly chosen by the administrator.
         $isShared = $isBundle && ($data['bundle_stock_mode'] ?? 'automatic') === 'automatic';
+        $publication = $isShared ? BundlePublication::attributes($request) : [];
         if ($isShared) {
-            if (!array_key_exists('bundle_shared_quantity', $data) || $data['bundle_shared_quantity'] === null) {
+            if (!isset($data['bundle_shared_quantity'])) {
                 throw ValidationException::withMessages(['bundle_shared_quantity' => 'تعداد قابل عرضه بسته را وارد کنید (صفر نیز مجاز است).']);
             }
+            if (!$request->boolean('is_sellable', true)) {
+                abort_unless(PermissionCatalog::userHasPermission($request->user(), 'products.change_status'), 403);
+            }
+            if (collect($data['components'])->contains(fn ($row) =>
+                (int) $row['quantity'] * (int) $data['bundle_shared_quantity'] > 1000000)) {
+                throw ValidationException::withMessages(['bundle_shared_quantity' => 'موجودی اختصاصی یک قطعه بیشتر از حد مجاز است؛ تعداد بسته یا تعداد آن قطعه را کاهش دهید.']);
+            }
+            if ((int) $data['bundle_shared_quantity'] > 0 && !PermissionCatalog::userHasPermission($request->user(), 'inventory.adjust')) {
+                throw ValidationException::withMessages(['components' => 'برای اختصاص موجودی به بسته، دسترسی اصلاح موجودی انبار لازم است.']);
+            }
+            unset($data['buy_price']); // A new automatic bundle has no recorded purchase cost.
         }
 
         // Never trust the browser's computed original/final prices. All discount math is server-side.
@@ -412,25 +424,12 @@ class ProductController extends Controller {
             $data['sell_price'] = $pricing['final'];
         }
 
-        // Allocating warehouse stock is a stock-adjustment operation, even during product creation.
-        if ($isBundle && ($data['bundle_stock_mode'] ?? 'automatic') === 'automatic') {
-            if ($isShared && collect($data['components'])->contains(fn ($row) =>
-                (int) $row['quantity'] * (int) $data['bundle_shared_quantity'] > 1000000)) {
-                throw ValidationException::withMessages(['bundle_shared_quantity' => 'موجودی اختصاصی یک قطعه بیشتر از حد مجاز است؛ تعداد بسته یا تعداد آن قطعه را کاهش دهید.']);
-            }
-            $assigningStock = $isShared ? (int) ($data['bundle_shared_quantity'] ?? 0) > 0
-                : collect($data['components'])->contains(fn ($row) => (int) ($row['allocated_quantity'] ?? 0) > 0);
-            if ($assigningStock && !\App\Support\PermissionCatalog::userHasPermission($request->user(), 'inventory.adjust')) {
-                throw ValidationException::withMessages(['components' => 'برای اختصاص موجودی به بسته، دسترسی اصلاح موجودی انبار لازم است.']);
-            }
-        }
-
         $useModels  = $request->boolean('use_models');
         $useDesigns = $request->boolean('use_designs');
 
-        if ($isBundle && ($useModels || $useDesigns || !$request->boolean('is_sellable', true))) {
+        if ($isBundle && ($useModels || $useDesigns || (!$isShared && !$request->boolean('is_sellable', true)))) {
             throw ValidationException::withMessages([
-                'product_type' => 'بسته باید قابل فروش و دارای یک تنوع اصلی، بدون مدل‌لیست و طرح‌بندی باشد.',
+                'product_type' => 'بسته باید یک تنوع اصلی، بدون مدل‌لیست و طرح‌بندی داشته باشد. بسته فیزیکی باید فعال باشد.',
             ]);
         }
 
@@ -453,7 +452,7 @@ class ProductController extends Controller {
         $imagePath = $this->storeProductImage($request);
 
         $createdBundleId = null;
-        DB::transaction(function () use ( $data, $useModels, $useDesigns, $designNotes, $isSellable, $imagePath, $isBundle, &$createdBundleId, $request, $isShared ) {
+        DB::transaction(function () use ( $data, $useModels, $useDesigns, $designNotes, $isSellable, $imagePath, $isBundle, &$createdBundleId, $request, $isShared, $publication ) {
             $category = Category::query()
                 ->lockForUpdate()
                 ->findOrFail($data['category_id']);
@@ -479,7 +478,7 @@ class ProductController extends Controller {
                 'is_sellable'   => $isSellable,
                 'is_bundle'     => $isBundle,
                 'bundle_stock_mode' => $isBundle ? ($data['bundle_stock_mode'] ?? 'automatic') : 'physical',
-                'bundle_site_auto_publish' => $isBundle && ($data['bundle_stock_mode'] ?? 'automatic') === 'automatic' ? true : null,
+                ...$publication,
                 'bundle_quantity_mode' => $isBundle ? 'shared' : 'custom',
                 'bundle_discount_type' => $isBundle ? $data['bundle_discount_type'] : null,
                 'bundle_discount_value' => $isBundle ? (int) $data['bundle_discount_value'] : null,
@@ -526,16 +525,15 @@ class ProductController extends Controller {
                     app(\App\Services\ProductBundleService::class)->defineRecipe(
                         (int) $newVariant->id, $data['components']
                     );
-                    if (($data['bundle_stock_mode'] ?? 'automatic') === 'automatic') {
+                    if ($isShared) {
                         $allocations = [];
                         foreach ($data['components'] as $component) {
-                            $allocations[(int) $component['variant_id']] = $isShared
-                                ? (int) $data['bundle_shared_quantity'] * (int) $component['quantity']
-                                : (int) ($component['allocated_quantity'] ?? 0);
+                            $allocations[(int) $component['variant_id']] = (int) $data['bundle_shared_quantity'] * (int) $component['quantity'];
                         }
                         app(\App\Services\BundleComponentAllocationService::class)->setAllocations(
                             (int) $newVariant->id, $allocations
                         );
+                        $this->auditManagementAction($product, (int) $request->user()->id, 'channels', 'تعیین کانال و زمان انتشار در ایجاد بسته');
                     }
                     $createdBundleId = (int) $product->id;
                 }
@@ -617,14 +615,8 @@ class ProductController extends Controller {
         });
 
         if ($createdBundleId !== null) {
-            try {
-                app(\App\Services\Sync\SyncProductsToSite::class)->syncProduct($createdBundleId);
-                $message = 'بسته ایجاد شد و اطلاعات قیمت، موجودی و انتشار به سایت منتقل شد.';
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::error('Bundle Site sync after create failed', ['product_id' => $createdBundleId, 'error' => $e->getMessage()]);
-                $message = 'بسته در انبار ایجاد شد؛ همگام‌سازی سایت انجام نشد. زمان‌بندی همگام‌سازی را بررسی کنید.';
-            }
-            return redirect()->route('products.edit', $createdBundleId)->with('success', $message);
+            return $this->savedBundle($createdBundleId, 'بسته ایجاد و اطلاعات آن با سایت همگام شد.',
+                redirect()->route('products.edit', $createdBundleId));
         }
 
         return redirect()
@@ -809,7 +801,9 @@ class ProductController extends Controller {
                     $sellPrice = (int) $variant->sell_price;
                 }
 
-                $buyPrice = array_key_exists('buy_price', $v) && $v['buy_price'] !== '' ? (int) $v['buy_price'] : $variant?->buy_price;
+                $buyPrice = $product->is_bundle && $product->bundle_stock_mode === 'automatic'
+                    ? $variant?->buy_price
+                    : (array_key_exists('buy_price', $v) && $v['buy_price'] !== '' ? (int) $v['buy_price'] : $variant?->buy_price);
 
                 $variantCode = $variant?->variant_code ? : $this->buildVariantCode11((string) $product->code, $modelCode3, $design2, $ignoreId);
 
@@ -865,20 +859,12 @@ class ProductController extends Controller {
                 ->delete($oldImagePath);
         }
 
+        $redirect = redirect()->to($this->safeProductsReturnUrl($request->input('return_to')));
         if ($product->is_bundle && $product->bundle_stock_mode === 'automatic') {
-            try {
-                app(\App\Services\Sync\SyncProductsToSite::class)->syncProduct((int) $product->id);
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::error('Bundle sync after product edit failed', [
-                    'product_id' => $product->id, 'error' => $e->getMessage(),
-                ]);
-                session()->flash('warning', 'ویرایش کالا ذخیره شد اما همگام‌سازی فوری سایت موفق نبود؛ زمان‌بندی را بررسی کنید.');
-            }
+            return $this->savedBundle((int) $product->id, 'کالا بروزرسانی شد.', $redirect);
         }
 
-        return redirect()
-            ->to($this->safeProductsReturnUrl($request->input('return_to')))
-            ->with('success', 'کالا بروزرسانی شد.');
+        return $redirect->with('success', 'کالا بروزرسانی شد.');
     }
 
     private function syncProductVariants( Product $product, array $data ): void {

@@ -340,11 +340,41 @@ class HallManagementDashboardTest extends TestCase
     public function test_unlocked_manager_gets_private_new_dashboard_and_real_data(): void
     {
         $this->invoice();
+        config(['hall_display.correspondence_enabled' => true]);
         $proof = hash_hmac('sha256', 'hall-management-v1', 'test-manager-key');
         $this->withCookie('hall_management_access', $proof)->get('/hall')
-            ->assertOk()->assertSee('hall-management/dashboard.js')->assertDontSee('tracking/tracking.js');
+            ->assertOk()
+            ->assertSee('hall-management/dashboard.js')
+            ->assertDontSee('tracking/tracking.js')
+            ->assertSee('id="hall-tab-orders"', false)
+            ->assertSee('جریان فاکتورها')
+            ->assertSee('id="hall-tab-letters"', false)
+            ->assertSee('جریان مکاتبات')
+            ->assertSee('id="hall-tab-cny"', false)
+            ->assertSee('data-hall-tab="cny"', false)
+            ->assertSee('مدیریت قیمت یوان')
+            ->assertSee('id="hall-cny-panel"', false)
+            ->assertSee('id="hall-cny-frame"', false)
+            ->assertSee('data-src="'.url('/admin/cny-pricing').'"', false)
+            ->assertDontSee('class="hall-pricing-link"', false)
+            ->assertDontSee('href="'.url('/admin/cny-pricing').'" target="_blank"', false);
         $this->withCredentials()->withCookie('hall_management_access', $proof)->getJson('/hall/data')
             ->assertOk()->assertJsonPath('summary.total', 1)->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    }
+
+    public function test_all_hall_flow_tabs_follow_the_existing_correspondence_feature_flag(): void
+    {
+        $this->invoice();
+        config(['hall_display.correspondence_enabled' => false]);
+        $proof = hash_hmac('sha256', 'hall-management-v1', 'test-manager-key');
+
+        $this->withCookie('hall_management_access', $proof)->get('/hall')
+            ->assertOk()
+            ->assertDontSee('id="hall-tab-orders"', false)
+            ->assertDontSee('id="hall-tab-letters"', false)
+            ->assertDontSee('id="hall-tab-cny"', false)
+            ->assertDontSee('id="hall-cny-panel"', false)
+            ->assertDontSee('class="hall-pricing-link"', false);
     }
 
     public function test_missing_key_fails_closed_and_unlock_issues_scoped_manager_cookie(): void

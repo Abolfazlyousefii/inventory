@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -61,15 +62,28 @@ final class PreinvoiceBundleStockService
             : WarehouseStockService::available(WarehouseStockService::centralWarehouseId(), $productId, $variantId);
     }
 
+    /** Only new units are subject to today's channel. Keep existing reservations releasable. */
+    public function assertErpIncrease(int $productId, int $variantId): void
+    {
+        $product = Product::query()->whereKey($productId)->lockForUpdate()->firstOrFail();
+        if (! $product->isManagedBundle()) return;
+
+        if (! $product->allowsErpSales() || ! $product->variants()->whereKey($variantId)
+            ->active()->where('sales_enabled', true)->where('sell_price', '>', 0)->lockForUpdate()->first()) {
+            throw ValidationException::withMessages(['items' => 'فروش مستقیم این بسته در ERP مجاز نیست.']);
+        }
+    }
+
     public function reserve(int $productId, int $variantId, int $quantity, ?int $sourceWarehouseId = null): void
     {
+        if ($quantity <= 0) return;
+        $this->assertErpIncrease($productId, $variantId);
         if ($sourceWarehouseId) {
             SalesWarehouseSource::assertReservable($productId,$variantId,$sourceWarehouseId);
-            if ($quantity>0) WarehouseStockService::change($sourceWarehouseId,$productId,-$quantity,$variantId);
+            WarehouseStockService::change($sourceWarehouseId,$productId,-$quantity,$variantId);
             return;
         }
         app(InventoryCountFreezeService::class)->assertProduct($productId);
-        if ($quantity <= 0) return;
         if (! $this->isAutomatic($productId, $variantId)) {
             WarehouseStockService::change(WarehouseStockService::centralWarehouseId(), $productId, -$quantity, $variantId);
             return;
@@ -99,7 +113,7 @@ final class PreinvoiceBundleStockService
     private function requirements(int $variantId, int $quantity): array
     {
         $recipe = DB::table('product_bundle_components')->where('bundle_variant_id', $variantId)
-            ->pluck('quantity', 'component_variant_id');
+            ->orderBy('component_variant_id')->lockForUpdate()->pluck('quantity', 'component_variant_id');
         if ($recipe->isEmpty()) {
             throw ValidationException::withMessages(['items' => 'ترکیب بسته تعریف نشده است.']);
         }

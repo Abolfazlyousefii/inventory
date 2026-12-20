@@ -32,6 +32,7 @@
 .kit-steps .btn[aria-current="step"]{background:#2563eb;color:#fff;border-color:#2563eb;box-shadow:0 8px 18px rgba(37,99,235,.18)}
 .kit-steps .btn[aria-current="step"] span{background:#fff;color:#2563eb}
 .kit-step[hidden],#bundleCreateSection [hidden]{display:none!important}
+#bundleShortage{max-height:18rem;overflow:auto;overflow-wrap:anywhere}
 .kit-sticky{position:sticky;top:10px;z-index:8;box-shadow:0 2px 12px rgba(15,23,42,.08)}
 .bundle-stage-card{background:#fff;border:1px solid #dbe4ef;border-radius:18px;padding:18px;box-shadow:0 6px 20px rgba(15,23,42,.03)}
 .bundle-stage-head h5{color:#17324d}
@@ -42,7 +43,7 @@
 .bundle-toolbar label{margin:0;min-width:160px}
 .bundle-pagination{padding-top:6px}
 .bundle-empty-state{border:1px dashed #cbd5e1;border-radius:14px;padding:18px;color:#64748b;background:#f8fafc;font-size:.9rem}
-.kit-result {position:absolute;inset-inline:0;top:100%;z-index:40;background:#fff;border:1px solid #dbe4ef;border-radius:16px;max-height:350px;overflow:auto;box-shadow:0 10px 24px rgba(15,23,42,.12);margin-top:8px}
+.kit-result {background:#fff;border:1px solid #dbe4ef;border-radius:16px;max-height:350px;overflow:auto;box-shadow:0 10px 24px rgba(15,23,42,.12);margin-top:8px}
 .kit-product {padding:14px;border-bottom:1px solid #e2e8f0}
 .kit-product-head {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .kit-product-toggle {flex:1;background:none;border:0;text-align:start;color:#243b53;font-weight:700;padding:10px;cursor:pointer;border-radius:10px}
@@ -58,7 +59,11 @@
 .kit-variant-meta {display:block;color:#52657d;font-size:.85rem;margin-top:4px}
 .kit-group-status {font-size:.8rem;color:#52657d}
 .kit-selected{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px;border:1px solid #e2e8f0;border-radius:14px;margin-bottom:8px;background:#fff}
-.kit-selected input[type=checkbox]{width:18px;height:18px;accent-color:#2563eb}
+[data-bundle-items] [hidden]{display:none!important}
+[data-bundle-items] .kit-selected>label{flex-basis:180px;overflow-wrap:anywhere}
+[data-bundle-items] .kit-selected summary{cursor:pointer;color:#334155}
+[data-bundle-items] .kit-selected input[aria-invalid=true]{border-color:#b91c1c}
+[data-bundle-items] .kit-selected input[type=checkbox]{width:18px;height:18px;accent-color:#2563eb}
 .kit-preview {background:#f8fafc;border:1px solid #dbeafe;border-radius:16px;padding:16px}
 .kit-component-discount {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .kit-component-discount select {width:92px}
@@ -79,7 +84,7 @@
 .bundle-card h6,.bundle-card strong{color:#17324d}
 .bundle-card .btn{border-radius:12px}
 .kit-release-table{max-height:220px;overflow:auto;border:1px solid #e2e8f0;border-radius:12px;padding:8px;background:#f8fafc}
-@media(max-width:700px){.kit-selected{align-items:stretch;flex-direction:column}.kit-selection-tools>*{flex-grow:1}.kit-sticky{top:0}.kit-step-actions .btn{flex:1}.bundle-action-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.bundle-choice-card{min-height:unset}}
+@media(max-width:700px){.kit-selected{align-items:stretch;flex-direction:column}[data-bundle-items] .kit-selected>label{flex-basis:auto}.kit-sticky{top:0}.kit-step-actions .btn{flex:1}.bundle-action-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.bundle-choice-card{min-height:unset}}
 
 /* Bundle Step 1 owns the real product fields; regular-product form stays unchanged. */
 #bundleCreateSection #productBaseInfoCard{width:100%;padding:0}

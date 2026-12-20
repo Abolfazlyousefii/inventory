@@ -4,16 +4,20 @@ namespace Tests\Feature;
 
 use App\Events\SiteStockHoldChangeRequested;
 use App\Models\Category;
+use App\Models\Customer;
+use App\Models\CustomerLedger;
 use App\Models\Invoice;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SiteStockHold;
 use App\Models\WarehouseStock;
+use App\Services\ExternalPaidOrderService;
 use App\Services\SiteOrderStockHoldService;
 use App\Services\SiteOrderRowLock;
 use App\Services\WarehouseStockService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Event;
@@ -271,7 +275,7 @@ class SiteStockHoldEventIntegrationTest extends TestCase
         $this->assertSame(10, $this->quantity($warehouseId, (int) $variant->id));
     }
 
-    public function test_automatic_bundle_protected_components_do_not_change_warehouse_twice(): void
+    private function protectedBundle(): array
     {
         [$component, $componentVariant, $warehouseId] = $this->catalog(6);
         $category = Category::query()->firstOrFail();
@@ -295,6 +299,63 @@ class SiteStockHoldEventIntegrationTest extends TestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
+        return [$bundleProduct, $bundleVariant, $componentVariant, $warehouseId];
+    }
+
+    public function test_api_uses_tehran_start_and_keeps_paid_bundle_hold_after_channels_change(): void
+    {
+        [$product, $variant, $part, $warehouse] = $this->protectedBundle();
+        $product->forceFill([
+            'bundle_site_auto_publish' => true, 'bundle_erp_sales_enabled' => false,
+            'bundle_site_publish_at' => '2026-12-20 17:30:00',
+        ])->saveQuietly();
+        $this->withHeader('X-CRM-Token', 'phase-two-test-token');
+        $reserve = fn (int $orderId) => $this->postJson('/api/external/stock-holds', [
+            'site_order_id' => $orderId, 'expires_in_minutes' => 60,
+            'lines' => [['variant_id' => $variant->id, 'quantity' => 1]],
+        ]);
+        $remaining = fn () => (int) DB::table('bundle_component_allocations')
+            ->where('bundle_variant_id', $variant->id)->value('remaining');
+
+        // ۱۴۰۵/۰۹/۲۹ — the UTC instant represents 21:00 in Tehran.
+        $this->travelTo(Carbon::parse('2026-12-20 20:59:00', 'Asia/Tehran'));
+        $reserve(83001)->assertUnprocessable();
+        $this->assertSame(4, $remaining());
+        $this->travelTo(Carbon::parse('2026-12-20 21:00:00', 'Asia/Tehran'));
+        $id = $reserve(83001)->assertOk()->json('hold_id');
+        $this->assertSame(2, $remaining());
+
+        $product->forceFill(['bundle_site_auto_publish' => false, 'bundle_erp_sales_enabled' => true])->saveQuietly();
+        $reserve(83002)->assertUnprocessable();
+        $product->forceFill(['is_sellable' => false, 'bundle_site_auto_publish' => true])->saveQuietly();
+        $reserve(83002)->assertUnprocessable();
+        $reserve(83001)->assertOk()->assertJsonPath('hold_id', $id);
+        $this->siteOrderState->siteStatus = 'paid';
+        $this->postJson('/api/external/stock-holds/83001/confirm', ['hold_id' => $id])->assertOk();
+        if (! Schema::hasColumn('invoice_items', 'bundle_components_snapshot')) {
+            Schema::table('invoice_items', fn (Blueprint $t) => $t->json('bundle_components_snapshot')->nullable());
+        }
+        $customer = Customer::create(['site_customer_id' => 81, 'first_name' => 'Test', 'mobile' => '09121234567']);
+        CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'debit', 'amount' => 1000,
+            'reference_type' => CustomerLedger::SITE_ACCOUNT_ALLOCATION, 'reference_id' => 83001]);
+        $payload = [
+            'crm_order_id' => 83001, 'currency' => 'IRR', 'user' => ['site_user_id' => 81],
+            'order' => ['id' => 83001, 'stock_hold_id' => $id, 'total' => 1000],
+            'items' => [['inventory_variant_id' => $variant->id, 'quantity' => 1, 'price' => 1000]],
+        ];
+        $importer = app(ExternalPaidOrderService::class);
+        $this->assertTrue($importer->import($payload)['created']);
+        $this->assertFalse($importer->import($payload)['created']);
+        $item = Invoice::sole()->items()->sole();
+        $this->assertSame($variant->id, $item->variant_id);
+        $this->assertSame($part->id, $item->bundle_components_snapshot[0]['variant_id']);
+        $this->assertSame(2, $remaining());
+        $this->assertSame(6, $this->quantity($warehouse, $part->id));
+    }
+
+    public function test_automatic_bundle_protected_components_do_not_change_warehouse_twice(): void
+    {
+        [$product, $bundleVariant, $componentVariant, $warehouseId] = $this->protectedBundle();
         $service = app(SiteOrderStockHoldService::class);
         // 2 protected units are consumed from allocation; 1 ordinary component
         // is consumed from warehouse. Both come from the same physical component.
@@ -305,6 +366,8 @@ class SiteStockHoldEventIntegrationTest extends TestCase
         $this->assertSame(5, $this->quantity($warehouseId, (int) $componentVariant->id));
         $this->assertSame(2, (int) DB::table('bundle_component_allocations')
             ->where('bundle_variant_id', $bundleVariant->id)->value('remaining'));
+        $product->forceFill(['bundle_site_auto_publish' => false])->saveQuietly();
+        $service->release(81007, (int) $hold->id);
         $service->release(81007, (int) $hold->id);
         $this->assertSame(6, $this->quantity($warehouseId, (int) $componentVariant->id));
         $this->assertSame(4, (int) DB::table('bundle_component_allocations')
@@ -394,22 +457,6 @@ class SiteStockHoldEventIntegrationTest extends TestCase
                 $table->unsignedInteger('quantity');
             });
         }
-        if (! Schema::hasTable('product_bundle_components')) {
-            Schema::create('product_bundle_components', function (Blueprint $table): void {
-                $table->id();
-                $table->unsignedBigInteger('bundle_variant_id');
-                $table->unsignedBigInteger('component_variant_id');
-                $table->unsignedInteger('quantity');
-            });
-        }
-        if (! Schema::hasTable('bundle_component_allocations')) {
-            Schema::create('bundle_component_allocations', function (Blueprint $table): void {
-                $table->id();
-                $table->unsignedBigInteger('bundle_variant_id');
-                $table->unsignedBigInteger('component_variant_id');
-                $table->unsignedInteger('remaining');
-                $table->timestamps();
-            });
-        }
+        \Tests\Support\InventorySqliteTestSchema::forReservationProductLookup();
     }
 }

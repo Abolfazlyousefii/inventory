@@ -30,6 +30,11 @@ const fs = require("fs"),
                     ),
             });
         if (p === "/hall/unlock") return route.fulfill({ body: "Locked" });
+        if (p === "/admin/cny-pricing")
+            return route.fulfill({
+                contentType: "text/html",
+                body: '<!doctype html><html lang="fa"><head></head><body><div class="app-layout"><aside class="app-sidebar">ERP sidebar</aside><div class="app-main-shell"><header class="app-topbar">ERP topbar</header><main class="app-content"><h1 id="cny-embed-fixture">مدیریت قیمت یوان</h1></main></div></div></body></html>',
+            });
         if (p === "/hall/data") {
             orderRequests++;
             return route.fulfill({
@@ -181,6 +186,26 @@ const fs = require("fs"),
     await page.locator(".letter-card").first().waitFor();
     await page.locator("#hall-tab-orders").click();
     assert(await page.locator("#hall-orders-panel").isVisible());
+    const ordersBeforeCny = orderRequests;
+    await page.locator("#hall-tab-cny").click();
+    await page.frameLocator("#hall-cny-frame").locator("#cny-embed-fixture").waitFor();
+    await page.frameLocator("#hall-cny-frame").locator("#hall-cny-embedded-style").waitFor();
+    const embeddedChrome = await page.locator("#hall-cny-frame").evaluate((frame) => {
+        const doc = frame.contentDocument;
+        return {
+            sidebar: getComputedStyle(doc.querySelector(".app-sidebar")).display,
+            topbar: getComputedStyle(doc.querySelector(".app-topbar")).display,
+            mainWidth: doc.querySelector(".app-main-shell").getBoundingClientRect().width,
+            bodyWidth: doc.body.getBoundingClientRect().width,
+        };
+    });
+    assert.equal(embeddedChrome.sidebar, "none", "embedded CNY must not show the ERP sidebar");
+    assert.equal(embeddedChrome.topbar, "none", "embedded CNY must not show the ERP topbar");
+    assert(embeddedChrome.mainWidth >= embeddedChrome.bodyWidth - 1, "embedded CNY content must use the full iframe width");
+    assert.equal(await page.locator("#hall-orders-panel").isVisible(), false);
+    assert.equal(await page.locator("#hall-letters-panel").isVisible(), false);
+    assert.equal(await page.locator("#hall-cny-panel").isVisible(), true);
+    assert.equal(orderRequests, ordersBeforeCny, "order polling must pause while CNY tab is active");
     await page.locator("#hall-tab-letters").click();
     await page.locator(".letter-card").first().waitFor();
     await page.locator("#letters-show-overview").click();

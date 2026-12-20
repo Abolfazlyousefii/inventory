@@ -1,36 +1,27 @@
 const {readFileSync} = require('node:fs');
-const vm = require('node:vm');
 const assert = require('node:assert/strict');
+const {totals, finalPrice} = require('../../public/js/bundle-items.js');
+const {raw} = require('../../public/js/rial-inputs.js');
 
-// Exercise the real browser quote helpers, not a copy of their arithmetic.
-const source = readFileSync('resources/views/products/partials/bundle-create.blade.php', 'utf8');
-const start = source.indexOf('  const original=');
-const end = source.indexOf('  function quote(){');
-assert.ok(start > 0 && end > start);
-const selected = new Map(Array.from({length:14}, (_, index) => [index + 1, {
-    id:index+1, name:'Part '+index, stock:0, sell_price:1000, quantity:10,
+const rows = Array.from({length:14}, (_, index) => ({
+    id:index+1, product_id:index%2, name:'Part '+index, stock:0, sell_price:1000, quantity:10,
     discount_type:'percent', discount_value:10,
-}]));
-const scope = {selected, rawValue:{value:'20'}, type:{value:'percent'}, value:{value:'20'}};
-vm.createContext(scope);
-vm.runInContext(source.slice(start, end) + ';this.helpers={original,discountedBase,final,perUnitDiscount,normalizeInteger};', scope);
-const {original, discountedBase, final, normalizeInteger} = scope.helpers;
-assert.equal(selected.size, 14);
-assert.equal([...selected.values()].reduce((sum, part) => sum + part.quantity, 0), 140);
-assert.equal(original(), 140000);
-assert.equal(discountedBase(), 126000);
-assert.equal(final(), 100800);
-assert.equal(normalizeInteger('۱۴۰'), '140');
-assert.equal(normalizeInteger('١٤٠'), '140');
-scope.type.value='final'; scope.rawValue.value='100001';
-assert.equal(final(),100001);
-scope.rawValue.value='126001';
-assert.ok(Number.isNaN(final()), 'Manual price may not exceed component-discounted subtotal');
-selected.get(1).discount_type='fixed';selected.get(1).discount_value=1000;
-assert.ok(Number.isNaN(discountedBase()), 'An entire unit price cannot be discounted');
+}));
+const summary = totals(rows);
+assert.deepEqual(summary, {regular:140000, base:126000, pieces:140, products:2});
+assert.equal(finalPrice(summary.base,'percent',raw('۲۰')),100800);
+assert.equal(finalPrice(summary.base,'final',raw('١٠٠٠٠١')),100001);
+assert.ok(Number.isNaN(finalPrice(summary.base,'final',126001)), 'Manual price may not exceed component-discounted subtotal');
+rows[0].discount_type='fixed';rows[0].discount_value=1000;
+assert.ok(Number.isNaN(totals(rows).base), 'An entire unit price cannot be discounted');
+const partial = name => readFileSync('resources/views/products/partials/bundle-'+name+'.blade.php','utf8');
+const source = partial('create');
 assert.match(source,/data-kit-step="0"/);
 assert.match(source,/data-kit-step="3"/);
-assert.match(source,/id="bundleSelectedSearch"/);
-assert.match(source,/id="bundleBulkUndo"/);
-assert.match(source,/stock_filter/);
-console.log('Bundle wizard pricing, Persian numbers, bulk controls and invalid prices passed.');
+assert.doesNotMatch(source,/bundleBuyPrice/);
+for (const form of [source, partial('management')]) assert.match(form, /@include\('products.partials.bundle-items'\)/);
+assert.match(partial('items'),/id="bundleSelectedSearch"/);
+assert.match(partial('items'),/id="bundleBulkUndo"/);
+assert.match(partial('items'),/id="bundleCategoryFilter"/);
+assert.match(partial('items'),/id="bundleStockFilter"/);
+console.log('Bundle wizard pricing, Persian numbers, shared editor and invalid prices passed.');

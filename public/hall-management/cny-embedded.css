@@ -1,0 +1,35 @@
+/* Keep the embedded CNY page visually consistent with the other Hall tabs. */
+html,
+body {
+    min-height: 100%;
+}
+
+body.app-body {
+    overflow-x: hidden;
+}
+
+.app-sidebar,
+.app-topbar,
+#notificationBackdrop,
+#notifPanel {
+    display: none !important;
+}
+
+.app-layout {
+    display: block !important;
+    min-height: 100vh !important;
+    min-height: 100dvh !important;
+}
+
+.app-main-shell,
+body.sidebar-collapsed .app-main-shell {
+    width: 100% !important;
+    min-height: 100vh !important;
+    min-height: 100dvh !important;
+}
+
+.app-content {
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+}

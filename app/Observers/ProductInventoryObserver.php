@@ -18,7 +18,8 @@ class ProductInventoryObserver
     {
         if ($product->wasChanged(['name','sku','price','stock','reserved','is_bundle',
             'is_sellable','bundle_stock_mode','bundle_discount_type',
-            'bundle_discount_value','bundle_site_auto_publish'])) {
+            'bundle_discount_value','bundle_site_auto_publish','bundle_erp_sales_enabled',
+            'bundle_site_publish_at','bundle_archived_at'])) {
             SiteStockChangeMarker::mark((int) $product->id);
         }
         if (!$product->wasChanged(['price', 'stock', 'reserved'])) {

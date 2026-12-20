@@ -115,7 +115,7 @@ class InvoiceController extends Controller
             ->with('product:id,name,sku,code')
             ->where('is_active', true)
             ->where('sales_enabled', true)
-            ->whereHas('product', fn( $query ) => $query->where('is_sellable', true))
+            ->whereHas('product', fn( $query ) => $query->forErpSales())
             ->where(fn( $query ) => $query->where('variant_name', 'like', "%{$q}%")
                 ->orWhere('variant_code', 'like', "%{$q}%")
                 ->orWhereHas('product', fn( $product ) => $product->where('name', 'like', "%{$q}%")
@@ -640,6 +640,7 @@ class InvoiceController extends Controller
 
         $categoryIds = Category::selfAndDescendantIds((int) $data['category_id']);
         $query       = Product::query()
+            ->forErpSales(false)
             ->tap(fn ($query) => app(\App\Services\InventoryCountFreezeService::class)->excludeBlockedProducts($query))
             ->withCount([ 'variants as active_variants_count' => fn( $q ) => $q->where('is_active', true) ])
             ->whereIn('category_id', $categoryIds)
@@ -669,6 +670,7 @@ class InvoiceController extends Controller
     }
 
     public function salesProductVariants( Product $product ) {
+        abort_if($product->isManagedBundle() && ! $product->allowsErpSales(), 404);
         app(\App\Services\InventoryCountFreezeService::class)->assertProduct((int) $product->id);
         $variants = $product->variants()
             ->where('is_active', true)
