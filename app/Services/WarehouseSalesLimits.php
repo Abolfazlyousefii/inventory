@@ -33,13 +33,20 @@ class WarehouseSalesLimits
             if ($central->count() !== 1 || !$central->first()->is_active) {
                 throw ValidationException::withMessages(['stock_only'=>'انبار مرکزی فعال و یکتا برای نمایش موجودی لازم است.']);
             }
-            $stocks = DB::table('warehouse_stocks')->where('warehouse_id', $central->first()->id)
-                ->selectRaw('product_id, COALESCE(product_variant_id,0) variant_id, SUM(quantity) quantity')
-                ->groupBy('product_id', 'product_variant_id');
-            if ($productId !== null) $stocks->where('product_id', $productId);
-            $query->leftJoinSub($stocks, 'available_stock', fn ($j) => $j->on('available_stock.product_id', '=', 'p.id')
-                ->whereRaw('available_stock.variant_id = COALESCE(v.id,0)'));
-            if ($stockOnly) $query->where('available_stock.quantity', '>', 0);
+            // Separate indexed lookups avoid rescanning all unassigned stock rows
+            // for every variant. A product's own stock never counts as variant stock.
+            $stock = DB::table('warehouse_stocks as ws')->selectRaw('SUM(ws.quantity)')
+                ->where('ws.warehouse_id', $central->first()->id)->whereColumn('ws.product_id', 'p.id');
+            $variantStock = (clone $stock)->whereColumn('ws.product_variant_id', 'v.id');
+            if ($stockOnly) {
+                $query->where(function (Builder $available) use ($stock, $variantStock, $level, $withVariants) {
+                    $available->where($variantStock, '>', 0);
+                    if ($level === 'product' && !$withVariants) {
+                        $available->orWhere(fn (Builder $simple) => $simple->whereNull('v.id')
+                            ->where($stock->whereNull('ws.product_variant_id'), '>', 0));
+                    }
+                });
+            }
         }
         if($category)$query->whereIntegerInRaw('p.category_id',Category::selfAndDescendantIds($category));
         $q=ProductFinderSearchNormalizer::normalize($q);
@@ -57,11 +64,16 @@ class WarehouseSalesLimits
                 }
             });
         }
-        if ($matches !== $query) $query->whereIn('p.id', $matches->select('p.id'));
+        if ($matches !== $query) {
+            // Materialize each matching product once. A correlated IN can rescan
+            // every eligible variant for each row when stock filtering is enabled.
+            $query->joinSub($matches->select('p.id')->distinct(), 'matched_products',
+                'matched_products.id', '=', 'p.id');
+        }
         if ($level === 'variant') {
             $query->select('v.id','p.name','v.variant_name','v.variant_code','p.code','p.sku')
                 ->orderBy('p.name')->orderBy('v.id');
-            if ($chooser) $query->addSelect('available_stock.quantity as stock');
+            if ($chooser) $query->selectSub($variantStock, 'stock');
         } else {
             $query->select('p.id','p.name','p.code','p.sku')->groupBy('p.id','p.name','p.code','p.sku')
                 ->orderBy('p.name')->orderBy('p.id');
@@ -83,8 +95,16 @@ class WarehouseSalesLimits
 
     private function catalogLabel(string $level, object $row, bool $chooser = false): array
     {
-        $label = $level === 'variant' ? ($row->variant_name ?: 'بدون نام تنوع') : $row->name;
-        $name = $level === 'variant' ? $row->name.' · '.$label : $label;
+        $name = $label = $row->name;
+        if ($level === 'variant') {
+            $name = trim($name);
+            $label = trim((string) $row->variant_name) ?: 'بدون نام تنوع';
+            // Some variants already include the product title. Only strip a whole prefix.
+            if ($name !== '' && str_starts_with($label, $name)) {
+                $label = preg_replace('/^'.preg_quote($name, '/').'\s+(?:[·–—-]\s+)?(?=\S)/u', '', $label, 1);
+            }
+            if ($label !== $name) $name .= ' · '.$label;
+        }
         $code = ($row->variant_code ?? null) ?: ($row->sku ?: $row->code);
         $item = ['id'=>(int) $row->id, 'name'=>$name.($code ? ' · '.$code : '')];
         if ($chooser) {

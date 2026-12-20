@@ -239,6 +239,11 @@ class WarehouseSalesLimitsTest extends TestCase
 
     public function test_product_chooser_counts_only_selectable_variants_and_optionally_omits_simple_products(): void
     {
+        $search = $this->base.'/lookup?level=product&chooser=1&stock_only=1&with_variants=1&q=LIMIT-';
+        foreach (['', '&all=1'] as $suffix) {
+            $this->getJson($search.$suffix)->assertOk()->assertJsonPath('total', 1)
+                ->assertJsonPath('data.0.variant_count', 3);
+        }
         Product::withoutEvents(fn () => Product::create([
             'category_id'=>$this->category->id, 'name'=>'ساده', 'sku'=>'PLAIN', 'price'=>10, 'is_sellable'=>true,
         ]));
@@ -287,6 +292,26 @@ class WarehouseSalesLimitsTest extends TestCase
         $this->getJson($url.'&q=OTHER-V')->assertOk()->assertJsonPath('total', 0);
         $this->getJson($url.'&q=LIMIT-2')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.stock', 7);
         $this->assertSame($before, $this->stockFingerprint());
+    }
+
+    public function test_variant_titles_only_remove_an_exact_product_prefix_in_the_chooser_and_review(): void
+    {
+        $title = 'گارد اقیانوسی آیفونی';
+        DB::table('products')->where('id', $this->product->id)->update(['name'=>$title]);
+        $variants = [$title.' IP 7/8', 'IP 15', $title.'ها IP 14', $title];
+        foreach ($variants as $index => $variant) {
+            DB::table('product_variants')->where('id', $this->variants[$index])->update(['variant_name'=>$variant]);
+        }
+        $items = $this->getJson($this->base.'/lookup?level=variant&chooser=1&all=1&product_id='.$this->product->id)
+            ->assertOk()->json('data');
+        $this->assertSame(['IP 7/8', 'IP 15', $title.'ها IP 14', $title], array_column($items, 'label'));
+        $names = [$title.' · IP 7/8 · LIMIT-0', $title.' · IP 15 · LIMIT-1',
+            $title.' · '.$title.'ها IP 14 · LIMIT-2', $title.' · LIMIT-3'];
+        $this->assertSame($names, array_column($items, 'name'));
+        $review = $this->postJson($this->base.'/preview', $this->input([
+            'level'=>'variant', 'target_ids'=>$this->variants,
+        ]))->assertOk()->json('targets');
+        $this->assertSame($names, array_column($review, 'name'));
     }
 
     public function test_chooser_rejects_invalid_ids_and_filters_for_the_wrong_level(): void
@@ -458,6 +483,10 @@ class WarehouseSalesLimitsTest extends TestCase
         $p=Product::withoutEvents(fn()=>Product::create(['category_id'=>$this->category->id,'name'=>'ساده','sku'=>'PLAIN-LIMIT','price'=>1000,'is_sellable'=>true]));
         DB::table('warehouse_stocks')->insert(['warehouse_id'=>$this->central,'product_id'=>$p->id,'product_variant_id'=>null,'quantity'=>41]);
         $this->postJson($this->base.'/preview',$this->input(['level'=>'product','target_id'=>$p->id]))->assertOk()->assertJsonPath('stock',41)->assertJsonPath('limit',4);
+        $simpleSearch = $this->base.'/lookup?level=product&chooser=1&stock_only=1&q=PLAIN-LIMIT';
+        $this->getJson($simpleSearch)->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.id', $p->id)->assertJsonPath('data.0.variant_count', 0);
+        $this->getJson($simpleSearch.'&with_variants=1')->assertOk()->assertJsonPath('total', 0);
         DB::table('products')->where('id',$p->id)->update(['is_bundle'=>true,'bundle_stock_mode'=>'automatic']);
         $this->postJson($this->base.'/preview',$this->input(['level'=>'product','target_id'=>$p->id]))->assertOk()->assertJsonPath('count',0);
         $this->getJson($this->base.'/lookup?level=product&q=PLAIN-LIMIT')->assertOk()->assertJsonPath('total',0);
