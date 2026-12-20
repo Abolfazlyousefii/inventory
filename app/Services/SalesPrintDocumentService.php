@@ -18,9 +18,10 @@ class SalesPrintDocumentService
         $totals = SalesDocumentTotals::fromDocument($invoice);
         $printItems = $this->items($invoice->items);
         $isCustomerCopy = $mode === 'customer';
+        $isCancelled = $invoice->isCancelled();
         $customerPayment = null;
         $paymentWarning = null;
-        if ($isCustomerCopy) {
+        if ($isCustomerCopy && !$isCancelled) {
             try {
                 $customerPayment = app(CustomerInvoicePaymentSettingsService::class)->details();
             } catch (\Illuminate\Contracts\Encryption\DecryptException $exception) {
@@ -31,19 +32,20 @@ class SalesPrintDocumentService
         }
         // This is the CURRENT whole-customer ledger balance, not the balance of this invoice.
         // Customer::balance includes opening balance and only effective debit/credit rows.
-        $signedAccountBalance = $isCustomerCopy && $invoice->customer
+        $signedAccountBalance = $isCustomerCopy && !$isCancelled && $invoice->customer
             ? (int) $invoice->customer->balance
             : null;
 
         return [
             'documentType' => 'invoice',
-            'title' => 'فاکتور فروش',
+            'isCancelled' => $isCancelled,
+            'title' => $isCancelled ? 'فاکتور فروش لغوشده' : 'فاکتور فروش',
             'numberLabel' => 'شماره فاکتور',
             'number' => $invoice->uuid,
             'customerNumber' => $invoice->external_order_id ?: null,
             'registeredAt' => $invoice->display_document_date,
             'issuedAt' => $invoice->display_document_date,
-            'status' => $this->statusLabel($invoice->status),
+            'status' => $isCancelled ? 'لغوشده' : $this->statusLabel($invoice->status),
             'seller' => $invoice->effectiveSeller()?->name,
             'customer' => [
                 'name' => $invoice->customer_name ?: $invoice->customer?->display_name,
@@ -70,7 +72,7 @@ class SalesPrintDocumentService
                 'paid' => $paid,
                 'accountAllocation' => $invoice->site_account_allocation,
                 'approvedTotal' => $invoice->approved_ledger_amount,
-                'remaining' => $invoice->remaining_amount,
+                'remaining' => $isCancelled ? null : $invoice->remaining_amount,
             ],
             'accountBalance' => $signedAccountBalance === null ? null : [
                 'amount' => abs($signedAccountBalance),

@@ -1246,7 +1246,7 @@ class InvoiceController extends Controller
                 'items.variant',
                 'payments.cheque',
                 'payments.creator',
-                'notes',
+                'notes.user:id,name',
                 'seller:id,name',
                 'preinvoiceOrder.seller:id,name',
                 'preinvoiceOrder.creator:id,name',
@@ -1259,19 +1259,26 @@ class InvoiceController extends Controller
         $paidTotal               = $invoice->allocatedPaymentTotal();
         $remainingAmount         = max((int) $invoice->total - $paidTotal, 0);
         $user                    = auth()->user();
-        $canHandleFinanceActions = $this->canHandleFinanceActions();
-        $canEditInvoice          = $this->canManageInvoice($invoice)
+        $isCancelled             = $invoice->isCancelled();
+        $canHandleFinanceActions = !$isCancelled && $this->canHandleFinanceActions();
+        $canEditInvoice          = !$isCancelled && $this->canManageInvoice($invoice)
                                    && $user
                                    && PageAccessCatalog::userCanRoute($user, 'invoices.edit');
         $canRegisterPayments     = $canHandleFinanceActions && $remainingAmount > 0;
-        $canCancelInvoice        = $this->canCancelInvoices();
+        $canCancelInvoice        = !$isCancelled && $this->canCancelInvoices();
         $canPrintInvoice         = $user && PageAccessCatalog::userCanRoute($user, 'invoices.print');
-        $backUrl                 = $this->invoiceShowBackUrl($user);
+        $canViewArchive          = $user && PageAccessCatalog::userCan($user, 'page.sales.invoices');
+        $backUrl                 = $isCancelled && $canViewArchive
+            ? route('invoices.cancelled', array_filter(request()->only('q', 'date_from', 'date_to', 'page'), 'is_string'))
+            : $this->invoiceShowBackUrl($user);
         $statusLabels            = $this->statusService->labels();
 
-        $timeline = app(\App\Services\InvoiceTimelineService::class)->entries($invoice);
+        if ($isCancelled && $canViewArchive) {
+            $invoice->load('canceller:id,name', 'statusChangedByUser:id,name');
+        }
+        $timeline = app(\App\Services\InvoiceTimelineService::class)->entries($invoice, includeWarehouseHistory: $canViewArchive);
 
-        return view('invoices.show', compact('timeline', 'invoice', 'paidTotal', 'remainingAmount', 'canEditInvoice', 'canRegisterPayments', 'canHandleFinanceActions', 'canCancelInvoice', 'canPrintInvoice', 'backUrl', 'statusLabels'));
+        return view('invoices.show', compact('timeline', 'invoice', 'paidTotal', 'remainingAmount', 'canEditInvoice', 'canRegisterPayments', 'canHandleFinanceActions', 'canCancelInvoice', 'canPrintInvoice', 'canViewArchive', 'backUrl', 'statusLabels'));
     }
 
     private function canHandleFinanceActions(): bool {
@@ -1366,6 +1373,7 @@ class InvoiceController extends Controller
                 'preinvoiceOrder.seller:id,name',
                 'preinvoiceOrder.creator:id,name',
                 'canceller:id,name',
+                'statusChangedByUser:id,name',
             ])
             ->when($filters['q'] !== '', function ( $query ) use ( $filters ) {
                 $q = $filters['q'];
@@ -1384,7 +1392,11 @@ class InvoiceController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        return view('invoices.cancelled', [ 'invoices' => $invoices, 'filters' => $filters ]);
+        $viewableIds = $invoices->getCollection()
+            ->filter(fn (Invoice $invoice) => $this->accessService->canViewInvoiceReadonly($invoice, $request->user()))
+            ->modelKeys();
+
+        return view('invoices.cancelled', compact('invoices', 'filters', 'viewableIds'));
     }
 
     public function undoCancel( string $uuid, Request $request ) {

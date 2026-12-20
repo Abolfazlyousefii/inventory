@@ -2,3 +2,26 @@
 @media(max-width:600px){.invoice-detail.invoice-page{padding:12px!important}.invoice-detail .pd-header h3{font-size:18px}.invoice-detail .pd-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}.invoice-detail .pd-actions .btn,.invoice-detail .pd-button{font-size:12px;padding:9px 6px}.invoice-detail .table-responsive{overflow:visible;padding:10px}.invoice-detail .table,.invoice-detail .table tbody,.invoice-detail .table tr,.invoice-detail .table td{display:block;width:100%}.invoice-detail .table thead{display:none}.invoice-detail .table tr{border:1px solid #dce7ed;border-radius:8px;padding:10px;margin-bottom:10px}.invoice-detail .table td{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border:0;padding:5px 0;font-size:12px;background:transparent!important}.invoice-detail .table td[data-label]::before{content:attr(data-label);color:#688395;flex:0 0 85px;font-size:11px}.invoice-detail .id-cell-value{min-width:0;text-align:left;flex:1}.invoice-detail .id-empty td{display:block;text-align:center}.invoice-detail .revision-meta,.invoice-detail .removed-history-meta{white-space:normal}.invoice-detail .info-value{overflow-wrap:anywhere}.invoice-detail .money-row{font-size:13px}.invoice-detail .revision-added-row{background:#eff8f4}.invoice-detail .revision-changed-row{background:#fff9ec}.invoice-detail .removed-history-row{background:#f6f8fa}}
 
 @media(max-width:600px){.invoice-detail .card-body.row>.col-sm-6{width:50%;flex:0 0 50%}}
+
+.invoice-detail .invoice-cancelled-badge { background:var(--app-danger-soft,#fceced); color:var(--app-danger,#973345); }
+.invoice-detail .invoice-cancellation {
+    margin-bottom:16px; padding:12px 16px; border:1px solid var(--app-border,#efd6da);
+    border-inline-start:3px solid var(--app-danger,#b7495b); border-radius:10px;
+    background:var(--app-surface,#fff); color:var(--app-text,#244255);
+    overflow-wrap:anywhere;
+}
+.invoice-detail .invoice-cancellation strong { color:var(--app-danger,#8d3041); }
+.invoice-detail .invoice-cancellation dl {
+    display:flex; flex-wrap:wrap; gap:8px 32px; margin:6px 0 0; font-size:13px;
+}
+.invoice-detail .invoice-cancellation dl div { display:flex; gap:8px; min-width:0; }
+.invoice-detail .invoice-cancellation dt { font-weight:400; color:var(--app-muted,#64748b); flex-shrink:0; }
+.invoice-detail .invoice-cancellation dd { margin:0; }
+@media (max-width:760px) {
+    .invoice-detail .pd-header { flex-wrap:wrap; }
+    .invoice-detail .invoice-cancellation dl { flex-direction:column; gap:4px; }
+    .invoice-detail .invoice-cancellation dt { width:68px; }
+}
+@media (max-width:600px) {
+    .invoice-detail .pd-actions > :last-child:nth-child(odd) { grid-column:1/-1; }
+}
