@@ -925,6 +925,10 @@ class PageAccessCatalog
 
     public static function userCanRoute(User $user, ?string $routeName): bool
     {
+        if (SellerReturnsAccess::deniesRoute($user, $routeName)) {
+            return false;
+        }
+
         if ($user->isAdministrator()) {
             return true;
         }

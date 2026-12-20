@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\PageAccessCatalog;
+use App\Support\SellerReturnsAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -19,9 +20,12 @@ class EnsurePageAccess
         $user = $request->user();
         if (! $user) return redirect()->guest(route('login'));
 
+        $routeName = $request->route()?->getName();
+        if (SellerReturnsAccess::deniesRoute($user, $routeName)) {
+            return $this->denied($request, 'شما به این گزارش دسترسی ندارید.');
+        }
         if ($user->isAdministrator()) return $next($request);
 
-        $routeName = $request->route()?->getName();
         if ($pageKey === null && in_array($routeName, PageAccessCatalog::authenticatedRouteAllowlist(), true)) {
             return $next($request);
         }

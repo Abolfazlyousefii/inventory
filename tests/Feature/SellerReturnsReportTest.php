@@ -38,6 +38,7 @@ class SellerReturnsReportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['seller_returns.user_ids' => []]);
         $this->withoutVite();
         $this->travelTo(Carbon::parse('2026-12-29 12:00:00'));
     }
@@ -98,7 +99,8 @@ class SellerReturnsReportTest extends TestCase
 
     private function seedSales(): void
     {
-        $owner = User::factory()->create();
+        $owner = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        config(['seller_returns.user_ids' => [$owner->id]]);
         $owner->assignRole(Role::findOrCreate('Owner', 'web'));
         $this->actingAs($owner);
         $this->first = User::factory()->create(['name' => 'فروشنده یک', 'is_seller' => true, 'is_active' => true]);
@@ -131,15 +133,44 @@ class SellerReturnsReportTest extends TestCase
     {
         PermissionCatalog::syncToDatabase();
         $this->assertSame(['page.finance.accounts'], PageAccessCatalog::permissionsForRoute(self::ROUTE));
-        $this->actingAs(User::factory()->create())->get(route(self::ROUTE))->assertForbidden();
+        $unprivileged = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        config(['seller_returns.user_ids' => [$unprivileged->id]]);
+        $this->actingAs($unprivileged)->get(route(self::ROUTE))->assertForbidden();
         $this->get(route(self::ROUTE.'.export', ['format' => 'xlsx']))->assertForbidden();
-        $reader = User::factory()->create();
+        $reader = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
         $role = Role::findOrCreate('SellerReturnsReader', 'web');
         $role->givePermissionTo(Permission::where('key', 'page.finance.accounts')->firstOrFail());
         $reader->assignRole($role);
-        $this->actingAs($reader)->get(route(self::ROUTE))->assertOk();
+        $this->actingAs($reader)->get(route(self::ROUTE))->assertForbidden();
+        $this->get(route(self::ROUTE.'.export', ['format' => 'print']))->assertForbidden();
+        $this->get(route(self::ROUTE.'.export', ['format' => 'xlsx']))->assertForbidden();
+        $this->get(route('finance.reports.index'))->assertOk()->assertDontSee(route(self::ROUTE), false);
+        config(['seller_returns.user_ids' => [$reader->id]]);
+        $this->get(route(self::ROUTE))->assertOk();
         $this->get(route(self::ROUTE.'.export', ['format' => 'print']))->assertOk();
         $this->get(route('finance.reports.index'))->assertOk()->assertSee(route(self::ROUTE), false);
+    }
+
+    public function test_only_the_two_listed_active_accounts_see_the_report_and_downloads(): void
+    {
+        $users = User::factory()->count(4)->create(['name' => 'مدیر', 'is_active' => true, 'can_access_erp' => true]);
+        config(['seller_returns.user_ids' => [$users[0]->id, $users[1]->id]]);
+        foreach ($users as $i => $user) {
+            $user->assignRole(Role::findOrCreate($i === 3 ? 'Owner' : 'Admin', 'web'));
+            $directory = $this->actingAs($user)->get(route('finance.reports.index'))->assertOk();
+            if ($i < 2) {
+                $directory->assertSee(route(self::ROUTE), false);
+                $this->get(route(self::ROUTE))->assertOk();
+                $this->get(route(self::ROUTE.'.export', ['format' => 'print']))->assertOk();
+                $this->get(route(self::ROUTE.'.export', ['format' => 'xlsx']))->assertDownload();
+            } else {
+                $directory->assertDontSee(route(self::ROUTE), false)->assertViewHas('reports', fn ($reports) => count($reports) === 3);
+                $this->get(route(self::ROUTE))->assertForbidden();
+                foreach (['print', 'xlsx'] as $format) {
+                    $this->getJson(route(self::ROUTE.'.export', ['format' => $format, 'seller_id' => $users[0]->id]))->assertForbidden();
+                }
+            }
+        }
     }
 
     public function test_print_uses_the_same_seller_and_condition_filters_and_rejects_an_invalid_period(): void

@@ -8,6 +8,7 @@ use App\Services\SalesDocumentAccessService;
 use App\Services\SellerReturnsReportService;
 use App\Support\JalaliDate;
 use App\Support\PageAccessCatalog;
+use App\Support\SellerReturnsAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -27,11 +28,12 @@ final class SellerReturnsReportController extends Controller
 
     public function index(Request $request, SellerReturnsReportService $service)
     {
+        $user = $request->user();
+        abort_unless($user && PageAccessCatalog::userCanRoute($user, SellerReturnsAccess::REPORT), 403);
         $sellers = $this->sellers();
         $filters = $this->filters($request, $sellers);
         $report = $service->report($filters);
-        $user = $request->user();
-        $canOpen = static fn ($route) => $user && PageAccessCatalog::userCanRoute($user, $route);
+        $canOpen = static fn ($route) => PageAccessCatalog::userCanRoute($user, $route);
         $query = array_intersect_key($filters, array_flip(['date_from', 'date_to', 'condition', 'status', 'invoice_filter', 'seller_ids', 'q', 'sort']));
         $size = 30;
         $pages = max(1, (int) ceil(count($report['invoices']) / $size));
@@ -59,6 +61,8 @@ final class SellerReturnsReportController extends Controller
 
     public function export(Request $request, SellerReturnsReportService $service)
     {
+        $user = $request->user();
+        abort_unless($user && PageAccessCatalog::userCanRoute($user, SellerReturnsAccess::EXPORT), 403);
         $request->validate(['format' => ['required', Rule::in(['print', 'xlsx'])]]);
         $filters = $this->filters($request, $this->sellers());
         $report = $service->report($filters);

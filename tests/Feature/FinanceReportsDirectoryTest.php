@@ -22,7 +22,8 @@ class FinanceReportsDirectoryTest extends TestCase
 
     public function test_directory_keeps_financial_reports_without_commissions(): void
     {
-        $owner = User::factory()->create();
+        $owner = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        config(['seller_returns.user_ids' => [$owner->id]]);
         $owner->assignRole(Role::findOrCreate('Owner', 'web'));
         $owner->assignRole(Role::findOrCreate('finance', 'web'));
 

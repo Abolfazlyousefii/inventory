@@ -21,7 +21,8 @@ class SellerReturnsFixtureTest extends TestCase
     public function test_render_financial_summary_and_two_invoice_pages(): void
     {
         $this->withoutVite();
-        $user = User::factory()->create(['name' => 'مدیر گزارش']);
+        $user = User::factory()->create(['name' => 'مدیر گزارش', 'is_active' => true, 'can_access_erp' => true]);
+        config(['seller_returns.user_ids' => [$user->id]]);
         $user->assignRole(Role::findOrCreate('Owner', 'web'));
         $this->actingAs($user);
         $this->travelTo(now()->setDate(2026, 12, 20));
