@@ -527,9 +527,15 @@
                                 <input type="file" name="image" class="form-control" accept="image/*">
                                 <div class="muted mt-1">در صورت انتخاب عکس جدید، عکس قبلی جایگزین می‌شود. حداکثر حجم ۴ مگابایت.</div>
                                 @if($product->image_path)
+                                    @php
+                                        $productImageUrl = route('products.image', $product);
+                                        if ($product->is_bundle) {
+                                            $productImageUrl .= '?v=' . substr(sha1((string) $product->image_path), 0, 12);
+                                        }
+                                    @endphp
                                     <div class="d-flex align-items-center gap-3 mt-2 flex-wrap">
-                                        <a href="{{ route('products.image', $product) }}" target="_blank" class="d-inline-block">
-                                            <img src="{{ route('products.image', $product) }}" alt="عکس {{ $product->name }}" class="product-image-preview">
+                                        <a href="{{ $productImageUrl }}" target="_blank" class="d-inline-block">
+                                            <img src="{{ $productImageUrl }}" alt="عکس {{ $product->name }}" class="product-image-preview">
                                         </a>
                                         <div class="form-check">
                                             <input class="form-check-input" type="checkbox" id="removeProductImage" name="remove_image" value="1">
