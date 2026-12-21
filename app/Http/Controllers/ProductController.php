@@ -1161,7 +1161,7 @@ class ProductController extends Controller {
         }
 
         try {
-            $stored = Storage::disk('public')
+            $stored = Storage::disk('arvan')
                 ->put($storedPath, $stream);
         } finally {
             if ( is_resource($stream) ) {
