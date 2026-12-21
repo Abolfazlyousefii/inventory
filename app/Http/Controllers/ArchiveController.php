@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Invoice;
 use App\Models\PreinvoiceOrder;
 use App\Services\SalesPrintDocumentService;
 use Illuminate\Http\Request;
@@ -43,29 +42,16 @@ class ArchiveController extends Controller
             ->with('warning', 'صفحه آرشیو پیش‌فاکتور در نسخه جدید غیرفعال است.');
     }
 
-    public function showInvoice(string $uuid, Request $request, SalesPrintDocumentService $printService)
+    /** Keep old bookmarks, but use the same access checks and templates as the invoice list. */
+    public function showInvoice(string $uuid, Request $request)
     {
-        $invoice = Invoice::query()
-            ->with([
-                'items.product',
-                'items.variant.modelList',
-                'items.variant.color',
-                'payments.creator:id,name',
-                'payments.cheque',
-                'notes.user:id,name',
-                'histories.actor:id,name',
-                'activityLogs.user:id,name',
-                'preinvoiceOrder:id,uuid,status,created_at,document_date',
-            ])
-            ->where('uuid', $uuid)
-            ->firstOrFail();
-
         if ($request->has('print') || $request->has('mode')) {
-            $printData = $printService->invoiceData($invoice, (string) $request->query('mode', $request->query('print', 'warehouse')));
-
-            return view('prints.invoice', compact('printData'));
+            return redirect()->route('invoices.print', [
+                'uuid' => $uuid,
+                'mode' => $request->query('mode', $request->query('print')) === 'customer' ? 'customer' : 'warehouse',
+            ]);
         }
 
-        return view('archive.invoice-show', compact('invoice'));
+        return redirect()->route('invoices.show', $uuid);
     }
 }

@@ -1,10 +1,11 @@
 @php($showNetUnitPrice = !$isWarehouseMode && ($printData['documentType'] ?? null) === 'invoice')
 <table class="items-table customer-items">
     <caption>
-        {{ $isWarehouseMode ? ($isWarehouseInvoice ? 'نسخه انبار — کنترل جمع‌آوری · مبالغ به ریال' : 'نسخه انبار — کنترل جمع‌آوری') : 'تمام مبالغ به ریال' }}
+        {{ $isWarehouseMode && !$isCancelled ? ($isWarehouseInvoice ? 'نسخه انبار — کنترل جمع‌آوری · مبالغ به ریال' : 'نسخه انبار — کنترل جمع‌آوری') : 'تمام مبالغ به ریال' }}
         @if($showProductPrices)<span class="print-pricing-formula">{{ $showNetUnitPrice ? 'قیمت تمام‌شده واحد = قیمت واحد − تخفیف واحد' : 'مبلغ نهایی ردیف = تعداد × قیمت واحد − تخفیف کل' }}</span>@endif
     </caption>
-    @php($columnCount = $isWarehouseMode ? ($showProductPrices ? 9 : 5) : 7)
+    @php($showCheck = $isWarehouseMode && !$isCancelled)
+    @php($columnCount = ($showProductPrices ? 7 : 3) + (int) $isWarehouseMode + (int) $showCheck)
     @php($variantRowNumber = 0)
     <thead>
         <tr>
@@ -18,8 +19,11 @@
                 <th class="col-discount-total">{{ $showNetUnitPrice ? 'قیمت تمام‌شده واحد' : 'تخفیف کل' }}</th>
                 <th class="col-total">مبلغ نهایی</th>
             @endif
-            @if($isWarehouseMode)<th class="col-check">کنترل انبار</th>@endif
+            @if($showCheck)<th class="col-check">کنترل انبار</th>@endif
         </tr>
+        @if($isCancelled)
+            <tr class="print-cancelled"><th colspan="{{ $columnCount }}">فاکتور {{ $fa($printData['number']) }} لغوشده و فقط برای بایگانی است. برای پرداخت یا تحویل کالا اعتبار ندارد.</th></tr>
+        @endif
     </thead>
     @forelse($printData['customerGroups'] as $group)
         <tbody class="customer-product-group">
@@ -64,7 +68,7 @@
                         <td class="col-discount-total">@if($showNetUnitPrice)@if($item['unitDiscountApproximate'])≈@endif{{ $num($item['unitPrice'] - $item['unitDiscount']) }}@elseif($item['lineDiscount'] > 0){{ $num($item['lineDiscount']) }}@else — @endif</td>
                         <td class="col-total">{{ $num($item['lineTotal']) }}</td>
                     @endif
-                    @if($isWarehouseMode)
+                    @if($showCheck)
                         <td class="col-check"><span class="collection-checkbox" aria-label="کنترل جمع‌آوری"></span></td>
                     @endif
                 </tr>
@@ -85,7 +89,7 @@
                 <td class="col-discount-total">@unless($showNetUnitPrice){{ $num($printData['totals']['itemsDiscount']) }}@endunless</td>
                 <td class="col-total">{{ $num($totalLineAmount) }}</td>
             @endif
-            @if($isWarehouseMode)<td></td>@endif
+            @if($showCheck)<td></td>@endif
         </tr>
     </tfoot>
 </table>

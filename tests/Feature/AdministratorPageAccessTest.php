@@ -14,6 +14,7 @@ class AdministratorPageAccessTest extends TestCase
     use RefreshDatabase;
 
     private const REPORTS = [
+        'finance.reports.seller-returns','finance.reports.seller-returns.export',
         'finance.reports.receipts','finance.reports.receipts.detail','finance.reports.receipts.export',
         'finance.reports.top-products','finance.reports.top-products.detail','finance.reports.top-products.export','finance.reports.top-products.image',
     ];
@@ -43,6 +44,7 @@ class AdministratorPageAccessTest extends TestCase
 
     public function test_financial_report_access_stays_denied_for_other_roles_without_permission(): void
     {
+        config(['seller_returns.user_ids'=>[]]);
         $user=User::factory()->create();$user->assignRole(Role::findOrCreate('Sales','web'));
         foreach(self::REPORTS as $name){
             $this->assertFalse(PageAccessCatalog::userCanRoute($user,$name));
@@ -51,8 +53,34 @@ class AdministratorPageAccessTest extends TestCase
         $role=Role::findOrCreate('FinancialReportReader','web');
         $permission=\Spatie\Permission\Models\Permission::query()->where('key','page.finance.accounts')->firstOrFail();
         $role->givePermissionTo($permission);$user->assignRole($role);$user=$user->fresh();
-        foreach(self::REPORTS as $name)$this->assertSame(200,$this->check($user,$name),$name);
+        foreach(self::REPORTS as $name){
+            $expected=str_starts_with($name,'finance.reports.seller-returns') ? 403 : 200;
+            $this->assertSame($expected,$this->check($user,$name),$name);
+        }
         $this->assertFalse(PageAccessCatalog::userCanRoute($user,'private.new-report'));
+    }
+
+    public function test_private_report_restriction_precedes_admin_and_owner_bypasses(): void
+    {
+        foreach (['Admin', 'Owner'] as $role) {
+            $user = User::factory()->create(['is_active'=>true, 'can_access_erp'=>true]);
+            $user->assignRole(Role::findOrCreate($role, 'web'));
+            foreach (['finance.reports.seller-returns', 'finance.reports.seller-returns.export'] as $route) {
+                config(['seller_returns.user_ids'=>[]]);
+                $this->assertSame(403, $this->check($user, $route));
+                $this->assertFalse(PageAccessCatalog::userCanRoute($user, $route));
+                $this->assertSame(200, $this->check($user, 'finance.reports.index'));
+                config(['seller_returns.user_ids'=>[$user->id]]);
+                $this->assertSame(200, $this->check($user, $route));
+                $this->assertTrue(PageAccessCatalog::userCanRoute($user, $route));
+                foreach (['is_active','can_access_erp'] as $attribute) {
+                    $user->$attribute = false;
+                    $this->assertSame(403, $this->check($user, $route));
+                    $this->assertFalse(PageAccessCatalog::userCanRoute($user, $route));
+                    $user->$attribute = true;
+                }
+            }
+        }
     }
 
     private function check(User $user,string $name): int

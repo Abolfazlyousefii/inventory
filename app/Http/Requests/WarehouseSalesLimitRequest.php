@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Support\JalaliDate;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class WarehouseSalesLimitRequest extends FormRequest
 {
@@ -14,8 +15,12 @@ class WarehouseSalesLimitRequest extends FormRequest
     {
         $digits=array_combine(preg_split('//u','۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩',-1,PREG_SPLIT_NO_EMPTY),str_split('01234567890123456789'));
         $values=[];
-        foreach(['target_id','percent','fixed','minimum','version'] as $field) if($this->has($field)){
+        foreach(['target_id','percent','fixed','minimum','version'] as $field) if($this->has($field) && is_scalar($this->input($field))){
             $values[$field]=str_replace(['٬',',',' '],'',strtr((string)$this->input($field),$digits+['٫'=>'.']));
+        }
+        $ids = $this->input('target_ids');
+        if (is_array($ids) && count($ids) <= 10000) {
+            $values['target_ids'] = array_map(fn ($id) => is_string($id) ? strtr(trim($id), $digits) : $id, $ids);
         }
         $this->merge($values);
     }
@@ -24,16 +29,18 @@ class WarehouseSalesLimitRequest extends FormRequest
     {
         return [
             'level'=>['required',Rule::in(['main','sub','product','variant'])],
-            'target_id'=>['required','integer','min:1'],
+            'target_id'=>[Rule::excludeIf(fn () => $this->has('target_ids')), 'required','integer','min:1'],
+            'target_ids'=>['sometimes','required','array','list','max:10000'],
             'allocation'=>['required',Rule::in(['each','shared'])],
             'mode'=>['required',Rule::in(['percent','count','hybrid'])],
             'percent'=>['nullable',Rule::requiredIf(fn()=>$this->input('mode')!=='count'),'regex:/^\d{1,3}(?:\.\d{1,2})?$/','numeric','gt:0','lte:100'],
             'fixed'=>['nullable',Rule::requiredIf(fn()=>$this->input('mode')!=='percent'),'integer','min:1','max:100000000'],
             'minimum'=>['required','integer','min:0','max:100000000'],
             'scope'=>['required',Rule::in(['document','seller','customer','company'])],
+            'period'=>['sometimes','required',Rule::in(['day','range'])],
             'date_from'=>['nullable','string','max:16'],'date_to'=>['nullable','string','max:16'],
             'request_key'=>['nullable','uuid'],'version'=>['nullable','integer','min:1'],
-            'status'=>['prohibited'],'enforced'=>['prohibited'],'active'=>['prohibited'],
+            'status'=>['prohibited'],'enforced'=>['prohibited'],'active'=>['prohibited'],'enabled'=>['prohibited'],'enabled_at'=>['prohibited'],
         ];
     }
 
@@ -61,6 +68,9 @@ class WarehouseSalesLimitRequest extends FormRequest
             'target_id.required'=>'ابتدا دسته، کالا یا تنوع را از نتایج جستجو انتخاب کنید.',
             'target_id.integer'=>'محدوده انتخاب‌شده معتبر نیست؛ دوباره از نتایج جستجو انتخاب کنید.',
             'target_id.min'=>'محدوده انتخاب‌شده معتبر نیست؛ دوباره از نتایج جستجو انتخاب کنید.',
+            'target_ids.max'=>'بیش از ۱۰٬۰۰۰ مورد انتخاب شده است. محدوده را کوچک‌تر کنید.',
+            'target_ids.*'=>'حداقل یک دسته، کالا یا تنوع معتبر انتخاب کنید.',
+            'period.*'=>'سهمیه را روزانه یا برای مجموع بازه انتخاب کنید.',
             'level.*'=>'نوع محدوده را از گزینه‌های دسته اصلی، زیر‌دسته، کالا یا تنوع انتخاب کنید.',
             'allocation.*'=>'سهمیه جدا برای هر تنوع یا سهمیه مشترک را انتخاب کنید.',
             'mode.*'=>'نوع سقف را از درصد موجودی، تعداد ثابت یا درصد + تعداد انتخاب کنید.',
@@ -69,29 +79,47 @@ class WarehouseSalesLimitRequest extends FormRequest
             'date_to.*'=>'تاریخ پایان را از تقویم شمسی انتخاب کنید یا کادر را خالی بگذارید.',
             'version.*'=>'نسخه این قانون معتبر نیست؛ آن را دوباره از فهرست قوانین باز کنید.',
             'request_key.*'=>'شناسه ثبت معتبر نیست؛ صفحه را تازه‌سازی و دوباره تلاش کنید.',
-            'status.prohibited'=>'فعال‌سازی محدودیت فروش هنوز در این مرحله مجاز نیست.',
-            'enforced.prohibited'=>'فعال‌سازی محدودیت فروش هنوز در این مرحله مجاز نیست.',
-            'active.prohibited'=>'فعال‌سازی محدودیت فروش هنوز در این مرحله مجاز نیست.',
+            '*.prohibited'=>'فعال‌سازی فقط از طریق گزینهٔ جداگانهٔ فعال‌سازی قانون مجاز است.',
         ];
     }
 
     public function settings(): array
     {
         $d=$this->validated();
+        $targets = $this->uniqueIds($d['target_ids'] ?? [$d['target_id']]);
+        $period = $d['period'] ?? 'day';
         $parts=explode('.',(string)($d['percent']??'0'));
-        $from=empty($d['date_from'])?null:JalaliDate::toGregorianDate($d['date_from']);
-        $to=empty($d['date_to'])?null:JalaliDate::toGregorianDate($d['date_to']);
+        $from = JalaliDate::toGregorianDate($d['date_from'] ?? null);
+        $to = JalaliDate::toGregorianDate($d['date_to'] ?? null);
         $errors=[];
-        if(!empty($d['date_from'])&&!$from)$errors['date_from']='تاریخ شروع معتبر نیست؛ آن را از تقویم شمسی انتخاب کنید.';
-        if(!empty($d['date_to'])&&!$to)$errors['date_to']='تاریخ پایان معتبر نیست؛ آن را از تقویم شمسی انتخاب کنید.';
+        if ($period === 'range') {
+            if ($d['scope'] === 'document') $errors['period'] = 'برای هر پیش‌فاکتور سقف جداگانه محاسبه می‌شود. برای سقف تجمعی، فروشنده، مشتری یا کل مجموعه را انتخاب کنید.';
+            if (!$from) $errors['date_from'] = 'تاریخ شروع سهمیهٔ بازه‌ای را وارد کنید.';
+            if (!$to) $errors['date_to'] = 'تاریخ پایان سهمیهٔ بازه‌ای را وارد کنید.';
+        }
+        if(filled($d['date_from'] ?? null)&&!$from)$errors['date_from']='تاریخ شروع معتبر نیست؛ آن را از تقویم شمسی انتخاب کنید.';
+        if(filled($d['date_to'] ?? null)&&!$to)$errors['date_to']='تاریخ پایان معتبر نیست؛ آن را از تقویم شمسی انتخاب کنید.';
         if($from&&$to&&$from>$to)$errors['date_to']='تاریخ پایان نباید قبل از تاریخ شروع باشد؛ تاریخ پایان را اصلاح کنید.';
-        if($errors)throw \Illuminate\Validation\ValidationException::withMessages($errors);
+        if($errors)throw ValidationException::withMessages($errors);
         return [
-            'level'=>$d['level'],'target_id'=>(int)$d['target_id'],
-            'allocation'=>$d['level']==='variant'?'each':$d['allocation'],'mode'=>$d['mode'],
+            'level'=>$d['level'],'target_id'=>$targets[0],'target_ids'=>$targets,
+            'allocation'=>$d['level']==='variant' && count($targets)===1?'each':$d['allocation'],'mode'=>$d['mode'],
             'percent_bps'=>$d['mode']==='count'?null:((int)$parts[0]*100+(int)str_pad($parts[1]??'',2,'0')),
             'fixed'=>$d['mode']==='percent'?null:(int)$d['fixed'],'minimum'=>(int)$d['minimum'],
-            'scope'=>$d['scope'],'date_from'=>$from,'date_to'=>$to,
+            'scope'=>$d['scope'],'period'=>$period,'date_from'=>$from,'date_to'=>$to,
         ];
+    }
+
+    /** A single pass avoids expanding thousands of individual wildcard validation rules. */
+    private function uniqueIds(array $ids): array
+    {
+        $unique = [];
+        foreach ($ids as $id) {
+            if ((!is_string($id) && !is_int($id)) || !filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])) {
+                throw ValidationException::withMessages(['target_ids' => 'شناسهٔ محدوده معتبر نیست. موارد انتخاب‌شده را بررسی کنید.']);
+            }
+            $unique[(int) $id] = true;
+        }
+        return array_keys($unique);
     }
 }

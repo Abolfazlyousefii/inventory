@@ -8,6 +8,7 @@
     $money = fn ($value) => new \Illuminate\Support\HtmlString('<span class="print-money" dir="rtl"><bdi>'.$num($value).'</bdi><span class="money-unit">ریال</span></span>');
     $dash = fn ($value) => filled($value) ? $value : '—';
     $isWarehouseMode = $printData['mode'] !== 'customer';
+    $isCancelled = $printData['isCancelled'] ?? false;
     // Only the final warehouse invoice gains sales prices; warehouse preinvoices stay operational.
     $isWarehouseInvoice = $isWarehouseMode && ($printData['documentType'] ?? null) === 'invoice';
     $showProductPrices = !$isWarehouseMode || $isWarehouseInvoice;
@@ -94,7 +95,7 @@
                 @if(isset($printData['totals']['approvedTotal']) && $printData['totals']['approvedTotal'] !== $printData['totals']['total'])<tr><td>مبلغ مصوب قبلی</td><td>{{ $money($printData['totals']['approvedTotal']) }}</td></tr>@endif
                 @if(!is_null($printData['totals']['paid']))<tr><td>مبلغ پرداخت‌شده</td><td>{{ $money($printData['totals']['paid']) }}</td></tr>@endif
                 @if(!is_null($printData['totals']['remaining']))<tr><td>مانده</td><td>{{ $money($printData['totals']['remaining']) }}</td></tr>@endif
-                <tr class="final-row"><td>مبلغ نهایی</td><td>{{ $money($printData['totals']['total']) }}</td></tr>
+                <tr class="final-row"><td>{{ $isCancelled ? 'مبلغ فاکتور پیش از لغو' : 'مبلغ نهایی' }}</td><td>{{ $money($printData['totals']['total']) }}</td></tr>
             </tbody></table>
         </section>
         @if(($printData['documentType'] ?? null) === 'invoice')
@@ -136,14 +137,16 @@
                 </section>
             @endif
         @endif
+        @unless($isCancelled)
         <section class="company-box"><div class="info-title">اطلاعات شرکت و پرداخت</div>
             <div><strong>{{ $fa($printData['company']['name']) }}</strong> | تلفن: {{ $fa($printData['company']['phone']) }}</div>
             <div>آدرس: {{ $fa($printData['company']['address']) }}</div>
             @if(filled($printData['company']['bank_account']))<div>شماره حساب شرکت: {{ $fa($printData['company']['bank_account']) }}</div>@endif
             @if(filled($printData['company']['sheba']))<div>شماره شبا شرکت: {{ $fa($printData['company']['sheba']) }}</div>@endif
         </section>
+        @endunless
     @endunless
-    @unless($isWarehouseInvoice)
+    @unless($isWarehouseInvoice || $isCancelled)
         <section class="signature-section"><div class="signature-box">امضا و مهر فروشنده</div><div class="signature-box">امضای مشتری / تحویل‌گیرنده</div></section>
     @endunless
 </main>

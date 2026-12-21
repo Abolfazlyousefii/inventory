@@ -7,6 +7,8 @@ use App\Models\FinanceCommissionBatch;
 use App\Models\Invoice;
 use App\Models\User;
 use App\Support\JalaliDate;
+use App\Support\PageAccessCatalog;
+use App\Support\SellerReturnsAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,23 +19,32 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FinanceReportController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        return view('finance.reports.index', [
-            'reports' => [[
+        $reports = [
+            [
                 'title' => 'دریافت‌های نقدی و چکی',
                 'description' => 'روند دریافت‌ها، سهم نقدی و چکی و بررسی سررسید چک‌ها',
                 'url' => route('finance.reports.receipts'),
             ], [
-                'title' => 'کالاهای پرفروش و کم‌فروش',
-                'description' => 'رتبه‌بندی کالا و تنوع بر اساس تاریخ ارسال، تعداد و مبلغ فروش',
+                'title' => 'تحلیل فروش و گردش موجودی',
+                'description' => 'سرعت فروش کالا و تنوع، تکرار خرید، موجودی راکد و نیاز به تأمین',
                 'url' => route('finance.reports.top-products'),
             ], [
                 'title' => 'تحلیل مسیر فاکتورها در انبار',
                 'description' => 'ارسال مستقیم، تأیید مجدد مالی و دلایل تغییر اقلام در جمع‌آوری',
                 'url' => route('finance.reports.invoice-flow'),
-            ]],
-        ]);
+            ],
+        ];
+        if ($request->user() && PageAccessCatalog::userCanRoute($request->user(), SellerReturnsAccess::REPORT)) {
+            $reports[] = [
+                'title' => 'فروش و برگشت به تفکیک فروشنده',
+                'description' => 'مبلغ و تعداد برگشت سالم و معیوب، سهم از فروش و ریز فاکتورهای هر فروشنده',
+                'url' => route(SellerReturnsAccess::REPORT),
+            ];
+        }
+
+        return view('finance.reports.index', compact('reports'));
     }
 
     public function salesVisitors(Request $request): View

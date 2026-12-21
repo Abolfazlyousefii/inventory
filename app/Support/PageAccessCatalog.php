@@ -237,6 +237,8 @@ class PageAccessCatalog
         'finance.invoices.reapprove' => ['sales.preinvoice_finance_review'],
         'finance.cheques.registered' => ['finance.payments'],
         'finance.reports.index' => ['finance.accounts'],
+        'finance.reports.seller-returns' => ['finance.accounts'],
+        'finance.reports.seller-returns.export' => ['finance.accounts'],
         'finance.reports.invoice-flow' => ['finance.accounts'],
         'finance.reports.invoice-flow.detail' => ['finance.accounts'],
         'finance.reports.invoice-flow.export' => ['finance.accounts'],
@@ -426,6 +428,7 @@ class PageAccessCatalog
         'warehouse.sales-limits.show' => ['warehouse.sales_limits'],
         'warehouse.sales-limits.update' => ['warehouse.sales_limits'],
         'warehouse.sales-limits.archive' => ['warehouse.sales_limits'],
+        'warehouse.sales-limits.activation' => ['warehouse.sales_limits'],
         'warehouse.stock-flow.rows' => ['warehouse.stocktake'],
         'stocktake.index' => ['warehouse.stocktake'],
         'stock-count-documents.index' => ['warehouse.stocktake'],
@@ -923,6 +926,10 @@ class PageAccessCatalog
 
     public static function userCanRoute(User $user, ?string $routeName): bool
     {
+        if (SellerReturnsAccess::deniesRoute($user, $routeName)) {
+            return false;
+        }
+
         if ($user->isAdministrator()) {
             return true;
         }

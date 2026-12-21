@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\RoutePermissionMiddleware;
 use App\Models\Category;
+use App\Models\Customer;
 use App\Models\PreinvoiceDraftReservation;
 use App\Models\PreinvoiceOrder;
 use App\Models\Product;
@@ -28,9 +29,8 @@ beforeEach(function () {
     }
     $role->givePermissionTo($permission);
 
-    $this->seller = User::factory()->create();
+    $this->seller = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => true]);
     $this->seller->assignRole($role);
-    $this->seller->forceFill(['is_seller' => true])->save();
     $this->actingAs($this->seller);
     $this->token = (string) Str::uuid();
 });
@@ -112,8 +112,10 @@ function scopedSyncSnapshot(): array
     ];
 }
 
-function scopedSyncSubmitPayload(string $token, array $lines): array
+function scopedSyncSubmitPayload(string $token, array $lines, User $seller): array
 {
+    $customer = Customer::factory()->create(['mobile' => '09120000000']);
+    $customer->assignment()->create(['seller_id' => $seller->id]);
     $rows = array_map(fn (array $line) => [
         'item_id' => null,
         'id' => $line[0]['product']->id,
@@ -129,8 +131,9 @@ function scopedSyncSubmitPayload(string $token, array $lines): array
     return [
         'intent' => 'submit',
         'reservation_token' => $token,
+        'customer_id' => $customer->id,
         'customer_name' => 'Scoped sync customer',
-        'customer_mobile' => '09120000000',
+        'customer_mobile' => $customer->mobile,
         'is_in_person' => 0,
         'discount_amount' => 0,
         'products_payload' => json_encode($rows, JSON_THROW_ON_ERROR),
@@ -249,7 +252,7 @@ it('still checks every product on final submit after a scoped sync left B unrese
     $before = scopedSyncSnapshot();
     $ordersBefore = PreinvoiceOrder::query()->count();
 
-    $response = $this->postJson(route('preinvoice.draft.save'), scopedSyncSubmitPayload($this->token, [[$a, 2], [$b, 4], [$c, 2]]))
+    $response = $this->postJson(route('preinvoice.draft.save'), scopedSyncSubmitPayload($this->token, [[$a, 2], [$b, 4], [$c, 2]], $this->seller))
         ->assertStatus(422)
         ->assertJsonCount(2, 'item_errors')
         ->assertJsonCount(3, 'suggested_items');
@@ -269,7 +272,7 @@ it('covers a temporary reservation smaller than the item quantity from stock on 
     $this->postJson(route('preinvoice.api.reservations.sync'), scopedSyncPayload($this->token, [[$a, 2], [$b, 3]]))->assertOk();
 
     // The submitted list asks for 5 of B while only 3 are temporarily reserved.
-    $this->post(route('preinvoice.draft.save'), scopedSyncSubmitPayload($this->token, [[$a, 2], [$b, 5]]))
+    $this->post(route('preinvoice.draft.save'), scopedSyncSubmitPayload($this->token, [[$a, 2], [$b, 5]], $this->seller))
         ->assertSessionHasNoErrors();
 
     $order = PreinvoiceOrder::query()->where('created_by', $this->seller->id)->latest('id')->firstOrFail();

@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\{Category, WarehouseSalesLimitRule};
-use App\Support\{ActivityLogger, JalaliDate};
+use App\Support\{ActivityLogger, JalaliDate, ProductFinderSearchNormalizer};
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
-/** Planning only: no caller in the sales/reservation lifecycle and no inventory writes. */
+/** Saved quota selections, live inventory projections and explicit activation. */
 class WarehouseSalesLimits
 {
     private function catalog()
@@ -18,55 +20,201 @@ class WarehouseSalesLimits
             ->where(fn($q)=>$q->where('p.is_bundle',false)->orWhereNull('p.is_bundle')->orWhereNull('p.bundle_stock_mode')->orWhere('p.bundle_stock_mode','!=','automatic'));
     }
 
-    public function lookup(string $level,string $q,?int $category,int $page,bool $stockOnly=false): array
-    {
-        $query=$this->catalog();
-        if($stockOnly){
-            $central=DB::table('warehouses')->where('type','central')->get(['id','is_active']);
-            if($central->count()!==1||!$central->first()->is_active)throw ValidationException::withMessages(['stock_only'=>'انبار مرکزی فعال و یکتا برای فیلتر موجودی لازم است.']);
-            $stocks=DB::table('warehouse_stocks')->where('warehouse_id',$central->first()->id)->selectRaw('product_id, COALESCE(product_variant_id,0) variant_id, SUM(quantity) quantity')->groupBy('product_id','product_variant_id');
-            $query->joinSub($stocks,'available_stock',fn($j)=>$j->on('available_stock.product_id','=','p.id')->whereRaw('available_stock.variant_id = COALESCE(v.id,0)'))->where('available_stock.quantity','>',0);
+    public function lookup(
+        string $level, string $q, ?int $category, int $page,
+        bool $stockOnly = false, bool $all = false, ?int $productId = null,
+        bool $chooser = false, bool $withVariants = false,
+    ): array {
+        $query = $this->catalog();
+        if ($productId !== null) $query->where('p.id', $productId);
+        if ($level === 'variant' || $withVariants) $query->whereNotNull('v.id');
+        if ($stockOnly || ($chooser && $level === 'variant')) {
+            $central = DB::table('warehouses')->where('type', 'central')->get(['id', 'is_active']);
+            if ($central->count() !== 1 || !$central->first()->is_active) {
+                throw ValidationException::withMessages(['stock_only'=>'انبار مرکزی فعال و یکتا برای نمایش موجودی لازم است.']);
+            }
+            // Separate indexed lookups avoid rescanning all unassigned stock rows
+            // for every variant. A product's own stock never counts as variant stock.
+            $stock = DB::table('warehouse_stocks as ws')->selectRaw('SUM(ws.quantity)')
+                ->where('ws.warehouse_id', $central->first()->id)->whereColumn('ws.product_id', 'p.id');
+            $variantStock = (clone $stock)->whereColumn('ws.product_variant_id', 'v.id');
+            if ($stockOnly) {
+                $query->where(function (Builder $available) use ($stock, $variantStock, $level, $withVariants) {
+                    $available->where($variantStock, '>', 0);
+                    if ($level === 'product' && !$withVariants) {
+                        $available->orWhere(fn (Builder $simple) => $simple->whereNull('v.id')
+                            ->where($stock->whereNull('ws.product_variant_id'), '>', 0));
+                    }
+                });
+            }
         }
-        if($category)$query->whereIn('p.category_id',Category::selfAndDescendantIds($category));
-        $q=\App\Support\ProductFinderSearchNormalizer::normalize($q);
+        if($category)$query->whereIntegerInRaw('p.category_id',Category::selfAndDescendantIds($category));
+        $q=ProductFinderSearchNormalizer::normalize($q);
+        // A variant code may find the product. Count all variants available when
+        // opening that product, even when only one matched the product search.
+        $matches = $chooser && $level === 'product' && $q !== '' ? clone $query : $query;
         if($q!=='') foreach(explode(' ',$q) as $word){
-            $query->where(function($match)use($word){
-                foreach(\App\Support\ProductFinderSearchNormalizer::databaseVariants($word) as $term){
-                    $match->orWhere('p.name','like','%'.$term.'%')->orWhere('p.code','like','%'.$term.'%')->orWhere('p.sku','like','%'.$term.'%')->orWhere('v.variant_name','like','%'.$term.'%')->orWhere('v.variant_code','like','%'.$term.'%');
+            $matches->where(function($match)use($word){
+                // Literal searches keep "select all matches" safe for codes containing _ or %.
+                foreach (ProductFinderSearchNormalizer::databaseVariants($word) ?: [$word] as $term) {
+                    $pattern = '%'.strtr($term, ['!'=>'!!', '_'=>'!_', '%'=>'!%']).'%';
+                    foreach (['p.name','p.code','p.sku','v.variant_name','v.variant_code'] as $field) {
+                        $match->orWhereRaw("$field LIKE ? ESCAPE '!'", [$pattern]);
+                    }
                 }
             });
         }
-        if($level==='variant')$query->whereNotNull('v.id')->select('v.id','p.name','v.variant_name')->orderBy('p.name')->orderBy('v.id');
-        else $query->select('p.id','p.name')->groupBy('p.id','p.name')->orderBy('p.name')->orderBy('p.id');
+        if ($matches !== $query) {
+            // Materialize each matching product once. A correlated IN can rescan
+            // every eligible variant for each row when stock filtering is enabled.
+            $query->joinSub($matches->select('p.id')->distinct(), 'matched_products',
+                'matched_products.id', '=', 'p.id');
+        }
+        if ($level === 'variant') {
+            $query->select('v.id','p.name','v.variant_name','v.variant_code','p.code','p.sku')
+                ->orderBy('p.name')->orderBy('v.id');
+            if ($chooser) $query->selectSub($variantStock, 'stock');
+        } else {
+            $query->select('p.id','p.name','p.code','p.sku')->groupBy('p.id','p.name','p.code','p.sku')
+                ->orderBy('p.name')->orderBy('p.id');
+            if ($chooser) $query->selectRaw('COUNT(v.id) AS variant_count');
+        }
+        $format = fn ($row) => $this->catalogLabel($level, $row, $chooser);
+        if ($all) {
+            $rows = $query->limit(10001)->get();
+            if ($rows->count() > 10000) {
+                throw ValidationException::withMessages(['all' => 'نتایج بیش از ۱۰٬۰۰۰ مورد است. جستجو یا فیلتر دسته را محدودتر کنید.']);
+            }
+            return ['data'=>$rows->map($format),
+                'has_more'=>false, 'page'=>1, 'total'=>$rows->count()];
+        }
         $result=$query->paginate(25,['*'],'page',$page);
-        return ['data'=>$result->getCollection()->map(fn($r)=>['id'=>(int)$r->id,'name'=>$r->name.($level==='variant'?' · '.($r->variant_name?:'بدون نام تنوع'):'')])->values(),
+        return ['data'=>$result->getCollection()->map($format)->values(),
             'has_more'=>$result->hasMorePages(),'page'=>$result->currentPage(),'total'=>$result->total()];
+    }
+
+    private function catalogLabel(string $level, object $row, bool $chooser = false): array
+    {
+        $name = $label = $row->name;
+        if ($level === 'variant') {
+            $name = trim($name);
+            $label = trim((string) $row->variant_name) ?: 'بدون نام تنوع';
+            // Some variants already include the product title. Only strip a whole prefix.
+            if ($name !== '' && str_starts_with($label, $name)) {
+                $label = preg_replace('/^'.preg_quote($name, '/').'\s+(?:[·–—-]\s+)?(?=\S)/u', '', $label, 1);
+            }
+            if ($label !== $name) $name .= ' · '.$label;
+        }
+        $code = ($row->variant_code ?? null) ?: ($row->sku ?: $row->code);
+        $item = ['id'=>(int) $row->id, 'name'=>$name.($code ? ' · '.$code : '')];
+        if ($chooser) {
+            $item += ['label'=>$label, 'code'=>(string) $code];
+            if ($level === 'variant') $item['stock'] = max(0, (int) $row->stock);
+            else $item['variant_count'] = (int) $row->variant_count;
+        }
+        return $item;
     }
 
     public function preview(array $s): array
     {
-        // Avoid WarehouseStockService::available/centralWarehouseId: they can reclaim holds or create a warehouse.
-        $central=DB::table('warehouses')->where('type','central')->get(['id','name','is_active']);
-        if($central->count()!==1||!$central->first()->is_active)throw ValidationException::withMessages(['stock'=>'یک انبار مرکزی فعال و یکتا برای محاسبه موجودی لازم است.']);
-        $name=$this->targetName($s);$query=$this->catalog();
-        if(in_array($s['level'],['main','sub'],true))$query->whereIn('p.category_id',Category::selfAndDescendantIds($s['target_id']));
-        elseif($s['level']==='product')$query->where('p.id',$s['target_id']);
-        else $query->where('v.id',$s['target_id']);
-        $stocks=DB::table('warehouse_stocks')->where('warehouse_id',$central->first()->id)
-            ->selectRaw('product_id, COALESCE(product_variant_id,0) variant_id, SUM(quantity) quantity')->groupBy('product_id','product_variant_id');
-        $records=$query->leftJoinSub($stocks,'w',fn($j)=>$j->on('w.product_id','=','p.id')->whereRaw('w.variant_id = COALESCE(v.id,0)'))
-            ->select('p.id as product_id','p.name as product','v.id as variant_id','v.variant_name','v.variant_code','p.code','p.sku')
-            ->selectRaw('COALESCE(w.quantity,0) stock')->orderBy('p.name')->orderBy('v.id')->limit(10001)->get();
+        $query = $this->catalog();
+        $targets = $this->selectTargets($query, $s);
+        $name = $targets[0]['name'];
+        if (count($targets) > 1) $name .= ' و '.(count($targets) - 1).' مورد دیگر';
+        $records=$query->select('p.id as product_id','p.name as product','v.id as variant_id','v.variant_name','v.variant_code','p.code','p.sku')
+            ->orderBy('p.name')->orderBy('p.id')->orderBy('v.id')->limit(10001)->get();
         if($records->count()>10000)throw ValidationException::withMessages(['target_id'=>'محدوده بیش از ۱۰٬۰۰۰ تنوع دارد؛ دسته کوچک‌تری انتخاب کنید.']);
+        if (count($targets) > 1 && in_array($s['level'], ['product', 'variant'], true)
+            && $records->keyBy($s['level'].'_id')->count() !== count($targets)) {
+            throw ValidationException::withMessages(['target_ids' => 'برخی کالاها یا تنوع‌های انتخاب‌شده دیگر قابل فروش نیستند. انتخاب را به‌روز کنید.']);
+        }
         $rows=$records->map(fn($r)=>['key'=>$r->product_id.':'.($r->variant_id??0),'product_id'=>(int)$r->product_id,'variant_id'=>$r->variant_id?(int)$r->variant_id:null,
-            'product'=>$r->product,'variant'=>$r->variant_name?:'بدون تنوع','code'=>(string)($r->variant_code?:$r->sku?:$r->code),'stock'=>max(0,(int)$r->stock)])->all();
-        $stock=array_sum(array_column($rows,'stock'));
-        $shared=$s['allocation']==='shared';$sharedLimit=$shared?$this->ceiling($s,$stock):0;
-        foreach($rows as &$row){$row['limit']=$shared?min($row['stock'],$sharedLimit):$this->ceiling($s,$row['stock']);$row['remaining']=$row['limit'];}unset($row);
-        $limit=$shared?$sharedLimit:array_sum(array_column($rows,'limit'));
-        $conflicts=$shared?(int)($stock>0&&$s['minimum']>$limit):count(array_filter($rows,fn($r)=>$r['stock']>0&&$s['minimum']>$r['limit']));
-        return ['enforced'=>false,'target_name'=>$name,'captured_at'=>now()->toIso8601String(),'captured_label'=>JalaliDate::dateTime(now()),'warehouse'=>$central->first()->name,
-            'rows'=>$rows,'stock'=>$stock,'limit'=>$limit,'remaining'=>$limit,'conflicts'=>$conflicts,'count'=>count($rows),'spent'=>null];
+            'product'=>$r->product,'variant'=>$r->variant_name?:'بدون تنوع','code'=>(string)($r->variant_code?:$r->sku?:$r->code)])->all();
+        return $this->projectStock($s, [
+            'enforced'=>false, 'target_name'=>$name, 'targets'=>$targets, 'rows'=>$rows,
+        ], lock: false, preview: true);
+    }
+
+    /**
+     * Recalculate only the saved selection, or the matching subset for independent limits.
+     * The caller owns the reservation transaction and releases the order's own hold first.
+     */
+    public function withCurrentStock(array $settings, array $snapshot, bool $lock = false): array
+    {
+        return $this->projectStock($settings, $snapshot, $lock, preview: false);
+    }
+
+    private function projectStock(array $settings, array $snapshot, bool $lock, bool $preview): array
+    {
+        // WarehouseStockService helpers can create a warehouse or release holds on a read.
+        $central = DB::table('warehouses')->where('type', 'central')->get(['id', 'name', 'is_active']);
+        if ($central->count() !== 1 || !$central->first()->is_active) {
+            throw ValidationException::withMessages(['stock'=>'یک انبار مرکزی فعال و یکتا برای محاسبه موجودی لازم است.']);
+        }
+        $warehouse = $central->first();
+        $rows = array_values($snapshot['rows']);
+        $quantities = $this->stockByKey((int) $warehouse->id, $rows, $lock);
+        $stock = 0;
+        foreach ($rows as &$row) {
+            $row['stock'] = max(0, $quantities[$row['key']] ?? 0);
+            $stock += $row['stock'];
+            unset($row['spent']);
+        }
+        unset($row);
+
+        // Preview shows currently sellable units. At issue time, spending against
+        // a fixed quota must not also reduce that quota via the on-hand balance.
+        $fixedQuota = !$preview && $settings['mode'] === 'count';
+        $shared = $settings['allocation'] === 'shared';
+        $limit = $shared && $rows ? ($fixedQuota ? $settings['fixed'] : $this->ceiling($settings, $stock)) : 0;
+        $minimum = $settings['minimum'];
+        $conflicts = (int) ($shared && $rows && ($fixedQuota || $stock > 0) && $minimum > $limit);
+        foreach ($rows as &$row) {
+            $row['limit'] = $fixedQuota ? $settings['fixed']
+                : ($shared ? min($row['stock'], $limit) : $this->ceiling($settings, $row['stock']));
+            $row['remaining'] = $row['limit'];
+            if (!$shared) {
+                $limit += $row['limit'];
+                if (($fixedQuota || $row['stock'] > 0) && $minimum > $row['limit']) $conflicts++;
+            }
+        }
+        unset($row);
+        $captured = now();
+        return array_replace($snapshot, [
+            'warehouse'=>$warehouse->name, 'captured_at'=>$captured->toIso8601String(), 'captured_label'=>JalaliDate::dateTime($captured),
+            'rows'=>$rows, 'count'=>count($rows), 'stock'=>$stock, 'limit'=>$limit,
+            'conflicts'=>$conflicts, 'remaining'=>$limit, 'spent'=>null,
+        ]);
+    }
+
+    private function stockByKey(int $warehouseId, array $rows, bool $lock): array
+    {
+        if (!$rows) return [];
+        $products = $variants = $simple = [];
+        foreach ($rows as $row) {
+            $products[$row['product_id']] = true;
+            if ($row['variant_id'] ?? null) $variants[] = (int) $row['variant_id'];
+            else $simple[] = (int) $row['product_id'];
+        }
+        $query = DB::table('warehouse_stocks')->where('warehouse_id', $warehouseId)
+            ->whereIntegerInRaw('product_id', array_keys($products))
+            ->where(function (Builder $q) use ($variants, $simple) {
+                if ($variants) $q->whereIntegerInRaw('product_variant_id', $variants);
+                if ($simple) {
+                    $q->orWhere(fn (Builder $q) => $q->whereNull('product_variant_id')->whereIntegerInRaw('product_id', $simple));
+                }
+            })
+            ->select('product_id', 'product_variant_id', 'quantity')
+            ->orderBy('product_id')->orderBy('product_variant_id')->orderBy('id');
+        // Lock the physical records directly for an InnoDB current read, then sum
+        // duplicate legacy null-variant records without including a parent aggregate.
+        if ($lock) $query->lockForUpdate();
+        $quantities = [];
+        foreach ($query->cursor() as $item) {
+            $key = $item->product_id.':'.($item->product_variant_id ?? 0);
+            $quantities[$key] = ($quantities[$key] ?? 0) + (int) $item->quantity;
+        }
+        return $quantities;
     }
 
     public function ceiling(array $s,int $stock): int
@@ -77,28 +225,58 @@ class WarehouseSalesLimits
         return min($stock,$cap);
     }
 
-    private function targetName(array $s): string
+    /** Restrict one physical catalogue query to the union of the chosen targets. */
+    private function selectTargets(Builder $query, array $settings): array
     {
-        if(in_array($s['level'],['main','sub'],true)){
-            $c=Category::find($s['target_id']);
-            if(!$c||($s['level']==='main'&&$c->parent_id)||($s['level']==='sub'&&!$c->parent_id))throw ValidationException::withMessages(['target_id'=>'دسته معتبر و متناسب با سطح قانون انتخاب کنید.']);
-            return $c->name;
+        $level = $settings['level'];
+        $ids = $settings['target_ids'] ?? [$settings['target_id']];
+        if (in_array($level, ['main','sub'], true)) {
+            $categories = DB::table('categories')->get(['id','parent_id','name'])->keyBy('id');
+            $children = $categories->groupBy('parent_id');
+            $targets = [];
+            foreach ($ids as $id) {
+                $category = $categories->get($id);
+                if (!$category || ($level === 'sub') !== (bool) $category->parent_id) {
+                    throw ValidationException::withMessages(['target_id'=>'دسته معتبر و متناسب با سطح قانون انتخاب کنید.']);
+                }
+                $targets[] = ['id'=>(int) $id, 'name'=>$category->name];
+            }
+            // Read the tree once, even when parents and their descendants overlap.
+            $seen = [];
+            while ($ids !== []) {
+                $id = array_pop($ids);
+                if (isset($seen[$id])) continue;
+                $seen[$id] = true;
+                foreach ($children->get($id, []) as $child) $ids[] = (int) $child->id;
+            }
+            $query->whereIntegerInRaw('p.category_id', array_keys($seen));
+            return $targets;
         }
-        if($s['level']==='product')$row=DB::table('products')->where('id',$s['target_id'])->first(['name']);
-        else $row=DB::table('product_variants as v')->join('products as p','p.id','=','v.product_id')->where('v.id',$s['target_id'])->first(['p.name','v.variant_name']);
-        if(!$row)throw ValidationException::withMessages(['target_id'=>'کالا یا تنوع انتخاب‌شده وجود ندارد.']);
-        return $row->name.(isset($row->variant_name)?' · '.$row->variant_name:'');
+        $query->whereIntegerInRaw($level === 'product' ? 'p.id' : 'v.id', $ids);
+        $rows = $level === 'product'
+            ? DB::table('products')->whereIntegerInRaw('id', $ids)->get(['id','name','code','sku'])
+            : DB::table('product_variants as v')->join('products as p','p.id','=','v.product_id')
+                ->whereIntegerInRaw('v.id', $ids)->get(['v.id','p.name','v.variant_name','v.variant_code','p.code','p.sku']);
+        if ($rows->count() !== count($ids)) {
+            throw ValidationException::withMessages(['target_id'=>'کالا یا تنوع انتخاب‌شده وجود ندارد.']);
+        }
+        $byId = $rows->keyBy('id');
+        return array_map(fn ($id) => $this->catalogLabel($level, $byId[$id]), $ids);
     }
 
     public function save(array $settings,string $key,int $actor,?WarehouseSalesLimitRule $rule=null,?int $version=null): WarehouseSalesLimitRule
     {
         return DB::transaction(function()use($settings,$key,$actor,$rule,$version){
-            if($rule){$rule=WarehouseSalesLimitRule::whereKey($rule->id)->lockForUpdate()->firstOrFail();abort_if($rule->archived_at,409,'قانون بایگانی شده است؛ ابتدا آن را بازگردانید.');abort_unless($rule->version===$version,409,'قانون توسط فرد دیگری تغییر کرده است؛ فهرست را تازه‌سازی کنید.');}
-            else{
+            if ($rule) {
+                $rule = $this->lockRule($rule, $version);
+                abort_if($rule->archived_at, 409, 'قانون بایگانی شده است. ابتدا آن را بازگردانید.');
+                abort_if(!empty($rule->enabled_at), 409, 'برای تغییر قانون ابتدا آن را غیرفعال کنید.');
+            } else {
                 // Stable user lock serializes retries with the same request key.
                 DB::table('users')->where('id',$actor)->lockForUpdate()->first();
                 $existing=WarehouseSalesLimitRule::where('request_key',$key)->first();
-                if($existing){abort_unless((int)$existing->created_by===$actor&&$existing->settings===$settings&&!$existing->archived_at,409,'شناسه درخواست قبلاً استفاده شده است.');return $existing;}
+                // Native JSON columns may reorder object keys, but list order still matters.
+                if($existing){abort_unless((int)$existing->created_by===$actor&&$existing->settings==$settings&&!$existing->archived_at,409,'شناسه درخواست قبلاً استفاده شده است.');return $existing;}
             }
             $snapshot=$this->preview($settings);
             if(!$snapshot['count'])throw ValidationException::withMessages(['target_id'=>'در این محدوده کالا یا تنوع فیزیکی قابل فروش وجود ندارد.']);
@@ -120,24 +298,82 @@ class WarehouseSalesLimits
     public function archive(WarehouseSalesLimitRule $rule,int $actor,int $version,bool $archive): WarehouseSalesLimitRule
     {
         return DB::transaction(function()use($rule,$actor,$version,$archive){
-            $rule=WarehouseSalesLimitRule::whereKey($rule->id)->lockForUpdate()->firstOrFail();
-            abort_unless($rule->version===$version,409,'نسخه قانون تغییر کرده است؛ فهرست را تازه‌سازی کنید.');
+            $rule = $this->lockRule($rule, $version);
+            abort_if((bool) $rule->archived_at === $archive, 409, 'وضعیت بایگانی تغییر نکرد. فهرست را تازه‌سازی کنید.');
+            if (!empty($rule->enabled_at)) $rule->enabled_at = null;
             $rule->fill(['archived_at'=>$archive?now():null,'updated_by'=>$actor,'version'=>$rule->version+1])->save();
             $this->revision($rule,$actor,$archive?'archived':'restored');return $rule;
         });
+    }
+
+    private function lockRule(WarehouseSalesLimitRule $rule, ?int $version): WarehouseSalesLimitRule
+    {
+        $locked = WarehouseSalesLimitRule::whereKey($rule->id)->lockForUpdate()->firstOrFail();
+        abort_unless($locked->version === $version, 409, 'نسخهٔ قانون تغییر کرده است. فهرست را تازه‌سازی کنید.');
+        return $locked;
+    }
+
+    public function changeActivation(WarehouseSalesLimitRule $rule, int $actor, int $version, bool $enable): WarehouseSalesLimitRule
+    {
+        if (!Schema::hasColumn($rule->getTable(), 'enabled_at')
+            || ($enable && !Schema::hasColumn('preinvoice_orders', 'sales_limit_submitted_at'))) {
+            throw ValidationException::withMessages(['enabled' => 'پیش از فعال‌سازی باید ساختار پایگاه داده به‌روز شود.']);
+        }
+        return DB::transaction(function () use ($rule, $actor, $version, $enable) {
+            $locked = $this->lockRule($rule, $version);
+            abort_if($locked->archived_at, 409, 'قانون بایگانی شده است. ابتدا آن را بازگردانید.');
+            abort_if((bool) $locked->enabled_at === $enable, 409, 'وضعیت این قانون تغییری نکرده است.');
+            if ($enable) {
+                $settings = $locked->settings;
+                if (!isset($settings['period'])) {
+                    throw ValidationException::withMessages(['period' => 'برای فعال‌سازی قانون قدیمی، دوره و محدوده را بررسی و دوباره ذخیره کنید.']);
+                }
+                if (isset($settings['date_to']) && $settings['date_to'] < now()->toDateString()) {
+                    throw ValidationException::withMessages(['date_to' => 'اعتبار این قانون پایان یافته است. ابتدا بازه را تغییر دهید.']);
+                }
+            }
+            // Preserve the saved selection and audit snapshot. Submission reads live stock.
+            $locked->fill(['enabled_at'=>$enable ? now() : null, 'updated_by'=>$actor, 'version'=>$version + 1])->save();
+            $this->revision($locked, $actor, $enable ? 'enabled' : 'disabled');
+            return $locked;
+        }, 3);
+    }
+
+    public function enforced(WarehouseSalesLimitRule $rule, ?string $today = null): bool
+    {
+        if (empty($rule->enabled_at) || $rule->archived_at) return false;
+        $settings = $rule->settings;
+        $today ??= now()->toDateString();
+        return (!isset($settings['date_from']) || $settings['date_from'] <= $today)
+            && (!isset($settings['date_to']) || $settings['date_to'] >= $today);
     }
 
     private function revision(WarehouseSalesLimitRule $rule,int $actor,string $action): void
     {
         DB::table('warehouse_sales_limit_revisions')->insert(['rule_id'=>$rule->id,'version'=>$rule->version,'action'=>$action,
             'settings'=>json_encode($rule->settings,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'snapshot'=>json_encode($rule->snapshot,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'actor_id'=>$actor,'created_at'=>now()]);
-        ActivityLogger::logForActor($actor,'sales_limit_'.$action,$rule,'تغییر قانون سهمیه در حالت پیش‌نمایش؛ بدون اثر بر فروش یا موجودی.',['version'=>$rule->version,'settings'=>$rule->settings,'enforced'=>false]);
+        $description = match ($action) {
+            'enabled' => 'قانون سهمیه برای دورهٔ اعتبار فعال شد.',
+            'disabled' => 'اجرای قانون سهمیه متوقف شد.',
+            'archived' => 'قانون سهمیه بایگانی شد.',
+            'restored' => 'قانون سهمیه به‌صورت غیرفعال از بایگانی بازگردانده شد.',
+            default => 'پیش‌نویس قانون سهمیه ذخیره شد.',
+        };
+        ActivityLogger::logForActor($actor,'sales_limit_'.$action,$rule,$description,[
+            'version'=>$rule->version, 'settings'=>$rule->settings,
+            'enabled'=>!empty($rule->enabled_at), 'enforced'=>$this->enforced($rule),
+        ]);
     }
 
     public function payload(WarehouseSalesLimitRule $r,bool $detail=false): array
     {
-        return ['id'=>$r->id,'version'=>$r->version,'target_name'=>$r->target_name,'settings'=>$r->settings,'archived'=>(bool)$r->archived_at,'enforced'=>false,
-            'created_at'=>JalaliDate::dateTime($r->created_at),'updated_at'=>JalaliDate::dateTime($r->updated_at),'basis'=>$r->snapshot['captured_label'],
-            'summary'=>array_intersect_key($r->snapshot,array_flip(['stock','limit','count','conflicts'])),...($detail?['snapshot'=>$r->snapshot]:[])];
+        $settings = $r->settings;
+        $settings['target_ids'] ??= [(int) $settings['target_id']];
+        $snapshot = $r->snapshot;
+        $snapshot['targets'] ??= [['id'=>(int) $settings['target_id'], 'name'=>$r->target_name]];
+        return ['id'=>$r->id,'version'=>$r->version,'target_name'=>$r->target_name,'settings'=>$settings,
+            'archived'=>(bool)$r->archived_at, 'enabled'=>!empty($r->enabled_at), 'enforced'=>$this->enforced($r),
+            'created_at'=>JalaliDate::dateTime($r->created_at),'updated_at'=>JalaliDate::dateTime($r->updated_at),'basis'=>$snapshot['captured_label'],
+            'summary'=>array_intersect_key($snapshot,array_flip(['stock','limit','count','conflicts'])),...($detail?['snapshot'=>$snapshot]:[])];
     }
 }

@@ -237,6 +237,9 @@
         }
         .customer-mode .items-table .col-discount-total { width:24mm; }
         .customer-mode .items-table thead .col-discount-total { font-size:10px; }
+        .customer-items > thead > tr.print-cancelled > th {
+            border:1.5px solid currentColor; background:#fff; color:#8d3041; font-size:12px;
+        }
     </style>
 </head>
 <body class="{{ $printData['mode'] === 'customer' ? 'customer-mode' : 'warehouse-mode' }}{{ $printData['mode'] !== 'customer' && ($printData['documentType'] ?? null) === 'invoice' ? ' warehouse-priced' : '' }}">

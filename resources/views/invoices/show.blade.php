@@ -1,11 +1,15 @@
 @extends('layouts.app')
 @php
 	use Morilog\Jalali\Jalalian;
+	$isCancelled = $invoice->isCancelled();
+	$showPaymentActions = !$isCancelled && !($customerReadOnly ?? false);
+	$cancelledAt = $invoice->cancelled_at ?? $invoice->status_changed_at;
+	$itemCount = number_format((int) $invoice->items->sum('quantity'));
 	$rial = fn($v) => number_format((int) $v) . ' ریال';
 	$statusFa = fn($s) => $statusLabels[$s] ?? ($s ?: '—');
 	$badgeStatus = fn($s) => match($s){
 	  'shipped' => 'text-bg-success', 'ready_to_ship' => 'text-bg-info', 'pending_finance_reapproval' => 'text-bg-warning',
-	  'not_shipped' => 'text-bg-secondary', default => 'text-bg-primary'
+	  'not_shipped' => 'invoice-cancelled-badge', default => 'text-bg-primary'
 	};
 	$paymentText = $paidTotal > $invoice->total ? 'مازاد پرداخت' : ($remainingAmount === 0 ? 'تسویه‌شده' : ($paidTotal > 0 ? 'پرداخت ناقص' : 'پرداخت‌نشده'));
 	if ($invoice->site_account_allocation > 0) $paymentText = 'تخصیص از حساب مشتری';
@@ -93,18 +97,40 @@
 		.invoice-page{background:#f8fbff}.invoice-card{border:1px solid #dbeafe;border-radius:16px;box-shadow:0 8px 24px rgba(30,64,175,.06)}.invoice-card .card-header{background:#eff6ff;border-bottom:1px solid #dbeafe;font-weight:700;color:#1e3a8a}.info-label{font-size:.78rem;color:#64748b}.info-value{font-weight:700;color:#0f172a}.money-row{display:flex;justify-content:space-between;border-bottom:1px dashed #dbeafe;padding:.45rem 0}.table thead th{background:#eff6ff;color:#1e3a8a}.readonly-note{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:.75rem}.removed-history-row td{background:#f8fafc!important;color:#94a3b8!important}.removed-history-row .removed-history-text{text-decoration:line-through}.removed-history-badge,.revision-added-badge,.revision-changed-badge{display:inline-flex;border-radius:999px;padding:3px 8px;font-size:.7rem;font-weight:900;white-space:nowrap}.removed-history-badge{border:1px solid #fecaca;background:#fef2f2;color:#991b1b}.revision-added-row td{background:#f0fdf4!important}.revision-changed-row td{background:#fffbeb!important}.revision-added-badge{border:1px solid #bbf7d0;background:#dcfce7;color:#166534}.revision-changed-badge{border:1px solid #fde68a;background:#fef3c7;color:#92400e}.removed-history-meta,.revision-meta{display:block;color:#64748b;font-size:.68rem;margin-top:4px;line-height:1.7}.revision-old{color:#94a3b8;text-decoration:line-through}.revision-arrow{color:#64748b;font-size:.75rem;margin:0 3px}
 	</style>
 	<link rel="stylesheet" href="{{ asset('css/preinvoice-detail.css') }}?v=20261007">
-    <link rel="stylesheet" href="{{ asset('css/invoice-detail.css') }}?v=20261007">
+    <link rel="stylesheet" href="{{ asset('css/invoice-detail.css') }}?v=20261220">
     <div class="container py-4 invoice-page pd-page invoice-detail">
 		<div class="pd-header">
-			<div><h3 class="mb-1">فاکتور شماره {{ $invoice->uuid }}</h3><div class="d-flex gap-2 flex-wrap"><span class="badge {{ $badgeStatus($invoice->status) }}">{{ $statusFa($invoice->status) }}</span><span class="badge {{ $paymentBadge }}">{{ $paymentText }}</span></div></div>
+			<div>
+				<h3 class="mb-1">فاکتور شماره {{ $invoice->uuid }}</h3>
+				<div class="d-flex gap-2 flex-wrap">
+					<span class="badge {{ $badgeStatus($invoice->status) }}">{{ $isCancelled ? 'لغوشده' : $statusFa($invoice->status) }}</span>
+					@unless($isCancelled)<span class="badge {{ $paymentBadge }}">{{ $paymentText }}</span>@endunless
+				</div>
+			</div>
 			<div class="pd-actions">
                 @if($canRegisterPayments)<button type="button" class="pd-button" data-bs-toggle="modal" data-bs-target="#showPaymentModal">افزودن پرداخت</button>@endif
                 <button type="button" class="pd-button" data-pd-history>مشاهدهٔ سوابق <span>{{ $timeline->count() }}</span></button>
 				<a class="btn btn-outline-secondary" href="{{ $backUrl }}">بازگشت</a>
-				@if($canPrintInvoice)<a class="btn btn-outline-dark" href="{{ $printUrl ?? route('invoices.print', $invoice->uuid) }}" target="_blank">چاپ فاکتور</a>@endif
+				@if($canPrintInvoice)<a class="btn btn-outline-dark" href="{{ $printUrl ?? route('invoices.print', $invoice->uuid) }}" target="_blank" rel="noopener">چاپ فاکتور</a>@endif
 				@if($canEditInvoice)<a class="btn btn-primary" href="{{ route('invoices.edit', $invoice->uuid) }}">ویرایش فاکتور</a>@endif
 			</div>
 		</div>
+
+		@if($isCancelled)
+			<section class="invoice-cancellation" aria-label="اطلاعات لغو فاکتور">
+				<strong>این فاکتور لغو شده و فقط برای سوابق مالی و انبار نگهداری می‌شود.</strong>
+				@if($canViewArchive ?? false)
+					<dl>
+						<div><dt>تاریخ لغو</dt><dd><bdi dir="ltr">{{ $cancelledAt ? Jalalian::fromDateTime($cancelledAt)->format('Y/m/d H:i') : '—' }}</bdi></dd></div>
+						<div><dt>لغوکننده</dt><dd>{{ $invoice->canceller?->name ?? $invoice->statusChangedByUser?->name ?? '—' }}</dd></div>
+						<div><dt>علت لغو</dt><dd>{{ $invoice->cancellation_reason ?: 'ثبت نشده' }}</dd></div>
+						@if(filled($invoice->cancellation_note))
+							<div><dt>توضیحات</dt><dd>{{ $invoice->cancellation_note }}</dd></div>
+						@endif
+					</dl>
+				@endif
+			</section>
+		@endif
 
 		@if($hasZeroPrice || $hasMismatch || in_array((string)$invoice->status, ['pending_warehouse_approval','checking_discrepancy','packing'], true))
 			<div class="alert alert-warning invoice-card"><strong>هشدارها:</strong>
@@ -116,7 +142,7 @@
 
 		<div class="row g-3">
 			<div class="col-lg-6"><div class="card invoice-card h-100"><div class="card-header">خلاصه فاکتور</div><div class="card-body row g-3">
-						@foreach([['مشتری',$invoice->customer_name ?: $invoice->customer?->display_name],['موبایل',$invoice->customer_mobile ?: $invoice->customer?->mobile],['آدرس مشتری',$invoice->display_customer_address],['کد مشتری',$invoice->customer?->crm_customer_id ?: $invoice->customer_id],['فروشنده',$invoice->effectiveSeller()?->name],['تاریخ صدور',$invoice->display_document_date ? Jalalian::fromDateTime($invoice->display_document_date)->format('Y/m/d H:i') : '—'],['پیش‌فاکتور مرتبط',$invoice->preinvoiceOrder?->uuid],['وضعیت فعلی',$statusFa($invoice->status)],['وضعیت پرداخت',$paymentText]] as [$label,$value])
+						@foreach([['مشتری',$invoice->customer_name ?: $invoice->customer?->display_name],['موبایل',$invoice->customer_mobile ?: $invoice->customer?->mobile],['آدرس مشتری',$invoice->display_customer_address],['کد مشتری',$invoice->customer?->crm_customer_id ?: $invoice->customer_id],['فروشنده',$invoice->effectiveSeller()?->name],['تاریخ صدور',$invoice->display_document_date ? Jalalian::fromDateTime($invoice->display_document_date)->format('Y/m/d H:i') : '—'],['پیش‌فاکتور مرتبط',$invoice->preinvoiceOrder?->uuid],['وضعیت فعلی',$isCancelled ? 'لغوشده' : $statusFa($invoice->status)],$isCancelled ? ['تعداد کل اقلام',$itemCount.' عدد'] : ['وضعیت پرداخت',$paymentText]] as [$label,$value])
 							<div class="col-sm-6"><div class="info-label">{{ $label }}</div><div class="info-value">{{ $value ?: '—' }}</div></div>
 						@endforeach
 					</div></div></div>
@@ -128,8 +154,10 @@
 						@if($invoice->approved_ledger_amount !== null && $invoice->approved_ledger_amount !== (int) $invoice->total)<div class="money-row"><span>مبلغ مصوب قبلی (تغییر در انتظار تأیید)</span><strong>{{ $rial($invoice->approved_ledger_amount) }}</strong></div>@endif
                         @if($invoice->site_account_allocation > 0)<div class="money-row"><span>تخصیص از حساب مشتری (غیر نقدی)</span><strong>{{ $rial($invoice->site_account_allocation) }}</strong></div>@endif
                         <div class="money-row"><span>دریافت‌های ثبت‌شده برای فاکتور</span><strong class="text-success">{{ $rial($paidTotal) }}</strong></div>
-						<div class="money-row border-0"><span>مانده</span><strong class="{{ $remainingAmount > 0 ? 'text-danger' : 'text-success' }}">{{ $rial($remainingAmount) }}</strong></div>
-                        @if($paidTotal > $invoice->total)<div class="money-row border-0"><span>مازاد پرداخت فاکتور</span><strong class="text-success">{{ $rial($paidTotal - $invoice->total) }}</strong></div>@endif
+						@unless($isCancelled)
+							<div class="money-row border-0"><span>مانده</span><strong class="{{ $remainingAmount > 0 ? 'text-danger' : 'text-success' }}">{{ $rial($remainingAmount) }}</strong></div>
+							@if($paidTotal > $invoice->total)<div class="money-row border-0"><span>مازاد پرداخت فاکتور</span><strong class="text-success">{{ $rial($paidTotal - $invoice->total) }}</strong></div>@endif
+						@endunless
 					</div></div></div>
 		</div>
 
@@ -191,7 +219,28 @@
 					</tbody></table></div></div>
 
 
-		<div class="card invoice-card mt-3"><div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2"><span>پرداخت‌ها</span></div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>روش</th><th>مبلغ</th><th>تاریخ</th><th>ثبت‌کننده</th><th>توضیحات</th><th>عملیات</th></tr></thead><tbody>@forelse($invoice->payments as $payment)<tr><td>{{ match($payment->method){ 'cash' => 'نقدی', 'cheque' => 'چکی', 'card' => 'کارت', 'bank_transfer' => 'حواله بانکی', 'online' => 'آنلاین', 'wallet' => 'کیف پول', default => ($payment->method ?: 'نامشخص') } }}</td><td>{{ $rial($payment->amount) }}</td><td>{{ $payment->paid_at ? Jalalian::fromDateTime($payment->paid_at)->format('Y/m/d') : '—' }}</td><td>{{ $payment->creator?->name ?? '—' }}</td><td>{{ $payment->note ?: '—' }}</td><td>@unless($customerReadOnly ?? false)@include('payments.manage-link', ['payment' => $payment])@endunless</td></tr>@empty<tr><td colspan="6" class="text-center text-muted py-3">پرداختی ثبت نشده است.</td></tr>@endforelse</tbody></table></div></div>
+		<div class="card invoice-card mt-3">
+			<div class="card-header">پرداخت‌ها</div>
+			<div class="table-responsive">
+				<table class="table table-sm align-middle mb-0">
+					<thead><tr><th>روش</th><th>مبلغ</th><th>تاریخ</th><th>ثبت‌کننده</th><th>توضیحات</th>@if($showPaymentActions)<th>عملیات</th>@endif</tr></thead>
+					<tbody>
+					@forelse($invoice->payments as $payment)
+						<tr>
+							<td>{{ match($payment->method){ 'cash' => 'نقدی', 'cheque' => 'چکی', 'card' => 'کارت', 'bank_transfer' => 'حواله بانکی', 'online' => 'آنلاین', 'wallet' => 'کیف پول', default => ($payment->method ?: 'نامشخص') } }}</td>
+							<td>{{ $rial($payment->amount) }}</td>
+							<td>{{ $payment->paid_at ? Jalalian::fromDateTime($payment->paid_at)->format('Y/m/d') : '—' }}</td>
+							<td>{{ $payment->creator?->name ?? '—' }}</td>
+							<td>{{ $payment->note ?: '—' }}</td>
+							@if($showPaymentActions)<td>@include('payments.manage-link', ['payment' => $payment])</td>@endif
+						</tr>
+					@empty
+						<tr><td colspan="{{ $showPaymentActions ? 6 : 5 }}" class="text-center text-muted py-3">پرداختی ثبت نشده است.</td></tr>
+					@endforelse
+					</tbody>
+				</table>
+			</div>
+		</div>
 
 		@if($invoice->status === \App\Models\Invoice::STATUS_PENDING_FINANCE_REAPPROVAL && ($canHandleFinanceActions || $canCancelInvoice))
 			<div class="card invoice-card mt-3"><div class="card-header">عملیات مالی</div><div class="card-body d-flex gap-2 flex-wrap justify-content-end">@if($canHandleFinanceActions)<form method="POST" action="{{ route('finance.invoices.reapprove', $invoice->uuid) }}" data-guard-submit>@csrf<button class="btn btn-success">تأیید مالی و ارسال به صف ارسال</button></form>@endif @if($canCancelInvoice)<button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cancelReapprovalInvoiceModal">لغو فاکتور</button>@endif</div></div>

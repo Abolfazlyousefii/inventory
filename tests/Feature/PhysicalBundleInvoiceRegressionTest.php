@@ -55,7 +55,7 @@ beforeEach(function (): void {
         });
     }
 
-    $this->seller = User::factory()->create();
+    $this->seller = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
     $this->seller->assignRole(Role::findOrCreate('Owner', 'web'));
     $this->actingAs($this->seller);
     $this->centralWarehouse = WarehouseStockService::centralWarehouseId();

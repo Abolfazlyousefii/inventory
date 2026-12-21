@@ -10,11 +10,38 @@ use Illuminate\Support\Facades\{DB, Schema};
 /** Read-only history for an invoice already authorized by its controller. */
 class InvoiceTimelineService
 {
-    public function entries(Invoice $invoice): Collection
+    public function entries(Invoice $invoice, bool $includeWarehouseHistory = false): Collection
     {
         $invoice->loadMissing(['activityLogs.user:id,name']);
         $formatter = app(PreinvoiceTimelineService::class);
         $entries = collect();
+        if ($includeWarehouseHistory) {
+            $invoice->loadMissing('histories.actor:id,name');
+            $labels = Invoice::statusLabels();
+            foreach ($invoice->histories as $history) {
+                $field = $history->field_name;
+                $before = $history->old_value;
+                $after = $history->new_value;
+                if ($field === 'status') {
+                    $before = $labels[$before] ?? $before;
+                    $after = $labels[$after] ?? $after;
+                }
+                $details = $before !== null || $after !== null
+                    ? $formatter->flatten([($field ?: 'مقدار') => ($before ?? '—').' ← '.($after ?? '—')])
+                    : [];
+                $entries->push([
+                    'time' => $history->done_at ?? $history->created_at,
+                    'actor' => $history->actor?->name ?? 'سیستم',
+                    'source' => 'تاریخچه حواله فروش',
+                    'title' => $history->description ?: match ($history->action_type) {
+                        'cancelled' => 'لغو فاکتور',
+                        'collection_completed_without_changes' => 'پایان جمع‌آوری بدون تغییر',
+                        default => 'تغییر در حواله فروش',
+                    },
+                    'details' => $details,
+                ]);
+            }
+        }
         $logs = $invoice->activityLogs;
         if ($invoice->exists) {
             $children = ActivityLog::with('user:id,name')

@@ -37,7 +37,16 @@
         <td>{{ $invoice->cancelled_at ? Jalalian::fromDateTime($invoice->cancelled_at)->format('Y/m/d H:i') : ($invoice->status_changed_at ? Jalalian::fromDateTime($invoice->status_changed_at)->format('Y/m/d H:i') : '—') }}</td>
         <td>{{ $invoice->canceller?->name ?? $invoice->statusChangedByUser?->name ?? '—' }}</td>
         <td class="small">{{ \Illuminate\Support\Str::limit($invoice->cancellation_reason ?: '—', 80) }}</td>
-        <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{{ route('archive.invoices.show', $invoice->uuid) }}">مشاهده فاکتور</a></td>
+        <td class="text-end">
+          @if(in_array($invoice->id, $viewableIds, true))
+            <div class="d-flex gap-2 justify-content-end text-nowrap">
+              <a class="btn btn-sm btn-outline-primary" href="{{ route('invoices.show', ['uuid' => $invoice->uuid] + request()->only('q', 'date_from', 'date_to', 'page')) }}">مشاهده فاکتور</a>
+              <a class="btn btn-sm btn-outline-secondary" href="{{ route('invoices.print', $invoice->uuid) }}" target="_blank" rel="noopener" aria-label="چاپ فاکتور {{ $invoice->uuid }}">چاپ</a>
+            </div>
+          @else
+            —
+          @endif
+        </td>
       </tr>
     @empty
       <tr><td colspan="11" class="text-center text-muted py-4">فاکتور لغوشده‌ای یافت نشد.</td></tr>

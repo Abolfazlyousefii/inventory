@@ -1105,6 +1105,8 @@ class PermissionCatalog
             'finance.cheques.index' => 'cheques.view',
             'finance.reports.index' => 'finance.reports.view',
             'finance.reports.invoice-flow' => 'finance.reports.view',
+            'finance.reports.seller-returns' => 'finance.reports.view',
+            'finance.reports.seller-returns.export' => 'finance.reports.view',
             'finance.reports.invoice-flow.detail' => 'finance.reports.view',
             'finance.reports.invoice-flow.export' => 'finance.reports.view',
             'finance.operations.index' => 'finance.reports.view',

@@ -5,11 +5,14 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Services\SalesPrintDocumentService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Tests\TestCase;
 
 class InvoiceCustomerAddressRegressionTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_customer_print_reads_the_persons_address_if_invoice_address_is_blank(): void
     {
         $invoice = $this->invoiceWithAddress('  ', 'تهران، خیابان آزادی، پلاک ۲۵');

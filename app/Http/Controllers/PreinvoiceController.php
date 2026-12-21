@@ -36,6 +36,7 @@ use App\Services\PreinvoiceReservationExpiryService;
 use App\Services\PreinvoiceDiscountHydrator;
 use App\Services\PreinvoiceDiscountService;
 use App\Services\ProductDiscountAllocator;
+use App\Services\SalesLimitGuard;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -1227,6 +1228,8 @@ class PreinvoiceController extends Controller
             $shippingId = $this->validatedShippingId($validated);
             $reservationMeta = $this->reservationExpirationForCustomer($customer);
 
+            $quota = app(SalesLimitGuard::class);
+            $lockedRules = $quota->lockRules();
             $order = $this->editableAutosaveOrder($validated['autosave_uuid'] ?? null);
             $orderAttrs = [
                 'created_by' => auth()->id(),
@@ -1269,6 +1272,7 @@ class PreinvoiceController extends Controller
                 'submitted_to_finance',
                 'رزرو موقت قدیمی پیش از ایجاد رزرو رسمی آزاد شد.'
             );
+            $quota->check($order, $lockedRules);
             $this->syncPreinvoiceReservations($order->fresh('items'), false, $reservationMeta);
             $order->update([
                 'total_price' => $this->calculateOrderTotal($order),
@@ -1428,6 +1432,8 @@ class PreinvoiceController extends Controller
             $stocktakeWarning = $this->blockedCountSubmissionMessage($validated['products']);
             if ($stocktakeWarning !== null) $isSubmit = false;
             auth()->user()->newQuery()->whereKey(auth()->id())->lockForUpdate()->firstOrFail();
+            $quota = app(SalesLimitGuard::class);
+            $lockedRules = $isSubmit ? $quota->lockRules() : null;
             $order = PreinvoiceOrder::query()
                 ->with(['items', 'invoice.items'])
                 ->whereKey($order->id)
@@ -1499,6 +1505,7 @@ class PreinvoiceController extends Controller
                     'submitted_to_finance',
                     'رزرو موقت قدیمی پیش از ایجاد/همگام‌سازی رزرو رسمی آزاد شد.'
                 );
+                $quota->check($order, $lockedRules);
             }
 
             if (! $isSubmit) {
