@@ -1,7 +1,6 @@
 const {readFileSync} = require('node:fs');
 const assert = require('node:assert/strict');
-const {totals, finalPrice} = require('../../public/js/bundle-items.js');
-const {raw} = require('../../public/js/rial-inputs.js');
+const {totals, finalPrice, raw} = require('./load-bundle-editor.cjs');
 
 const rows = Array.from({length:14}, (_, index) => ({
     id:index+1, product_id:index%2, name:'Part '+index, stock:0, sell_price:1000, quantity:10,

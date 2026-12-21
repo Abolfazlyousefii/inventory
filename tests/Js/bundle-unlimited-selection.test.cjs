@@ -1,6 +1,5 @@
 const assert = require('node:assert/strict');
-const {selection, totals} = require('../../public/js/bundle-items.js');
-const {raw} = require('../../public/js/rial-inputs.js');
+const {selection, totals, raw} = require('./load-bundle-editor.cjs');
 const recipe = selection([]), {selected, checked} = recipe;
 const rows = Array.from({length:6001},(_,n)=>({id:n+1,product_id:7,name:'Component '+n,sell_price:1000}));
 recipe.selectItems(rows,true);
