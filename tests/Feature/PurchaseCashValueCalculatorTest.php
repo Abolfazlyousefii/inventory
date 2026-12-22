@@ -43,3 +43,15 @@ it('keeps calculator controls non-submitting and keeps the optional sale estimat
         ->toContain('data-purchase-cash-days="90"')
         ->toContain('data-purchase-cash-days="120"');
 });
+
+it('uses readable desktop sizing, a compact mobile layout, and avoids repeating the main cash value', function (): void {
+    $page = $this->get(route('purchases.create'))->assertOk()->getContent();
+    $css = file_get_contents(public_path('css/purchase-cash-value-calculator.css'));
+
+    expect($page)->not->toContain('id="purchaseCashTotalResultUnit"')
+        ->and($css)->toContain('width: min(1120px, 100%)')
+        ->and($css)->toContain('font-size: 14px')
+        ->and($css)->toContain('@media (max-width: 900px)')
+        ->and($css)->toContain('grid-template-columns: minmax(0, 1fr)')
+        ->and($css)->toContain('prefers-reduced-motion');
+});

@@ -47,7 +47,7 @@
                         <small class="purchase-cash-calculator-hint">میان‌برها بر مبنای ماه ۳۰ روزه‌اند؛ روز دقیق مثل ۹۱ روز را هم می‌توان وارد کرد.</small>
                     </div>
                 </div>
-                <div class="purchase-cash-calculator-formula"><b>روش محاسبه</b><span>تنزیل ساده و غیرمرکب · ماه ۳۰ روزه</span><small>قیمت پس از تخفیف ÷ (۱ + نرخ ماهانه × روز ÷ ۳۰)</small></div>
+                <div class="purchase-cash-calculator-formula"><b>روش محاسبه</b><span>تنزیل ساده و غیرمرکب · مبنای هر ماه ۳۰ روز</span><small>ارزش نقدی = قیمت خالص ÷ (۱ + نرخ ماهانه × روز تسویه ÷ ۳۰)</small></div>
             </section>
             <aside class="purchase-cash-calculator-panel purchase-cash-calculator-result" aria-live="polite">
                 <div class="purchase-cash-calculator-panel-heading"><b>نتیجه اصلی محاسبه</b><span class="purchase-cash-calculator-live"><i></i> زنده</span></div>
@@ -63,7 +63,6 @@
                     <div class="purchase-cash-calculator-line"><span>قیمت واحد پس از تخفیف</span><b id="purchaseCashDiscountedUnit">۹۴۰٬۵۰۰</b></div>
                     <div class="purchase-cash-calculator-separator"></div>
                     <div class="purchase-cash-calculator-group-title">ارزش نقدی خرید</div>
-                    <div class="purchase-cash-calculator-line"><span>ارزش نقدی هر عدد</span><b id="purchaseCashTotalResultUnit">۸۳۹٬۷۳۲</b></div>
                     <div class="purchase-cash-calculator-line is-total"><span>ارزش نقدی کل تعداد</span><b id="purchaseCashTotalResult">۲۵٬۱۹۱٬۹۶۴</b></div>
                     <div class="purchase-cash-calculator-line is-difference"><span>اختلاف خرید شرایطی با نقدی</span><b id="purchaseCashDifference">۳٬۰۲۳٬۰۳۶</b></div>
                 </div>

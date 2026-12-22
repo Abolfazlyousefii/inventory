@@ -54,7 +54,7 @@
         const outputMap = {
             purchaseCashGrossTotal: result.grossTotal, purchaseCashDiscountAmount: result.discountAmount,
             purchaseCashNetTotal: result.netTotal, purchaseCashDiscountedUnit: result.discountedUnitPrice,
-            purchaseCashUnitResult: result.cashUnitPrice, purchaseCashTotalResultUnit: result.cashUnitPrice,
+            purchaseCashUnitResult: result.cashUnitPrice,
             purchaseCashTotalResult: result.cashTotal, purchaseCashDifference: result.cashDifferenceTotal,
             purchaseCashSuggestedSaleUnit: result.suggestedCashSaleUnitPrice, purchaseCashSuggestedSaleTotal: result.suggestedCashSaleTotal,
         };
