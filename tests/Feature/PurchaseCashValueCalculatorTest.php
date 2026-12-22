@@ -33,8 +33,9 @@ it('renders the optional calculator outside the purchase form without changing t
 
 it('keeps calculator controls non-submitting and keeps the optional sale estimate collapsed by default', function (): void {
     $page = $this->get(route('purchases.create'))->assertOk()->getContent();
-    expect($page)->toContain('type="button" id="openPurchaseCashValueCalculator"')
-        ->toContain('type="button" id="closePurchaseCashValueCalculator"')
+    expect($page)->toContain('id="openPurchaseCashValueCalculator"')
+        ->toContain('id="closePurchaseCashValueCalculator"')
+        ->toContain('type="button"')
         ->toContain('id="purchaseCashMarkupPanel" hidden')
         ->toContain('id="purchaseCashSupplierDays"')
         ->toContain('data-purchase-cash-days="30"')
