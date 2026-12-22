@@ -1,0 +1,84 @@
+.purchase-cash-calculator-backdrop[hidden],.purchase-cash-calculator-optional-content[hidden],.purchase-cash-calculator-footer [hidden]{display:none!important}
+.purchase-cash-calculator-backdrop{position:fixed;inset:0;z-index:1080;display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;background:rgba(13,31,46,.56);direction:rtl}
+.purchase-cash-calculator-dialog{width:min(850px,100%);max-height:calc(100vh - 32px);overflow-y:auto;border:1px solid var(--app-border,#e1e8ee);border-radius:14px;background:var(--app-surface,#fff);color:var(--app-text,#203548);box-shadow:0 22px 65px rgba(13,35,53,.24);font-family:inherit;animation:purchase-cash-calculator-enter .16s ease-out}
+@keyframes purchase-cash-calculator-enter{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.purchase-cash-calculator-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 17px;color:#fff;background:var(--app-primary,#173b59)}
+.purchase-cash-calculator-heading{display:flex;align-items:center;gap:10px;min-width:0}
+.purchase-cash-calculator-icon{display:grid;flex:0 0 36px;width:36px;height:36px;place-items:center;border-radius:9px;color:#fff;background:rgba(255,255,255,.12)}
+.purchase-cash-calculator-icon svg{width:21px;height:21px}
+.purchase-cash-calculator-heading h2{margin:0 0 4px;color:#fff;font-size:13px;font-weight:800}
+.purchase-cash-calculator-heading p{margin:0;color:rgba(255,255,255,.78);font-size:9px}
+.purchase-cash-calculator-close{flex:0 0 30px;width:30px;height:30px;border:1px solid rgba(255,255,255,.32);border-radius:7px;color:#fff;background:rgba(255,255,255,.08);font-size:20px;line-height:1}
+.purchase-cash-calculator-notice{display:flex;align-items:center;gap:8px;margin:10px 12px 0;padding:8px 10px;border:1px solid #e8eef2;border-radius:7px;color:var(--app-text-soft,#71818e);background:#f6f8fa;font-size:8px;line-height:1.8}
+.purchase-cash-calculator-notice-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#398967}
+.purchase-cash-calculator-notice b{margin-right:auto;padding:4px 7px;border-radius:20px;color:#18724f;background:#e7f4ed;font-size:8px;white-space:nowrap}
+.purchase-cash-calculator-content{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.96fr);gap:11px;align-items:start;padding:11px 12px}
+.purchase-cash-calculator-panel{min-width:0;overflow:hidden;border:1px solid var(--app-border,#e1e8ee);border-radius:9px;background:#fff}
+.purchase-cash-calculator-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid #e8edf1}
+.purchase-cash-calculator-panel-heading>b{color:#30495d;font-size:10px}
+.purchase-cash-calculator-panel-heading>small{color:#8795a0;font-size:8px}
+.purchase-cash-calculator-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:11px 12px}
+.purchase-cash-calculator-field{min-width:0}
+.purchase-cash-calculator-field-full{grid-column:1/-1}
+.purchase-cash-calculator-field label,.purchase-cash-calculator-markup-field label{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:5px;color:#506577;font-size:9px;font-weight:700}
+.purchase-cash-calculator-field label small{color:#8b99a5;font-size:8px;font-weight:400}
+.purchase-cash-calculator-field input,.purchase-cash-calculator-unit-input input{width:100%;height:35px;padding:0 9px;border:1px solid #d8e2e9;border-radius:6px;outline:none;color:#203548;background:#fff;font-family:inherit;font-size:11px;font-variant-numeric:tabular-nums;text-align:right}
+.purchase-cash-calculator-field input:focus,.purchase-cash-calculator-unit-input input:focus{border-color:#5a8caf;box-shadow:0 0 0 2px rgba(90,140,175,.12)}
+.purchase-cash-calculator-unit-input{position:relative}
+.purchase-cash-calculator-unit-input input{padding-left:32px}
+.purchase-cash-calculator-unit-input>span{position:absolute;top:50%;left:9px;transform:translateY(-50%);color:#8998a4;font-size:8px;pointer-events:none}
+.purchase-cash-calculator-hint{display:block;margin-top:5px;color:#8796a2;font-size:8px;line-height:1.7}
+.purchase-cash-calculator-presets{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.purchase-cash-calculator-presets button{padding:5px 10px;border:1px solid #dce5eb;border-radius:5px;color:#607587;background:#fff;font-family:inherit;font-size:8px}
+.purchase-cash-calculator-presets button.is-selected{border-color:#7e9eb6;color:#234e6d;background:#eef4f8;font-weight:700}
+.purchase-cash-calculator-formula{display:grid;gap:4px;margin:0 12px 11px;padding:8px 10px;border-radius:7px;background:#f6f8fa}
+.purchase-cash-calculator-formula b{color:#526b7e;font-size:8px}
+.purchase-cash-calculator-formula span,.purchase-cash-calculator-formula small{color:#7a8a96;font-size:8px;line-height:1.8}
+.purchase-cash-calculator-result{background:#fbfcfd}
+.purchase-cash-calculator-live{display:inline-flex;align-items:center;gap:5px;color:#24805b;font-size:8px}
+.purchase-cash-calculator-live i{width:5px;height:5px;border-radius:50%;background:#32a06e}
+.purchase-cash-calculator-main-result{padding:13px 14px;border-bottom:1px solid #d7ecdf;background:#eaf6f0}
+.purchase-cash-calculator-main-result small{display:block;margin-bottom:5px;color:#58816d;font-size:8px}
+.purchase-cash-calculator-main-result strong{display:block;color:#14734f;font-size:25px;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.purchase-cash-calculator-main-result>span{color:#528269;font-size:8px}
+.purchase-cash-calculator-main-result p{margin:4px 0 0;color:#668675;font-size:8px}
+.purchase-cash-calculator-result-lines{padding:9px 12px}
+.purchase-cash-calculator-group-title{margin:3px 0 6px;color:#607589;font-size:8px;font-weight:800}
+.purchase-cash-calculator-line{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}
+.purchase-cash-calculator-line span{color:#71818e;font-size:8px;line-height:1.6}
+.purchase-cash-calculator-line b{color:#2b4255;font-size:9px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.purchase-cash-calculator-line.is-total{margin-top:3px;padding-top:8px;border-top:1px solid #e7edf1}
+.purchase-cash-calculator-line.is-total span,.purchase-cash-calculator-line.is-total b{color:var(--app-primary,#173b59);font-weight:800}
+.purchase-cash-calculator-line.is-discount b{color:#a76b16}
+.purchase-cash-calculator-line.is-difference b{color:#9a6b24}
+.purchase-cash-calculator-separator{height:1px;margin:9px 0;background:#e7edf1}
+.purchase-cash-calculator-optional{margin:0 12px 10px;overflow:hidden;border:1px solid #e1e8ee;border-radius:8px}
+.purchase-cash-calculator-optional-trigger{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:0;text-align:right;background:#fbfcfd}
+.purchase-cash-calculator-optional-trigger b,.purchase-cash-calculator-optional-trigger small{display:block}
+.purchase-cash-calculator-optional-trigger b{color:#304a5e;font-size:9px}
+.purchase-cash-calculator-optional-trigger small{margin-top:3px;color:#8796a2;font-size:8px}
+.purchase-cash-calculator-optional-trigger>span:last-child{padding:5px 8px;border-radius:5px;color:#315d7b;background:#eef4f8;font-size:8px;white-space:nowrap}
+.purchase-cash-calculator-optional-content{padding:10px 11px;border-top:1px solid #e7edf1}
+.purchase-cash-calculator-optional-content[hidden]{display:none!important}
+.purchase-cash-calculator-optional-content:not([hidden]){display:grid;grid-template-columns:180px minmax(0,1fr);gap:12px;align-items:center}
+.purchase-cash-calculator-markup-field{min-width:0}
+.purchase-cash-calculator-suggested{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid #dcece3;border-radius:7px;background:#f1f8f4}
+.purchase-cash-calculator-suggested small,.purchase-cash-calculator-suggested strong,.purchase-cash-calculator-suggested b,.purchase-cash-calculator-suggested span{display:block}
+.purchase-cash-calculator-suggested small{color:#668574;font-size:8px}
+.purchase-cash-calculator-suggested strong{margin-top:3px;color:#17734f;font-size:17px;font-variant-numeric:tabular-nums}
+.purchase-cash-calculator-suggested span{color:#668574;font-size:8px}
+.purchase-cash-calculator-suggested>div+div{padding-right:12px;border-right:1px solid #dce8e0}
+.purchase-cash-calculator-suggested b{margin-top:4px;color:#315d48;font-size:10px}
+.purchase-cash-calculator-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px;padding:10px 12px;border-top:1px solid var(--app-border,#e1e8ee)}
+.purchase-cash-calculator-footer p{max-width:330px;margin:0;color:#7d8c98;font-size:8px;line-height:1.7}
+.purchase-cash-calculator-actions{display:flex;flex-wrap:wrap;gap:5px}
+.purchase-cash-calculator-btn{padding:8px 10px;border:1px solid transparent;border-radius:6px;font-family:inherit;font-size:8px;font-weight:700}
+.purchase-cash-calculator-btn.is-quiet{border-color:#dce4ea;color:#526779;background:#fff}
+.purchase-cash-calculator-btn.is-outline{border-color:#bad0df;color:#315d7b;background:#fff}
+.purchase-cash-calculator-btn.is-primary{border-color:var(--app-primary,#173b59);color:#fff;background:var(--app-primary,#173b59)}
+.purchase-cash-calculator-feedback{width:100%;padding:7px 9px;border-radius:6px;color:#176b4c;background:#eaf6f0;font-size:8px}
+.purchase-cash-calculator-feedback[hidden]{display:none!important}
+.purchase-cash-calculator-trigger{display:inline-flex;align-items:center;gap:6px}
+.purchase-cash-calculator-trigger svg{width:15px;height:15px}
+@media(max-width:760px){.purchase-cash-calculator-backdrop{padding:8px}.purchase-cash-calculator-dialog{max-height:calc(100vh - 16px)}.purchase-cash-calculator-content{grid-template-columns:1fr;padding:8px;gap:8px}.purchase-cash-calculator-optional{margin-right:8px;margin-left:8px}.purchase-cash-calculator-footer{padding:9px}.purchase-cash-calculator-footer p{max-width:none}}
+@media(max-width:480px){.purchase-cash-calculator-header{padding:11px}.purchase-cash-calculator-heading h2{font-size:11px}.purchase-cash-calculator-heading p{font-size:8px}.purchase-cash-calculator-notice{margin:8px 8px 0;font-size:8px}.purchase-cash-calculator-notice b{display:none}.purchase-cash-calculator-fields{gap:8px;padding:9px}.purchase-cash-calculator-panel-heading{padding:9px}.purchase-cash-calculator-formula{margin-right:9px;margin-left:9px}.purchase-cash-calculator-optional{margin-right:8px;margin-left:8px}.purchase-cash-calculator-optional-content:not([hidden]){grid-template-columns:1fr}.purchase-cash-calculator-suggested{align-items:flex-start}.purchase-cash-calculator-actions{width:100%}.purchase-cash-calculator-actions .purchase-cash-calculator-btn{flex:1}.purchase-cash-calculator-main-result strong{font-size:22px}}

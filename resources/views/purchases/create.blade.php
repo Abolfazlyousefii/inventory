@@ -204,9 +204,15 @@ $productsPayload = $products->map(function ($p) {
 	</style>
 
 	<div class="purchase-page-wrap purchase-fast-page">
-		<div class="purchase-topbar d-flex justify-content-between align-items-center mb-3">
+		<div class="purchase-topbar d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
 			<h4 class="page-title mb-0">{{ $isEdit ? 'ویرایش سند خرید' : 'ثبت خرید جدید' }}</h4>
-			<a class="btn btn-sm btn-outline-light" href="{{ route('purchases.index') }}">بازگشت</a>
+			<div class="d-flex align-items-center gap-2 flex-wrap">
+				<button type="button" class="btn btn-sm btn-outline-primary purchase-cash-calculator-trigger" id="openPurchaseCashValueCalculator" aria-haspopup="dialog" aria-controls="purchaseCashValueCalculatorModal">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2"></rect><path d="M8 6h8v4H8zM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"></path></svg>
+					ماشین‌حساب ارزش نقدی خرید
+				</button>
+				<a class="btn btn-sm btn-outline-light" href="{{ route('purchases.index') }}">بازگشت</a>
+			</div>
 		</div>
 
         @if(!$isEdit)
@@ -422,9 +428,11 @@ $productsPayload = $products->map(function ($p) {
 			</div>
             <div id="purchaseSummarySpace" aria-hidden="true"></div>
 		</form>
+		@include('purchases.partials.cash-value-calculator')
 	</div>
 
     <link rel="stylesheet" href="{{ asset('css/cny-purchase.css') }}?v={{ filemtime(public_path('css/cny-purchase.css')) }}">
+    <link rel="stylesheet" href="{{ asset('css/purchase-cash-value-calculator.css') }}?v={{ filemtime(public_path('css/purchase-cash-value-calculator.css')) }}">
     <script src="{{ asset('js/cny-pricing.js') }}?v={{ filemtime(public_path('js/cny-pricing.js')) }}"></script>
     @if(!$isEdit)<script src="{{ asset('js/purchase-draft-autosave.js') }}?v={{ substr(hash_file('sha256',public_path('js/purchase-draft-autosave.js')),0,12) }}"></script>@endif
 	<script>
@@ -1553,4 +1561,5 @@ $productsPayload = $products->map(function ($p) {
 			}
 		})();
 	</script>
+    <script src="{{ asset('js/purchase-cash-value-calculator.js') }}?v={{ filemtime(public_path('js/purchase-cash-value-calculator.js')) }}"></script>
 @endsection
