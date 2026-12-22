@@ -51,6 +51,7 @@ it('uses readable desktop sizing, a compact mobile layout, and avoids repeating 
     expect($page)->not->toContain('id="purchaseCashTotalResultUnit"')
         ->and($css)->toContain('width: min(1120px, 100%)')
         ->and($css)->toContain('font-size: 14px')
+        ->and($css)->toContain('border-color: rgba(255, 255, 255, .48)')
         ->and($css)->toContain('@media (max-width: 900px)')
         ->and($css)->toContain('grid-template-columns: minmax(0, 1fr)')
         ->and($css)->toContain('prefers-reduced-motion');

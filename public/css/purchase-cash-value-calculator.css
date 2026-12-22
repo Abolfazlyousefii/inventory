@@ -679,6 +679,18 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
+    min-height: 36px;
+    padding: 7px 12px;
+    border-color: rgba(255, 255, 255, .48);
+    color: #fff;
+    background: rgba(255, 255, 255, .06);
+}
+
+.purchase-cash-calculator-trigger:hover,
+.purchase-cash-calculator-trigger:focus {
+    border-color: rgba(255, 255, 255, .82);
+    color: #fff;
+    background: rgba(255, 255, 255, .15);
 }
 
 .purchase-cash-calculator-trigger svg {
