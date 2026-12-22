@@ -143,7 +143,7 @@ class BundleReleasedComponentStockTest extends TestCase
         $this->assertDatabaseHas('prices', ['id' => $sku->id, 'price' => 13500, 'stock' => 5], 'site');
         $this->assertSame(13500, $sku->fresh()->sell_price);
         $this->assertSame(1, $sync->syncProduct($product->id)['products_skipped']);
-        $site->update(['publish_date' => null, 'category_id' => 42, 'slug' => 'guard-set', 'description' => 'Store copy']);
+        (clone $site)->update(['publish_date' => null, 'category_id' => 42, 'slug' => 'guard-set', 'description' => 'Store copy']);
         $this->assertFalse($sync->bundlePublicationMatches($product));
         $sync->syncProduct($product->id);
         $this->assertTrue($sync->bundlePublicationMatches($product));
