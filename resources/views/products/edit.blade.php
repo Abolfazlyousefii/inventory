@@ -529,9 +529,7 @@
                                 @if($product->image_path)
                                     @php
                                         $productImageUrl = route('products.image', $product);
-                                        if ($product->is_bundle) {
-                                            $productImageUrl .= '?v=' . substr(sha1((string) $product->image_path), 0, 12);
-                                        }
+                                        $productImageUrl .= '?v=' . substr(sha1((string) $product->image_path), 0, 12);
                                     @endphp
                                     <div class="d-flex align-items-center gap-3 mt-2 flex-wrap">
                                         <a href="{{ $productImageUrl }}" target="_blank" class="d-inline-block">

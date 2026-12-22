@@ -19,6 +19,7 @@ use App\Support\BundlePublication;
 use App\Support\PermissionCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -630,41 +631,119 @@ class ProductController extends Controller {
 
         abort_if($rawPath === null || $rawPath === '', 404);
 
-        // If the stored value is already a full URL (e.g. synced from site CDN),
-        // redirect directly to it instead of proxying through storage.
-        if (filter_var($rawPath, FILTER_VALIDATE_URL)) {
-            return redirect($rawPath, 302, ['Cache-Control' => 'public, max-age=86400']);
+        $isUrl = filter_var($rawPath, FILTER_VALIDATE_URL) !== false;
+        $path = ltrim(rawurldecode((string) parse_url($rawPath, PHP_URL_PATH)), '/');
+        $pattern = $isUrl ? '~(?:^|/)((?:uploads/)*products/([^/]+))$~D' : '~^((?:uploads/)*products/([^/]+))$~D';
+        $isProductImage = preg_match($pattern, $path, $matches)
+            && !in_array($matches[2], ['.', '..'], true)
+            && !str_contains($matches[2], '\\')
+            && !preg_match('/[\x00-\x1f]/', $matches[2]);
+        $cacheHeaders = ['Cache-Control' => 'private, no-cache, max-age=0'];
+        $siteBase = rtrim((string) config('services.site.base_url'), '/');
+        $arvanReference = false;
+        $siteReference = false;
+
+        if ($isUrl && $isProductImage) {
+            $arvanBase = rtrim((string) config('filesystems.disks.arvan.url'), '/');
+            $arvanReference = $arvanBase !== '' && str_starts_with($rawPath, $arvanBase . '/');
+            $siteReference = $siteBase !== '' && str_starts_with($rawPath, $siteBase . '/uploads/');
+            if (!$arvanReference && !$siteReference && $arvanBase === '') {
+                try {
+                    $arvanReference = explode('?', $rawPath, 2)[0] === Storage::disk('arvan')->url($matches[1]);
+                } catch (\Throwable $exception) {
+                    // A public external URL may still work when S3 is unavailable.
+                }
+            }
         }
 
-        $path = ltrim($rawPath, '/');
-        $ext  = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        // If the stored value is already a full URL (e.g. synced from site CDN),
+        // keep redirect behavior for external images outside our shared storage.
+        if ($isUrl && !$arvanReference && !$siteReference) {
+            return redirect($rawPath, 302, $cacheHeaders);
+        }
+
+        $originalKey = $isProductImage ? $matches[1] : $path;
+        $productKey = $isProductImage ? 'products/' . $matches[2] : $path;
+        $arvanKeys = $isProductImage
+            ? array_unique([$originalKey, $productKey, 'uploads/' . $productKey, 'uploads/uploads/' . $productKey])
+            : [$path];
+        $localKeys = $isProductImage
+            ? array_unique([$originalKey, $productKey, 'uploads/' . $productKey, 'uploads/uploads/' . $productKey])
+            : [$path];
+
+        $ext  = strtolower(pathinfo($productKey, PATHINFO_EXTENSION));
         $mime = match ($ext) {
             'png'  => 'image/png',
             'webp' => 'image/webp',
             'gif'  => 'image/gif',
+            'avif' => 'image/avif',
             default => 'image/jpeg',
         };
-        $headers = ['Content-Type' => $mime, 'Cache-Control' => 'public, max-age=86400'];
+        $headers = ['Content-Type' => $mime] + $cacheHeaders;
 
-        // Try local public disk first (images uploaded via this inventory app),
-        // then fall back to ArvanCloud (images synced from the website).
-        if (Storage::disk('public')->exists($path)) {
-            $stream = Storage::disk('public')->readStream($path);
-            abort_unless(is_resource($stream), 404);
+        // Try local public disk first for legacy/Inventory keys, then fall back
+        // to ArvanCloud. Explicit Arvan URLs prefer the shared disk first.
+        $diskOrder = $arvanReference
+            ? ['arvan' => $arvanKeys, 'public' => $localKeys]
+            : ['public' => $localKeys, 'arvan' => $arvanKeys];
 
-            return response()->stream(function () use ($stream) {
-                fpassthru($stream);
-                fclose($stream);
-            }, 200, $headers);
+        foreach ($diskOrder as $diskName => $keys) {
+            try {
+                $disk = Storage::disk($diskName);
+                foreach ($keys as $key) {
+                    if (!$disk->exists($key)) {
+                        continue;
+                    }
+                    if ($diskName === 'arvan' && $arvanReference) {
+                        return redirect($disk->url($key), 302, $cacheHeaders);
+                    }
+                    $stream = $disk->readStream($key);
+                    if (is_resource($stream)) {
+                        return response()->stream(function () use ($stream) {
+                            fpassthru($stream);
+                            fclose($stream);
+                        }, 200, $headers);
+                    }
+                }
+            } catch (\Throwable $exception) {
+                // Try the next disk when a local or S3 read fails.
+                continue;
+            }
         }
 
-        $stream = Storage::disk('arvan')->readStream($path);
-        abort_unless(is_resource($stream), 404);
+        // Old Site files may not yet have been transferred to Arvan. Only
+        // check the configured Site origin, never make a request to a URL
+        // supplied by a product row. This is image lookup, not a sync API.
+        if ($isProductImage && filter_var($siteBase, FILTER_VALIDATE_URL)) {
+            $encodedName = rawurlencode($matches[2]);
+            $urls = array_unique([
+                $siteBase . '/uploads/products/' . $encodedName,
+                $siteBase . '/uploads/uploads/products/' . $encodedName,
+            ]);
+            $lookupUnavailable = false;
+            foreach ($urls as $url) {
+                try {
+                    $check = Http::withOptions(['allow_redirects' => false])
+                        ->connectTimeout(1)->timeout(2)->head($url);
+                    if ($check->successful() && str_starts_with(strtolower((string) $check->header('Content-Type')), 'image/')) {
+                        return redirect($url, 302, $cacheHeaders);
+                    }
+                } catch (\Throwable $exception) {
+                    $lookupUnavailable = true;
+                }
+            }
+            if ($lookupUnavailable && !$isUrl) {
+                return redirect($urls[0], 302, $cacheHeaders);
+            }
+        }
 
-        return response()->stream(function () use ($stream) {
-            fpassthru($stream);
-            fclose($stream);
-        }, 200, $headers);
+        // Preserve an existing absolute URL when the shared disk cannot be
+        // read locally (for example, a publicly readable CDN object).
+        if ($isUrl) {
+            return redirect($rawPath, 302, $cacheHeaders);
+        }
+
+        abort(404);
     }
 
     private function resolveProductImagePath( Product $product ): ?string {
@@ -747,9 +826,8 @@ class ProductController extends Controller {
 
         $newImagePath = $this->storeProductImage($request);
         $removeImage  = $request->boolean('remove_image');
-        $oldImagePath = null;
 
-        DB::transaction(function () use ( $data, $request, $product, $newImagePath, $removeImage, &$oldImagePath ) {
+        DB::transaction(function () use ( $data, $request, $product, $newImagePath, $removeImage ) {
             $product = Product::query()
                 ->lockForUpdate()
                 ->findOrFail($product->id);
@@ -762,7 +840,6 @@ class ProductController extends Controller {
             ];
 
             if ( $newImagePath || $removeImage ) {
-                $oldImagePath                = $product->image_path;
                 $productUpdate['image_path'] = $newImagePath;
             }
 
@@ -854,10 +931,8 @@ class ProductController extends Controller {
             $this->recalcProductSummary($product);
         });
 
-        if ( $oldImagePath && ( $newImagePath || $removeImage ) ) {
-            Storage::disk('public')
-                ->delete($oldImagePath);
-        }
+        // Keep old files during the legacy-to-Arvan migration: Site or gallery
+        // records can still reference them until reconciliation completes.
 
         $redirect = redirect()->to($this->safeProductsReturnUrl($request->input('return_to')));
         if ($product->is_bundle && $product->bundle_stock_mode === 'automatic') {

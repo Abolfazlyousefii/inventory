@@ -153,11 +153,8 @@ class SyncProductsToSite {
     private function reconcileProduct(Product $source, ?SiteProduct $site, array &$stats): void
     {
         $data = $this->makeProductData($source);
-        if ($site && $source->is_bundle && filled($site->image)) {
-            // Existing bundle featured images are Site-owned; do not overwrite them
-            // with the Inventory mirror on the next scheduled reconciliation.
-            unset($data['image']);
-        }
+        // Existing featured images are shared for normal products and bundles;
+        // reconcile them from the Inventory mirror on the next scheduled cycle.
         if ($site && $source->isManagedBundle()) {
             // These are creation defaults. Keep the storefront's URL and merchandising on retries.
             unset($data['slug'], $data['lang'], $data['special'], $data['rounding_type'], $data['rounding_amount'], $data['unit']);
