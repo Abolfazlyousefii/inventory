@@ -11,18 +11,15 @@
             <h1>اشخاص و طرف‌حساب‌ها</h1>
             <p>مدیریت یکپارچه مشتریان، تأمین‌کنندگان و وضعیت حساب</p>
         </div>
-        <div class="btn-group person-directory-create-actions" role="group" aria-label="ثبت طرف‌حساب جدید">
-            <a href="{{ route('persons.index', ['role' => 'customer', 'create' => 'customer']) }}" class="btn btn-primary">
-                <span aria-hidden="true">＋</span> ثبت مشتری جدید
-            </a>
-            <button type="button" class="btn btn-primary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false">
-                <span class="visually-hidden">سایر انواع ثبت</span>
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-                <li><a class="dropdown-item" href="{{ route('persons.index', ['role' => 'supplier', 'create' => 'supplier']) }}">ثبت تأمین‌کننده جدید</a></li>
-                <li><a class="dropdown-item" href="{{ route('persons.index', ['role' => 'both', 'create' => 'both']) }}">ثبت مشتری و تأمین‌کننده</a></li>
-            </ul>
-        </div>
+        <button type="button"
+                class="btn btn-primary"
+                data-person-open-create
+                data-bs-toggle="modal"
+                data-bs-target="#personModal"
+                aria-haspopup="dialog"
+                aria-controls="personModal">
+            <span aria-hidden="true">＋</span> ثبت شخص جدید
+        </button>
     </header>
 
     @if(session('success'))
@@ -229,13 +226,13 @@
         <form class="modal-content" method="POST" action="{{ route('persons.store') }}">
             @csrf
             <div class="modal-header">
-                <h5 class="modal-title" id="personModalLabel">{{ $createType === 'customer' ? 'ثبت مشتری جدید' : ($createType === 'supplier' ? 'ثبت تأمین‌کننده جدید' : ($createType === 'both' ? 'ثبت مشتری و تأمین‌کننده' : 'ساخت شخص جدید')) }}</h5>
+                <h5 class="modal-title" id="personModalLabel" data-person-role-title>{{ $createType === 'customer' ? 'ثبت مشتری جدید' : 'ثبت شخص جدید' }}</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
             </div>
             <div class="modal-body">
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <label class="form-label" for="person_name">{{ $createType === 'customer' ? 'نام مشتری *' : ($createType === 'supplier' ? 'نام تأمین‌کننده *' : 'نام شخص *') }}</label>
+                        <label class="form-label" for="person_name" id="person_name_label" data-person-role-name-label>{{ $createType === 'customer' ? 'نام مشتری *' : 'نام شخص *' }}</label>
                         <input id="person_name" name="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name') }}" required maxlength="255">
                         @error('name') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
@@ -244,16 +241,12 @@
                         <input id="person_mobile" name="mobile" class="form-control @error('mobile') is-invalid @enderror" value="{{ old('mobile') }}" required maxlength="20" inputmode="tel" dir="ltr">
                         @error('mobile') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-                    @if(in_array($createType, ['customer', 'both'], true))
+                    @if($createType === 'customer')
                         <input type="hidden" name="types[]" value="customer" id="person_customer_fixed_role">
-                    @endif
-                    @if(in_array($createType, ['supplier', 'both'], true))
-                        <input type="hidden" name="types[]" value="supplier" id="person_supplier_fixed_role">
-                    @endif
-                    @if($createType === '')
+                    @else
                         <div class="col-12">
                             <label class="form-label d-block mb-2">نوع شخص *</label>
-                            <div class="d-flex gap-4">
+                            <div class="d-flex flex-wrap gap-4">
                                 <div class="form-check">
                                     <input class="form-check-input" type="checkbox" name="types[]" value="customer" id="type_customer" @checked(collect(old('types', []))->contains('customer'))>
                                     <label class="form-check-label" for="type_customer">مشتری</label>
@@ -295,7 +288,13 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">بستن</button>
-                <button class="btn btn-primary" type="submit">{{ $createType === 'customer' ? 'ثبت مشتری' : ($createType === 'supplier' ? 'ثبت تأمین‌کننده' : ($createType === 'both' ? 'ثبت مشتری و تأمین‌کننده' : 'ثبت شخص')) }}</button>
+                <button class="btn btn-primary"
+                        id="person_create_submit"
+                        data-person-role-submit
+                        type="submit"
+                        @disabled($createType !== 'customer' && !collect(old('types', []))->contains('customer') && !collect(old('types', []))->contains('supplier'))>
+                    {{ $createType === 'customer' ? 'ثبت مشتری' : 'ابتدا نوع شخص را انتخاب کنید' }}
+                </button>
             </div>
         </form>
     </div>
@@ -472,10 +471,64 @@ document.addEventListener('DOMContentLoaded', async function () {
     );
 
     const createCustomerCheckbox = document.getElementById('type_customer');
+    const createSupplierCheckbox = document.getElementById('type_supplier');
     const createCustomerFields = document.getElementById('person_customer_fields');
-    createCustomerCheckbox?.addEventListener('change', function () {
-        if (createCustomerFields) createCustomerFields.hidden = !this.checked;
+    const createRoleTitle = document.querySelector('[data-person-role-title]');
+    const createRoleNameLabel = document.querySelector('[data-person-role-name-label]');
+    const createRoleSubmit = document.querySelector('[data-person-role-submit]');
+
+    const updateCreateRoleUI = () => {
+        if (!createCustomerCheckbox && !createSupplierCheckbox) return;
+
+        const hasCustomer = Boolean(createCustomerCheckbox?.checked);
+        const hasSupplier = Boolean(createSupplierCheckbox?.checked);
+
+        if (createCustomerFields) createCustomerFields.hidden = !hasCustomer;
+
+        const role = hasCustomer && hasSupplier
+            ? 'both'
+            : hasCustomer
+                ? 'customer'
+                : hasSupplier
+                    ? 'supplier'
+                    : '';
+
+        const labels = {
+            '': {
+                title: 'ثبت شخص جدید',
+                name: 'نام شخص *',
+                submit: 'ابتدا نوع شخص را انتخاب کنید',
+            },
+            customer: {
+                title: 'ثبت مشتری جدید',
+                name: 'نام مشتری *',
+                submit: 'ثبت مشتری',
+            },
+            supplier: {
+                title: 'ثبت تأمین‌کننده جدید',
+                name: 'نام تأمین‌کننده *',
+                submit: 'ثبت تأمین‌کننده',
+            },
+            both: {
+                title: 'ثبت مشتری و تأمین‌کننده',
+                name: 'نام شخص / فروشگاه *',
+                submit: 'ثبت مشتری و تأمین‌کننده',
+            },
+        };
+
+        const selectedLabels = labels[role];
+        if (createRoleTitle) createRoleTitle.textContent = selectedLabels.title;
+        if (createRoleNameLabel) createRoleNameLabel.textContent = selectedLabels.name;
+        if (createRoleSubmit) {
+            createRoleSubmit.textContent = selectedLabels.submit;
+            createRoleSubmit.disabled = !role;
+        }
+    };
+
+    [createCustomerCheckbox, createSupplierCheckbox].forEach(checkbox => {
+        checkbox?.addEventListener('change', updateCreateRoleUI);
     });
+    updateCreateRoleUI();
 
     document.getElementById('edit_person_customer')?.addEventListener('change', function () {
         document.getElementById('edit_person_customer_fields').hidden = !this.checked;

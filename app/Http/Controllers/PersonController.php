@@ -35,9 +35,12 @@ class PersonController extends Controller
         $balanceStatus = in_array($request->query('balance_status'), ['debt', 'credit', 'settled'], true)
             ? (string) $request->query('balance_status')
             : '';
-        $createType = in_array($request->query('create'), ['customer', 'supplier', 'both'], true)
-            ? (string) $request->query('create')
-            : '';
+        // Only the pre-invoice shortcut opens a customer-only registration form.
+        // The person directory always uses its single role-selecting modal.
+        $createType = $request->query('source') === 'preinvoice'
+            && $request->query('create') === 'customer'
+                ? 'customer'
+                : '';
         $sort = in_array($request->query('sort'), ['updated', 'created', 'oldest', 'name'], true)
             ? (string) $request->query('sort')
             : 'updated';

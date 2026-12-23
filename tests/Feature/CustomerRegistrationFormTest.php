@@ -215,6 +215,14 @@ class CustomerRegistrationFormTest extends TestCase
             ->assertDontSee('create=supplier');
 
         $this->assertSame(1, substr_count($html, 'data-bs-target="#personModal"'));
+
+        // A stale customer-create URL must also fall back to the unified selector.
+        $this->actingAs($this->owner())
+            ->get(route('persons.index', ['role' => 'customer', 'create' => 'customer']))
+            ->assertOk()
+            ->assertSee('id="type_customer"', false)
+            ->assertSee('id="type_supplier"', false)
+            ->assertDontSee('id="person_customer_fixed_role"', false);
     }
 
     public function test_person_directory_role_selector_starts_with_customer_details_hidden_until_customer_is_selected(): void
@@ -262,9 +270,10 @@ class CustomerRegistrationFormTest extends TestCase
             'phone' => '09351230000',
             'is_primary' => false,
         ]);
-        $this->assertDatabaseHas('customer_assignments', [
-            'customer_id' => $customer->id,
-        ]);
+        $this->assertSame(1, Customer::query()->count());
+        $this->assertSame(1, Supplier::query()->count());
     }
 
-}}
+}
+
+}

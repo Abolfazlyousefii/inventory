@@ -9,7 +9,7 @@
     </div>
 	@php
 		$order = $order ?? null;
-$customersPageUrl = $customersPageUrl ?? route('persons.index', ['role' => 'customer', 'create' => 'customer']);
+$customersPageUrl = $customersPageUrl ?? route('persons.index', ['role' => 'customer', 'create' => 'customer', 'source' => 'preinvoice']);
 
 $initRows = old('products');
 $oldProductsPayload = old('products_payload');
