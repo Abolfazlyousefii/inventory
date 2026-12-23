@@ -157,11 +157,11 @@ class PersonDirectoryTest extends TestCase
     }
     public function test_directory_query_does_not_require_group_by_for_mysql_strict_mode(): void
     {
-        Customer::factory()->create([
+        $customer = Customer::factory()->create([
             'first_name' => 'مشتری سازگاری دیتابیس',
             'mobile' => '09127778899',
         ]);
-        Supplier::create([
+        $supplier = Supplier::create([
             'name' => 'تأمین‌کننده سازگاری دیتابیس',
             'phone' => '+98 912 777 8899',
         ]);
