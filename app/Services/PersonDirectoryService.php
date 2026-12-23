@@ -68,7 +68,7 @@ class PersonDirectoryService
         // Normalize each source phone once in a derived table. All duplicate
         // counting and matching below use that alias instead of expanding the
         // nested REPLACE/CASE expression repeatedly into the final SQL.
-        $customerBase = DB::table('customers AS customer_source')
+        $customerRawBase = DB::table('customers AS customer_source')
             ->whereNull('customer_source.deleted_at')
             ->select([
                 'customer_source.id',
@@ -85,9 +85,14 @@ class PersonDirectoryService
                 'customer_source.updated_at',
                 'customer_source.created_at',
             ])
-            ->selectRaw($this->normalizedPhoneSql('customer_source.mobile').' AS normalized_phone');
+            ->selectRaw($this->cleanPhoneSql('customer_source.mobile').' AS clean_phone');
 
-        $supplierBase = DB::table('suppliers AS supplier_source')
+        $customerBase = DB::query()
+            ->fromSub($customerRawBase, 'customer_raw')
+            ->select('customer_raw.*')
+            ->selectRaw($this->canonicalPhoneSql('customer_raw.clean_phone').' AS normalized_phone');
+
+        $supplierRawBase = DB::table('suppliers AS supplier_source')
             ->where(fn ($query) => $query
                 ->whereNull('supplier_source.is_inventory_adjustment_source')
                 ->orWhere('supplier_source.is_inventory_adjustment_source', false))
@@ -103,7 +108,12 @@ class PersonDirectoryService
                 'supplier_source.updated_at',
                 'supplier_source.created_at',
             ])
-            ->selectRaw($this->normalizedPhoneSql('supplier_source.phone').' AS normalized_phone');
+            ->selectRaw($this->cleanPhoneSql('supplier_source.phone').' AS clean_phone');
+
+        $supplierBase = DB::query()
+            ->fromSub($supplierRawBase, 'supplier_raw')
+            ->select('supplier_raw.*')
+            ->selectRaw($this->canonicalPhoneSql('supplier_raw.clean_phone').' AS normalized_phone');
 
         // These are the only GROUP BY queries: they aggregate one computed
         // normalized-phone column and are compatible with ONLY_FULL_GROUP_BY.
@@ -274,7 +284,7 @@ class PersonDirectoryService
         };
     }
 
-    private function normalizedPhoneSql(string $column): string
+    private function cleanPhoneSql(string $column): string
     {
         $expression = "COALESCE({$column}, '')";
         $digits = [
@@ -292,7 +302,12 @@ class PersonDirectoryService
             $expression = "REPLACE({$expression}, '{$separator}', '')";
         }
 
-        $withoutCountryCode = "CASE WHEN SUBSTR({$expression}, 1, 4) = '0098' THEN SUBSTR({$expression}, 5) WHEN SUBSTR({$expression}, 1, 2) = '98' THEN SUBSTR({$expression}, 3) ELSE {$expression} END";
+        return $expression;
+    }
+
+    private function canonicalPhoneSql(string $column): string
+    {
+        $withoutCountryCode = "CASE WHEN SUBSTR({$column}, 1, 4) = '0098' THEN SUBSTR({$column}, 5) WHEN SUBSTR({$column}, 1, 2) = '98' THEN SUBSTR({$column}, 3) ELSE {$column} END";
         $localMobile = DB::connection()->getDriverName() === 'sqlite'
             ? "('0' || {$withoutCountryCode})"
             : "CONCAT('0', {$withoutCountryCode})";
