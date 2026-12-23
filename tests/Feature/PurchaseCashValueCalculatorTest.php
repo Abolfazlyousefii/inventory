@@ -70,3 +70,13 @@ it('uses a compact responsive dialog with readable inputs and collapsed calculat
         ->and($css)->toContain('grid-template-columns: minmax(0,1fr)')
         ->and($css)->toContain('prefers-reduced-motion');
 });
+
+it('renders actual markup, non-blocking warnings and a scoped status next to the sale price', function (): void {
+    $page = $this->get(route('purchases.create'))->assertOk()->getContent();
+    expect($page)->toContain('id="purchaseCashActualMarkup"')
+        ->toContain('id="purchaseCashPriceWarning"')
+        ->toContain('class="purchase-cash-card-price-row"')
+        ->toContain('data-purchase-cash-status role="status" hidden')
+        ->toContain('calculator.recordAppliedPrice(card, purchaseUnitPrice, price)')
+        ->toContain('PurchaseCashValueCalculator?.refreshCardStatus(card)');
+});

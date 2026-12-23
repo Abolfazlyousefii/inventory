@@ -53,9 +53,17 @@
         const result = calculate({ purchaseUnitPrice, quantity: 1, supplierDiscountPercent, supplierDays, monthlyDiscountRate, markupPercent });
         const roundedSalePrice = Math.round(result.suggestedCashSaleUnitPrice / 10000) * 10000;
         if (!Number.isSafeInteger(roundedSalePrice) || roundedSalePrice <= 0) return invalid('قیمت فروش گرد شده باید مبلغ معتبر و بیشتر از صفر باشد.');
-        return { ...result, valid: true, roundedSalePrice };
+        const actualMarkupPercent = (roundedSalePrice / result.cashUnitPrice - 1) * 100;
+        return { ...result, valid: true, roundedSalePrice, actualMarkupPercent, belowPurchasePrice: roundedSalePrice < purchaseUnitPrice, belowCashPrice: roundedSalePrice < result.cashUnitPrice };
     }
-    const api = root.PurchaseCashValueCalculator = { calculate, parseNumber, quote };
+    function formatPurchaseInput(value) {
+        const raw = String(value ?? '');
+        if (!/^[0-9۰-۹٠-٩,٬]+$/.test(raw)) return raw;
+        const amount = parseNumber(raw);
+        if (!Number.isSafeInteger(amount) || !/[0-9۰-۹٠-٩]/.test(raw)) return raw;
+        return new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 }).format(amount);
+    }
+    const api = root.PurchaseCashValueCalculator = { calculate, parseNumber, quote, formatPurchaseInput };
     const document = root.document;
     if (!document || typeof document.getElementById !== 'function') return;
     const get = id => document.getElementById(id);
@@ -72,19 +80,49 @@
     const copySale = get('copyPurchaseCashSuggestedSale');
     const feedback = get('purchaseCashCalculatorFeedback');
     let product = null, returnFocus = trigger, standalonePrice = '', previousBodyOverflow = '';
+    // Presentation-only provenance for each card; never persisted or submitted.
+    const appliedPrices = new WeakMap();
+    function refreshCardStatus(card) {
+        const status = card.querySelector('[data-purchase-cash-status]');
+        if (!status) return;
+        const applied = appliedPrices.get(card);
+        const buy = strictNumber(card.querySelector('[data-product-buy]')?.value);
+        const sell = strictNumber(card.querySelector('[data-product-sell]')?.value);
+        if (!applied || sell !== applied.sell) {
+            appliedPrices.delete(card);
+            status.hidden = true;
+            status.dataset.state = '';
+            status.textContent = '';
+            return;
+        }
+        const stale = buy !== applied.buy;
+        status.dataset.state = stale ? 'stale' : 'applied';
+        status.textContent = stale ? 'قیمت خرید تغییر کرد؛ نیازمند محاسبه مجدد' : 'قیمت فروش پیشنهادی درج شد';
+        status.hidden = false;
+    }
+    api.refreshCardStatus = refreshCardStatus;
+    api.recordAppliedPrice = (card, buy, sell) => {
+        appliedPrices.set(card, { buy, sell });
+        refreshCardStatus(card);
+    };
     function showFeedback(message) { feedback.textContent = message; feedback.hidden = !message; }
     function updateResults() {
         const result = quote({ purchaseUnitPrice: priceInput.value, supplierDiscountPercent: get('purchaseCashSupplierDiscount').value, supplierDays: get('purchaseCashSupplierDays').value, monthlyDiscountRate: get('purchaseCashMonthlyRate').value, markupPercent: get('purchaseCashMarkup').value });
         const outputs = { purchaseCashUnitResult: result.cashUnitPrice, purchaseCashSuggestedSaleUnit: result.roundedSalePrice, purchaseCashSuggestedSaleExact: result.suggestedCashSaleUnitPrice, purchaseCashDiscountedUnit: result.discountedUnitPrice };
         Object.entries(outputs).forEach(([id, value]) => { get(id).textContent = result.valid ? format(value) : '—'; });
         get('purchaseCashSuggestedSaleToman').textContent = result.valid ? format(result.roundedSalePrice / 10) + ' تومان' : '—';
+        get('purchaseCashActualMarkup').textContent = result.valid ? new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(result.actualMarkupPercent) + '٪' : '—';
+        const warning = get('purchaseCashPriceWarning');
+        warning.textContent = !result.valid ? '' : result.belowCashPrice ? 'قیمت فروش پس از گردکردن از ارزش نقدی خرید کمتر است؛ درصد افزایش را بررسی کنید.' : result.belowPurchasePrice ? 'قیمت فروش از مبلغ خرید شرایطی قبل از تخفیف کمتر است؛ شرایط تسویه و تخفیف را بررسی کنید. این اختلاف لزوماً زیان نیست.' : '';
+        warning.hidden = !warning.textContent;
+        warning.dataset.state = result.valid && result.belowCashPrice ? 'danger' : 'warning';
         get('purchaseCashValidation').textContent = result.valid ? '' : result.message;
         get('purchaseCashValidation').hidden = result.valid;
         copyCash.disabled = copySale.disabled = !result.valid;
         applyButton.hidden = !product || typeof product.onApply !== 'function';
         applyButton.disabled = !result.valid;
         const rate = strictNumber(get('purchaseCashMarkup').value);
-        get('purchaseCashMarkupLabel').textContent = Number.isFinite(rate) ? new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 6 }).format(rate) + '٪ افزایش روی قیمت نقدی' : 'افزایش روی قیمت نقدی';
+        get('purchaseCashMarkupLabel').textContent = Number.isFinite(rate) ? new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 6 }).format(rate) + '٪' : '—';
         for (const [selector, key, inputId] of [['[data-purchase-cash-days]', 'purchaseCashDays', 'purchaseCashSupplierDays'], ['[data-purchase-cash-markup]', 'purchaseCashMarkup', 'purchaseCashMarkup']]) {
             document.querySelectorAll(selector).forEach(button => {
                 const selected = Number(button.dataset[key]) === strictNumber(get(inputId).value);
@@ -133,7 +171,26 @@
             showFeedback(label + ' کپی شد.');
         } catch { showFeedback('کپی خودکار ممکن نشد؛ مبلغ ' + format(value) + ' ریال را دستی کپی کنید.'); }
     }
-    inputIds.forEach(id => get(id).addEventListener('input', () => { showFeedback(''); updateResults(); }));
+    inputIds.forEach(id => get(id).addEventListener('input', () => {
+        if (id === 'purchaseCashUnitPrice' && !priceInput.readOnly) {
+            const oldValue = priceInput.value;
+            const cursor = priceInput.selectionStart;
+            const formatted = formatPurchaseInput(oldValue);
+            if (formatted !== oldValue) {
+                priceInput.value = formatted;
+                if (typeof cursor === 'number' && typeof priceInput.setSelectionRange === 'function') {
+                    const digitsBefore = (oldValue.slice(0, cursor).match(/[0-9۰-۹٠-٩]/g) || []).length;
+                    let position = 0, count = 0;
+                    while (position < formatted.length && count < digitsBefore) {
+                        if (/[0-9۰-۹٠-٩]/.test(formatted[position])) count++;
+                        position++;
+                    }
+                    priceInput.setSelectionRange(position, position);
+                }
+            }
+        }
+        showFeedback(''); updateResults();
+    }));
     trigger.addEventListener('click', () => openModal());
     get('closePurchaseCashValueCalculator').addEventListener('click', closeModal);
     modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });

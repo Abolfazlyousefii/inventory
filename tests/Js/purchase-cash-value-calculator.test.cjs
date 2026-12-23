@@ -106,7 +106,7 @@ function bootCalculatorUi() {
     'purchaseCashUnitPrice', 'purchaseCashSupplierDiscount', 'purchaseCashSupplierDays',
     'purchaseCashMonthlyRate', 'purchaseCashMarkup', 'purchaseCashDiscountedUnit', 'purchaseCashUnitResult',
     'purchaseCashSuggestedSaleUnit', 'purchaseCashSuggestedSaleExact', 'purchaseCashSuggestedSaleToman',
-    'purchaseCashMarkupLabel', 'purchaseCashValidation', 'purchaseCashProductName', 'purchaseCashContextHint',
+    'purchaseCashMarkupLabel', 'purchaseCashActualMarkup', 'purchaseCashPriceWarning', 'purchaseCashValidation', 'purchaseCashProductName', 'purchaseCashContextHint',
     'purchaseCashDetails', 'applyPurchaseCashSuggestedSale',
     'copyPurchaseCashSuggestedSale', 'resetPurchaseCashCalculator', 'purchaseCashCalculatorFeedback', 'copyPurchaseCashPrice',
   ];
@@ -183,4 +183,67 @@ test('scoped modal keeps the actual purchase price read-only and applies the rou
   e.closePurchaseCashValueCalculator.click();
   ui.api.openForProduct({ name: 'read only', purchaseUnitPrice: other.buy });
   assert.equal(e.applyPurchaseCashSuggestedSale.hidden, true);
+});
+
+
+test('reports actual markup and distinguishes nominal purchase price from cash-equivalent cost', () => {
+  const q = calculator.quote({ purchaseUnitPrice: 200000, supplierDiscountPercent: 10, supplierDays: 120, monthlyDiscountRate: 4, markupPercent: 25 });
+  assert.equal(q.roundedSalePrice, 190000);
+  assert.ok(Math.abs(q.actualMarkupPercent - 22.4444444444) < .00001);
+  assert.equal(q.belowPurchasePrice, true);
+  assert.equal(q.belowCashPrice, false);
+  const loss = calculator.quote({ purchaseUnitPrice: 104000, supplierDiscountPercent: 0, supplierDays: 0, monthlyDiscountRate: 4, markupPercent: 0 });
+  assert.equal(loss.belowCashPrice, true);
+  assert.ok(loss.actualMarkupPercent < 0);
+});
+
+test('formats typed Rial amounts without accepting invalid letters or decimals', () => {
+  assert.equal(calculator.formatPurchaseInput('200000'), '۲۰۰٬۰۰۰');
+  assert.equal(calculator.formatPurchaseInput('۲۰۰٬۰۰۰۱'), '۲٬۰۰۰٬۰۰۱');
+  assert.equal(calculator.formatPurchaseInput('20x0'), '20x0');
+  assert.equal(calculator.formatPurchaseInput('20.5'), '20.5');
+  assert.equal(calculator.formatPurchaseInput(''), '');
+});
+
+test('applied-price state is scoped to one card and invalidates on buy or manual sale edits', () => {
+  const ui = bootCalculatorUi();
+  const makeCard = () => {
+    const buy = new FakeElement('buy', '200,000'), sell = new FakeElement('sell', '190,000'), status = new FakeElement('status');
+    status.hidden = true;
+    const card = { querySelector: selector => ({ '[data-product-buy]': buy, '[data-product-sell]': sell, '[data-purchase-cash-status]': status })[selector] };
+    return { card, buy, sell, status };
+  };
+  const first = makeCard(), second = makeCard();
+  ui.api.recordAppliedPrice(first.card, 200000, 190000);
+  assert.equal(first.status.dataset.state, 'applied');
+  assert.equal(first.status.hidden, false);
+  ui.api.refreshCardStatus(second.card);
+  assert.equal(second.status.hidden, true);
+  first.buy.value = '210,000';
+  ui.api.refreshCardStatus(first.card);
+  assert.equal(first.status.dataset.state, 'stale');
+  assert.equal(first.sell.value, '190,000');
+  first.sell.value = '220,000';
+  ui.api.refreshCardStatus(first.card);
+  assert.equal(first.status.hidden, true);
+  first.sell.value = '190,000';
+  ui.api.refreshCardStatus(first.card);
+  assert.equal(first.status.hidden, true);
+});
+
+
+test('shows actual markup and an informative warning, and clears both when input is invalid', () => {
+  const ui = bootCalculatorUi(), e = ui.elements;
+  ui.api.openForProduct({ name: 'AUX', purchaseUnitPrice: 200000 });
+  e.purchaseCashSupplierDiscount.value = '10';
+  ui.dayPresets[4].click();
+  ui.markupPresets[0].click();
+  assert.equal(e.purchaseCashActualMarkup.textContent, '۲۲٫۴۴٪');
+  assert.equal(e.purchaseCashMarkupLabel.textContent, '۲۵٪');
+  assert.equal(e.purchaseCashPriceWarning.hidden, false);
+  assert.equal(e.purchaseCashPriceWarning.dataset.state, 'warning');
+  e.purchaseCashMonthlyRate.value = '';
+  e.purchaseCashMonthlyRate.emit('input');
+  assert.equal(e.purchaseCashActualMarkup.textContent, '—');
+  assert.equal(e.purchaseCashPriceWarning.hidden, true);
 });

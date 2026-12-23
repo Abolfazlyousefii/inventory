@@ -54,4 +54,29 @@
 .purchase-cash-calculator-trigger svg { width: 16px; height: 16px; }
 .purchase-cash-card-trigger { display: inline-flex; align-items: center; min-height: 34px; font-weight: 650; }
 @media (max-width: 680px) { .purchase-cash-calculator-backdrop { padding: 8px; } .purchase-cash-calculator-dialog { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); border-radius: 12px; } .purchase-cash-calculator-content { grid-template-columns: minmax(0,1fr); gap: 16px; padding: 14px; } .purchase-cash-calculator-header, .purchase-cash-calculator-footer { padding: 12px 14px; } .purchase-cash-calculator-sale strong { font-size: 28px; } .purchase-cash-calculator-actions { width: 100%; } .purchase-cash-calculator-actions .is-primary { flex: 1; } }
+/* Shared theme tokens keep the calculator and card status legible in both modes. */
+.purchase-cash-card-price-row { display: flex; align-items: stretch; gap: 6px; }
+.purchase-cash-card-price-row input { flex: 1 1 0; min-width: 0; }
+.purchase-cash-card-trigger { flex: 0 0 auto; justify-content: center; gap: 5px; padding-inline: 9px; white-space: nowrap; }
+.purchase-cash-card-trigger svg { width: 15px; height: 15px; flex: 0 0 15px; }
+.purchase-cash-card-status { display: block; margin-top: 5px; font-size: 11px; line-height: 1.65; color: var(--app-success,#16805c); }
+.purchase-cash-card-status[hidden] { display: none !important; }
+.purchase-cash-card-status[data-state="stale"] { color: var(--app-text,#172b3a); border-inline-start: 2px solid var(--app-warning,#c98216); padding-inline-start: 6px; }
+.purchase-cash-card-help { padding-top: 25px; }
+.purchase-cash-calculator-hint, .purchase-cash-calculator-sale p, .purchase-cash-calculator-footer p, .purchase-cash-calculator-details p { color: var(--app-text-soft,#3f5361); font-size: 12px; }
+.purchase-cash-calculator-sale strong, .purchase-cash-calculator-toman { color: var(--app-success,#14704d); }
+.purchase-cash-calculator-copy { color: var(--app-accent,#28698e); }
+.purchase-cash-calculator-presets button.is-selected { border-color: var(--app-accent,#347da6); background: var(--app-accent-soft,#eaf3f9); color: var(--app-text,#185477); }
+.purchase-cash-calculator-markup-comparison { display: grid; gap: 5px; margin: 6px 0; padding: 8px 0; border-top: 1px solid var(--app-border,#dce5ea); border-bottom: 1px solid var(--app-border,#dce5ea); font-size: 12px; }
+.purchase-cash-calculator-markup-comparison > div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.purchase-cash-calculator-markup-comparison b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.purchase-cash-calculator-warning { margin: 10px 0 0; padding: 8px 10px; border-inline-start: 3px solid var(--app-warning,#c98216); border-radius: 6px; background: var(--app-warning-soft,#fff6e5); color: var(--app-text,#172b3a); font-size: 12px; line-height: 1.7; }
+.purchase-cash-calculator-warning[data-state="danger"] { border-color: var(--app-danger,#b33a35); background: var(--app-danger-soft,#fff0ee); }
+.purchase-cash-calculator-validation { color: var(--app-danger,#a23d32); font-size: 12px; }
+@media (max-width: 767.98px) { .purchase-cash-card-help { padding-top: 0; } }
+@media screen {
+    html[data-app-theme="dark"] .purchase-cash-calculator-header { background: var(--app-surface-muted,#25374a); color: var(--app-text,#e3edf5); }
+    html[data-app-theme="dark"] .purchase-cash-calculator-heading h2, html[data-app-theme="dark"] .purchase-cash-calculator-heading p, html[data-app-theme="dark"] .purchase-cash-calculator-close { color: var(--app-text,#e3edf5); }
+    html[data-app-theme="dark"] .purchase-cash-calculator-btn.is-primary { background: var(--app-primary,#b5d9f1); color: #172b3a; }
+}
 @media (prefers-reduced-motion: reduce) { .purchase-cash-calculator-dialog * { scroll-behavior: auto !important; } }

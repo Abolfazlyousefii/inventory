@@ -58,10 +58,14 @@
                     <span>قیمت فروش پیشنهادی</span>
                     <div><strong id="purchaseCashSuggestedSaleUnit">—</strong> <small>ریال</small></div>
                     <span id="purchaseCashSuggestedSaleToman" class="purchase-cash-calculator-toman">—</span>
-                    <p id="purchaseCashMarkupLabel">۳۰٪ افزایش روی قیمت نقدی</p>
+                    <div class="purchase-cash-calculator-markup-comparison">
+                        <div><span>افزایش انتخابی</span><b id="purchaseCashMarkupLabel">۳۰٪</b></div>
+                        <div><span>افزایش واقعی پس از گردکردن</span><b id="purchaseCashActualMarkup">—</b></div>
+                    </div>
                     <p>گرد شده به نزدیک‌ترین ۱٬۰۰۰ تومان</p>
                     <button type="button" class="purchase-cash-calculator-copy" id="copyPurchaseCashSuggestedSale" disabled>کپی قیمت فروش</button>
                 </div>
+                <p id="purchaseCashPriceWarning" class="purchase-cash-calculator-warning" role="status" hidden></p>
                 <p id="purchaseCashValidation" class="purchase-cash-calculator-validation" role="status" hidden></p>
                 <details id="purchaseCashDetails" class="purchase-cash-calculator-details">
                     <summary>جزئیات محاسبه</summary>

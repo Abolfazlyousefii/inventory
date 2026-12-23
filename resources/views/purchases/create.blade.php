@@ -854,19 +854,20 @@ $productsPayload = $products->map(function ($p) {
                         <div class="cny-product-quote" data-cny-quote aria-live="polite">مبلغ یوانی را وارد کنید.</div>
                     </div>
                     <div class="price-panel mb-3" data-domestic-price-panel>
-                        <div class="row g-2 align-items-end">
+                        <div class="row g-2 align-items-start">
                             <div class="col-md-4">
                                 <label class="form-label small mb-1" for="product-buy-${product.id}">قیمت خرید کالا <small>ریال</small></label>
                                 <input type="text" inputmode="numeric" class="form-control form-control-sm formatted-number" id="product-buy-${product.id}" data-product-buy placeholder="مثلاً 200,000">
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small mb-1" for="product-sell-${product.id}">قیمت فروش کالا <small>ریال</small></label>
-                                <input type="text" inputmode="numeric" class="form-control form-control-sm formatted-number" id="product-sell-${product.id}" data-product-sell placeholder="مثلاً 250,000">
+                                <div class="purchase-cash-card-price-row">
+                                    <input type="text" inputmode="numeric" class="form-control form-control-sm formatted-number" id="product-sell-${product.id}" data-product-sell placeholder="مثلاً 250,000">
+                                    ${!IS_EDIT_PURCHASE ? '<button type="button" class="btn btn-sm btn-outline-primary purchase-cash-card-trigger" data-purchase-cash-product aria-haspopup="dialog" aria-controls="purchaseCashValueCalculatorModal" aria-label="محاسبه قیمت فروش" title="محاسبه قیمت فروش"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2"></rect><path d="M8 6h8v4H8zM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"></path></svg>محاسبه</button>' : ''}
+                                </div>
+                                <small class="purchase-cash-card-status" data-purchase-cash-status role="status" hidden></small>
                             </div>
-                            <div class="col-md-4">
-                                ${!IS_EDIT_PURCHASE ? '<button type="button" class="btn btn-sm btn-outline-primary purchase-cash-card-trigger mb-1" data-purchase-cash-product aria-haspopup="dialog" aria-controls="purchaseCashValueCalculatorModal">محاسبه قیمت فروش</button>' : ''}
-                                <div class="small text-muted">یک قیمت برای کل کالا؛ در جدول پایین فقط تعداد هر تنوع را وارد کنید.</div>
-                            </div>
+                            <div class="col-md-4 small text-muted purchase-cash-card-help">یک قیمت برای کل کالا؛ در جدول پایین فقط تعداد هر تنوع را وارد کنید.</div>
                         </div>
                     </div>
 
@@ -1323,6 +1324,7 @@ $productsPayload = $products->map(function ($p) {
 
 				if (target.matches('[data-product-buy], [data-product-sell]')) {
 					applyDefaultsToCard(card, true, true, [target.matches('[data-product-buy]') ? 'buy' : 'sell']);
+                    window.PurchaseCashValueCalculator?.refreshCardStatus(card);
 					return;
 				}
 
@@ -1381,6 +1383,7 @@ $productsPayload = $products->map(function ($p) {
                             sellInput.value = String(price);
                             sellInput.dispatchEvent(new Event('input', { bubbles: true }));
                             sellInput.dispatchEvent(new Event('change', { bubbles: true }));
+                            calculator.recordAppliedPrice(card, purchaseUnitPrice, price);
                             return true;
                         } : null,
                     });
