@@ -56,6 +56,31 @@ test('clamps discount to 100 percent and prevents invalid negative inputs from c
   assert.equal(result.cashTotal, 0);
 });
 
+const base = { purchaseUnitPrice: '۹۹۰٬۰۰۰', supplierDiscountPercent: 5, supplierDays: 90, monthlyDiscountRate: 4, markupPercent: 30 };
+
+test('quotes a single unit and rounds only the selling price to the nearest 1000 toman', () => {
+  const q = calculator.quote(base);
+  assert.equal(q.valid, true);
+  assert.ok(Math.abs(q.cashUnitPrice - 839732.1428571428) < .001);
+  assert.ok(Math.abs(q.suggestedCashSaleUnitPrice - 1091651.7857142857) < .001);
+  assert.equal(q.roundedSalePrice, 1090000);
+  assert.equal(calculator.quote({ ...base, quantity: 50 }).roundedSalePrice, q.roundedSalePrice);
+});
+
+test('accepts 25 percent and exact days, and handles cash purchases', () => {
+  const q = calculator.quote({ ...base, supplierDays: 91, markupPercent: 25 });
+  assert.ok(Math.abs(q.cashUnitPrice - 940500 / (1 + .04 * 91 / 30)) < .001);
+  assert.equal(q.roundedSalePrice, 1050000);
+  assert.equal(calculator.quote({ ...base, supplierDays: 0 }).cashUnitPrice, 940500);
+  assert.equal(calculator.quote({ ...base, supplierDays: 0, supplierDiscountPercent: 0, monthlyDiscountRate: 0 }).roundedSalePrice, 1290000);
+});
+
+test('rejects invalid entries rather than suggesting a zero or misleading selling price', () => {
+  for (const patch of [{purchaseUnitPrice:''},{purchaseUnitPrice:'abc'},{purchaseUnitPrice:'1e6'},{purchaseUnitPrice:-1},{supplierDays:-1},{supplierDays:1.5},{supplierDiscountPercent:100},{supplierDiscountPercent:101},{monthlyDiscountRate:''},{markupPercent:-1},{purchaseUnitPrice:100}]) {
+    assert.equal(calculator.quote({ ...base, ...patch }).valid, false, JSON.stringify(patch));
+  }
+});
+
 class FakeElement {
   constructor(id, value = '') {
     this.id = id; this.value = value; this.textContent = ''; this.hidden = false;
@@ -66,8 +91,8 @@ class FakeElement {
     };
   }
   addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
-  emit(type, event = {}) { for (const callback of this.listeners[type] || []) callback({ target: this, key: '', ...event }); }
-  click() { this.emit('click'); }
+  emit(type, event = {}) { for (const callback of this.listeners[type] || []) callback({ target: this, key: '', preventDefault() {}, ...event }); }
+  click() { if (!this.disabled) this.emit('click'); }
   focus() { this.focused = true; }
   setAttribute(name, value) { this.attributes[name] = value; }
   appendChild(element) { this.child = element; }
@@ -78,21 +103,20 @@ class FakeElement {
 function bootCalculatorUi() {
   const ids = [
     'purchaseCashValueCalculatorModal', 'openPurchaseCashValueCalculator', 'closePurchaseCashValueCalculator',
-    'purchaseCashUnitPrice', 'purchaseCashQuantity', 'purchaseCashSupplierDiscount', 'purchaseCashSupplierDays',
-    'purchaseCashMonthlyRate', 'purchaseCashMarkup', 'purchaseCashGrossTotal', 'purchaseCashDiscountAmount',
-    'purchaseCashNetTotal', 'purchaseCashDiscountedUnit', 'purchaseCashUnitResult', 'purchaseCashTotalResultUnit',
-    'purchaseCashTotalResult', 'purchaseCashDifference', 'purchaseCashSuggestedSaleUnit', 'purchaseCashSuggestedSaleTotal',
-    'togglePurchaseCashMarkup', 'purchaseCashMarkupPanel', 'purchaseCashMarkupState',
+    'purchaseCashUnitPrice', 'purchaseCashSupplierDiscount', 'purchaseCashSupplierDays',
+    'purchaseCashMonthlyRate', 'purchaseCashMarkup', 'purchaseCashDiscountedUnit', 'purchaseCashUnitResult',
+    'purchaseCashSuggestedSaleUnit', 'purchaseCashSuggestedSaleExact', 'purchaseCashSuggestedSaleToman',
+    'purchaseCashMarkupLabel', 'purchaseCashValidation', 'purchaseCashProductName', 'purchaseCashContextHint',
+    'purchaseCashDetails', 'applyPurchaseCashSuggestedSale',
     'copyPurchaseCashSuggestedSale', 'resetPurchaseCashCalculator', 'purchaseCashCalculatorFeedback', 'copyPurchaseCashPrice',
   ];
-  const values = { purchaseCashUnitPrice: '990000', purchaseCashQuantity: '30', purchaseCashSupplierDiscount: '5', purchaseCashSupplierDays: '90', purchaseCashMonthlyRate: '4', purchaseCashMarkup: '30' };
+  const values = { purchaseCashUnitPrice: '', purchaseCashSupplierDiscount: '0', purchaseCashSupplierDays: '0', purchaseCashMonthlyRate: '4', purchaseCashMarkup: '30' };
   const elements = Object.fromEntries(ids.map(id => [id, new FakeElement(id, values[id] || '')]));
   elements.purchaseCashValueCalculatorModal.hidden = true;
-  elements.purchaseCashMarkupPanel.hidden = true;
-  elements.copyPurchaseCashSuggestedSale.hidden = true;
-  const dayPresets = [30, 60, 90, 120].map(days => { const button = new FakeElement('day-' + days); button.dataset.purchaseCashDays = String(days); return button; });
+  const dayPresets = [0, 30, 60, 90, 120].map(days => { const button = new FakeElement('day-' + days); button.dataset.purchaseCashDays = String(days); return button; });
   const markupPresets = [25, 30].map(rate => { const button = new FakeElement('markup-' + rate); button.dataset.purchaseCashMarkup = String(rate); return button; });
   const documentListeners = {};
+  const copied = [];
   const document = {
     body: { style: { overflow: 'auto' } },
     getElementById: id => elements[id] || null,
@@ -100,26 +124,63 @@ function bootCalculatorUi() {
     addEventListener: (type, callback) => { (documentListeners[type] ||= []).push(callback); },
     createElement: id => new FakeElement(id), execCommand: () => true,
   };
-  const window = { document, navigator: { clipboard: { writeText: async () => {} } } };
+  const window = { document, navigator: { clipboard: { writeText: async value => { copied.push(value); } } } };
   vm.runInNewContext(source, { window, Intl, Number, Math, Object, String, Array, parseFloat, isFinite });
-  return { elements, dayPresets, document, documentListeners };
+  return { elements, dayPresets, markupPresets, document, documentListeners, copied, api: window.PurchaseCashValueCalculator };
 }
 
-test('opens as a separate modal, supports day presets and keeps optional markup collapsed until requested', () => {
-  const ui = bootCalculatorUi();
-  const expectedCash = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 }).format(Math.round(990000 * 0.95 / 1.12));
-  assert.equal(ui.elements.purchaseCashUnitResult.textContent, expectedCash);
-  assert.equal(ui.elements.purchaseCashValueCalculatorModal.hidden, true);
-  ui.elements.openPurchaseCashValueCalculator.click();
-  assert.equal(ui.elements.purchaseCashValueCalculatorModal.hidden, false);
+test('standalone modal starts without sample prices and shows both outputs without changing a purchase', async () => {
+  const ui = bootCalculatorUi(), e = ui.elements;
+  assert.equal(e.purchaseCashValueCalculatorModal.hidden, true);
+  e.openPurchaseCashValueCalculator.click();
+  assert.equal(e.purchaseCashValueCalculatorModal.hidden, false);
   assert.equal(ui.document.body.style.overflow, 'hidden');
-  ui.dayPresets[0].click();
-  assert.equal(ui.elements.purchaseCashSupplierDays.value, '30');
-  assert.notEqual(ui.elements.purchaseCashUnitResult.textContent, expectedCash);
-  ui.elements.togglePurchaseCashMarkup.click();
-  assert.equal(ui.elements.purchaseCashMarkupPanel.hidden, false);
-  assert.equal(ui.elements.copyPurchaseCashSuggestedSale.hidden, false);
-  ui.documentListeners.keydown[0]({ key: 'Escape' });
-  assert.equal(ui.elements.purchaseCashValueCalculatorModal.hidden, true);
+  assert.equal(e.purchaseCashUnitPrice.value, '');
+  assert.equal(e.copyPurchaseCashSuggestedSale.disabled, true);
+  assert.equal(e.applyPurchaseCashSuggestedSale.hidden, true);
+  e.purchaseCashUnitPrice.value = '990000';
+  e.purchaseCashSupplierDiscount.value = '5';
+  ui.dayPresets[3].click();
+  assert.equal(e.purchaseCashSupplierDays.value, '90');
+  assert.equal(e.purchaseCashUnitResult.textContent, '۸۳۹٬۷۳۲');
+  assert.equal(e.purchaseCashSuggestedSaleUnit.textContent, '۱٬۰۹۰٬۰۰۰');
+  e.copyPurchaseCashSuggestedSale.click();
+  await Promise.resolve();
+  assert.equal(ui.copied[0], '1090000');
+  ui.markupPresets[0].click();
+  assert.equal(e.purchaseCashSuggestedSaleUnit.textContent, '۱٬۰۵۰٬۰۰۰');
+  ui.documentListeners.keydown[0]({ key: 'Escape', preventDefault() {} });
+  assert.equal(e.purchaseCashValueCalculatorModal.hidden, true);
   assert.equal(ui.document.body.style.overflow, 'auto');
+});
+
+test('scoped modal keeps the actual purchase price read-only and applies the rounded selling price only on explicit action', () => {
+  const ui = bootCalculatorUi(), e = ui.elements;
+  const card = { buy: 990000, sell: 200000, quantity: 30, discount: 5 };
+  const other = { buy: 990000, sell: 200000 };
+  ui.api.openForProduct({ name: 'F-022', purchaseUnitPrice: card.buy, onApply: price => { card.sell = price; return true; } });
+  assert.equal(e.purchaseCashUnitPrice.readOnly, true);
+  assert.equal(e.purchaseCashProductName.textContent, 'F-022');
+  e.purchaseCashSupplierDiscount.value = '5';
+  ui.dayPresets[3].click();
+  assert.equal(card.sell, 200000);
+  e.purchaseCashMonthlyRate.value = '';
+  e.purchaseCashMonthlyRate.emit('input');
+  assert.equal(e.applyPurchaseCashSuggestedSale.disabled, true);
+  e.purchaseCashMonthlyRate.value = '4';
+  e.purchaseCashMonthlyRate.emit('input');
+  e.applyPurchaseCashSuggestedSale.click();
+  assert.deepEqual(card, { buy: 990000, sell: 1090000, quantity: 30, discount: 5 });
+  assert.deepEqual(other, { buy: 990000, sell: 200000 });
+  assert.equal(e.purchaseCashValueCalculatorModal.hidden, true);
+  ui.api.openForProduct({ name: 'other', purchaseUnitPrice: other.buy, onApply: () => false });
+  e.applyPurchaseCashSuggestedSale.click();
+  assert.equal(e.purchaseCashValueCalculatorModal.hidden, false);
+  assert.equal(other.sell, 200000);
+  e.resetPurchaseCashCalculator.click();
+  assert.equal(e.purchaseCashUnitPrice.value, '۹۹۰٬۰۰۰');
+  assert.equal(e.purchaseCashSupplierDays.value, '0');
+  e.closePurchaseCashValueCalculator.click();
+  ui.api.openForProduct({ name: 'read only', purchaseUnitPrice: other.buy });
+  assert.equal(e.applyPurchaseCashSuggestedSale.hidden, true);
 });

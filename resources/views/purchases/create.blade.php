@@ -209,7 +209,7 @@ $productsPayload = $products->map(function ($p) {
 			<div class="d-flex align-items-center gap-2 flex-wrap">
 				<button type="button" class="btn btn-sm btn-outline-primary purchase-cash-calculator-trigger" id="openPurchaseCashValueCalculator" aria-haspopup="dialog" aria-controls="purchaseCashValueCalculatorModal">
 					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2"></rect><path d="M8 6h8v4H8zM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"></path></svg>
-					ماشین‌حساب ارزش نقدی خرید
+					ماشین‌حساب قیمت فروش
 				</button>
 				<a class="btn btn-sm btn-outline-light" href="{{ route('purchases.index') }}">بازگشت</a>
 			</div>
@@ -863,7 +863,10 @@ $productsPayload = $products->map(function ($p) {
                                 <label class="form-label small mb-1" for="product-sell-${product.id}">قیمت فروش کالا <small>ریال</small></label>
                                 <input type="text" inputmode="numeric" class="form-control form-control-sm formatted-number" id="product-sell-${product.id}" data-product-sell placeholder="مثلاً 250,000">
                             </div>
-                            <div class="col-md-4 small text-muted">یک قیمت برای کل کالا؛ در جدول پایین فقط تعداد هر تنوع را وارد کنید.</div>
+                            <div class="col-md-4">
+                                ${!IS_EDIT_PURCHASE ? '<button type="button" class="btn btn-sm btn-outline-primary purchase-cash-card-trigger mb-1" data-purchase-cash-product aria-haspopup="dialog" aria-controls="purchaseCashValueCalculatorModal">محاسبه قیمت فروش</button>' : ''}
+                                <div class="small text-muted">یک قیمت برای کل کالا؛ در جدول پایین فقط تعداد هر تنوع را وارد کنید.</div>
+                            </div>
                         </div>
                     </div>
 
@@ -1354,6 +1357,35 @@ $productsPayload = $products->map(function ($p) {
 			productCardsEl.addEventListener('click', (event) => {
 				const card = event.target.closest('[data-product-card]');
 				if (!card) return;
+
+                const calculatorButton = event.target.closest('[data-purchase-cash-product]');
+                if (calculatorButton) {
+                    if (isCny() || IS_EDIT_PURCHASE) return;
+                    const calculator = window.PurchaseCashValueCalculator;
+                    const buyInput = card.querySelector('[data-product-buy]');
+                    const sellInput = card.querySelector('[data-product-sell]');
+                    const purchaseUnitPrice = parseNumericInput(buyInput.value);
+                    if (!Number.isSafeInteger(purchaseUnitPrice) || purchaseUnitPrice <= 0) {
+                        buyInput.focus();
+                        alert('ابتدا قیمت واقعی خرید هر عدد را در کارت کالا وارد کنید.');
+                        return;
+                    }
+                    if (!calculator?.openForProduct) return;
+                    calculator.openForProduct({
+                        trigger: calculatorButton,
+                        name: card.querySelector('.product-card-head .h6')?.textContent?.trim() || 'کالا',
+                        purchaseUnitPrice,
+                        onApply: CAN_CHANGE_SALE_PRICE ? price => {
+                            if (!card.isConnected || isCny() || IS_EDIT_PURCHASE || purchaseForm.dataset.submitting === '1' || parseNumericInput(buyInput.value) !== purchaseUnitPrice || !Number.isSafeInteger(price) || price <= 0) return false;
+                            // Use the existing form input path; purchase price, quantity and discounts remain untouched.
+                            sellInput.value = String(price);
+                            sellInput.dispatchEvent(new Event('input', { bubbles: true }));
+                            sellInput.dispatchEvent(new Event('change', { bubbles: true }));
+                            return true;
+                        } : null,
+                    });
+                    return;
+                }
 
 				if (event.target.matches('[data-clear-filter]')) {
 					const searchEl = card.querySelector('[data-variant-search]');

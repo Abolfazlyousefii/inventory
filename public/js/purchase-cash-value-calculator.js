@@ -29,120 +29,138 @@
         const suggestedCashSaleTotal = suggestedCashSaleUnitPrice * quantity;
         return { grossTotal, discountAmount, netTotal, discountedUnitPrice, cashUnitPrice, cashTotal, cashDifferenceTotal, suggestedCashSaleUnitPrice, suggestedCashSaleTotal, quantity, supplierDays, supplierDiscountPercent, monthlyDiscountRate, markupPercent };
     }
-    root.PurchaseCashValueCalculator = { calculate, parseNumber };
+    // Validate the interactive quote instead of silently turning invalid input into zero.
+    function strictNumber(value) {
+        const normalized = String(value ?? '').trim()
+            .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+            .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+            .replace(/٫/g, '.');
+        if (!/^(?:\d+|\d{1,3}(?:[,٬]\d{3})+)(?:\.\d+)?$/.test(normalized)) return NaN;
+        return Number(normalized.replace(/[,٬]/g, ''));
+    }
+    function quote(input = {}) {
+        const purchaseUnitPrice = strictNumber(input.purchaseUnitPrice);
+        const supplierDiscountPercent = strictNumber(input.supplierDiscountPercent);
+        const supplierDays = strictNumber(input.supplierDays);
+        const monthlyDiscountRate = strictNumber(input.monthlyDiscountRate);
+        const markupPercent = strictNumber(input.markupPercent);
+        const invalid = message => ({ valid: false, message });
+        if (!Number.isSafeInteger(purchaseUnitPrice) || purchaseUnitPrice <= 0) return invalid('قیمت خرید هر عدد را به ریال و بیشتر از صفر وارد کنید.');
+        if (!(supplierDiscountPercent >= 0 && supplierDiscountPercent < 100)) return invalid('تخفیف باید از صفر تا کمتر از ۱۰۰ درصد باشد.');
+        if (!Number.isInteger(supplierDays) || supplierDays < 0 || supplierDays > 3650) return invalid('مدت تسویه باید عدد صحیح بین صفر و ۳۶۵۰ روز باشد.');
+        if (!(monthlyDiscountRate >= 0 && monthlyDiscountRate <= 1000)) return invalid('نرخ ماهانه باید بین صفر و ۱۰۰۰ درصد باشد.');
+        if (!(markupPercent >= 0 && markupPercent <= 1000)) return invalid('درصد افزایش باید بین صفر و ۱۰۰۰ باشد.');
+        const result = calculate({ purchaseUnitPrice, quantity: 1, supplierDiscountPercent, supplierDays, monthlyDiscountRate, markupPercent });
+        const roundedSalePrice = Math.round(result.suggestedCashSaleUnitPrice / 10000) * 10000;
+        if (!Number.isSafeInteger(roundedSalePrice) || roundedSalePrice <= 0) return invalid('قیمت فروش گرد شده باید مبلغ معتبر و بیشتر از صفر باشد.');
+        return { ...result, valid: true, roundedSalePrice };
+    }
+    const api = root.PurchaseCashValueCalculator = { calculate, parseNumber, quote };
     const document = root.document;
     if (!document || typeof document.getElementById !== 'function') return;
-    const modal = document.getElementById('purchaseCashValueCalculatorModal');
-    const trigger = document.getElementById('openPurchaseCashValueCalculator');
+    const get = id => document.getElementById(id);
+    const modal = get('purchaseCashValueCalculatorModal');
+    const trigger = get('openPurchaseCashValueCalculator');
     if (!modal || !trigger || modal.dataset.calculatorInitialized === '1') return;
     modal.dataset.calculatorInitialized = '1';
-    const defaults = {
-        purchaseCashUnitPrice: '990000', purchaseCashQuantity: '30', purchaseCashSupplierDiscount: '5',
-        purchaseCashSupplierDays: '90', purchaseCashMonthlyRate: '4', purchaseCashMarkup: '30',
-    };
+    const defaults = { purchaseCashUnitPrice: '', purchaseCashSupplierDiscount: '0', purchaseCashSupplierDays: '0', purchaseCashMonthlyRate: '4', purchaseCashMarkup: '30' };
     const inputIds = Object.keys(defaults);
-    const get = id => document.getElementById(id);
-    const format = value => new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 }).format(Math.round(Number.isFinite(value) ? value : 0));
-    const read = id => parseNumber(get(id)?.value);
-    let previousBodyOverflow = '';
+    const format = value => new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 }).format(Math.round(value));
+    const priceInput = get('purchaseCashUnitPrice');
+    const applyButton = get('applyPurchaseCashSuggestedSale');
+    const copyCash = get('copyPurchaseCashPrice');
+    const copySale = get('copyPurchaseCashSuggestedSale');
+    const feedback = get('purchaseCashCalculatorFeedback');
+    let product = null, returnFocus = trigger, standalonePrice = '', previousBodyOverflow = '';
+    function showFeedback(message) { feedback.textContent = message; feedback.hidden = !message; }
     function updateResults() {
-        const result = calculate({
-            purchaseUnitPrice: read('purchaseCashUnitPrice'), quantity: read('purchaseCashQuantity'),
-            supplierDiscountPercent: read('purchaseCashSupplierDiscount'), supplierDays: read('purchaseCashSupplierDays'),
-            monthlyDiscountRate: read('purchaseCashMonthlyRate'), markupPercent: read('purchaseCashMarkup'),
-        });
-        const outputMap = {
-            purchaseCashGrossTotal: result.grossTotal, purchaseCashDiscountAmount: result.discountAmount,
-            purchaseCashNetTotal: result.netTotal, purchaseCashDiscountedUnit: result.discountedUnitPrice,
-            purchaseCashUnitResult: result.cashUnitPrice,
-            purchaseCashTotalResult: result.cashTotal, purchaseCashDifference: result.cashDifferenceTotal,
-            purchaseCashSuggestedSaleUnit: result.suggestedCashSaleUnitPrice, purchaseCashSuggestedSaleTotal: result.suggestedCashSaleTotal,
-        };
-        Object.entries(outputMap).forEach(([id, value]) => { const element = get(id); if (element) element.textContent = format(value); });
-        document.querySelectorAll('[data-purchase-cash-days]').forEach(button => button.classList.toggle('is-selected', Number(button.dataset.purchaseCashDays) === result.supplierDays));
-        document.querySelectorAll('[data-purchase-cash-markup]').forEach(button => button.classList.toggle('is-selected', Number(button.dataset.purchaseCashMarkup) === result.markupPercent));
+        const result = quote({ purchaseUnitPrice: priceInput.value, supplierDiscountPercent: get('purchaseCashSupplierDiscount').value, supplierDays: get('purchaseCashSupplierDays').value, monthlyDiscountRate: get('purchaseCashMonthlyRate').value, markupPercent: get('purchaseCashMarkup').value });
+        const outputs = { purchaseCashUnitResult: result.cashUnitPrice, purchaseCashSuggestedSaleUnit: result.roundedSalePrice, purchaseCashSuggestedSaleExact: result.suggestedCashSaleUnitPrice, purchaseCashDiscountedUnit: result.discountedUnitPrice };
+        Object.entries(outputs).forEach(([id, value]) => { get(id).textContent = result.valid ? format(value) : '—'; });
+        get('purchaseCashSuggestedSaleToman').textContent = result.valid ? format(result.roundedSalePrice / 10) + ' تومان' : '—';
+        get('purchaseCashValidation').textContent = result.valid ? '' : result.message;
+        get('purchaseCashValidation').hidden = result.valid;
+        copyCash.disabled = copySale.disabled = !result.valid;
+        applyButton.hidden = !product || typeof product.onApply !== 'function';
+        applyButton.disabled = !result.valid;
+        const rate = strictNumber(get('purchaseCashMarkup').value);
+        get('purchaseCashMarkupLabel').textContent = Number.isFinite(rate) ? new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 6 }).format(rate) + '٪ افزایش روی قیمت نقدی' : 'افزایش روی قیمت نقدی';
+        for (const [selector, key, inputId] of [['[data-purchase-cash-days]', 'purchaseCashDays', 'purchaseCashSupplierDays'], ['[data-purchase-cash-markup]', 'purchaseCashMarkup', 'purchaseCashMarkup']]) {
+            document.querySelectorAll(selector).forEach(button => {
+                const selected = Number(button.dataset[key]) === strictNumber(get(inputId).value);
+                button.classList.toggle('is-selected', selected);
+                button.setAttribute('aria-pressed', String(selected));
+            });
+        }
         return result;
     }
-    function openModal() {
-        previousBodyOverflow = document.body?.style?.overflow || '';
+    function openModal(context = null) {
+        if (!modal.hidden) return;
+        product = context;
+        returnFocus = context?.trigger || trigger;
+        priceInput.readOnly = !!context;
+        priceInput.value = context ? format(context.purchaseUnitPrice) : standalonePrice;
+        get('purchaseCashProductName').textContent = context ? context.name : 'محاسبه مستقل';
+        get('purchaseCashContextHint').textContent = context ? 'قیمت خرید از کارت کالا خوانده می‌شود و تغییر نمی‌کند.' : 'فقط برای برآورد؛ هیچ سندی تغییر نمی‌کند.';
+        get('purchaseCashDetails').open = false;
+        showFeedback('');
+        previousBodyOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
         modal.hidden = false;
-        if (document.body?.style) document.body.style.overflow = 'hidden';
         updateResults();
-        get('purchaseCashUnitPrice')?.focus();
+        (context ? get('purchaseCashSupplierDiscount') : priceInput).focus();
     }
     function closeModal() {
+        if (modal.hidden) return;
+        if (!product) standalonePrice = priceInput.value;
         modal.hidden = true;
-        if (document.body?.style) document.body.style.overflow = previousBodyOverflow;
-        trigger.focus();
+        document.body.style.overflow = previousBodyOverflow;
+        product = null;
+        priceInput.readOnly = false;
+        (returnFocus?.isConnected !== false ? returnFocus : trigger).focus();
     }
-    function showFeedback(message) {
-        const feedback = get('purchaseCashCalculatorFeedback');
-        if (!feedback) return;
-        feedback.textContent = message;
-        feedback.hidden = false;
-    }
+    api.openForProduct = context => openModal(context);
     async function copyValue(value, label) {
-        const text = String(Math.round(value));
         try {
+            const text = String(Math.round(value));
             if (root.navigator?.clipboard?.writeText) await root.navigator.clipboard.writeText(text);
             else {
                 const temporary = document.createElement('textarea');
-                temporary.value = text; temporary.setAttribute('readonly', 'readonly');
-                temporary.style.position = 'fixed'; temporary.style.opacity = '0';
+                temporary.value = text; temporary.setAttribute('readonly', 'readonly'); temporary.style.position = 'fixed'; temporary.style.opacity = '0';
                 document.body.appendChild(temporary); temporary.select();
-                const copied = document.execCommand('copy'); temporary.remove();
-                if (!copied) throw new Error('clipboard unavailable');
+                try { if (!document.execCommand('copy')) throw new Error('clipboard unavailable'); } finally { temporary.remove(); }
             }
-            showFeedback(label + ' (' + format(value) + ' ریال) کپی شد. هیچ تغییری در فاکتور خرید ایجاد نشد.');
-        } catch {
-            showFeedback('کپی خودکار ممکن نشد؛ مبلغ ' + format(value) + ' ریال را دستی کپی کنید.');
-        }
+            showFeedback(label + ' کپی شد.');
+        } catch { showFeedback('کپی خودکار ممکن نشد؛ مبلغ ' + format(value) + ' ریال را دستی کپی کنید.'); }
     }
-    inputIds.forEach(id => get(id)?.addEventListener('input', () => {
-        updateResults();
-        const feedback = get('purchaseCashCalculatorFeedback');
-        if (feedback) feedback.hidden = true;
-    }));
-    trigger.addEventListener('click', openModal);
-    get('closePurchaseCashValueCalculator')?.addEventListener('click', closeModal);
+    inputIds.forEach(id => get(id).addEventListener('input', () => { showFeedback(''); updateResults(); }));
+    trigger.addEventListener('click', () => openModal());
+    get('closePurchaseCashValueCalculator').addEventListener('click', closeModal);
     modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !modal.hidden) closeModal(); });
-    document.querySelectorAll('[data-purchase-cash-days]').forEach(button => button.addEventListener('click', () => {
-        get('purchaseCashSupplierDays').value = String(button.dataset.purchaseCashDays);
-        updateResults();
-    }));
-    document.querySelectorAll('[data-purchase-cash-markup]').forEach(button => button.addEventListener('click', () => {
-        get('purchaseCashMarkup').value = String(button.dataset.purchaseCashMarkup);
-        updateResults();
-    }));
-    get('togglePurchaseCashMarkup')?.addEventListener('click', () => {
-        const panel = get('purchaseCashMarkupPanel');
-        if (!panel) return;
-        panel.hidden = !panel.hidden;
-        const expanded = !panel.hidden;
-        get('togglePurchaseCashMarkup').setAttribute('aria-expanded', String(expanded));
-        const state = get('purchaseCashMarkupState');
-        if (state) state.textContent = expanded ? 'بستن −' : 'نمایش +';
-        const copySale = get('copyPurchaseCashSuggestedSale');
-        if (copySale) copySale.hidden = !expanded;
-        updateResults();
+    document.addEventListener('keydown', event => {
+        if (modal.hidden) return;
+        if (event.key === 'Escape') { event.preventDefault(); closeModal(); }
+        if (event.key === 'Tab') {
+            const controls = [...modal.querySelectorAll('button:not([disabled]), input:not([disabled]), summary')].filter(el => el.getClientRects().length);
+            if (!controls.length) return;
+            const first = controls[0], last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }
     });
-    get('resetPurchaseCashCalculator')?.addEventListener('click', () => {
-        inputIds.forEach(id => { get(id).value = defaults[id]; });
-        const panel = get('purchaseCashMarkupPanel');
-        if (panel) panel.hidden = true;
-        get('togglePurchaseCashMarkup')?.setAttribute('aria-expanded', 'false');
-        const state = get('purchaseCashMarkupState');
-        if (state) state.textContent = 'نمایش +';
-        const copySale = get('copyPurchaseCashSuggestedSale');
-        if (copySale) copySale.hidden = true;
-        updateResults();
-        showFeedback('مقادیر نمونه بازنشانی شدند.');
+    document.querySelectorAll('[data-purchase-cash-days]').forEach(button => button.addEventListener('click', () => { get('purchaseCashSupplierDays').value = button.dataset.purchaseCashDays; showFeedback(''); updateResults(); }));
+    document.querySelectorAll('[data-purchase-cash-markup]').forEach(button => button.addEventListener('click', () => { get('purchaseCashMarkup').value = button.dataset.purchaseCashMarkup; showFeedback(''); updateResults(); }));
+    get('resetPurchaseCashCalculator').addEventListener('click', () => {
+        inputIds.forEach(id => { if (!product || id !== 'purchaseCashUnitPrice') get(id).value = defaults[id]; });
+        get('purchaseCashDetails').open = false; showFeedback(''); updateResults();
     });
-    get('copyPurchaseCashPrice')?.addEventListener('click', () => copyValue(updateResults().cashUnitPrice, 'ارزش نقدی هر عدد'));
-    get('copyPurchaseCashSuggestedSale')?.addEventListener('click', () => {
-        const panel = get('purchaseCashMarkupPanel');
-        if (panel && !panel.hidden) copyValue(updateResults().suggestedCashSaleUnitPrice, 'قیمت فروش نقدی پیشنهادی هر عدد');
+    copyCash.addEventListener('click', () => { const result = updateResults(); if (result.valid) copyValue(result.cashUnitPrice, 'قیمت نقدی'); });
+    copySale.addEventListener('click', () => { const result = updateResults(); if (result.valid) copyValue(result.roundedSalePrice, 'قیمت فروش پیشنهادی'); });
+    applyButton.addEventListener('click', () => {
+        const result = updateResults();
+        if (!result.valid || !product || typeof product.onApply !== 'function') return;
+        if (product.onApply(result.roundedSalePrice) !== true) { showFeedback('شرایط کارت کالا تغییر کرده است؛ ماشین‌حساب را دوباره از همان کارت باز کنید.'); return; }
+        closeModal();
     });
     updateResults();
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -31,28 +31,42 @@ it('renders the optional calculator outside the purchase form without changing t
         ->and($calculatorPosition)->toBeGreaterThan($formEnd);
 });
 
-it('keeps calculator controls non-submitting and keeps the optional sale estimate collapsed by default', function (): void {
+it('shows the single-unit cash value and selling recommendation with editable rate and markup', function (): void {
     $page = $this->get(route('purchases.create'))->assertOk()->getContent();
     expect($page)->toContain('id="openPurchaseCashValueCalculator"')
         ->toContain('id="closePurchaseCashValueCalculator"')
-        ->toContain('type="button"')
-        ->toContain('id="purchaseCashMarkupPanel" hidden')
-        ->toContain('id="purchaseCashSupplierDays"')
+        ->toContain('id="purchaseCashMarkup" value="30"')
+        ->toContain('id="purchaseCashMonthlyRate" value="4"')
+        ->toContain('id="purchaseCashSuggestedSaleUnit"')
+        ->toContain('id="purchaseCashUnitResult"')
+        ->toContain('id="applyPurchaseCashSuggestedSale" hidden disabled')
+        ->toContain('data-purchase-cash-days="0"')
         ->toContain('data-purchase-cash-days="30"')
         ->toContain('data-purchase-cash-days="60"')
         ->toContain('data-purchase-cash-days="90"')
-        ->toContain('data-purchase-cash-days="120"');
+        ->toContain('data-purchase-cash-days="120"')
+        ->not->toContain('id="purchaseCashQuantity"');
 });
 
-it('uses readable desktop sizing, a compact mobile layout, and avoids repeating the main cash value', function (): void {
+it('offers a per-product action without bypassing the existing sale price approval and form handlers', function (): void {
+    $page = $this->get(route('purchases.create'))->assertOk()->getContent();
+    expect($page)->toContain('data-purchase-cash-product')
+        ->toContain('onApply: CAN_CHANGE_SALE_PRICE')
+        ->toContain('parseNumericInput(buyInput.value) !== purchaseUnitPrice')
+        ->toContain('sellInput.value = String(price);')
+        ->toContain('id="salePriceChangeModal"')
+        ->toContain('name="sale_price_change_confirmed"');
+});
+
+it('uses a compact responsive dialog with readable inputs and collapsed calculation details', function (): void {
     $page = $this->get(route('purchases.create'))->assertOk()->getContent();
     $css = file_get_contents(public_path('css/purchase-cash-value-calculator.css'));
-
-    expect($page)->not->toContain('id="purchaseCashTotalResultUnit"')
-        ->and($css)->toContain('width: min(1120px, 100%)')
-        ->and($css)->toContain('font-size: 14px')
+    expect($page)->toContain('<details id="purchaseCashDetails"')
+        ->not->toContain('id="purchaseCashTotalResultUnit"')
+        ->and($css)->toContain('width: min(840px, 100%)')
+        ->and($css)->toContain('font-size: 15px')
         ->and($css)->toContain('border-color: rgba(255, 255, 255, .48)')
-        ->and($css)->toContain('@media (max-width: 900px)')
-        ->and($css)->toContain('grid-template-columns: minmax(0, 1fr)')
+        ->and($css)->toContain('@media (max-width: 680px)')
+        ->and($css)->toContain('grid-template-columns: minmax(0,1fr)')
         ->and($css)->toContain('prefers-reduced-motion');
 });
