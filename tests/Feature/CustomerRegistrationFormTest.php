@@ -105,6 +105,51 @@ class CustomerRegistrationFormTest extends TestCase
         $this->assertSame(1, $customer->phones()->where('is_primary', true)->count());
     }
 
+
+    public function test_preinvoice_customer_api_creates_additional_phones_and_searches_by_them(): void
+    {
+        \App\Support\PermissionCatalog::syncToDatabase();
+        $seller = User::factory()->create([
+            'is_active' => true,
+            'can_access_erp' => true,
+            'is_seller' => true,
+        ]);
+        $seller->permissions()->attach(
+            \App\Models\AccessPermission::whereIn('key', [
+                'customers.create',
+                'customers.view',
+                'preinvoices.create',
+                'page.sales.preinvoices',
+            ])->pluck('id')
+        );
+
+        $created = $this->actingAs($seller)->postJson(route('api.customers.store'), [
+            'customer_name' => 'مشتری API چندشماره',
+            'mobile' => '09123456780',
+            'additional_phones' => ['09351234567'],
+            'company_name' => 'فروشگاه API',
+            'notes' => 'یادداشت API',
+            'extra_description' => 'توضیحات API',
+        ])->assertCreated();
+
+        $customerId = (int) $created->json('data.customer.id');
+
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customerId,
+            'phone' => '09123456780',
+            'is_primary' => true,
+        ]);
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customerId,
+            'phone' => '09351234567',
+            'is_primary' => false,
+        ]);
+
+        $this->getJson(route('api.customers.search', ['q' => '09351234567']))
+            ->assertOk()
+            ->assertJsonPath('data.customers.0.id', $customerId);
+    }
+
     public function test_customer_edit_modal_contains_existing_additional_phones_for_the_shared_phone_editor(): void
     {
         $customer = Customer::factory()->create([
@@ -121,6 +166,6 @@ class CustomerRegistrationFormTest extends TestCase
         $response->assertSee('data-phone-fields', false)
             ->assertSee('data-phone-list', false)
             ->assertSee('09351112222')
-            ->assertSee('person.phones');
+            ->assertSee('"phones"', false);
     }
 }

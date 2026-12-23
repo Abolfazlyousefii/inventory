@@ -45,6 +45,8 @@ jobs:
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PurchaseSalePriceSafetyTest.php
       - name: Run person-created customer picker regression tests
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonCustomerPickerTest.php
+      - name: Run unified customer registration form regression tests
+        run: php tests/run.php --configuration phpunit.xml tests/Feature/CustomerRegistrationFormTest.php
       - name: Run person directory regression tests
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonDirectoryTest.php
       - name: Run person directory consolidation regression tests
