@@ -90,4 +90,24 @@ class PersonCustomerPickerTest extends TestCase
             ->assertJsonPath('data.customers.0.id', $customer->id)
             ->assertJsonPath('data.customers.0.requires_approval', false);
     }
+    public function test_preinvoice_customer_panel_uses_a_compact_inline_add_button_and_keeps_core_draft_controls(): void
+    {
+        $seller = $this->seller();
+
+        $response = $this->actingAs($seller)
+            ->get(route('preinvoice.create'))
+            ->assertOk();
+
+        $response->assertSee('ثبت پیش‌فاکتور')
+            ->assertDontSee('ثبت سریع کالا با کد ۴ رقمی محصول مادر')
+            ->assertSee('＋ ثبت مشتری')
+            ->assertSee('text-nowrap', false)
+            ->assertDontSee('ثبت مشتری جدید در صفحه اشخاص و در تب جداگانه انجام می‌شود')
+            ->assertDontSee('جستجو با نام، موبایل یا کد مشتری؛ مشتری همکار نیازمند کد تأیید مسئول اوست.')
+            ->assertSee('id="orderForm"', false)
+            ->assertSee('id="customer_search_select"', false)
+            ->assertSee('id="products_payload"', false)
+            ->assertSee('id="customer_reservation_hint"', false);
+    }
+
 }

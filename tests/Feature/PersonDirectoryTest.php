@@ -195,4 +195,42 @@ class PersonDirectoryTest extends TestCase
         $this->assertSame($supplier->id, $supplierNameMatches->items()[0]['supplier_id']);
     }
 
+    public function test_directory_hides_owner_and_reservation_columns_and_lists_only_active_assigned_users_in_owner_filter(): void
+    {
+        $activeSeller = User::factory()->create([
+            'name' => 'مسئول فعال فهرست',
+            'is_active' => true,
+            'can_access_erp' => true,
+        ]);
+        $inactiveSeller = User::factory()->create([
+            'name' => 'مسئول غیرفعال فهرست',
+            'is_active' => false,
+            'can_access_erp' => true,
+        ]);
+
+        $activeCustomer = Customer::factory()->create([
+            'first_name' => 'مشتری دارای سطح رزرو',
+            'reservation_tier' => 'vip',
+        ]);
+        $inactiveCustomer = Customer::factory()->create([
+            'first_name' => 'مشتری بدون سطح رزرو',
+        ]);
+
+        $activeCustomer->assignment()->create(['seller_id' => $activeSeller->id]);
+        $inactiveCustomer->assignment()->create(['seller_id' => $inactiveSeller->id]);
+
+        $response = $this->actingAs($this->owner())
+            ->get(route('persons.index'))
+            ->assertOk();
+
+        $response->assertSee('<label for="personDirectorySeller">مسئول مشتری</label>', false)
+            ->assertSee('<option value="'.$activeSeller->id.'">'.$activeSeller->name.'</option>', false)
+            ->assertDontSee('<option value="'.$inactiveSeller->id.'">'.$inactiveSeller->name.'</option>', false)
+            ->assertDontSee('<th>مسئول مشتری</th>', false)
+            ->assertDontSee('سطح رزرو کالا')
+            ->assertDontSee('رزرو VIP')
+            ->assertSee('ماهیت مانده')
+            ->assertSee('مانده حساب (ریال)');
+    }
+
 }

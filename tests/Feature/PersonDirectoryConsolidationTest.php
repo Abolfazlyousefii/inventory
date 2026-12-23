@@ -166,6 +166,7 @@ class PersonDirectoryConsolidationTest extends TestCase
             'first_name' => 'مشتری ویرایش شماره',
             'mobile' => '09122220000',
             'opening_balance' => 765432,
+            'reservation_tier' => 'vip',
         ]);
         $customer->phones()->create(['phone' => '09122220000', 'is_primary' => true]);
         $customer->phones()->create(['phone' => '09352220000', 'is_primary' => false]);
@@ -178,11 +179,11 @@ class PersonDirectoryConsolidationTest extends TestCase
             'company_name' => 'فروشگاه تست',
             'customer_city' => 'گرگان',
             'notes' => 'یادداشت',
-            'reservation_tier' => 'normal',
         ])->assertRedirect(route('persons.index'));
 
         $this->assertSame('09123330000', $customer->fresh()->mobile);
         $this->assertSame(765432, (int) $customer->fresh()->opening_balance);
+        $this->assertSame('vip', $customer->fresh()->reservation_tier, 'Removing the reservation selector from the person form must not clear existing reservation policy.');
         $this->assertDatabaseHas('customer_phones', [
             'customer_id' => $customer->id,
             'phone' => '09123330000',
