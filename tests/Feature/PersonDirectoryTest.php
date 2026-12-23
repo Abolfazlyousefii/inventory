@@ -183,7 +183,8 @@ class PersonDirectoryTest extends TestCase
 
         $this->assertNotEmpty($directoryQueries);
         foreach ($directoryQueries as $sql) {
-            $this->assertStringNotContainsString(' group by ', $sql);
+            $this->assertStringNotContainsString('group by person_key', $sql);
+            $this->assertLessThan(50000, strlen($sql), 'Person directory SQL must remain compact and must not expand normalized phone expressions repeatedly.');
         }
 
         $supplierNameSearch = $this->get(route('persons.index', ['q' => 'تأمین‌کننده سازگاری دیتابیس', 'role' => 'both']))

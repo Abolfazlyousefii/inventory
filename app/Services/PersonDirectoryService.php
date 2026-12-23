@@ -64,40 +64,60 @@ class PersonDirectoryService
     private function query(array $filters): Builder
     {
         $driver = DB::connection()->getDriverName();
-        $customerPhone = $this->normalizedPhoneSql('customers.mobile');
-        $supplierPhone = $this->normalizedPhoneSql('suppliers.phone');
 
-        // Use scalar counts instead of GROUP BY derived tables. This keeps the
-        // directory compatible with MySQL ONLY_FULL_GROUP_BY and distinguishes
-        // ambiguous phone numbers without merging unrelated accounts.
-        $customerCountForCustomer = $this->phoneCountSubquery(
-            'customers',
-            'phone_customer',
-            'phone_customer.mobile',
-            $customerPhone,
-            'phone_customer.deleted_at IS NULL'
-        );
-        $supplierCountForCustomer = $this->phoneCountSubquery(
-            'suppliers',
-            'phone_supplier',
-            'phone_supplier.phone',
-            $customerPhone,
-            '(phone_supplier.is_inventory_adjustment_source IS NULL OR phone_supplier.is_inventory_adjustment_source = 0)'
-        );
-        $customerCountForSupplier = $this->phoneCountSubquery(
-            'customers',
-            'phone_customer_for_supplier',
-            'phone_customer_for_supplier.mobile',
-            $supplierPhone,
-            'phone_customer_for_supplier.deleted_at IS NULL'
-        );
-        $supplierCountForSupplier = $this->phoneCountSubquery(
-            'suppliers',
-            'phone_supplier_for_supplier',
-            'phone_supplier_for_supplier.phone',
-            $supplierPhone,
-            '(phone_supplier_for_supplier.is_inventory_adjustment_source IS NULL OR phone_supplier_for_supplier.is_inventory_adjustment_source = 0)'
-        );
+        // Normalize each source phone once in a derived table. All duplicate
+        // counting and matching below use that alias instead of expanding the
+        // nested REPLACE/CASE expression repeatedly into the final SQL.
+        $customerBase = DB::table('customers AS customer_source')
+            ->whereNull('customer_source.deleted_at')
+            ->select([
+                'customer_source.id',
+                'customer_source.name',
+                'customer_source.first_name',
+                'customer_source.last_name',
+                'customer_source.mobile',
+                'customer_source.address',
+                'customer_source.postal_code',
+                'customer_source.extra_description',
+                'customer_source.province_id',
+                'customer_source.city_id',
+                'customer_source.is_active',
+                'customer_source.updated_at',
+                'customer_source.created_at',
+            ])
+            ->selectRaw($this->normalizedPhoneSql('customer_source.mobile').' AS normalized_phone');
+
+        $supplierBase = DB::table('suppliers AS supplier_source')
+            ->where(fn ($query) => $query
+                ->whereNull('supplier_source.is_inventory_adjustment_source')
+                ->orWhere('supplier_source.is_inventory_adjustment_source', false))
+            ->select([
+                'supplier_source.id',
+                'supplier_source.name',
+                'supplier_source.phone',
+                'supplier_source.address',
+                'supplier_source.postal_code',
+                'supplier_source.additional_notes',
+                'supplier_source.province',
+                'supplier_source.city',
+                'supplier_source.updated_at',
+                'supplier_source.created_at',
+            ])
+            ->selectRaw($this->normalizedPhoneSql('supplier_source.phone').' AS normalized_phone');
+
+        // These are the only GROUP BY queries: they aggregate one computed
+        // normalized-phone column and are compatible with ONLY_FULL_GROUP_BY.
+        $customerPhoneCounts = DB::query()
+            ->fromSub(clone $customerBase, 'customer_phone_rows')
+            ->select('normalized_phone')
+            ->selectRaw('COUNT(*) AS phone_count')
+            ->groupBy('normalized_phone');
+
+        $supplierPhoneCounts = DB::query()
+            ->fromSub(clone $supplierBase, 'supplier_phone_rows')
+            ->select('normalized_phone')
+            ->selectRaw('COUNT(*) AS phone_count')
+            ->groupBy('normalized_phone');
 
         $concatCustomer = $driver === 'sqlite'
             ? "('customer-' || CAST(customers.id AS TEXT))"
@@ -106,29 +126,25 @@ class PersonDirectoryService
             ? "('supplier-' || CAST(suppliers.id AS TEXT))"
             : "CONCAT('supplier-', suppliers.id)";
 
-        $customerKey = "CASE WHEN ({$customerPhone}) <> '' AND ({$customerCountForCustomer}) <= 1 AND ({$supplierCountForCustomer}) <= 1 THEN ({$customerPhone}) ELSE {$concatCustomer} END";
-        $supplierKey = "CASE WHEN ({$supplierPhone}) <> '' AND ({$customerCountForSupplier}) <= 1 AND ({$supplierCountForSupplier}) <= 1 THEN ({$supplierPhone}) ELSE {$concatSupplier} END";
-
         $customerName = $driver === 'sqlite'
             ? "COALESCE(NULLIF(customers.name, ''), NULLIF(TRIM(COALESCE(customers.first_name, '') || ' ' || COALESCE(customers.last_name, '')), ''), '')"
             : "COALESCE(NULLIF(customers.name, ''), NULLIF(TRIM(CONCAT(COALESCE(customers.first_name, ''), ' ', COALESCE(customers.last_name, ''))), ''), '')";
 
-        $customerRows = DB::table('customers')
+        $customerKey = "CASE WHEN customers.normalized_phone <> '' AND COALESCE(customer_phone_counts.phone_count, 0) <= 1 AND COALESCE(supplier_phone_counts.phone_count, 0) <= 1 THEN customers.normalized_phone ELSE {$concatCustomer} END";
+        $supplierKey = "CASE WHEN suppliers.normalized_phone <> '' AND COALESCE(customer_phone_counts.phone_count, 0) <= 1 AND COALESCE(supplier_phone_counts.phone_count, 0) <= 1 THEN suppliers.normalized_phone ELSE {$concatSupplier} END";
+
+        $customerRows = DB::query()
+            ->fromSub(clone $customerBase, 'customers')
             ->leftJoin('customer_assignments', 'customer_assignments.customer_id', '=', 'customers.id')
             ->leftJoin('users AS customer_sellers', 'customer_sellers.id', '=', 'customer_assignments.seller_id')
-            ->leftJoin('suppliers', function ($join) use (
-                $customerPhone,
-                $supplierPhone,
-                $customerCountForCustomer,
-                $supplierCountForCustomer
-            ) {
-                $join->on(DB::raw($supplierPhone), '=', DB::raw($customerPhone))
-                    ->whereRaw("({$customerPhone}) <> ''")
-                    ->whereRaw("({$customerCountForCustomer}) = 1")
-                    ->whereRaw("({$supplierCountForCustomer}) = 1")
-                    ->whereRaw('(suppliers.is_inventory_adjustment_source IS NULL OR suppliers.is_inventory_adjustment_source = 0)');
+            ->leftJoinSub(clone $customerPhoneCounts, 'customer_phone_counts', fn ($join) => $join->on('customer_phone_counts.normalized_phone', '=', 'customers.normalized_phone'))
+            ->leftJoinSub(clone $supplierPhoneCounts, 'supplier_phone_counts', fn ($join) => $join->on('supplier_phone_counts.normalized_phone', '=', 'customers.normalized_phone'))
+            ->leftJoinSub(clone $supplierBase, 'suppliers', function ($join) {
+                $join->on('suppliers.normalized_phone', '=', 'customers.normalized_phone')
+                    ->whereRaw("customers.normalized_phone <> ''")
+                    ->whereRaw('COALESCE(customer_phone_counts.phone_count, 0) <= 1')
+                    ->whereRaw('COALESCE(supplier_phone_counts.phone_count, 0) <= 1');
             })
-            ->whereNull('customers.deleted_at')
             ->selectRaw("
                 {$customerKey} AS person_key,
                 customers.id AS customer_id,
@@ -152,9 +168,9 @@ class PersonDirectoryService
                 customer_sellers.name AS seller_name,
                 1 AS is_customer,
                 CASE WHEN suppliers.id IS NULL THEN 0 ELSE 1 END AS is_supplier,
-                {$customerPhone} AS normalized_phone,
-                CASE WHEN suppliers.updated_at > customers.updated_at THEN suppliers.updated_at ELSE customers.updated_at END AS updated_at,
-                CASE WHEN suppliers.created_at > customers.created_at THEN suppliers.created_at ELSE customers.created_at END AS created_at,
+                customers.normalized_phone AS normalized_phone,
+                CASE WHEN suppliers.updated_at IS NULL OR customers.updated_at >= suppliers.updated_at THEN customers.updated_at ELSE suppliers.updated_at END AS updated_at,
+                CASE WHEN suppliers.created_at IS NULL OR customers.created_at >= suppliers.created_at THEN customers.created_at ELSE suppliers.created_at END AS created_at,
                 COALESCE(NULLIF({$customerName}, ''), NULLIF(suppliers.name, ''), '') AS name,
                 COALESCE(NULLIF(customers.mobile, ''), NULLIF(suppliers.phone, ''), '') AS mobile,
                 COALESCE(NULLIF(customers.address, ''), NULLIF(suppliers.address, ''), '') AS address,
@@ -162,23 +178,17 @@ class PersonDirectoryService
                 COALESCE(NULLIF(customers.extra_description, ''), NULLIF(suppliers.additional_notes, ''), '') AS description
             ");
 
-        $supplierRows = DB::table('suppliers')
-            ->where(fn ($query) => $query->whereNull('suppliers.is_inventory_adjustment_source')->orWhere('suppliers.is_inventory_adjustment_source', false))
-            ->whereNotExists(function ($query) use (
-                $customerPhone,
-                $supplierPhone,
-                $customerCountForSupplier,
-                $supplierCountForSupplier
-            ) {
-                $linkedCustomerPhone = $this->normalizedPhoneSql('linked_customer.mobile');
-
-                $query->selectRaw('1')
-                    ->from('customers AS linked_customer')
-                    ->whereNull('linked_customer.deleted_at')
-                    ->whereRaw("({$supplierPhone}) <> ''")
-                    ->whereRaw("({$linkedCustomerPhone}) = ({$supplierPhone})")
-                    ->whereRaw("({$customerCountForSupplier}) = 1")
-                    ->whereRaw("({$supplierCountForSupplier}) = 1");
+        $supplierRows = DB::query()
+            ->fromSub(clone $supplierBase, 'suppliers')
+            ->leftJoinSub(clone $customerPhoneCounts, 'customer_phone_counts', fn ($join) => $join->on('customer_phone_counts.normalized_phone', '=', 'suppliers.normalized_phone'))
+            ->leftJoinSub(clone $supplierPhoneCounts, 'supplier_phone_counts', fn ($join) => $join->on('supplier_phone_counts.normalized_phone', '=', 'suppliers.normalized_phone'))
+            ->where(function ($query) {
+                // Empty phones are never merge keys. Keep them as independent
+                // supplier records, as well as all ambiguous duplicate phones.
+                $query->where('suppliers.normalized_phone', '')
+                    ->orWhereNull('customer_phone_counts.phone_count')
+                    ->orWhere('customer_phone_counts.phone_count', '>', 1)
+                    ->orWhere('supplier_phone_counts.phone_count', '>', 1);
             })
             ->selectRaw("
                 {$supplierKey} AS person_key,
@@ -203,7 +213,7 @@ class PersonDirectoryService
                 NULL AS seller_name,
                 0 AS is_customer,
                 1 AS is_supplier,
-                {$supplierPhone} AS normalized_phone,
+                suppliers.normalized_phone AS normalized_phone,
                 suppliers.updated_at AS updated_at,
                 suppliers.created_at AS created_at,
                 COALESCE(NULLIF(suppliers.name, ''), '') AS name,
@@ -213,8 +223,9 @@ class PersonDirectoryService
                 COALESCE(NULLIF(suppliers.additional_notes, ''), '') AS description
             ");
 
-        $union = $customerRows->unionAll($supplierRows);
-        $query = DB::query()->fromSub($union, 'people')->select('people.*');
+        $query = DB::query()
+            ->fromSub($customerRows->unionAll($supplierRows), 'people')
+            ->select('people.*');
 
         $role = $filters['role'] ?? '';
         if ($role === 'customer') {
@@ -241,8 +252,9 @@ class PersonDirectoryService
         $term = trim((string) ($filters['q'] ?? ''));
         if ($term !== '') {
             $normalizedTerm = strtr($term, ['ي' => 'ی', 'ك' => 'ک']);
-            $like = '%'.str_replace(['%', '_'], ['\\\\%', '\\\\_'], $normalizedTerm).'%';
+            $like = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $normalizedTerm).'%';
             $phone = PhoneNormalizer::normalize($term);
+
             $query->where(function ($where) use ($like, $phone) {
                 $where->whereRaw("REPLACE(REPLACE(name, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
                     ->orWhereRaw("REPLACE(REPLACE(COALESCE(customer_name, ''), 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
@@ -260,18 +272,6 @@ class PersonDirectoryService
             'name' => $query->orderBy('name')->orderBy('person_key'),
             default => $query->orderByDesc('updated_at')->orderBy('person_key'),
         };
-    }
-
-    private function phoneCountSubquery(
-        string $table,
-        string $alias,
-        string $phoneColumn,
-        string $outerPhoneExpression,
-        string $constraints
-    ): string {
-        $normalizedPhone = $this->normalizedPhoneSql($phoneColumn);
-
-        return "(SELECT COUNT(*) FROM {$table} AS {$alias} WHERE {$constraints} AND ({$normalizedPhone}) = ({$outerPhoneExpression}))";
     }
 
     private function normalizedPhoneSql(string $column): string
