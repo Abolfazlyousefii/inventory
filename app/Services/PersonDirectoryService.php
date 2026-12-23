@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Customer;
-use App\Models\Supplier;
 use App\Support\IranLocations;
 use App\Support\PhoneNormalizer;
 use Illuminate\Database\Query\Builder;
@@ -25,7 +23,7 @@ class PersonDirectoryService
             $provinceId = $row->customer_province_id ? (int) $row->customer_province_id : null;
             $cityId = $row->customer_city_id ? (int) $row->customer_city_id : null;
 
-            if ((! $provinceId || ! $cityId) && $row->supplier_province) {
+            if (! $row->customer_id && $row->supplier_province) {
                 $provinceIndex ??= collect(IranLocations::provinces())->keyBy('name');
                 $province = $provinceIndex->get($row->supplier_province);
                 $provinceId ??= $province ? (int) $province['id'] : null;

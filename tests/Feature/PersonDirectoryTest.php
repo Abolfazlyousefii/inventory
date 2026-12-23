@@ -41,9 +41,9 @@ class PersonDirectoryTest extends TestCase
         $response->assertOk()
             ->assertSee('data-person-infinite-scroll', false)
             ->assertSee('data-person-load-sentinel', false);
-        $dom = new \\DOMDocument();
+        $dom = new \DOMDocument();
         @$dom->loadHTML($response->getContent());
-        $xpath = new \\DOMXPath($dom);
+        $xpath = new \DOMXPath($dom);
         $this->assertSame(0, $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " person-directory-list ")]//*[contains(concat(" ", normalize-space(@class), " "), " pagination ")]')->length);
 
         $people = $response->viewData('people');
