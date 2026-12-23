@@ -257,4 +257,45 @@ class PersonStatusManagementTest extends TestCase
                 ->exists(), $roleName);
         }
     }
+    public function test_sales_users_cannot_change_status_through_the_legacy_customer_update_endpoint(): void
+    {
+        $actor = $this->actor('sales_user');
+        $customer = $this->customer([
+            'name' => 'مشتری ویرایش قدیمی',
+            'is_active' => true,
+        ]);
+        $customer->phones()->create([
+            'phone' => $customer->mobile,
+            'is_primary' => true,
+        ]);
+
+        $this->actingAs($actor)->put(route('customers.update', $customer), [
+            'name' => 'مشتری ویرایش‌شده',
+            'phones' => [['phone' => $customer->mobile]],
+            'primary_phone' => 0,
+            'is_active' => '0',
+        ])->assertRedirect(route('customers.show', $customer));
+
+        $this->assertTrue($customer->fresh()->is_active);
+        $this->assertSame('مشتری ویرایش‌شده', $customer->fresh()->name);
+    }
+
+    public function test_sales_users_cannot_create_an_inactive_customer_by_submitting_status_in_the_create_form(): void
+    {
+        $actor = $this->actor('sales_user');
+
+        $this->actingAs($actor)->post(route('customers.store'), [
+            'name' => 'مشتری جدید فروشنده',
+            'phones' => [['phone' => '09120000091']],
+            'primary_phone' => 0,
+            'is_active' => '0',
+        ])->assertRedirect();
+
+        $customer = Customer::query()
+            ->where('name', 'مشتری جدید فروشنده')
+            ->firstOrFail();
+
+        $this->assertTrue($customer->is_active);
+    }
+
 }
