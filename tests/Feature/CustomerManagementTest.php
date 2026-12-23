@@ -27,12 +27,12 @@ class CustomerManagementTest extends TestCase
 
     public function test_guest_cannot_view_customers(): void
     {
-        $this->get('/customers')->assertRedirect('/login');
+        $this->get('/customers')->assertNotFound();
     }
 
     public function test_user_without_permission_receives_403(): void
     {
-        $this->actingAs(User::factory()->create())->get('/customers')->assertForbidden();
+        $this->actingAs(User::factory()->create())->get('/customers')->assertNotFound();
     }
 
     public function test_user_with_view_permission_and_super_admin_can_view_customers(): void
@@ -40,18 +40,21 @@ class CustomerManagementTest extends TestCase
         $viewer = User::factory()->create();
         $viewer->givePermissionTo('customers.view');
 
-        $this->actingAs($viewer)->get('/customers')->assertOk()->assertSee('مشتریان');
-        $this->actingAs($this->admin)->get('/customers')->assertOk();
+        $this->actingAs($viewer)->get('/customers')->assertNotFound();
+        $this->actingAs($this->admin)->get('/customers')->assertNotFound();
+        $this->actingAs($viewer)->get(route('persons.index'))->assertOk()->assertSee('اشخاص و طرف‌حساب‌ها');
     }
 
     public function test_customer_create_and_edit_forms_render(): void
     {
         $customer = $this->createCustomer('مشتری فرم', '09121111111');
 
-        $this->actingAs($this->admin)->get('/customers/create')
-            ->assertOk()->assertSee('افزودن شماره دیگر');
-        $this->actingAs($this->admin)->get("/customers/{$customer->id}/edit")
-            ->assertOk()->assertSee('09121111111');
+        $this->actingAs($this->admin)->get(route('persons.index', ['role' => 'customer', 'create' => 'customer']))
+            ->assertOk()
+            ->assertSee('ثبت مشتری جدید')
+            ->assertSee('id="type_customer" checked', false);
+        $this->actingAs($this->admin)->get('/customers/create')->assertNotFound();
+        $this->actingAs($this->admin)->get("/customers/{$customer->id}/edit")->assertNotFound();
     }
 
     public function test_view_only_user_cannot_create_update_or_delete_customer_via_url(): void
@@ -60,7 +63,7 @@ class CustomerManagementTest extends TestCase
         $viewer->givePermissionTo('customers.view');
         $customer = $this->createCustomer('مشتری محافظت‌شده', '09121111111');
 
-        $this->actingAs($viewer)->get('/customers/create')->assertForbidden();
+        $this->actingAs($viewer)->get('/customers/create')->assertNotFound();
         $this->actingAs($viewer)->post('/customers', $this->payload())->assertForbidden();
         $this->actingAs($viewer)->put("/customers/{$customer->id}", $this->payload())->assertForbidden();
         $this->actingAs($viewer)->delete("/customers/{$customer->id}")->assertForbidden();
@@ -163,7 +166,7 @@ class CustomerManagementTest extends TestCase
             'phones' => [['phone' => '09121111111']],
             'password' => '',
             'password_confirmation' => '',
-        ]))->assertRedirect("/customers/{$customer->id}");
+        ]))->assertRedirect(route('persons.index'));
 
         $this->assertSame($originalHash, $customer->fresh()->password);
 
@@ -171,7 +174,7 @@ class CustomerManagementTest extends TestCase
             'phones' => [['phone' => '09121111111']],
             'password' => 'NewPassword123',
             'password_confirmation' => 'NewPassword123',
-        ]))->assertRedirect("/customers/{$customer->id}");
+        ]))->assertRedirect(route('persons.index'));
 
         $this->assertTrue(Hash::check('NewPassword123', $customer->fresh()->password));
     }
@@ -220,12 +223,12 @@ class CustomerManagementTest extends TestCase
             ->assertSessionHasErrors('phones.0.phone');
     }
 
-    public function test_customer_profile_displays_all_phones_and_primary_badge(): void
+    public function test_person_directory_displays_all_customer_phones_and_primary_badge(): void
     {
         $customer = $this->createCustomer('پروفایل مشتری', '09121111111');
         $customer->phones()->create(['phone' => '09351111111', 'is_primary' => false]);
 
-        $this->actingAs($this->admin)->get("/customers/{$customer->id}")
+        $this->actingAs($this->admin)->get(route('persons.index'))
             ->assertOk()
             ->assertSee('09121111111')
             ->assertSee('09351111111')
@@ -244,7 +247,7 @@ class CustomerManagementTest extends TestCase
                 ['phone' => '09122222222'],
             ],
             'primary_phone' => 1,
-        ]))->assertRedirect("/customers/{$customer->id}");
+        ]))->assertRedirect(route('persons.index'));
 
         $customer->refresh();
         $this->assertSame('نام جدید', $customer->name);
@@ -287,7 +290,7 @@ class CustomerManagementTest extends TestCase
             ->assertForbidden();
 
         $this->assertDatabaseHas('customers', ['id' => $customer->id, 'deleted_at' => null]);
-        $this->actingAs($this->admin)->get('/customers')->assertOk()->assertSee('مشتری حذف‌شدنی');
+        $this->actingAs($this->admin)->get(route('persons.index'))->assertOk()->assertSee('مشتری حذف‌شدنی');
     }
 
     public function test_search_works_by_name_company_phone_and_city(): void
@@ -299,7 +302,7 @@ class CustomerManagementTest extends TestCase
         $this->createCustomer('مشتری دیگر', '09351112222', ['company_name' => 'سپهر', 'city' => 'تهران']);
 
         foreach (['دکتر', 'آفتاب', '0912111', 'گرگان'] as $query) {
-            $this->actingAs($this->admin)->get('/customers?q='.urlencode($query))
+            $this->actingAs($this->admin)->get(route('persons.index', ['q' => $query, 'role' => 'customer']))
                 ->assertOk()->assertSee($customer->name)->assertDontSee('مشتری دیگر');
         }
     }
@@ -309,7 +312,7 @@ class CustomerManagementTest extends TestCase
         $this->createCustomer('مشتری فعال تهران', '09121111111', ['city' => 'تهران']);
         $this->createCustomer('مشتری غیرفعال تهران', '09122222222', ['city' => 'تهران', 'is_active' => false]);
 
-        $this->actingAs($this->admin)->get('/customers?q='.urlencode('تهران').'&status=active')
+        $this->actingAs($this->admin)->get(route('persons.index', ['q' => 'تهران', 'status' => 'active', 'role' => 'customer']))
             ->assertOk()
             ->assertSee('مشتری فعال تهران')
             ->assertDontSee('مشتری غیرفعال تهران');

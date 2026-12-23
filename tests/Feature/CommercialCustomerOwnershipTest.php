@@ -175,7 +175,7 @@ class CommercialCustomerOwnershipTest extends TestCase
         $this->actingAs($editor)->put(route('customers.update', $customer), [
             'name' => 'Edited customer', 'phones' => [['phone' => $customer->mobile]],
             'primary_phone' => 0, 'is_active' => '1',
-        ])->assertSessionDoesntHaveErrors()->assertRedirect(route('customers.show', $customer));
+        ])->assertSessionDoesntHaveErrors()->assertRedirect(route('persons.index'));
         $this->assertSame('Edited customer', $customer->fresh()->name);
         $this->assertDatabaseHas('customer_assignments', [
             'customer_id' => $customer->id, 'seller_id' => $creator->id, 'version' => 1,

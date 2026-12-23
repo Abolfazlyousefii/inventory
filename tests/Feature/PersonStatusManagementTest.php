@@ -299,7 +299,7 @@ class PersonStatusManagementTest extends TestCase
             'phones' => [['phone' => $customer->mobile]],
             'primary_phone' => 0,
             'is_active' => '0',
-        ])->assertRedirect(route('customers.show', $customer));
+        ])->assertRedirect(route('persons.index'));
 
         $this->assertTrue($customer->fresh()->is_active);
         $this->assertSame('نام اصلاح‌شده توسط مدیر', $customer->fresh()->name);

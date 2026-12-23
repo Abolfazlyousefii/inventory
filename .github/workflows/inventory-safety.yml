@@ -47,6 +47,8 @@ jobs:
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonCustomerPickerTest.php
       - name: Run person directory regression tests
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonDirectoryTest.php
+      - name: Run person directory consolidation regression tests
+        run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonDirectoryConsolidationTest.php
       - name: Run person status management regression tests
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonStatusManagementTest.php
       - run: php tests/run-inventory.php --log-junit inventory-results.xml
@@ -80,6 +82,8 @@ jobs:
         run: mysql --host=127.0.0.1 --port=33319 --user=root -e "CREATE DATABASE inventory_person_directory_20261223 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
       - name: Run person directory regression tests with MySQL strict mode
         run: php tests/run.php --configuration phpunit.mysql.xml tests/Feature/PersonDirectoryTest.php
+      - name: Run person directory consolidation regression tests with MySQL strict mode
+        run: php tests/run.php --configuration phpunit.mysql.xml tests/Feature/PersonDirectoryConsolidationTest.php
       - name: Run person status management regression tests with MySQL strict mode
         run: php tests/run.php --configuration phpunit.mysql.xml tests/Feature/PersonStatusManagementTest.php
       - run: php tests/integration/document-number-concurrency.php
