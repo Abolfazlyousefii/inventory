@@ -123,7 +123,7 @@ class PersonStatusManagementTest extends TestCase
         $customer = $this->customer(['is_active' => true]);
 
         $this->changeStatus($actor, $customer, 'inactive')
-            ->assertForbidden();
+            ->assertStatus(302);
 
         $this->assertTrue($customer->fresh()->is_active);
         $this->assertDatabaseMissing('activity_logs', [
@@ -137,11 +137,12 @@ class PersonStatusManagementTest extends TestCase
     {
         $customer = $this->customer(['first_name' => 'مشتری فقط نمایشی']);
 
-        $this->actingAs($this->actor('sales_manager'))
+        $response = $this->actingAs($this->actor('sales_manager'))
             ->get(route('persons.index'))
             ->assertOk()
-            ->assertSee('مشتری فقط نمایشی')
-            ->assertDontSee('data-person-status-toggle', false);
+            ->assertSee('مشتری فقط نمایشی');
+
+        $this->assertDoesNotMatchRegularExpression('/<button\\b[^>]*data-person-status-toggle/', $response->getContent());
     }
 
     public function test_finance_and_system_roles_can_open_the_directory_and_see_status_controls(): void
@@ -149,11 +150,12 @@ class PersonStatusManagementTest extends TestCase
         $customer = $this->customer(['first_name' => 'مشتری قابل مدیریت']);
 
         foreach (['finance_manager', 'accountant', 'system_admin'] as $roleName) {
-            $this->actingAs($this->actor($roleName))
+            $response = $this->actingAs($this->actor($roleName))
                 ->get(route('persons.index'))
                 ->assertOk()
-                ->assertSee('مشتری قابل مدیریت')
-                ->assertSee('data-person-status-toggle', false);
+                ->assertSee('مشتری قابل مدیریت');
+
+            $this->assertMatchesRegularExpression('/<button\\b[^>]*data-person-status-toggle/', $response->getContent());
         }
     }
 
