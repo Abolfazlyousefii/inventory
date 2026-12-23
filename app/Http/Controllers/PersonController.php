@@ -136,8 +136,7 @@ class PersonController extends Controller
         $types = collect($data['types'])->unique()->values();
         $provinceId = !empty($data['province_id']) ? (int) $data['province_id'] : null;
         $cityId = !empty($data['city_id']) ? (int) $data['city_id'] : null;
-        $customerCityFallback = array_key_exists('customer_city', $data) ? $data['customer_city'] : $customer?->city;
-        $customerCity = $this->resolveCustomerCityName($provinceId, $cityId, $customerCityFallback);
+        $customerCity = $this->resolveCustomerCityName($provinceId, $cityId, $data['customer_city'] ?? null);
 
         if ($provinceId && !IranLocations::provinceExists($provinceId)) {
             throw ValidationException::withMessages(['province_id' => 'استان انتخاب‌شده معتبر نیست.']);
@@ -257,7 +256,8 @@ class PersonController extends Controller
         $types = collect($data['types'])->unique()->values();
         $provinceId = !empty($data['province_id']) ? (int) $data['province_id'] : null;
         $cityId = !empty($data['city_id']) ? (int) $data['city_id'] : null;
-        $customerCity = $this->resolveCustomerCityName($provinceId, $cityId, $data['customer_city'] ?? null);
+        $customerCityFallback = array_key_exists('customer_city', $data) ? $data['customer_city'] : $customer?->city;
+        $customerCity = $this->resolveCustomerCityName($provinceId, $cityId, $customerCityFallback);
 
         if ($provinceId && !IranLocations::provinceExists($provinceId)) {
             throw ValidationException::withMessages(['province_id' => 'استان انتخاب‌شده معتبر نیست.']);

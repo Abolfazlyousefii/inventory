@@ -183,7 +183,7 @@ class CustomerRegistrationFormTest extends TestCase
             ->assertOk();
 
         $response->assertSee('id="edit_person_legacy_city"', false)
-            ->assertSee('person.customer_city', false);
+            ->assertSee('گرگان قدیمی');
 
         $this->actingAs($this->owner())->put(route('persons.update', 'customer-'.$customer->id), [
             'name' => 'مشتری شهر قدیمی',
