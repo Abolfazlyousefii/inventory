@@ -100,7 +100,8 @@ class PersonCustomerPickerTest extends TestCase
 
         $response->assertSee('ثبت پیش‌فاکتور')
             ->assertDontSee('ثبت سریع کالا با کد ۴ رقمی محصول مادر')
-            ->assertSee('＋ ثبت مشتری')
+            ->assertSee('ثبت مشتری')
+            ->assertSee('aria-hidden="true">＋</span>', false)
             ->assertSee('text-nowrap', false)
             ->assertDontSee('ثبت مشتری جدید در صفحه اشخاص و در تب جداگانه انجام می‌شود')
             ->assertDontSee('جستجو با نام، موبایل یا کد مشتری؛ مشتری همکار نیازمند کد تأیید مسئول اوست.')
