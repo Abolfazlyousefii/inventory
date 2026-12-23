@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\City;
 use App\Models\Customer;
 use App\Models\Province;
+use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
@@ -31,7 +32,7 @@ class CustomerRegistrationFormTest extends TestCase
     public function test_customer_registration_entry_point_uses_one_customer_form_with_repeatable_phone_fields(): void
     {
         $response = $this->actingAs($this->owner())
-            ->get(route('persons.index', ['role' => 'customer', 'create' => 'customer']))
+            ->get(route('persons.index', ['role' => 'customer', 'create' => 'customer', 'source' => 'preinvoice']))
             ->assertOk();
 
         $response->assertSee('ثبت مشتری جدید')
@@ -194,38 +195,38 @@ class CustomerRegistrationFormTest extends TestCase
         $this->assertSame('گرگان قدیمی', $customer->fresh()->city);
     }
 
-    public function test_person_directory_primary_registration_action_opens_the_same_customer_form_as_preinvoice(): void
+    public function test_person_directory_has_one_registration_button_that_opens_the_shared_modal_without_navigation(): void
     {
         $response = $this->actingAs($this->owner())
             ->get(route('persons.index'))
             ->assertOk();
 
-        $customerFormUrl = route('persons.index', ['role' => 'customer', 'create' => 'customer']);
+        $html = $response->getContent();
 
-        $response->assertSee('href="'.e($customerFormUrl).'"', false)
-            ->assertSee('ثبت مشتری جدید');
-
-        $this->get($customerFormUrl)
-            ->assertOk()
-            ->assertSee('id="person_customer_fixed_role"', false)
+        $response->assertSee('data-bs-toggle="modal"', false)
+            ->assertSee('data-bs-target="#personModal"', false)
+            ->assertSee('id="type_customer"', false)
+            ->assertSee('id="type_supplier"', false)
             ->assertSee('id="person_additional_phones"', false)
             ->assertSee('data-phone-fields', false)
-            ->assertSee('نام فروشگاه / شرکت')
-            ->assertSee('یادداشت داخلی مشتری');
+            ->assertSee('data-add-phone', false)
+            ->assertDontSee('dropdown-toggle-split')
+            ->assertDontSee('create=customer')
+            ->assertDontSee('create=supplier');
+
+        $this->assertSame(1, substr_count($html, 'data-bs-target="#personModal"'));
     }
 
-    public function test_supplier_registration_uses_the_same_shared_modal_in_supplier_mode(): void
+    public function test_person_directory_role_selector_starts_with_customer_details_hidden_until_customer_is_selected(): void
     {
         $response = $this->actingAs($this->owner())
-            ->get(route('persons.index', ['role' => 'supplier', 'create' => 'supplier']))
+            ->get(route('persons.index'))
             ->assertOk();
 
-        $response->assertSee('id="personModal"', false)
-            ->assertSee('id="person_supplier_fixed_role"', false)
-            ->assertDontSee('id="person_customer_fixed_role"', false)
-            ->assertSee('id="person_additional_phones"', false)
+        $response->assertSee('id="type_customer"', false)
+            ->assertSee('id="type_supplier"', false)
             ->assertSee('id="person_customer_fields"', false)
-            ->assertSee('ثبت تأمین‌کننده جدید');
+            ->assertSee('id="person_additional_phones"', false);
 
         $this->assertMatchesRegularExpression(
             '/id="person_customer_fields"\s+hidden/',
@@ -233,16 +234,37 @@ class CustomerRegistrationFormTest extends TestCase
         );
     }
 
-    public function test_combined_customer_and_supplier_registration_uses_the_same_modal_and_both_roles(): void
+    public function test_one_registration_form_creates_a_single_person_as_both_customer_and_supplier(): void
     {
-        $response = $this->actingAs($this->owner())
-            ->get(route('persons.index', ['role' => 'both', 'create' => 'both']))
-            ->assertOk();
+        $this->actingAs($this->owner())->post(route('persons.store'), [
+            'name' => 'فروشگاه مشتری و تأمین‌کننده',
+            'mobile' => '09123450000',
+            'additional_phones' => ['09351230000'],
+            'types' => ['customer', 'supplier'],
+            'company_name' => 'فروشگاه مشترک',
+            'notes' => 'یادداشت داخلی مشترک',
+            'description' => 'اطلاعات تکمیلی مشترک',
+            'province_id' => null,
+            'city_id' => null,
+            'postal_code' => '4916612345',
+            'address' => 'گرگان، آدرس نمونه',
+        ])->assertRedirect(route('persons.index'));
 
-        $response->assertSee('id="person_customer_fixed_role"', false)
-            ->assertSee('id="person_supplier_fixed_role"', false)
-            ->assertSee('id="person_additional_phones"', false)
-            ->assertSee('ثبت مشتری و تأمین‌کننده');
+        $customer = Customer::query()->where('mobile', '09123450000')->firstOrFail();
+        $supplier = Supplier::query()->where('phone', '09123450000')->firstOrFail();
+
+        $this->assertSame('فروشگاه مشتری و تأمین‌کننده', $customer->first_name);
+        $this->assertSame($customer->first_name, $supplier->name);
+        $this->assertSame('فروشگاه مشترک', $customer->company_name);
+        $this->assertSame('یادداشت داخلی مشترک', $customer->notes);
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customer->id,
+            'phone' => '09351230000',
+            'is_primary' => false,
+        ]);
+        $this->assertDatabaseHas('customer_assignments', [
+            'customer_id' => $customer->id,
+        ]);
     }
 
-}
+}}
