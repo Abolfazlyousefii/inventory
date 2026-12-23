@@ -276,10 +276,33 @@ class PersonStatusManagementTest extends TestCase
             'phones' => [['phone' => $customer->mobile]],
             'primary_phone' => 0,
             'is_active' => '0',
+        ])->assertForbidden();
+
+        $this->assertTrue($customer->fresh()->is_active);
+        $this->assertSame('مشتری ویرایش قدیمی', $customer->fresh()->name);
+    }
+
+    public function test_legacy_customer_profile_update_cannot_change_status_even_for_an_administrator(): void
+    {
+        $actor = $this->actor('admin');
+        $customer = $this->customer([
+            'name' => 'مشتری ویرایش مدیریتی',
+            'is_active' => true,
+        ]);
+        $customer->phones()->create([
+            'phone' => $customer->mobile,
+            'is_primary' => true,
+        ]);
+
+        $this->actingAs($actor)->put(route('customers.update', $customer), [
+            'name' => 'نام اصلاح‌شده توسط مدیر',
+            'phones' => [['phone' => $customer->mobile]],
+            'primary_phone' => 0,
+            'is_active' => '0',
         ])->assertRedirect(route('customers.show', $customer));
 
         $this->assertTrue($customer->fresh()->is_active);
-        $this->assertSame('مشتری ویرایش‌شده', $customer->fresh()->name);
+        $this->assertSame('نام اصلاح‌شده توسط مدیر', $customer->fresh()->name);
     }
 
     public function test_sales_users_cannot_create_an_inactive_customer_by_submitting_status_in_the_create_form(): void
