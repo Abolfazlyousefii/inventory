@@ -173,19 +173,25 @@ class PersonDirectoryTest extends TestCase
             }
         });
 
-        $this->actingAs($this->owner())
+        $initial = $this->actingAs($this->owner())
             ->get(route('persons.index'))
             ->assertOk();
+
+        $initialPeople = $initial->viewData('people');
+        $this->assertCount(1, $initialPeople);
+        $this->assertSame($supplier->id, $initialPeople->items()[0]['supplier_id'], json_encode($initialPeople->items()));
 
         $this->assertNotEmpty($directoryQueries);
         foreach ($directoryQueries as $sql) {
             $this->assertStringNotContainsString(' group by ', $sql);
         }
 
-        $this->get(route('persons.index', ['q' => '09127778899', 'role' => 'both']))
-            ->assertOk()
-            ->assertSee('مشتری سازگاری دیتابیس')
-            ->assertSee('تأمین‌کننده سازگاری دیتابیس');
+        $supplierNameSearch = $this->get(route('persons.index', ['q' => 'تأمین‌کننده سازگاری دیتابیس', 'role' => 'both']))
+            ->assertOk();
+        $supplierNameMatches = $supplierNameSearch->viewData('people');
+        $this->assertCount(1, $supplierNameMatches);
+        $this->assertSame($customer->id, $supplierNameMatches->items()[0]['customer_id']);
+        $this->assertSame($supplier->id, $supplierNameMatches->items()[0]['supplier_id']);
     }
 
 }
