@@ -709,6 +709,9 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::delete('/financial-documents/{document}', [\App\Http\Controllers\FinancialAccountDocumentController::class, 'destroy'])->name('financial-documents.destroy');
     Route::post('/persons', [PersonController::class, 'store'])->name('persons.store');
     Route::put('/persons/{personKey}', [PersonController::class, 'update'])->name('persons.update');
+    Route::patch('/persons/{personKey}/status', [PersonController::class, 'updateStatus'])
+        ->where('personKey', '[A-Za-z0-9_-]+')
+        ->name('persons.status.update');
 
     // Suppliers
     Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');

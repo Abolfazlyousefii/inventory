@@ -43,6 +43,16 @@
             @if(\App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'persons.account'))
                 <a href="{{ route('persons.account', $person['key']) }}" class="btn btn-sm btn-outline-success">گردش حساب</a>
             @endif
+            @if($person['is_customer'] && $canManageCustomerStatus)
+                <button type="button"
+                        class="btn btn-sm {{ $person['is_active'] ? 'btn-outline-danger' : 'btn-outline-success' }}"
+                        data-person-status-toggle
+                        data-person-key="{{ $person['key'] }}"
+                        data-person-name="{{ $person['name'] }}"
+                        data-next-status="{{ $person['is_active'] ? 'inactive' : 'active' }}">
+                    {{ $person['is_active'] ? 'غیرفعال‌سازی' : 'فعال‌سازی' }}
+                </button>
+            @endif
             <button type="button"
                     class="btn btn-sm btn-outline-primary"
                     data-person-edit

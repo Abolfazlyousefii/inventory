@@ -417,6 +417,7 @@ class PageAccessCatalog
         'persons.index' => ['customers'],
         'persons.store' => ['customers'],
         'persons.update' => ['customers'],
+        'persons.status.update' => ['customers'],
         'suppliers.index' => ['suppliers'],
         'suppliers.store' => ['suppliers'],
         'warehouse.stock-flow.index' => ['warehouse.stocktake'],

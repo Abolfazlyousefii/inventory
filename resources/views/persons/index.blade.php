@@ -259,10 +259,57 @@
     </div>
 </div>
 
-@if ($errors->any())
+@if($canManageCustomerStatus)
+<div class="modal fade" id="personStatusModal" tabindex="-1" aria-labelledby="personStatusModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="POST" action="#" id="personStatusForm">
+            @csrf
+            @method('PATCH')
+            <input type="hidden" name="person_key" id="personStatusPersonKey">
+            <input type="hidden" name="status" id="personStatusValue">
+            <div class="modal-header">
+                <h5 class="modal-title" id="personStatusModalTitle">تغییر وضعیت حساب مشتری</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
+            </div>
+            <div class="modal-body">
+                <div class="rounded-3 bg-light p-3 mb-3">
+                    <strong id="personStatusCustomerName">مشتری</strong>
+                    <p class="small text-muted mb-0 mt-1" id="personStatusDescription">وضعیت حساب مشتری تغییر خواهد کرد.</p>
+                </div>
+                <label class="form-label" for="personStatusReason">دلیل تغییر وضعیت *</label>
+                <textarea class="form-control" name="reason" id="personStatusReason" rows="3" minlength="3" maxlength="1000" required placeholder="دلیل تصمیم واحد مالی را بنویسید...">{{ old('reason') }}</textarea>
+                <small class="text-muted d-block mt-2">سوابق مالی، فاکتورها، پیش‌نویس‌ها و مسئول فروش مشتری حفظ می‌شوند.</small>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                <button type="submit" class="btn btn-danger" id="personStatusSubmit">تأیید تغییر وضعیت</button>
+            </div>
+        </form>
+    </div>
+</div>
+@endif
+
+@if ($errors->hasAny(['name', 'mobile', 'types', 'province_id', 'city_id', 'address', 'postal_code', 'description']))
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    (new bootstrap.Modal(document.getElementById('personModal'))).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('personModal')).show();
+});
+</script>
+@endif
+
+@if ($errors->hasAny(['status', 'reason']))
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const personKey = @json(old('person_key'));
+    const form = document.getElementById('personStatusForm');
+    if (!personKey || !form) return;
+
+    const urlTemplate = @json(route('persons.status.update', '__PERSON_KEY__'));
+    form.action = urlTemplate.replace('__PERSON_KEY__', encodeURIComponent(personKey));
+    document.getElementById('personStatusPersonKey').value = personKey;
+    document.getElementById('personStatusValue').value = @json(old('status'));
+    document.getElementById('personStatusReason').value = @json(old('reason'));
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('personStatusModal')).show();
 });
 </script>
 @endif
@@ -285,6 +332,40 @@ function personInitSelect2(selectEl, placeholder) {
 }
 
 document.addEventListener('DOMContentLoaded', async function () {
+    const statusForm = document.getElementById('personStatusForm');
+    if (statusForm) {
+        const statusModal = document.getElementById('personStatusModal');
+        const statusUrlTemplate = @json(route('persons.status.update', '__PERSON_KEY__'));
+
+        document.addEventListener('click', function (event) {
+            const button = event.target.closest('[data-person-status-toggle]');
+            if (!button) return;
+
+            const personKey = button.dataset.personKey;
+            const nextStatus = button.dataset.nextStatus;
+            if (!personKey || !['active', 'inactive'].includes(nextStatus)) return;
+
+            statusForm.action = statusUrlTemplate.replace('__PERSON_KEY__', encodeURIComponent(personKey));
+            document.getElementById('personStatusPersonKey').value = personKey;
+            document.getElementById('personStatusValue').value = nextStatus;
+            document.getElementById('personStatusCustomerName').textContent = button.dataset.personName || 'مشتری';
+            document.getElementById('personStatusDescription').textContent = nextStatus === 'inactive'
+                ? 'ثبت پیش‌فاکتور جدید برای این مشتری پس از اعمال وضعیت متوقف خواهد شد.'
+                : 'امکان ثبت پیش‌فاکتور جدید پس از فعال‌سازی مجدد فراهم می‌شود.';
+            document.getElementById('personStatusModalTitle').textContent = nextStatus === 'inactive'
+                ? 'غیرفعال‌سازی حساب مشتری'
+                : 'فعال‌سازی مجدد حساب مشتری';
+            document.getElementById('personStatusSubmit').textContent = nextStatus === 'inactive'
+                ? 'تأیید غیرفعال‌سازی'
+                : 'تأیید فعال‌سازی';
+            document.getElementById('personStatusSubmit').classList.toggle('btn-danger', nextStatus === 'inactive');
+            document.getElementById('personStatusSubmit').classList.toggle('btn-success', nextStatus === 'active');
+            document.getElementById('personStatusReason').value = '';
+
+            bootstrap.Modal.getOrCreateInstance(statusModal).show();
+        });
+    }
+
     let provinces = [];
     try {
         const response = await fetch(PERSON_AREA_API, { headers:{ 'Accept':'application/json' } });

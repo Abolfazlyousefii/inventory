@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use App\Support\IranLocations;
+use App\Support\PersonStatusAccess;
 use App\Support\PhoneNormalizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -42,9 +44,11 @@ class PersonController extends Controller
 
         $people = $directory->paginate($filters);
 
+        $canManageCustomerStatus = PersonStatusAccess::allows($request->user());
+
         if ($request->boolean('fragment') || $request->expectsJson()) {
             return response()->json([
-                'html' => view('persons.partials.rows', compact('people'))->render(),
+                'html' => view('persons.partials.rows', compact('people', 'canManageCustomerStatus'))->render(),
                 'next_url' => $people->nextPageUrl(),
                 'count' => $people->count(),
             ])->header('Cache-Control', 'private, no-store');
@@ -73,6 +77,7 @@ class PersonController extends Controller
             'sort' => $sort,
             'sellers' => $sellers,
             'stats' => $stats,
+            'canManageCustomerStatus' => $canManageCustomerStatus,
         ]);
     }
 
@@ -259,6 +264,68 @@ class PersonController extends Controller
         });
 
         return redirect()->route('persons.index')->with('success', '✅ اطلاعات شخص با موفقیت بروزرسانی شد.');
+    }
+
+    public function updateStatus(Request $request, string $personKey)
+    {
+        $actor = $request->user();
+        abort_unless(PersonStatusAccess::allows($actor), 403);
+
+        $data = $request->validate([
+            'status' => ['required', Rule::in(['active', 'inactive'])],
+            'reason' => ['required', 'string', 'min:3', 'max:1000'],
+        ]);
+
+        $reason = trim((string) $data['reason']);
+        if (mb_strlen($reason) < 3) {
+            throw ValidationException::withMessages([
+                'reason' => 'برای تغییر وضعیت، دلیل معتبر با حداقل سه نویسه وارد کنید.',
+            ]);
+        }
+
+        [$customer] = $this->findPersonByKey($personKey);
+        abort_if(! $customer, 404);
+
+        $changed = DB::transaction(function () use ($customer, $data, $reason, $actor): bool {
+            $lockedCustomer = Customer::query()
+                ->lockForUpdate()
+                ->findOrFail($customer->id);
+
+            $oldStatus = $lockedCustomer->is_active ? 'active' : 'inactive';
+            $newStatus = $data['status'];
+
+            if ($oldStatus === $newStatus) {
+                return false;
+            }
+
+            $lockedCustomer->update(['is_active' => $newStatus === 'active']);
+
+            ActivityLogger::logForActor(
+                $actor->id,
+                'customer_status_changed',
+                $lockedCustomer,
+                $newStatus === 'active'
+                    ? 'فعال‌سازی حساب مشتری'
+                    : 'غیرفعال‌سازی حساب مشتری',
+                [
+                    'customer_id' => $lockedCustomer->id,
+                    'old_status' => $oldStatus,
+                    'new_status' => $newStatus,
+                    'reason' => $reason,
+                ]
+            );
+
+            return true;
+        });
+
+        return redirect()->route('persons.index')->with(
+            'success',
+            $changed
+                ? ($data['status'] === 'active'
+                    ? 'حساب مشتری با موفقیت فعال شد.'
+                    : 'حساب مشتری با موفقیت غیرفعال شد.')
+                : 'وضعیت حساب مشتری از قبل همین مقدار بوده و تغییری ثبت نشد.'
+        );
     }
 
     private function mergePeople(Collection $customers, Collection $suppliers): Collection
