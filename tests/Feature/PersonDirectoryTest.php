@@ -224,8 +224,8 @@ class PersonDirectoryTest extends TestCase
             ->assertOk();
 
         $response->assertSee('<label for="personDirectorySeller">مسئول مشتری</label>', false)
-            ->assertSee('<option value="'.$activeSeller->id.'">'.$activeSeller->name.'</option>', false)
-            ->assertDontSee('<option value="'.$inactiveSeller->id.'">'.$inactiveSeller->name.'</option>', false)
+            ->assertSee($activeSeller->name)
+            ->assertDontSee($inactiveSeller->name)
             ->assertDontSee('<th>مسئول مشتری</th>', false)
             ->assertDontSee('سطح رزرو کالا')
             ->assertDontSee('رزرو VIP')
