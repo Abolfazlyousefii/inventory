@@ -12,9 +12,8 @@
             <p>مدیریت یکپارچه مشتریان، تأمین‌کنندگان، وضعیت حساب و مسئول هر مشتری</p>
         </div>
         <div class="d-flex gap-2">
-            <a class="btn btn-outline-secondary" href="{{ route('customers.index') }}">مدیریت مشتریان</a>
             <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#personModal">
-                <span aria-hidden="true">＋</span> ساخت شخص
+                <span aria-hidden="true">＋</span> ثبت شخص جدید
             </button>
         </div>
     </header>
@@ -30,20 +29,28 @@
 
     <section class="person-directory-stats" aria-label="خلاصه اشخاص">
         <div class="person-directory-stat">
-            <div class="person-directory-stat-icon" aria-hidden="true">👥</div>
-            <div><strong>{{ number_format($stats['customers']) }}</strong><span>پرونده مشتریان</span></div>
+            <div class="person-directory-stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <div><strong>{{ number_format($stats['customers']) }}</strong><span>کل مشتریان</span></div>
         </div>
         <div class="person-directory-stat is-green">
-            <div class="person-directory-stat-icon" aria-hidden="true">✓</div>
+            <div class="person-directory-stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
+            </div>
             <div><strong>{{ number_format($stats['active_customers']) }}</strong><span>مشتریان فعال</span></div>
         </div>
         <div class="person-directory-stat is-red">
-            <div class="person-directory-stat-icon" aria-hidden="true">!</div>
+            <div class="person-directory-stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="m17 8 4 4m0-4-4 4"/></svg>
+            </div>
             <div><strong>{{ number_format($stats['inactive_customers']) }}</strong><span>مشتریان غیرفعال</span></div>
         </div>
         <div class="person-directory-stat is-violet">
-            <div class="person-directory-stat-icon" aria-hidden="true">▣</div>
-            <div><strong>{{ number_format($stats['suppliers']) }}</strong><span>پرونده تأمین‌کنندگان</span></div>
+            <div class="person-directory-stat-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M8 9v.01M8 12v.01M8 15v.01M16 14v.01M16 17v.01"/></svg>
+            </div>
+            <div><strong>{{ number_format($stats['suppliers']) }}</strong><span>تأمین‌کنندگان</span></div>
         </div>
     </section>
 
@@ -80,6 +87,15 @@
                 </select>
             </div>
             <div class="person-directory-field">
+                <label for="personDirectoryBalance">ماهیت مانده</label>
+                <select class="form-select" id="personDirectoryBalance" name="balance_status">
+                    <option value="" @selected($balanceStatus === '')>همه مانده‌ها</option>
+                    <option value="debt" @selected($balanceStatus === 'debt')>بدهکار</option>
+                    <option value="credit" @selected($balanceStatus === 'credit')>بستانکار</option>
+                    <option value="settled" @selected($balanceStatus === 'settled')>تسویه / صفر</option>
+                </select>
+            </div>
+            <div class="person-directory-field">
                 <label for="personDirectorySort">مرتب‌سازی</label>
                 <select class="form-select" id="personDirectorySort" name="sort">
                     <option value="updated" @selected($sort === 'updated')>آخرین تغییرات</option>
@@ -112,7 +128,9 @@
                         <th>نوع شخص</th>
                         <th>وضعیت</th>
                         <th>مسئول مشتری</th>
-                        <th>آدرس</th>
+                        <th>ماهیت مانده</th>
+                        <th>مانده حساب (ریال)</th>
+                        <th>آدرس و اطلاعات</th>
                         <th>عملیات</th>
                     </tr>
                 </thead>
@@ -181,6 +199,34 @@
                         <label class="form-label" for="edit_person_address">آدرس</label>
                         <input name="address" id="edit_person_address" class="form-control" maxlength="1000">
                     </div>
+                    <div class="col-12" id="edit_person_customer_fields" hidden>
+                        <div class="border rounded-3 p-3 bg-light-subtle">
+                            <div class="fw-semibold small mb-3">اطلاعات تکمیلی مشتری</div>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_person_company_name">نام فروشگاه / شرکت</label>
+                                    <input name="company_name" id="edit_person_company_name" class="form-control" maxlength="255">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_person_customer_city">شهر (اطلاعات مشتری)</label>
+                                    <input name="customer_city" id="edit_person_customer_city" class="form-control" maxlength="255">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="edit_person_reservation_tier">سطح رزرو کالا</label>
+                                    <select name="reservation_tier" id="edit_person_reservation_tier" class="form-select">
+                                        <option value="">معمولی پیش‌فرض</option>
+                                        <option value="vip">VIP</option>
+                                        <option value="normal">معمولی</option>
+                                        <option value="new_or_low_purchase">جدید / کم‌خرید</option>
+                                    </select>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label" for="edit_person_notes">یادداشت داخلی مشتری</label>
+                                    <textarea name="notes" id="edit_person_notes" rows="2" class="form-control" maxlength="10000"></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     <div class="col-12">
                         <label class="form-label" for="edit_person_description">توضیحات</label>
                         <textarea name="description" id="edit_person_description" rows="3" class="form-control" maxlength="2000"></textarea>
@@ -200,7 +246,7 @@
         <form class="modal-content" method="POST" action="{{ route('persons.store') }}">
             @csrf
             <div class="modal-header">
-                <h5 class="modal-title" id="personModalLabel">ساخت شخص جدید</h5>
+                <h5 class="modal-title" id="personModalLabel">{{ $createType === 'customer' ? 'ثبت مشتری جدید' : 'ساخت شخص جدید' }}</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
             </div>
             <div class="modal-body">
@@ -219,7 +265,7 @@
                         <label class="form-label d-block mb-2">نوع شخص *</label>
                         <div class="d-flex gap-4">
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="types[]" value="customer" id="type_customer" @checked(collect(old('types', []))->contains('customer'))>
+                                <input class="form-check-input" type="checkbox" name="types[]" value="customer" id="type_customer" @checked(collect(old('types', $createType === 'customer' ? ['customer'] : []))->contains('customer'))>
                                 <label class="form-check-label" for="type_customer">مشتری</label>
                             </div>
                             <div class="form-check">
@@ -245,6 +291,34 @@
                         <label class="form-label">آدرس</label>
                         <input name="address" class="form-control @error('address') is-invalid @enderror" value="{{ old('address') }}">
                     </div>
+                    <div class="col-12" id="person_customer_fields" @if($createType !== 'customer' && !collect(old('types', []))->contains('customer')) hidden @endif>
+                        <div class="border rounded-3 p-3 bg-light-subtle">
+                            <div class="fw-semibold small mb-3">اطلاعات تکمیلی مشتری</div>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="person_company_name">نام فروشگاه / شرکت</label>
+                                    <input name="company_name" id="person_company_name" class="form-control" maxlength="255" value="{{ old('company_name') }}">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="person_customer_city">شهر (اطلاعات مشتری)</label>
+                                    <input name="customer_city" id="person_customer_city" class="form-control" maxlength="255" value="{{ old('customer_city') }}">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="person_reservation_tier">سطح رزرو کالا</label>
+                                    <select name="reservation_tier" id="person_reservation_tier" class="form-select">
+                                        <option value="" @selected(old('reservation_tier', '') === '')>معمولی پیش‌فرض</option>
+                                        <option value="vip" @selected(old('reservation_tier') === 'vip')>VIP</option>
+                                        <option value="normal" @selected(old('reservation_tier') === 'normal')>معمولی</option>
+                                        <option value="new_or_low_purchase" @selected(old('reservation_tier') === 'new_or_low_purchase')>جدید / کم‌خرید</option>
+                                    </select>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label" for="person_notes">یادداشت داخلی مشتری</label>
+                                    <textarea name="notes" id="person_notes" rows="2" class="form-control" maxlength="10000">{{ old('notes') }}</textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     <div class="col-12">
                         <label class="form-label">توضیحات</label>
                         <textarea name="description" rows="3" class="form-control @error('description') is-invalid @enderror">{{ old('description') }}</textarea>
@@ -253,7 +327,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">بستن</button>
-                <button class="btn btn-primary" type="submit">ثبت شخص</button>
+                <button class="btn btn-primary" type="submit">{{ $createType === 'customer' ? 'ثبت مشتری' : 'ثبت شخص' }}</button>
             </div>
         </form>
     </div>
@@ -289,7 +363,15 @@
 </div>
 @endif
 
-@if ($errors->hasAny(['name', 'mobile', 'types', 'province_id', 'city_id', 'address', 'postal_code', 'description']))
+@if ($errors->hasAny(['name', 'mobile', 'types', 'province_id', 'city_id', 'address', 'postal_code', 'description', 'company_name', 'customer_city', 'notes', 'reservation_tier']))
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('personModal')).show();
+});
+</script>
+@endif
+
+@if($createType === 'customer' && !$errors->any())
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     bootstrap.Modal.getOrCreateInstance(document.getElementById('personModal')).show();
@@ -421,6 +503,16 @@ document.addEventListener('DOMContentLoaded', async function () {
         {{ old('city_id') ? (int) old('city_id') : 'null' }}
     );
 
+    const createCustomerCheckbox = document.getElementById('type_customer');
+    const createCustomerFields = document.getElementById('person_customer_fields');
+    createCustomerCheckbox?.addEventListener('change', function () {
+        if (createCustomerFields) createCustomerFields.hidden = !this.checked;
+    });
+
+    document.getElementById('edit_person_customer')?.addEventListener('change', function () {
+        document.getElementById('edit_person_customer_fields').hidden = !this.checked;
+    });
+
     const editModal = document.getElementById('editPersonModal');
     const editForm = document.getElementById('editPersonForm');
     const editProvince = document.getElementById('edit_person_province');
@@ -444,8 +536,13 @@ document.addEventListener('DOMContentLoaded', async function () {
         document.getElementById('edit_person_address').value = person.address || '';
         document.getElementById('edit_person_postal_code').value = person.postal_code || '';
         document.getElementById('edit_person_description').value = person.description || '';
-
+        document.getElementById('edit_person_company_name').value = person.company_name || '';
+        document.getElementById('edit_person_customer_city').value = person.customer_city || '';
+        document.getElementById('edit_person_notes').value = person.customer_notes || '';
+        document.getElementById('edit_person_reservation_tier').value = person.reservation_tier || '';
+        
         const hasCustomerRole = person.is_customer === true;
+        document.getElementById('edit_person_customer_fields').hidden = !hasCustomerRole;
         const customerHidden = document.getElementById('edit_person_customer_hidden');
         const customerCheckbox = document.getElementById('edit_person_customer');
         const supplierCheckbox = document.getElementById('edit_person_supplier');

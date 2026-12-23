@@ -17,86 +17,12 @@ use Throwable;
 
 class CustomerController extends Controller
 {
-    public function index(Request $request)
-    {
-        $q = trim($this->toEnglishDigits((string) $request->get('q')));
-        $reservationTier = (string) $request->get('reservation_tier', '');
-        $balanceStatus = (string) $request->get('balance_status', '');
-        $status = (string) $request->get('status', '');
-
-        $customersQuery = Customer::query()
-            ->withBalance()
-            ->when($q !== '', function ($query) use ($q) {
-                $query->where(function ($sub) use ($q) {
-                    $sub->where('first_name', 'like', "%{$q}%")
-                        ->orWhere('name', 'like', "%{$q}%")
-                        ->orWhere('company_name', 'like', "%{$q}%")
-                        ->orWhere('city', 'like', "%{$q}%")
-                        ->orWhereHas('phones', fn ($phones) => $phones->where('phone', 'like', "%{$q}%"))
-                        ->orWhere('last_name', 'like', "%{$q}%")
-                        ->orWhere('mobile', 'like', "%{$q}%")
-                        ->orWhere('address', 'like', "%{$q}%")
-                        ->orWhere('extra_description', 'like', "%{$q}%");
-
-                    if (ctype_digit($q)) {
-                        $sub->orWhere('id', (int) $q);
-                    }
-                });
-            })
-            ->when(in_array($reservationTier, ['vip', 'normal', 'new_or_low_purchase'], true), function ($query) use ($reservationTier) {
-                $query->where('reservation_tier', $reservationTier);
-            })
-            ->when($reservationTier === 'unset', function ($query) {
-                $query->whereNull('reservation_tier');
-            })
-            ->when($status === 'active', fn ($query) => $query->where('is_active', true))
-            ->when($status === 'inactive', fn ($query) => $query->where('is_active', false));
-
-        if (in_array($balanceStatus, ['debt', 'credit', 'settled'], true)) {
-            // Filter projected balance columns in an outer query; HAVING breaks paginated counts.
-            $customersQuery = Customer::query()->fromSub($customersQuery->toBase(), 'customers');
-            $balanceExpression = '(COALESCE(opening_balance, 0) + COALESCE(debit_sum, 0) - COALESCE(credit_sum, 0))';
-
-            match ($balanceStatus) {
-                'debt' => $customersQuery->whereRaw("{$balanceExpression} > 0"),
-                'credit' => $customersQuery->whereRaw("{$balanceExpression} < 0"),
-                'settled' => $customersQuery->whereRaw("{$balanceExpression} = 0"),
-            };
-        }
-
-        $customers = $customersQuery
-            ->orderByDesc('id')
-            ->paginate(20)
-            ->withQueryString();
-
-        return view('customers.index', compact('customers', 'q', 'reservationTier', 'balanceStatus'));
-    }
-
-    public function create()
-    {
-        return view('customers.create');
-    }
-
-    public function show(Customer $customer)
-    {
-        $customer = Customer::query()
-            ->withBalance()
-            ->findOrFail($customer->id);
-
-        return view('customers.show', compact('customer'));
-    }
-
-    public function edit(Customer $customer)
-    {
-        return view('customers.edit', compact('customer'));
-    }
-
     public function store(StoreCustomerRequest $request, CreateCustomerAction $action)
     {
         $customer = $this->persistCustomer(fn () => $action->execute($request->validated(), $request->user()), (int) $request->input('primary_phone', 0));
 
         return redirect()
-            ->route('customers.show', $customer)
+            ->route('persons.index')
             ->with('success', '✅ مشتری با موفقیت ساخته شد.');
     }
 
@@ -105,7 +31,7 @@ class CustomerController extends Controller
         $this->persistCustomer(fn () => $action->execute($customer, $request->validated()), (int) $request->input('primary_phone', 0));
 
         return redirect()
-            ->route('customers.show', $customer)
+            ->route('persons.index')
             ->with('success', '✅ اطلاعات مشتری ویرایش شد.');
     }
 
@@ -165,13 +91,13 @@ class CustomerController extends Controller
             $rows = $sheet->toArray(null, true, true, false);
         } catch (Throwable $e) {
             return redirect()
-                ->route('customers.index')
+                ->route('persons.index')
                 ->with('error', 'فایل اکسل خوانده نشد.');
         }
 
         if (count($rows) < 2) {
             return redirect()
-                ->route('customers.index')
+                ->route('persons.index')
                 ->with('error', 'فایل اکسل خالی است.');
         }
 
@@ -295,7 +221,7 @@ class CustomerController extends Controller
             DB::commit();
 
             return redirect()
-                ->route('customers.index')
+                ->route('persons.index')
                 ->with(
                     'success',
                     "✅ ایمپورت انجام شد. {$created} مشتری جدید ساخته شد، {$updated} مشتری آپدیت شد، {$skippedNoMobile} ردیف بدون موبایل رد شد، {$skippedDuplicateInFile} ردیف تکراری داخل فایل رد شد."
@@ -304,7 +230,7 @@ class CustomerController extends Controller
             DB::rollBack();
 
             return redirect()
-                ->route('customers.index')
+                ->route('persons.index')
                 ->with('error', 'هنگام ایمپورت خطا رخ داد: ' . $e->getMessage());
         }
     }

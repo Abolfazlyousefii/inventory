@@ -31,11 +31,7 @@ class RoutePermissionMiddleware
     {
         abort_if(\App\Support\WarehouseVoucherAccess::deniesRequest($request), 403, 'شما به این نوع حواله دسترسی ندارید.');
         $customerPermissions = [
-            'customers.index' => 'customers.view',
-            'customers.show' => 'customers.view',
-            'customers.create' => 'customers.create',
             'customers.store' => 'customers.create',
-            'customers.edit' => 'customers.update',
             'customers.update' => 'customers.update',
             'customers.destroy' => 'customers.delete',
         ];

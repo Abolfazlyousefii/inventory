@@ -395,7 +395,7 @@ class VoucherSalesReturnController extends Controller
 
     private function formData(): array
     {
-        return ['warehouses' => Warehouse::where('is_active', true)->whereIn('type', ['central', 'return'])->orderBy('type')->orderBy('name')->get(), 'categories' => Category::orderBy('name')->get(['id', 'name', 'code', 'parent_id']), 'modelLists' => ModelList::orderBy('brand')->orderBy('model_name')->get(['id', 'brand', 'model_name', 'code']), 'returnReasons' => SalesReturnDocument::returnReasonLabels(), 'commissionEffectLabels' => SalesReturnDocument::commissionEffectLabels(), 'conditionLabels' => SalesReturnDocumentItem::conditionLabels(), 'customerCreateUrl' => route('customers.index'), 'legacyReturnUrl' => route('vouchers.return-from-sale.index')];
+        return ['warehouses' => Warehouse::where('is_active', true)->whereIn('type', ['central', 'return'])->orderBy('type')->orderBy('name')->get(), 'categories' => Category::orderBy('name')->get(['id', 'name', 'code', 'parent_id']), 'modelLists' => ModelList::orderBy('brand')->orderBy('model_name')->get(['id', 'brand', 'model_name', 'code']), 'returnReasons' => SalesReturnDocument::returnReasonLabels(), 'commissionEffectLabels' => SalesReturnDocument::commissionEffectLabels(), 'conditionLabels' => SalesReturnDocumentItem::conditionLabels(), 'customerCreateUrl' => route('persons.index', ['role' => 'customer', 'create' => 'customer']), 'legacyReturnUrl' => route('vouchers.return-from-sale.index')];
     }
 
     private function enrich(Request $request): array

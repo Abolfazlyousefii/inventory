@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
+use App\Models\CustomerPhone;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Support\ActivityLogger;
@@ -31,6 +32,10 @@ class PersonController extends Controller
         if ($sellerId !== 'unassigned' && ($sellerId === '' || ! ctype_digit($sellerId))) {
             $sellerId = '';
         }
+        $balanceStatus = in_array($request->query('balance_status'), ['debt', 'credit', 'settled'], true)
+            ? (string) $request->query('balance_status')
+            : '';
+        $createType = $request->query('create') === 'customer' ? 'customer' : '';
         $sort = in_array($request->query('sort'), ['updated', 'created', 'oldest', 'name'], true)
             ? (string) $request->query('sort')
             : 'updated';
@@ -39,6 +44,7 @@ class PersonController extends Controller
             'role' => $role,
             'status' => $status,
             'seller_id' => $sellerId,
+            'balance_status' => $balanceStatus,
             'sort' => $sort,
         ];
 
@@ -74,6 +80,8 @@ class PersonController extends Controller
             'role' => $role,
             'status' => $status,
             'sellerId' => $sellerId,
+            'balanceStatus' => $balanceStatus,
+            'createType' => $createType,
             'sort' => $sort,
             'sellers' => $sellers,
             'stats' => $stats,
@@ -86,11 +94,17 @@ class PersonController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'mobile' => ['required', 'string', 'max:20'],
+            'additional_phones' => ['nullable', 'array', 'max:9'],
+            'additional_phones.*' => ['nullable', 'string', 'max:20'],
             'types' => ['required', 'array', 'min:1'],
             'types.*' => ['required', Rule::in(['customer', 'supplier'])],
             'address' => ['nullable', 'string', 'max:1000'],
             'postal_code' => ['nullable', 'string', 'max:20'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'company_name' => ['nullable', 'string', 'max:255'],
+            'customer_city' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:10000'],
+            'reservation_tier' => ['nullable', Rule::in(['vip', 'normal', 'new_or_low_purchase'])],
             'province_id' => ['nullable', 'integer'],
             'city_id' => ['nullable', 'integer'],
         ]);
@@ -99,6 +113,24 @@ class PersonController extends Controller
         if ($data['mobile'] === '') {
             throw ValidationException::withMessages(['mobile' => 'شماره تماس معتبر نیست.']);
         }
+
+        $rawAdditionalPhones = collect($data['additional_phones'] ?? [])
+            ->map(fn ($phone) => trim((string) $phone))
+            ->filter()
+            ->values();
+        $additionalPhones = $rawAdditionalPhones
+            ->map(fn ($phone) => PhoneNormalizer::normalize($phone))
+            ->values();
+
+        if ($additionalPhones->contains('')) {
+            throw ValidationException::withMessages(['additional_phones' => 'یکی از شماره‌های تماس معتبر نیست.']);
+        }
+
+        $customerPhoneNumbers = collect([$data['mobile']])->merge($additionalPhones)->values();
+        if ($customerPhoneNumbers->unique()->count() !== $customerPhoneNumbers->count()) {
+            throw ValidationException::withMessages(['additional_phones' => 'شماره اصلی و شماره‌های دیگر نباید تکراری باشند.']);
+        }
+        $data['customer_phone_numbers'] = $customerPhoneNumbers->all();
 
         $types = collect($data['types'])->unique()->values();
         $provinceId = !empty($data['province_id']) ? (int) $data['province_id'] : null;
@@ -114,9 +146,12 @@ class PersonController extends Controller
 
         if ($types->contains('customer')) {
             $duplicateCustomer = Customer::query()->get(['id', 'mobile'])->contains(
-                fn (Customer $candidate): bool => PhoneNormalizer::normalize((string) $candidate->mobile) === $data['mobile']
+                fn (Customer $candidate): bool => in_array(PhoneNormalizer::normalize((string) $candidate->mobile), $data['customer_phone_numbers'], true)
             );
-            if ($duplicateCustomer) {
+            $duplicateCustomerPhone = CustomerPhone::query()
+                ->whereIn('phone', $data['customer_phone_numbers'])
+                ->exists();
+            if ($duplicateCustomer || $duplicateCustomerPhone) {
                 return back()
                     ->withErrors(['mobile' => 'شماره تماس برای یک مشتری دیگر ثبت شده است.'])
                     ->withInput();
@@ -136,6 +171,10 @@ class PersonController extends Controller
                     'first_name' => $data['name'],
                     'last_name' => null,
                     'mobile' => $data['mobile'],
+                    'company_name' => $data['company_name'] ?? null,
+                    'city' => $data['customer_city'] ?? null,
+                    'notes' => $data['notes'] ?? null,
+                    'reservation_tier' => $data['reservation_tier'] ?? null,
                     'address' => $data['address'] ?? null,
                     'postal_code' => $data['postal_code'] ?? null,
                     'extra_description' => $data['description'] ?? null,
@@ -143,6 +182,7 @@ class PersonController extends Controller
                     'city_id' => $cityId,
                     'is_active' => true,
                 ]);
+                $this->syncCustomerPhones($customer, $data['customer_phone_numbers']);
                 app(\App\Services\CustomerOwnership::class)->assignNewCustomerToCreator($customer, $actor);
             }
 
@@ -173,11 +213,17 @@ class PersonController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'mobile' => ['required', 'string', 'max:20'],
+            'additional_phones' => ['nullable', 'array', 'max:9'],
+            'additional_phones.*' => ['nullable', 'string', 'max:20'],
             'types' => ['required', 'array', 'min:1'],
             'types.*' => ['required', Rule::in(['customer', 'supplier'])],
             'address' => ['nullable', 'string', 'max:1000'],
             'postal_code' => ['nullable', 'string', 'max:20'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'company_name' => ['nullable', 'string', 'max:255'],
+            'customer_city' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:10000'],
+            'reservation_tier' => ['nullable', Rule::in(['vip', 'normal', 'new_or_low_purchase'])],
             'province_id' => ['nullable', 'integer'],
             'city_id' => ['nullable', 'integer'],
         ]);
@@ -186,6 +232,24 @@ class PersonController extends Controller
         if ($data['mobile'] === '') {
             throw ValidationException::withMessages(['mobile' => 'شماره تماس معتبر نیست.']);
         }
+
+        $rawAdditionalPhones = collect($data['additional_phones'] ?? [])
+            ->map(fn ($phone) => trim((string) $phone))
+            ->filter()
+            ->values();
+        $additionalPhones = $rawAdditionalPhones
+            ->map(fn ($phone) => PhoneNormalizer::normalize($phone))
+            ->values();
+
+        if ($additionalPhones->contains('')) {
+            throw ValidationException::withMessages(['additional_phones' => 'یکی از شماره‌های تماس معتبر نیست.']);
+        }
+
+        $customerPhoneNumbers = collect([$data['mobile']])->merge($additionalPhones)->values();
+        if ($customerPhoneNumbers->unique()->count() !== $customerPhoneNumbers->count()) {
+            throw ValidationException::withMessages(['additional_phones' => 'شماره اصلی و شماره‌های دیگر نباید تکراری باشند.']);
+        }
+        $data['customer_phone_numbers'] = $customerPhoneNumbers->all();
 
         $types = collect($data['types'])->unique()->values();
         $provinceId = !empty($data['province_id']) ? (int) $data['province_id'] : null;
@@ -201,10 +265,15 @@ class PersonController extends Controller
 
         $duplicateCustomer = Customer::query()->get(['id', 'mobile'])->contains(
             fn (Customer $candidate): bool => (int) $candidate->id !== (int) ($customer?->id ?? 0)
-                && PhoneNormalizer::normalize((string) $candidate->mobile) === $data['mobile']
+                && in_array(PhoneNormalizer::normalize((string) $candidate->mobile), $data['customer_phone_numbers'], true)
         );
 
-        if ($types->contains('customer') && $duplicateCustomer) {
+        $duplicateCustomerPhone = CustomerPhone::query()
+            ->whereIn('phone', $data['customer_phone_numbers'])
+            ->when($customer, fn ($query) => $query->where('customer_id', '<>', $customer->id))
+            ->exists();
+
+        if ($types->contains('customer') && ($duplicateCustomer || $duplicateCustomerPhone)) {
             return back()
                 ->withErrors(['mobile' => 'شماره تماس برای یک مشتری دیگر ثبت شده است.'])
                 ->withInput();
@@ -229,6 +298,10 @@ class PersonController extends Controller
                     'first_name' => $data['name'],
                     'last_name' => null,
                     'mobile' => $data['mobile'],
+                    'company_name' => $data['company_name'] ?? null,
+                    'city' => $data['customer_city'] ?? null,
+                    'notes' => $data['notes'] ?? null,
+                    'reservation_tier' => $data['reservation_tier'] ?? null,
                     'address' => $data['address'] ?? null,
                     'postal_code' => $data['postal_code'] ?? null,
                     'extra_description' => $data['description'] ?? null,
@@ -238,8 +311,13 @@ class PersonController extends Controller
 
                 if ($customer) {
                     $customer->update($customerData);
+                    $this->syncCustomerPhones($customer, $data['customer_phone_numbers']);
                 } else {
                     $customer = Customer::create($customerData + ['is_active' => true]);
+                    $customer->phones()->create([
+                        'phone' => $data['mobile'],
+                        'is_primary' => true,
+                    ]);
                     app(\App\Services\CustomerOwnership::class)->assignNewCustomerToCreator($customer, $actor);
                 }
             } elseif ($customer) {
@@ -395,6 +473,27 @@ class PersonController extends Controller
             ->values()
             ->sortByDesc(fn (array $person) => $person['updated_at'])
             ->values();
+    }
+
+    private function syncCustomerPhones(Customer $customer, array $phoneNumbers): void
+    {
+        $phoneNumbers = array_values(array_unique($phoneNumbers));
+        $existing = $customer->phones()->get()->keyBy('phone');
+
+        foreach ($phoneNumbers as $index => $phone) {
+            $record = $existing->get($phone);
+            if ($record) {
+                $record->update(['is_primary' => $index === 0]);
+                continue;
+            }
+
+            $customer->phones()->create([
+                'phone' => $phone,
+                'is_primary' => $index === 0,
+            ]);
+        }
+
+        $customer->phones()->whereNotIn('phone', $phoneNumbers)->delete();
     }
 
     private function findPersonByKey(string $personKey): array

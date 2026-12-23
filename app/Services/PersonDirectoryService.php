@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Customer;
 use App\Support\IranLocations;
 use App\Support\PhoneNormalizer;
 use Illuminate\Database\Query\Builder;
@@ -56,6 +57,66 @@ class PersonDirectoryService
             ];
         });
 
+        $customerIds = $items->pluck('customer_id')->filter()->unique()->values();
+        $customers = collect();
+
+        if ($customerIds->isNotEmpty()) {
+            $customers = Customer::query()
+                ->select(['id', 'opening_balance', 'company_name', 'city', 'notes', 'reservation_tier'])
+                ->withBalance()
+                ->with(['phones' => fn ($query) => $query
+                    ->select(['id', 'customer_id', 'phone', 'is_primary'])
+                    ->orderByDesc('is_primary')
+                    ->orderBy('id')])
+                ->whereIn('id', $customerIds)
+                ->get()
+                ->keyBy('id');
+        }
+
+        $items = $items->map(function (array $person) use ($customers): array {
+            if (! $person['customer_id']) {
+                return $person + [
+                    'opening_balance' => null,
+                    'balance' => null,
+                    'balance_status' => null,
+                    'balance_status_label' => null,
+                    'balance_amount' => null,
+                    'company_name' => null,
+                    'customer_city' => null,
+                    'customer_notes' => null,
+                    'reservation_tier' => null,
+                    'phones' => [],
+                ];
+            }
+
+            $customer = $customers->get($person['customer_id']);
+            $balance = (int) ($customer?->balance ?? 0);
+            $phones = $customer?->phones ?? collect();
+
+            if ($phones->isEmpty() && filled($person['mobile'])) {
+                $phones = collect([(object) [
+                    'phone' => $person['mobile'],
+                    'is_primary' => true,
+                ]]);
+            }
+
+            $person['opening_balance'] = (int) ($customer?->opening_balance ?? 0);
+            $person['balance'] = $balance;
+            $person['balance_status'] = $balance > 0 ? 'debt' : ($balance < 0 ? 'credit' : 'settled');
+            $person['balance_status_label'] = $balance > 0 ? 'بدهکار' : ($balance < 0 ? 'بستانکار' : 'تسویه');
+            $person['balance_amount'] = abs($balance);
+            $person['company_name'] = (string) ($customer?->company_name ?? '');
+            $person['customer_city'] = (string) ($customer?->city ?? '');
+            $person['customer_notes'] = (string) ($customer?->notes ?? '');
+            $person['reservation_tier'] = $customer?->reservation_tier;
+            $person['phones'] = $phones->map(fn ($phone) => [
+                'phone' => (string) $phone->phone,
+                'is_primary' => (bool) $phone->is_primary,
+            ])->values()->all();
+
+            return $person;
+        });
+
         $paginator->setCollection($items);
 
         return $paginator;
@@ -76,6 +137,11 @@ class PersonDirectoryService
                 'customer_source.first_name',
                 'customer_source.last_name',
                 'customer_source.mobile',
+                'customer_source.company_name',
+                'customer_source.city',
+                'customer_source.notes',
+                'customer_source.reservation_tier',
+                'customer_source.opening_balance',
                 'customer_source.address',
                 'customer_source.postal_code',
                 'customer_source.extra_description',
@@ -162,6 +228,11 @@ class PersonDirectoryService
                 {$customerName} AS customer_name,
                 suppliers.name AS supplier_name,
                 customers.mobile AS customer_mobile,
+                customers.company_name AS customer_company_name,
+                customers.city AS customer_city,
+                customers.notes AS customer_notes,
+                customers.reservation_tier AS reservation_tier,
+                customers.opening_balance AS opening_balance,
                 suppliers.phone AS supplier_phone,
                 customers.address AS customer_address,
                 suppliers.address AS supplier_address,
@@ -207,6 +278,11 @@ class PersonDirectoryService
                 NULL AS customer_name,
                 suppliers.name AS supplier_name,
                 NULL AS customer_mobile,
+                NULL AS customer_company_name,
+                NULL AS customer_city,
+                NULL AS customer_notes,
+                NULL AS reservation_tier,
+                NULL AS opening_balance,
                 suppliers.phone AS supplier_phone,
                 NULL AS customer_address,
                 suppliers.address AS supplier_address,
@@ -259,6 +335,21 @@ class PersonDirectoryService
             $query->where('is_customer', 1)->where('seller_id', (int) $sellerFilter);
         }
 
+        $balanceStatus = (string) ($filters['balance_status'] ?? '');
+        if (in_array($balanceStatus, ['debt', 'credit', 'settled'], true)) {
+            $query->leftJoinSub($this->customerBalancesQuery(), 'customer_balances', function ($join) {
+                $join->on('customer_balances.id', '=', 'people.customer_id');
+            })->where('is_customer', 1);
+
+            $operator = match ($balanceStatus) {
+                'debt' => '>',
+                'credit' => '<',
+                default => '=',
+            };
+
+            $query->where('customer_balances.balance', $operator, 0);
+        }
+
         $term = trim((string) ($filters['q'] ?? ''));
         if ($term !== '') {
             $normalizedTerm = strtr($term, ['ي' => 'ی', 'ك' => 'ک']);
@@ -269,9 +360,19 @@ class PersonDirectoryService
                 $where->whereRaw("REPLACE(REPLACE(name, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
                     ->orWhereRaw("REPLACE(REPLACE(COALESCE(customer_name, ''), 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
                     ->orWhereRaw("REPLACE(REPLACE(COALESCE(supplier_name, ''), 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
-                    ->orWhereRaw("REPLACE(REPLACE(mobile, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like]);
+                    ->orWhereRaw("REPLACE(REPLACE(COALESCE(customer_company_name, ''), 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
+                    ->orWhereRaw("REPLACE(REPLACE(COALESCE(customer_city, ''), 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
+                    ->orWhereRaw("REPLACE(REPLACE(COALESCE(customer_notes, ''), 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
+                    ->orWhereRaw("REPLACE(REPLACE(address, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like])
+                    ->orWhereRaw("REPLACE(REPLACE(description, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$like]);
                 if ($phone !== '') {
-                    $where->orWhere('normalized_phone', 'like', '%'.$phone.'%');
+                    $where->orWhere('normalized_phone', 'like', '%'.$phone.'%')
+                        ->orWhereExists(function ($phones) use ($phone) {
+                            $phones->selectRaw('1')
+                                ->from('customer_phones')
+                                ->whereColumn('customer_phones.customer_id', 'people.customer_id')
+                                ->where('customer_phones.phone', 'like', '%'.$phone.'%');
+                        });
                 }
             });
         }
@@ -282,6 +383,23 @@ class PersonDirectoryService
             'name' => $query->orderBy('name')->orderBy('person_key'),
             default => $query->orderByDesc('updated_at')->orderBy('person_key'),
         };
+    }
+
+    private function customerBalancesQuery(): Builder
+    {
+        $balances = Customer::query()
+            ->select(['customers.id', 'customers.opening_balance'])
+            ->withBalance()
+            ->toBase();
+
+        return DB::query()
+            ->fromSub($balances, 'customer_balance_rows')
+            ->select('customer_balance_rows.id')
+            ->selectRaw('(
+                COALESCE(customer_balance_rows.opening_balance, 0)
+                + COALESCE(customer_balance_rows.debit_sum, 0)
+                - COALESCE(customer_balance_rows.credit_sum, 0)
+            ) AS balance');
     }
 
     private function cleanPhoneSql(string $column): string

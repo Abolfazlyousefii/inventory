@@ -325,14 +325,14 @@ class CustomerManagementTest extends TestCase
 
         $this->actingAs($this->admin)->get('/dashboard')
             ->assertOk()
-            ->assertSee('data-workspace-route="customers.index"', false)
+            ->assertSee('data-workspace-route="persons.index"', false)
             ->assertSee('اشخاص و طرف‌حساب‌ها');
 
         $user = User::factory()->create();
         $user->givePermissionTo('dashboard.view');
         $this->actingAs($user)->get('/dashboard')
             ->assertOk()
-            ->assertDontSee('data-workspace-route="customers.index"', false);
+            ->assertDontSee('data-workspace-route="persons.index"', false);
     }
 
     private function payload(array $overrides = []): array

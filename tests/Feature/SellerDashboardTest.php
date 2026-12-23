@@ -160,7 +160,7 @@ class SellerDashboardTest extends TestCase
             ->assertOk()
             ->assertSee('ثبت اولین پیش‌فاکتور')
             ->assertSee(route('preinvoice.create'), false)
-            ->assertDontSee(route('customers.index'), false)
+            ->assertDontSee(route('persons.index'), false)
             ->assertDontSee(route('invoices.index'), false);
     }
 

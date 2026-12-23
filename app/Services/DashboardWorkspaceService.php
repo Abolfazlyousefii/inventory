@@ -50,6 +50,12 @@ class DashboardWorkspaceService
         $defaults = array_values(array_column(array_filter($catalog, fn ($card) => $card['primary']), 'route'));
         $stored = DB::table('user_dashboard_preferences')->where('user_id', $user->id)->value('shortcuts');
         $selection = $stored === null ? $defaults : json_decode($stored, true);
+        if (is_array($selection)) {
+            $selection = array_map(
+                fn ($route) => $route === 'customers.index' ? 'persons.index' : $route,
+                $selection
+            );
+        }
         $allowed = array_column($catalog, 'route');
 
         return ['selected' => array_values(array_unique(array_filter(is_array($selection) ? $selection : $defaults,
@@ -74,7 +80,7 @@ class DashboardWorkspaceService
             ['warehouse-reservations.index', 'رزروهای پیش‌فاکتور', 'انبارداری', 'violet', 'document', false],
             ['warehouse.inbound.index', 'صف ورودی موجودی', 'انبارداری', 'mint', 'warehouse', false],
             ['stocktake.index', 'انبارگردانی', 'انبارداری', 'orange', 'warehouse', false],
-            ['customers.index', 'اشخاص و طرف‌حساب‌ها', 'فروش', 'indigo', 'people', false],
+            ['persons.index', 'اشخاص و طرف‌حساب‌ها', 'فروش', 'indigo', 'people', false],
             ['invoices.index', 'فاکتورها', 'مالی', 'blue', 'document', false],
             ['purchases.index', 'خرید کالا', 'کالاها', 'green', 'sales', false],
             ['admin.product-exports.index', 'خروجی کالا', 'کالاها', 'teal', 'products', false],

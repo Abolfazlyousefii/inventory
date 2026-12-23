@@ -9,7 +9,7 @@
     </div>
 	@php
 		$order = $order ?? null;
-$customersPageUrl = $customersPageUrl ?? '/customers';
+$customersPageUrl = $customersPageUrl ?? route('persons.index', ['role' => 'customer', 'create' => 'customer']);
 
 $initRows = old('products');
 $oldProductsPayload = old('products_payload');
@@ -1433,8 +1433,9 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 							<div>
 								<h2 class="section-title">مشتری</h2>
 								<div class="hint">جستجو با نام، موبایل یا کد مشتری؛ مشتری همکار نیازمند کد تأیید مسئول اوست.</div>
+                                <div class="small text-muted mt-1">ثبت مشتری جدید در صفحه اشخاص و در تب جداگانه انجام می‌شود تا پیش‌نویس پیش‌فاکتور حفظ شود.</div>
 							</div>
-							<a href="{{ $customersPageUrl }}" class="btn btn-sm btn-outline-success rounded-3">افزودن</a>
+							<a href="{{ $customersPageUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success rounded-3">ثبت مشتری جدید</a>
 						</div>
 						<select id="customer_search_select" class="form-select"></select>
 						@include('preinvoice.partials.customer-sale-approval')

@@ -117,4 +117,86 @@ class PersonDirectoryConsolidationTest extends TestCase
             ->assertSee('person-directory-stat-icon', false)
             ->assertSee('<svg', false);
     }
+    public function test_customer_creation_from_people_preserves_customer_profile_fields_and_starts_active(): void
+    {
+        $response = $this->actingAs($this->owner())->post(route('persons.store'), [
+            'name' => 'مشتری یکپارچه',
+            'mobile' => '09121110000',
+            'additional_phones' => ['09351110000'],
+            'types' => ['customer'],
+            'company_name' => 'فروشگاه یکپارچه',
+            'customer_city' => 'گرگان',
+            'notes' => 'یادداشت داخلی تست',
+            'reservation_tier' => 'vip',
+            'is_active' => '0',
+        ]);
+
+        $response->assertRedirect(route('persons.index'));
+
+        $customer = Customer::query()->where('first_name', 'مشتری یکپارچه')->firstOrFail();
+
+        $this->assertTrue($customer->is_active);
+        $this->assertSame('فروشگاه یکپارچه', $customer->company_name);
+        $this->assertSame('گرگان', $customer->city);
+        $this->assertSame('یادداشت داخلی تست', $customer->notes);
+        $this->assertSame('vip', $customer->reservation_tier);
+
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customer->id,
+            'phone' => '09121110000',
+            'is_primary' => true,
+        ]);
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customer->id,
+            'phone' => '09351110000',
+            'is_primary' => false,
+        ]);
+
+        $this->actingAs($this->owner())->get(route('persons.index'))
+            ->assertOk()
+            ->assertSee('مشتری یکپارچه')
+            ->assertSee('فروشگاه یکپارچه')
+            ->assertSee('گرگان')
+            ->assertSee('یادداشت داخلی تست');
+    }
+
+    public function test_customer_edit_updates_primary_and_additional_phones_without_changing_opening_balance(): void
+    {
+        $customer = Customer::factory()->create([
+            'first_name' => 'مشتری ویرایش شماره',
+            'mobile' => '09122220000',
+            'opening_balance' => 765432,
+        ]);
+        $customer->phones()->create(['phone' => '09122220000', 'is_primary' => true]);
+        $customer->phones()->create(['phone' => '09352220000', 'is_primary' => false]);
+
+        $this->actingAs($this->owner())->put(route('persons.update', 'customer-'.$customer->id), [
+            'name' => 'مشتری ویرایش شماره',
+            'mobile' => '09123330000',
+            'additional_phones' => ['09353330000'],
+            'types' => ['customer'],
+            'company_name' => 'فروشگاه تست',
+            'customer_city' => 'گرگان',
+            'notes' => 'یادداشت',
+            'reservation_tier' => 'normal',
+        ])->assertRedirect(route('persons.index'));
+
+        $this->assertSame('09123330000', $customer->fresh()->mobile);
+        $this->assertSame(765432, (int) $customer->fresh()->opening_balance);
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customer->id,
+            'phone' => '09123330000',
+            'is_primary' => true,
+        ]);
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customer->id,
+            'phone' => '09353330000',
+            'is_primary' => false,
+        ]);
+        $this->assertDatabaseMissing('customer_phones', [
+            'customer_id' => $customer->id,
+            'phone' => '09352220000',
+        ]);
+    }
+
 }

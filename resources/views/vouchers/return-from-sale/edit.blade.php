@@ -10,7 +10,7 @@
 			'productsSearch' => route('vouchers.return-from-sale.products.search'),
 			'productVariants' => route('vouchers.return-from-sale.products.variants', ['product' => '__PRODUCT__']),
 			'preview' => route('vouchers.return-from-sale.preview'),
-			'customerCreate' => $customerCreateUrl ?? route('customers.index'),
+			'customerCreate' => $customerCreateUrl ?? route('persons.index', ['role' => 'customer', 'create' => 'customer']),
 		];
 		$initialItems = old('items') ?: ($document?->items?->map(fn($item) => [
 			'item_source' => $item->item_source,
@@ -60,7 +60,7 @@
 						</div></div></div>
 
 				<div class="col-lg-4"><div class="sr-card card h-100"><div class="card-header">مشتری و فاکتور</div><div class="card-body">
-							<label class="form-label">مشتری</label><div class="input-group input-group-sm sr-search-box"><input class="form-control" id="customerSearch" placeholder="نام، موبایل، کد یا ID (حداقل ۲ کاراکتر)" autocomplete="off">@canPermission('customers.view')<a class="btn btn-outline-secondary" target="_blank" href="{{ $customerCreateUrl ?? route('customers.index') }}">افزودن مشتری جدید</a>@endcanPermission<button class="btn btn-outline-primary" type="button" id="refreshCustomers">بروزرسانی</button><div class="sr-results d-none" id="customerResults"></div></div><div class="small sr-muted mt-1" id="selectedCustomerLabel">{{ $document?->customer?->display_name ?? '' }}</div>
+							<label class="form-label">مشتری</label><div class="input-group input-group-sm sr-search-box"><input class="form-control" id="customerSearch" placeholder="نام، موبایل، کد یا ID (حداقل ۲ کاراکتر)" autocomplete="off">@canPermission('customers.view')<a class="btn btn-outline-secondary" target="_blank" href="{{ $customerCreateUrl ?? route('persons.index', ['role' => 'customer', 'create' => 'customer']) }}">افزودن مشتری جدید</a>@endcanPermission<button class="btn btn-outline-primary" type="button" id="refreshCustomers">بروزرسانی</button><div class="sr-results d-none" id="customerResults"></div></div><div class="small sr-muted mt-1" id="selectedCustomerLabel">{{ $document?->customer?->display_name ?? '' }}</div>
 							<div class="mt-3 internal-only"><label class="form-label">فاکتورهای مشتری</label><select class="form-select form-select-sm" id="invoiceSelect"><option value="">ابتدا مشتری را انتخاب کنید</option></select><div class="small sr-muted mt-1">فقط فاکتورهای مجاز مشتری نمایش داده می‌شود.</div></div>
 							<div class="mt-3 sazeh-only d-none"><label class="form-label">شماره فاکتور سازه‌حساب</label><input class="form-control form-control-sm" name="external_invoice_number" value="{{ old('external_invoice_number', $document?->external_invoice_number) }}"></div>
 							<div class="mt-3 sazeh-only d-none"><label class="form-label">تاریخ فاکتور سازه‌حساب</label><input type="date" class="form-control form-control-sm" name="external_invoice_date" value="{{ old('external_invoice_date', $document?->external_invoice_date?->format('Y-m-d')) }}"></div>
