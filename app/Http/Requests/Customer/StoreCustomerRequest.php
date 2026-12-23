@@ -28,7 +28,6 @@ class StoreCustomerRequest extends FormRequest
             'name' => $this->input('customer_name', $this->input('name')),
             'phones' => $phones,
             'primary_phone' => $this->input('primary_phone', 0),
-            'is_active' => $this->boolean('is_active'),
         ]);
     }
 
@@ -40,7 +39,6 @@ class StoreCustomerRequest extends FormRequest
             'city' => ['nullable', 'string', 'max:255'],
             'address' => ['nullable', 'string', 'max:5000'],
             'notes' => ['nullable', 'string', 'max:10000'],
-            'is_active' => ['boolean'],
             'password' => ['nullable', 'string', 'min:8', 'max:255', 'confirmed'],
             'phones' => ['required', 'array', 'min:1'],
 

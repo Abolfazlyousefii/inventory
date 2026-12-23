@@ -24,7 +24,6 @@ class UpdateCustomerRequest extends FormRequest
         $this->merge([
             'phones' => $phones,
             'primary_phone' => $this->input('primary_phone', 0),
-            'is_active' => $this->boolean('is_active'),
         ]);
     }
 
@@ -39,7 +38,6 @@ class UpdateCustomerRequest extends FormRequest
             'city' => ['nullable', 'string', 'max:255'],
             'address' => ['nullable', 'string', 'max:5000'],
             'notes' => ['nullable', 'string', 'max:10000'],
-            'is_active' => ['boolean'],
             'password' => ['nullable', 'string', 'min:8', 'max:255', 'confirmed'],
             'phones' => ['required', 'array', 'min:1'],
 

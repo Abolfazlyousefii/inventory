@@ -11,7 +11,8 @@ class UpdateCustomerAction
     public function execute(Customer $customer, array $data): Customer
     {
         return DB::transaction(function () use ($customer, $data) {
-            $customerData = collect($data)->only(['name', 'company_name', 'city', 'address', 'notes', 'is_active'])->all();
+            // Account status is intentionally excluded from profile edits.
+            $customerData = collect($data)->only(['name', 'company_name', 'city', 'address', 'notes'])->all();
             $customerData['mobile'] = $data['phones'][(int) $data['primary_phone']]['phone'];
 
             if (filled($data['password'] ?? null)) {

@@ -36,7 +36,10 @@ class CreateCustomerAction
 
     private function customerData(array $data): array
     {
-        $customerData = collect($data)->only(['name', 'company_name', 'city', 'address', 'notes', 'is_active'])->all();
+        // Customer accounts are created active. Account status is changed only
+        // through the finance-authorized person status endpoint.
+        $customerData = collect($data)->only(['name', 'company_name', 'city', 'address', 'notes'])->all();
+        $customerData['is_active'] = true;
         $customerData['mobile'] = $data['phones'][(int) $data['primary_phone']]['phone'];
 
         if (filled($data['password'] ?? null)) {
