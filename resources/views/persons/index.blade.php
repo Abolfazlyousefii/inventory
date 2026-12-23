@@ -350,8 +350,8 @@ document.addEventListener('DOMContentLoaded', async function () {
             document.getElementById('personStatusValue').value = nextStatus;
             document.getElementById('personStatusCustomerName').textContent = button.dataset.personName || 'مشتری';
             document.getElementById('personStatusDescription').textContent = nextStatus === 'inactive'
-                ? 'وضعیت حساب مشتری غیرفعال می‌شود؛ اتصال این وضعیت به ثبت پیش‌فاکتور در فاز بعدی اجرا خواهد شد.'
-                : 'حساب مشتری فعال می‌شود؛ کنترل‌های ثبت پیش‌فاکتور در فاز بعدی تکمیل خواهند شد.';
+                ? 'وضعیت حساب به حالت غیرفعال تغییر می‌کند؛ اتصال آن به ثبت پیش‌فاکتور در فاز بعدی اجرا خواهد شد.'
+                : 'حساب دوباره به وضعیت فعال بازمی‌گردد؛ کنترل‌های ثبت پیش‌فاکتور در فاز بعدی تکمیل خواهند شد.';
             document.getElementById('personStatusModalTitle').textContent = nextStatus === 'inactive'
                 ? 'غیرفعال‌سازی حساب مشتری'
                 : 'فعال‌سازی مجدد حساب مشتری';
