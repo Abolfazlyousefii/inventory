@@ -275,5 +275,3 @@ class CustomerRegistrationFormTest extends TestCase
     }
 
 }
-
-}
