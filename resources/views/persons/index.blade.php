@@ -11,10 +11,17 @@
             <h1>اشخاص و طرف‌حساب‌ها</h1>
             <p>مدیریت یکپارچه مشتریان، تأمین‌کنندگان و وضعیت حساب</p>
         </div>
-        <div class="d-flex gap-2">
-            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#personModal">
-                <span aria-hidden="true">＋</span> ثبت شخص جدید
+        <div class="btn-group person-directory-create-actions" role="group" aria-label="ثبت طرف‌حساب جدید">
+            <a href="{{ route('persons.index', ['role' => 'customer', 'create' => 'customer']) }}" class="btn btn-primary">
+                <span aria-hidden="true">＋</span> ثبت مشتری جدید
+            </a>
+            <button type="button" class="btn btn-primary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false">
+                <span class="visually-hidden">سایر انواع ثبت</span>
             </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="{{ route('persons.index', ['role' => 'supplier', 'create' => 'supplier']) }}">ثبت تأمین‌کننده جدید</a></li>
+                <li><a class="dropdown-item" href="{{ route('persons.index', ['role' => 'both', 'create' => 'both']) }}">ثبت مشتری و تأمین‌کننده</a></li>
+            </ul>
         </div>
     </header>
 
@@ -222,13 +229,13 @@
         <form class="modal-content" method="POST" action="{{ route('persons.store') }}">
             @csrf
             <div class="modal-header">
-                <h5 class="modal-title" id="personModalLabel">{{ $createType === 'customer' ? 'ثبت مشتری جدید' : 'ساخت شخص جدید' }}</h5>
+                <h5 class="modal-title" id="personModalLabel">{{ $createType === 'customer' ? 'ثبت مشتری جدید' : ($createType === 'supplier' ? 'ثبت تأمین‌کننده جدید' : ($createType === 'both' ? 'ثبت مشتری و تأمین‌کننده' : 'ساخت شخص جدید')) }}</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
             </div>
             <div class="modal-body">
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <label class="form-label" for="person_name">{{ $createType === 'customer' ? 'نام مشتری *' : 'نام شخص *' }}</label>
+                        <label class="form-label" for="person_name">{{ $createType === 'customer' ? 'نام مشتری *' : ($createType === 'supplier' ? 'نام تأمین‌کننده *' : 'نام شخص *') }}</label>
                         <input id="person_name" name="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name') }}" required maxlength="255">
                         @error('name') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
@@ -237,9 +244,13 @@
                         <input id="person_mobile" name="mobile" class="form-control @error('mobile') is-invalid @enderror" value="{{ old('mobile') }}" required maxlength="20" inputmode="tel" dir="ltr">
                         @error('mobile') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-                    @if($createType === 'customer')
+                    @if(in_array($createType, ['customer', 'both'], true))
                         <input type="hidden" name="types[]" value="customer" id="person_customer_fixed_role">
-                    @else
+                    @endif
+                    @if(in_array($createType, ['supplier', 'both'], true))
+                        <input type="hidden" name="types[]" value="supplier" id="person_supplier_fixed_role">
+                    @endif
+                    @if($createType === '')
                         <div class="col-12">
                             <label class="form-label d-block mb-2">نوع شخص *</label>
                             <div class="d-flex gap-4">
@@ -274,7 +285,7 @@
                     @include('persons.partials.customer-profile-fields', [
                         'prefix' => 'person',
                         'editing' => false,
-                        'visible' => $createType === 'customer' || collect(old('types', []))->contains('customer'),
+                        'visible' => in_array($createType, ['customer', 'both'], true) || collect(old('types', []))->contains('customer'),
                     ])
                     <div class="col-12">
                         <label class="form-label" for="person_description">توضیحات تکمیلی</label>
@@ -284,7 +295,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">بستن</button>
-                <button class="btn btn-primary" type="submit">{{ $createType === 'customer' ? 'ثبت مشتری' : 'ثبت شخص' }}</button>
+                <button class="btn btn-primary" type="submit">{{ $createType === 'customer' ? 'ثبت مشتری' : ($createType === 'supplier' ? 'ثبت تأمین‌کننده' : ($createType === 'both' ? 'ثبت مشتری و تأمین‌کننده' : 'ثبت شخص')) }}</button>
             </div>
         </form>
     </div>
@@ -328,7 +339,7 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 @endif
 
-@if($createType === 'customer' && !$errors->any())
+@if(in_array($createType, ['customer', 'supplier', 'both'], true) && !$errors->any())
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     bootstrap.Modal.getOrCreateInstance(document.getElementById('personModal')).show();

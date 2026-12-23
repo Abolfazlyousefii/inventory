@@ -223,8 +223,21 @@ class CustomerRegistrationFormTest extends TestCase
         $response->assertSee('id="personModal"', false)
             ->assertSee('id="person_supplier_fixed_role"', false)
             ->assertDontSee('id="person_customer_fixed_role"', false)
-            ->assertDontSee('id="person_additional_phones"', false)
+            ->assertSee('id="person_additional_phones"', false)
+            ->assertSee('id="person_customer_fields" hidden', false)
             ->assertSee('ثبت تأمین‌کننده جدید');
+    }
+
+    public function test_combined_customer_and_supplier_registration_uses_the_same_modal_and_both_roles(): void
+    {
+        $response = $this->actingAs($this->owner())
+            ->get(route('persons.index', ['role' => 'both', 'create' => 'both']))
+            ->assertOk();
+
+        $response->assertSee('id="person_customer_fixed_role"', false)
+            ->assertSee('id="person_supplier_fixed_role"', false)
+            ->assertSee('id="person_additional_phones"', false)
+            ->assertSee('ثبت مشتری و تأمین‌کننده');
     }
 
 }

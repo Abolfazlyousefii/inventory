@@ -35,7 +35,9 @@ class PersonController extends Controller
         $balanceStatus = in_array($request->query('balance_status'), ['debt', 'credit', 'settled'], true)
             ? (string) $request->query('balance_status')
             : '';
-        $createType = $request->query('create') === 'customer' ? 'customer' : '';
+        $createType = in_array($request->query('create'), ['customer', 'supplier', 'both'], true)
+            ? (string) $request->query('create')
+            : '';
         $sort = in_array($request->query('sort'), ['updated', 'created', 'oldest', 'name'], true)
             ? (string) $request->query('sort')
             : 'updated';
