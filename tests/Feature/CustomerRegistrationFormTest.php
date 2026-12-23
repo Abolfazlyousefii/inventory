@@ -194,4 +194,37 @@ class CustomerRegistrationFormTest extends TestCase
         $this->assertSame('گرگان قدیمی', $customer->fresh()->city);
     }
 
+    public function test_person_directory_primary_registration_action_opens_the_same_customer_form_as_preinvoice(): void
+    {
+        $response = $this->actingAs($this->owner())
+            ->get(route('persons.index'))
+            ->assertOk();
+
+        $customerFormUrl = route('persons.index', ['role' => 'customer', 'create' => 'customer']);
+
+        $response->assertSee('href="'.e($customerFormUrl).'"', false)
+            ->assertSee('ثبت مشتری جدید');
+
+        $this->get($customerFormUrl)
+            ->assertOk()
+            ->assertSee('id="person_customer_fixed_role"', false)
+            ->assertSee('id="person_additional_phones"', false)
+            ->assertSee('data-phone-fields', false)
+            ->assertSee('نام فروشگاه / شرکت')
+            ->assertSee('یادداشت داخلی مشتری');
+    }
+
+    public function test_supplier_registration_uses_the_same_shared_modal_in_supplier_mode(): void
+    {
+        $response = $this->actingAs($this->owner())
+            ->get(route('persons.index', ['role' => 'supplier', 'create' => 'supplier']))
+            ->assertOk();
+
+        $response->assertSee('id="personModal"', false)
+            ->assertSee('id="person_supplier_fixed_role"', false)
+            ->assertDontSee('id="person_customer_fixed_role"', false)
+            ->assertDontSee('id="person_additional_phones"', false)
+            ->assertSee('ثبت تأمین‌کننده جدید');
+    }
+
 }
