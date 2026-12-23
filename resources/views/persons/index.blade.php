@@ -95,7 +95,7 @@
         </div>
     </form>
 
-    <section class="person-directory-list" aria-labelledby="personDirectoryListTitle">
+    <section class="person-directory-list" data-person-infinite-scroll aria-labelledby="personDirectoryListTitle">
         <div class="person-directory-list-head">
             <div>
                 <h2 id="personDirectoryListTitle">فهرست اشخاص</h2>

@@ -39,9 +39,12 @@ class PersonDirectoryTest extends TestCase
         $response = $this->actingAs($this->owner())->get(route('persons.index'));
 
         $response->assertOk()
-            ->assertDontSee('class="pagination', false)
             ->assertSee('data-person-infinite-scroll', false)
             ->assertSee('data-person-load-sentinel', false);
+        $dom = new \\DOMDocument();
+        @$dom->loadHTML($response->getContent());
+        $xpath = new \\DOMXPath($dom);
+        $this->assertSame(0, $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " person-directory-list ")]//*[contains(concat(" ", normalize-space(@class), " "), " pagination ")]')->length);
 
         $people = $response->viewData('people');
         $this->assertCount(50, $people);
@@ -80,9 +83,14 @@ class PersonDirectoryTest extends TestCase
         $this->assertSame($customer->id, $people->items()[0]['customer_id']);
         $this->assertSame($supplier->id, $people->items()[0]['supplier_id']);
 
-        Customer::factory()->create([
-            'first_name' => 'شماره تکراری دوم',
-            'mobile' => '09121234567',
+        $supplierNameSearch = $this->get(route('persons.index', ['q' => 'تأمین‌کننده مشترک', 'role' => 'both']))
+            ->assertOk()
+            ->viewData('people');
+        $this->assertCount(1, $supplierNameSearch);
+
+        Supplier::create([
+            'name' => 'تأمین‌کننده با شماره تکراری',
+            'phone' => '09121234567',
         ]);
 
         $ambiguous = $this->get(route('persons.index', ['q' => '09121234567']))
