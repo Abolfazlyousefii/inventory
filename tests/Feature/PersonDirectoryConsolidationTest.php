@@ -88,7 +88,7 @@ class PersonDirectoryConsolidationTest extends TestCase
             ->get('/customers')
             ->assertStatus(405);
 
-        $this->get('/customers/create')->assertNotFound();
+        $this->get('/customers/create')->assertStatus(405);
 
         $customer = Customer::factory()->create(['first_name' => 'مشتری API']);
 
