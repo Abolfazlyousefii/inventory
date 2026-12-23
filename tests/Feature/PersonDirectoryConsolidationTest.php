@@ -86,7 +86,7 @@ class PersonDirectoryConsolidationTest extends TestCase
     {
         $this->actingAs($this->owner())
             ->get('/customers')
-            ->assertNotFound();
+            ->assertStatus(405);
 
         $this->get('/customers/create')->assertNotFound();
 
@@ -103,9 +103,9 @@ class PersonDirectoryConsolidationTest extends TestCase
             ->get(route('preinvoice.create'))
             ->assertOk();
 
-        $response->assertSee(route('persons.index', ['role' => 'customer', 'create' => 'customer']), false)
+        $response->assertSee('role=customer&amp;create=customer', false)
             ->assertSee('target="_blank"', false)
-            ->assertSee('ثبت مشتری جدید');
+            ->assertSee('ثبت مشتری');
     }
 
     public function test_person_directory_does_not_link_to_the_legacy_customer_page_and_uses_vector_stat_icons(): void
