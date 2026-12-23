@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -154,4 +155,37 @@ class PersonDirectoryTest extends TestCase
         $this->assertStringNotContainsString('editPersonModal1', $html);
         $this->assertStringNotContainsString('editPersonModal2', $html);
     }
+    public function test_directory_query_does_not_require_group_by_for_mysql_strict_mode(): void
+    {
+        Customer::factory()->create([
+            'first_name' => 'مشتری سازگاری دیتابیس',
+            'mobile' => '09127778899',
+        ]);
+        Supplier::create([
+            'name' => 'تأمین‌کننده سازگاری دیتابیس',
+            'phone' => '+98 912 777 8899',
+        ]);
+
+        $directoryQueries = [];
+        DB::listen(function ($query) use (&$directoryQueries) {
+            if (str_contains(strtolower($query->sql), 'person_key')) {
+                $directoryQueries[] = strtolower($query->sql);
+            }
+        });
+
+        $this->actingAs($this->owner())
+            ->get(route('persons.index'))
+            ->assertOk();
+
+        $this->assertNotEmpty($directoryQueries);
+        foreach ($directoryQueries as $sql) {
+            $this->assertStringNotContainsString(' group by ', $sql);
+        }
+
+        $this->get(route('persons.index', ['q' => '09127778899', 'role' => 'both']))
+            ->assertOk()
+            ->assertSee('مشتری سازگاری دیتابیس')
+            ->assertSee('تأمین‌کننده سازگاری دیتابیس');
+    }
+
 }

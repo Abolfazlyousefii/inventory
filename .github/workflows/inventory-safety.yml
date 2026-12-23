@@ -3,7 +3,7 @@ name: Inventory safety
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'tests/**', 'database/**', 'resources/**', 'composer.*', 'package*.json', 'vite.config.js', 'phpunit.xml', '.github/workflows/inventory-safety.yml']
+    paths: ['app/**', 'tests/**', 'database/**', 'resources/**', 'composer.*', 'package*.json', 'vite.config.js', 'phpunit*.xml', '.github/workflows/inventory-safety.yml']
   pull_request:
     paths: ['app/**', 'tests/**', 'database/**', 'resources/**', 'composer.*', 'package*.json', 'vite.config.js', 'phpunit.xml', '.github/workflows/inventory-safety.yml']
 
@@ -74,6 +74,10 @@ jobs:
           extensions: dom, curl, libxml, mbstring, zip, gd, pdo, pdo_mysql
           coverage: none
       - run: composer install --prefer-dist --no-interaction --no-progress
+      - name: Create isolated MySQL person directory database
+        run: mysql --host=127.0.0.1 --port=33319 --user=root -e "CREATE DATABASE inventory_person_directory_20261223 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+      - name: Run person directory regression tests with MySQL strict mode
+        run: php tests/run.php --configuration phpunit.mysql.xml tests/Feature/PersonDirectoryTest.php
       - run: php tests/integration/document-number-concurrency.php
         env:
           APP_ENV: testing
