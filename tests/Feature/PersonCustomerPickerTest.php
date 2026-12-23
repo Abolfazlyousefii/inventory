@@ -111,4 +111,33 @@ class PersonCustomerPickerTest extends TestCase
             ->assertSee('id="customer_reservation_hint"', false);
     }
 
+    public function test_promoting_supplier_to_customer_preserves_all_submitted_phone_numbers(): void
+    {
+        $seller = $this->seller();
+        $supplier = Supplier::create([
+            'name' => 'تأمین‌کننده تبدیل چند شماره',
+            'phone' => '09123456781',
+        ]);
+
+        $this->actingAs($seller)->put(route('persons.update', 'supplier-'.$supplier->id), [
+            'name' => 'مشتری تبدیل چند شماره',
+            'mobile' => '09123456781',
+            'additional_phones' => ['09351234567'],
+            'types' => ['customer', 'supplier'],
+        ])->assertRedirect(route('persons.index'));
+
+        $customer = Customer::where('mobile', '09123456781')->firstOrFail();
+
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customer->id,
+            'phone' => '09123456781',
+            'is_primary' => true,
+        ]);
+        $this->assertDatabaseHas('customer_phones', [
+            'customer_id' => $customer->id,
+            'phone' => '09351234567',
+            'is_primary' => false,
+        ]);
+    }
+
 }
