@@ -9,7 +9,7 @@
     <header class="person-directory-heading">
         <div>
             <h1>اشخاص و طرف‌حساب‌ها</h1>
-            <p>مدیریت یکپارچه مشتریان، تأمین‌کنندگان، وضعیت حساب و مسئول هر مشتری</p>
+            <p>مدیریت یکپارچه مشتریان، تأمین‌کنندگان و وضعیت حساب</p>
         </div>
         <div class="d-flex gap-2">
             <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#personModal">
@@ -115,7 +115,7 @@
         <div class="person-directory-list-head">
             <div>
                 <h2 id="personDirectoryListTitle">فهرست اشخاص</h2>
-                <span>مسئول مشتری و وضعیت حساب در همین فهرست مشخص است.</span>
+                <span>وضعیت حساب و اطلاعات طرف‌حساب‌ها در همین فهرست قابل مشاهده است.</span>
             </div>
             <span class="person-directory-mobile-hint">برای مشاهده ستون‌های بیشتر، جدول را افقی جابه‌جا کنید.</span>
         </div>
@@ -127,7 +127,6 @@
                         <th>شماره تماس</th>
                         <th>نوع شخص</th>
                         <th>وضعیت</th>
-                        <th>مسئول مشتری</th>
                         <th>ماهیت مانده</th>
                         <th>مانده حساب (ریال)</th>
                         <th>آدرس و اطلاعات</th>
@@ -211,15 +210,6 @@
                                     <label class="form-label" for="edit_person_customer_city">شهر (اطلاعات مشتری)</label>
                                     <input name="customer_city" id="edit_person_customer_city" class="form-control" maxlength="255">
                                 </div>
-                                <div class="col-md-6">
-                                    <label class="form-label" for="edit_person_reservation_tier">سطح رزرو کالا</label>
-                                    <select name="reservation_tier" id="edit_person_reservation_tier" class="form-select">
-                                        <option value="">معمولی پیش‌فرض</option>
-                                        <option value="vip">VIP</option>
-                                        <option value="normal">معمولی</option>
-                                        <option value="new_or_low_purchase">جدید / کم‌خرید</option>
-                                    </select>
-                                </div>
                                 <div class="col-12">
                                     <label class="form-label" for="edit_person_notes">یادداشت داخلی مشتری</label>
                                     <textarea name="notes" id="edit_person_notes" rows="2" class="form-control" maxlength="10000"></textarea>
@@ -302,15 +292,6 @@
                                 <div class="col-md-6">
                                     <label class="form-label" for="person_customer_city">شهر (اطلاعات مشتری)</label>
                                     <input name="customer_city" id="person_customer_city" class="form-control" maxlength="255" value="{{ old('customer_city') }}">
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label" for="person_reservation_tier">سطح رزرو کالا</label>
-                                    <select name="reservation_tier" id="person_reservation_tier" class="form-select">
-                                        <option value="" @selected(old('reservation_tier', '') === '')>معمولی پیش‌فرض</option>
-                                        <option value="vip" @selected(old('reservation_tier') === 'vip')>VIP</option>
-                                        <option value="normal" @selected(old('reservation_tier') === 'normal')>معمولی</option>
-                                        <option value="new_or_low_purchase" @selected(old('reservation_tier') === 'new_or_low_purchase')>جدید / کم‌خرید</option>
-                                    </select>
                                 </div>
                                 <div class="col-12">
                                     <label class="form-label" for="person_notes">یادداشت داخلی مشتری</label>
@@ -539,7 +520,6 @@ document.addEventListener('DOMContentLoaded', async function () {
         document.getElementById('edit_person_company_name').value = person.company_name || '';
         document.getElementById('edit_person_customer_city').value = person.customer_city || '';
         document.getElementById('edit_person_notes').value = person.customer_notes || '';
-        document.getElementById('edit_person_reservation_tier').value = person.reservation_tier || '';
         
         const hasCustomerRole = person.is_customer === true;
         document.getElementById('edit_person_customer_fields').hidden = !hasCustomerRole;

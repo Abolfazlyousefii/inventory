@@ -1346,6 +1346,31 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			}
 		}
 
+        .preinvoice-customer-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .preinvoice-customer-heading .section-title {
+            margin: 0;
+        }
+        .preinvoice-customer-add {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            min-height: 36px;
+            padding-inline: 12px;
+            white-space: nowrap;
+        }
+        @media (max-width: 575.98px) {
+            .preinvoice-customer-heading {
+                flex-wrap: wrap;
+            }
+        }
+
 	</style>
 
 	<div class="container page-shell py-3">
@@ -1353,7 +1378,9 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 		<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
 			<div>
 				<h1 class="page-title">{{ $isEdit ? 'ویرایش پیش‌فاکتور' : 'ثبت پیش‌فاکتور' }}</h1>
-				<div class="hint mt-1">{{ $isEdit ? 'کد سند: ' . $order->uuid . ' | وضعیت: ' . $order->status_label : 'ثبت سریع کالا با کد ۴ رقمی محصول مادر' }}</div>
+				@if($isEdit)
+					<div class="hint mt-1">کد سند: {{ $order->uuid }} | وضعیت: {{ $order->status_label }}</div>
+				@endif
 			</div>
 			<div class="d-flex align-items-center gap-2 flex-wrap">
 				@unless($isEdit)
@@ -1429,13 +1456,11 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			<div class="soft-card compact-card mb-3">
 				<div class="row g-2 align-items-end">
 					<div class="col-lg-5">
-						<div class="d-flex justify-content-between align-items-center mb-2">
-							<div>
-								<h2 class="section-title">مشتری</h2>
-								<div class="hint">جستجو با نام، موبایل یا کد مشتری؛ مشتری همکار نیازمند کد تأیید مسئول اوست.</div>
-                                <div class="small text-muted mt-1">ثبت مشتری جدید در صفحه اشخاص و در تب جداگانه انجام می‌شود تا پیش‌نویس پیش‌فاکتور حفظ شود.</div>
-							</div>
-							<a href="{{ $customersPageUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success rounded-3">ثبت مشتری جدید</a>
+						<div class="preinvoice-customer-heading">
+							<h2 class="section-title mb-0">مشتری</h2>
+							<a href="{{ $customersPageUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success rounded-3 preinvoice-customer-add text-nowrap flex-shrink-0">
+								<span aria-hidden="true">＋</span> ثبت مشتری
+							</a>
 						</div>
 						<select id="customer_search_select" class="form-select"></select>
 						@include('preinvoice.partials.customer-sale-approval')

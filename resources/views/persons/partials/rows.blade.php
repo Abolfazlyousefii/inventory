@@ -43,16 +43,6 @@
                 @else
                     <span class="person-status-badge is-inactive"><span></span> غیرفعال</span>
                 @endif
-                @if($person['reservation_tier'])
-                    <div class="small text-muted mt-1">{{ match($person['reservation_tier']) { 'vip' => 'رزرو VIP', 'new_or_low_purchase' => 'رزرو جدید / کم‌خرید', default => 'رزرو معمولی' } }}</div>
-                @endif
-            @else
-                <span class="text-muted">—</span>
-            @endif
-        </td>
-        <td>
-            @if($person['is_customer'])
-                <span class="{{ $person['owner_name'] ? '' : 'text-muted' }}">{{ $person['owner_name'] ?: 'بدون مسئول' }}</span>
             @else
                 <span class="text-muted">—</span>
             @endif
@@ -123,5 +113,5 @@
         </td>
     </tr>
 @empty
-    <tr><td colspan="9" class="text-center text-muted py-5">شخصی با این مشخصات پیدا نشد.</td></tr>
+    <tr><td colspan="8" class="text-center text-muted py-5">شخصی با این مشخصات پیدا نشد.</td></tr>
 @endforelse

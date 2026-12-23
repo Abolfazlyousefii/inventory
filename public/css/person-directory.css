@@ -21,7 +21,7 @@
 .person-directory-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 17px;border-bottom:1px solid var(--person-line)}
 .person-directory-list-head h2{font-size:.95rem;font-weight:800;color:var(--person-ink);margin:0}
 .person-directory-list-head span{font-size:.74rem;color:var(--person-muted)}
-.person-directory-table{margin:0;min-width:1180px}
+.person-directory-table{margin:0;min-width:1080px}
 .person-directory-table thead th{padding:12px 13px;background:#f4f7f9;color:#526779;font-size:.72rem;font-weight:800;border-bottom:1px solid var(--person-line);white-space:nowrap}
 .person-directory-table tbody td{padding:12px 13px;font-size:.79rem;vertical-align:middle;border-color:#edf1f4}
 .person-directory-table tbody tr:hover{background:#f8fbfd}
@@ -49,5 +49,5 @@
 #editPersonModal .modal-title,#personModal .modal-title{font-size:1rem;font-weight:800;color:var(--person-ink)}
 #editPersonModal .form-label,#personModal .form-label{font-size:.78rem;font-weight:700;color:#455d70}
 @media(max-width:1199.98px){.person-directory-filters-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.person-directory-search{grid-column:span 2}.person-directory-actions{grid-column:span 1}}
-@media(max-width:767.98px){.person-directory-heading{align-items:flex-start;flex-direction:column}.person-directory-heading>.d-flex{width:100%}.person-directory-heading>.d-flex .btn{flex:1}.person-directory-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.person-directory-stat{padding:11px;gap:8px}.person-directory-stat-icon{flex-basis:33px;height:33px}.person-directory-stat strong{font-size:1.05rem}.person-directory-filters{padding:12px}.person-directory-filters-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.person-directory-search{grid-column:1/-1}.person-directory-actions{grid-column:1/-1}.person-directory-actions .btn{flex:1}.person-directory-mobile-hint{display:block}.person-directory-list-head{align-items:flex-start;flex-direction:column}.person-directory-table{min-width:1180px}}
+@media(max-width:767.98px){.person-directory-heading{align-items:flex-start;flex-direction:column}.person-directory-heading>.d-flex{width:100%}.person-directory-heading>.d-flex .btn{flex:1}.person-directory-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.person-directory-stat{padding:11px;gap:8px}.person-directory-stat-icon{flex-basis:33px;height:33px}.person-directory-stat strong{font-size:1.05rem}.person-directory-filters{padding:12px}.person-directory-filters-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.person-directory-search{grid-column:1/-1}.person-directory-actions{grid-column:1/-1}.person-directory-actions .btn{flex:1}.person-directory-mobile-hint{display:block}.person-directory-list-head{align-items:flex-start;flex-direction:column}.person-directory-table{min-width:1080px}}
 @media(prefers-reduced-motion:reduce){.person-directory-page *{scroll-behavior:auto!important;transition:none!important}}

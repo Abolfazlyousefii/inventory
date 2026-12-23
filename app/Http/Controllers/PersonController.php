@@ -61,6 +61,7 @@ class PersonController extends Controller
         }
 
         $sellers = User::query()
+            ->where('is_active', true)
             ->whereIn('id', DB::table('customer_assignments')->select('seller_id')->distinct())
             ->orderBy('name')
             ->get(['id', 'name']);
@@ -301,7 +302,7 @@ class PersonController extends Controller
                     'company_name' => $data['company_name'] ?? null,
                     'city' => $data['customer_city'] ?? null,
                     'notes' => $data['notes'] ?? null,
-                    'reservation_tier' => $data['reservation_tier'] ?? null,
+                    'reservation_tier' => $data['reservation_tier'] ?? $customer?->reservation_tier,
                     'address' => $data['address'] ?? null,
                     'postal_code' => $data['postal_code'] ?? null,
                     'extra_description' => $data['description'] ?? null,
