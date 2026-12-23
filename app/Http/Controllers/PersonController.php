@@ -4,72 +4,75 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Supplier;
+use App\Models\User;
 use App\Support\IranLocations;
 use App\Support\PhoneNormalizer;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use App\Services\PersonDirectoryService;
 
 class PersonController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, PersonDirectoryService $directory)
     {
-        $q = trim((string) $request->query('q', ''));
-        $page = max(1, (int) $request->query('page', 1));
-        $perPage = 20;
-
-        $customers = Customer::query()
-            ->orderByDesc('id')
-            ->get();
-
-        $suppliers = Supplier::query()
-            ->where(fn ($query) => $query->whereNull('is_inventory_adjustment_source')->orWhere('is_inventory_adjustment_source', false))
-            ->orderByDesc('id')
-            ->get();
-
-        $people = $this->mergePeople($customers, $suppliers);
-        // Resolve identity against the full directory before filtering; searching
-        // must not hide the other role or make a duplicate phone look unique.
-        if ($q !== '') {
-            $term = mb_strtolower(strtr($q, ['ي' => 'ی', 'ك' => 'ک']));
-            $phone = PhoneNormalizer::normalize($q);
-            $customerNames = $customers->keyBy('id');
-            $supplierNames = $suppliers->keyBy('id');
-            $people = $people->filter(function ($person) use ($term, $phone, $customerNames, $supplierNames) {
-                $names = [$person['name'], $customerNames->get($person['customer_id'])?->display_name,
-                    $supplierNames->get($person['supplier_id'])?->name];
-                return collect($names)->contains(fn ($name) => str_contains(mb_strtolower(strtr((string) $name, ['ي' => 'ی', 'ك' => 'ک'])), $term))
-                    || ($phone !== '' && str_contains(PhoneNormalizer::normalize((string) $person['mobile']), $phone));
-            })->values();
+        $role = in_array($request->query('role'), ['customer', 'supplier', 'both'], true)
+            ? (string) $request->query('role')
+            : '';
+        $status = in_array($request->query('status'), ['active', 'inactive'], true)
+            ? (string) $request->query('status')
+            : '';
+        $sellerId = (string) $request->query('seller_id', '');
+        if ($sellerId !== 'unassigned' && ($sellerId === '' || ! ctype_digit($sellerId))) {
+            $sellerId = '';
         }
-        $role = in_array($request->query('role'), ['customer', 'supplier', 'both'], true) ? $request->query('role') : '';
-        $people = $people->filter(fn ($person) => match ($role) {
-            'customer' => $person['is_customer'],
-            'supplier' => $person['is_supplier'],
-            'both' => $person['is_customer'] && $person['is_supplier'],
-            default => true,
-        })->values();
+        $sort = in_array($request->query('sort'), ['updated', 'created', 'oldest', 'name'], true)
+            ? (string) $request->query('sort')
+            : 'updated';
+        $filters = [
+            'q' => trim((string) $request->query('q', '')),
+            'role' => $role,
+            'status' => $status,
+            'seller_id' => $sellerId,
+            'sort' => $sort,
+        ];
 
-        $items = $people->forPage($page, $perPage)->values();
-        $pagination = new LengthAwarePaginator(
-            $items,
-            $people->count(),
-            $perPage,
-            $page,
-            [
-                'path' => $request->url(),
-                'query' => $request->query(),
-            ]
-        );
+        $people = $directory->paginate($filters);
+
+        if ($request->boolean('fragment') || $request->expectsJson()) {
+            return response()->json([
+                'html' => view('persons.partials.rows', compact('people'))->render(),
+                'next_url' => $people->nextPageUrl(),
+                'count' => $people->count(),
+            ])->header('Cache-Control', 'private, no-store');
+        }
+
+        $sellers = User::query()
+            ->whereIn('id', DB::table('customer_assignments')->select('seller_id')->distinct())
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $stats = [
+            'customers' => Customer::query()->count(),
+            'active_customers' => Customer::query()->where('is_active', true)->count(),
+            'inactive_customers' => Customer::query()->where('is_active', false)->count(),
+            'suppliers' => Supplier::query()
+                ->where(fn ($query) => $query->whereNull('is_inventory_adjustment_source')->orWhere('is_inventory_adjustment_source', false))
+                ->count(),
+        ];
 
         return view('persons.index', [
-            'people' => $pagination,
-            'q' => $q,
+            'people' => $people,
+            'q' => $filters['q'],
             'role' => $role,
+            'status' => $status,
+            'sellerId' => $sellerId,
+            'sort' => $sort,
+            'sellers' => $sellers,
+            'stats' => $stats,
         ]);
     }
 

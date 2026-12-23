@@ -1,132 +1,208 @@
 @extends('layouts.app')
 
+@push('styles')
+<link rel="stylesheet" href="{{ asset('css/person-directory.css') }}?v={{ filemtime(public_path('css/person-directory.css')) }}">
+@endpush
+
 @section('content')
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <div>
-        <h4 class="mb-0">👥 اشخاص</h4>
-        <div class="text-muted small">مدیریت یکپارچه مشتریان و تامین‌کنندگان</div>
-    </div>
-    <div class="d-flex gap-2">
-    <a class="btn btn-outline-secondary" href="{{ route('customers.index') }}">مدیریت مشتریان</a>
-    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#personModal">
-        ➕ ساخت شخص
-    </button>
-    </div>
-</div>
+<div class="container-fluid person-directory-page py-3">
+    <header class="person-directory-heading">
+        <div>
+            <h1>اشخاص و طرف‌حساب‌ها</h1>
+            <p>مدیریت یکپارچه مشتریان، تأمین‌کنندگان، وضعیت حساب و مسئول هر مشتری</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" href="{{ route('customers.index') }}">مدیریت مشتریان</a>
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#personModal">
+                <span aria-hidden="true">＋</span> ساخت شخص
+            </button>
+        </div>
+    </header>
 
-<div class="card mb-3">
-    <div class="card-body">
-        <form class="d-flex gap-2" method="GET" action="{{ route('persons.index') }}">
-            <input class="form-control" name="q" value="{{ $q ?? '' }}" placeholder="جستجو نام/شماره تماس">
-            <select class="form-select w-auto" name="role" aria-label="نقش شخص">
-                @foreach(['' => 'همهٔ اشخاص', 'customer' => 'مشتری', 'supplier' => 'تأمین‌کننده', 'both' => 'مشتری و تأمین‌کننده'] as $value => $label)
-                    <option value="{{ $value }}" @selected(($role ?? '') === $value)>{{ $label }}</option>
-                @endforeach
-            </select>
-            <button class="btn btn-outline-secondary">جستجو</button>
-        </form>
-    </div>
-</div>
+    @if(session('success'))
+        <div class="alert alert-success" role="status">{{ session('success') }}</div>
+    @endif
+    @if($errors->any())
+        <div class="alert alert-danger" role="alert">
+            <ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+        </div>
+    @endif
 
-<div class="card">
-    <div class="card-body">
+    <section class="person-directory-stats" aria-label="خلاصه اشخاص">
+        <div class="person-directory-stat">
+            <div class="person-directory-stat-icon" aria-hidden="true">👥</div>
+            <div><strong>{{ number_format($stats['customers']) }}</strong><span>پرونده مشتریان</span></div>
+        </div>
+        <div class="person-directory-stat is-green">
+            <div class="person-directory-stat-icon" aria-hidden="true">✓</div>
+            <div><strong>{{ number_format($stats['active_customers']) }}</strong><span>مشتریان فعال</span></div>
+        </div>
+        <div class="person-directory-stat is-red">
+            <div class="person-directory-stat-icon" aria-hidden="true">!</div>
+            <div><strong>{{ number_format($stats['inactive_customers']) }}</strong><span>مشتریان غیرفعال</span></div>
+        </div>
+        <div class="person-directory-stat is-violet">
+            <div class="person-directory-stat-icon" aria-hidden="true">▣</div>
+            <div><strong>{{ number_format($stats['suppliers']) }}</strong><span>پرونده تأمین‌کنندگان</span></div>
+        </div>
+    </section>
+
+    <form class="person-directory-filters" method="GET" action="{{ route('persons.index') }}" id="personDirectoryFilters">
+        <div class="person-directory-filters-grid">
+            <div class="person-directory-field person-directory-search">
+                <label for="personDirectorySearch">جستجوی اشخاص</label>
+                <input class="form-control" id="personDirectorySearch" name="q" value="{{ $q }}" placeholder="نام، شماره تماس یا بخشی از شماره...">
+            </div>
+            <div class="person-directory-field">
+                <label for="personDirectoryRole">نوع شخص</label>
+                <select class="form-select" id="personDirectoryRole" name="role">
+                    @foreach(['' => 'همه اشخاص', 'customer' => 'مشتری', 'supplier' => 'تأمین‌کننده', 'both' => 'مشتری و تأمین‌کننده'] as $value => $label)
+                        <option value="{{ $value }}" @selected($role === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="person-directory-field">
+                <label for="personDirectoryStatus">وضعیت مشتری</label>
+                <select class="form-select" id="personDirectoryStatus" name="status">
+                    <option value="" @selected($status === '')>همه وضعیت‌ها</option>
+                    <option value="active" @selected($status === 'active')>فعال</option>
+                    <option value="inactive" @selected($status === 'inactive')>غیرفعال</option>
+                </select>
+            </div>
+            <div class="person-directory-field">
+                <label for="personDirectorySeller">مسئول مشتری</label>
+                <select class="form-select" id="personDirectorySeller" name="seller_id">
+                    <option value="" @selected($sellerId === '')>همه مسئولان</option>
+                    <option value="unassigned" @selected($sellerId === 'unassigned')>بدون مسئول</option>
+                    @foreach($sellers as $seller)
+                        <option value="{{ $seller->id }}" @selected($sellerId === (string) $seller->id)>{{ $seller->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="person-directory-field">
+                <label for="personDirectorySort">مرتب‌سازی</label>
+                <select class="form-select" id="personDirectorySort" name="sort">
+                    <option value="updated" @selected($sort === 'updated')>آخرین تغییرات</option>
+                    <option value="created" @selected($sort === 'created')>جدیدترین ثبت</option>
+                    <option value="oldest" @selected($sort === 'oldest')>قدیمی‌ترین تغییر</option>
+                    <option value="name" @selected($sort === 'name')>نام الفبایی</option>
+                </select>
+            </div>
+            <div class="person-directory-actions">
+                <button class="btn btn-primary" type="submit">اعمال فیلتر</button>
+                <a class="btn btn-outline-secondary" href="{{ route('persons.index') }}">پاک‌کردن</a>
+            </div>
+        </div>
+    </form>
+
+    <section class="person-directory-list" aria-labelledby="personDirectoryListTitle">
+        <div class="person-directory-list-head">
+            <div>
+                <h2 id="personDirectoryListTitle">فهرست اشخاص</h2>
+                <span>مسئول مشتری و وضعیت حساب در همین فهرست مشخص است.</span>
+            </div>
+            <span class="person-directory-mobile-hint">برای مشاهده ستون‌های بیشتر، جدول را افقی جابه‌جا کنید.</span>
+        </div>
         <div class="table-responsive">
-            <table class="table align-middle">
+            <table class="table align-middle person-directory-table">
                 <thead>
                     <tr>
-                        <th>نام</th>
+                        <th>نام شخص / کد</th>
                         <th>شماره تماس</th>
-                        <th>نقش</th>
+                        <th>نوع شخص</th>
+                        <th>وضعیت</th>
+                        <th>مسئول مشتری</th>
                         <th>آدرس</th>
-                        <th>کد پستی</th>
-                        <th>توضیحات</th>
                         <th>عملیات</th>
                     </tr>
                 </thead>
-                <tbody>
-                    @forelse($people as $person)
-                        <tr>
-                            <td>{{ $person['name'] ?: '-' }}</td>
-                            <td>{{ $person['mobile'] ?: '-' }}</td>
-                            <td>
-                                @if($person['is_customer'])
-                                    <span class="badge text-bg-primary">مشتری</span>
-                                @endif
-                                @if($person['is_supplier'])
-                                    <span class="badge text-bg-success">تامین‌کننده</span>
-                                @endif
-                            </td>
-                            <td>{{ $person['address'] ?: '-' }}</td>
-                            <td>{{ $person['postal_code'] ?: '-' }}</td>
-                            <td>{{ $person['description'] ?: '-' }}</td>
-                            <td class="text-nowrap">
-                                @if(\App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'persons.account'))
-                                    <a href="{{ route('persons.account', $person['key']) }}" class="btn btn-sm btn-outline-success">گردش حساب</a>
-                                @endif
-                                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editPersonModal{{ $loop->iteration }}">ویرایش</button>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr><td colspan="7" class="text-center text-muted py-4">شخصی یافت نشد.</td></tr>
-                    @endforelse
-
+                <tbody id="personDirectoryRows">
+                    @include('persons.partials.rows', ['people' => $people])
                 </tbody>
             </table>
         </div>
-
-        {{ $people->links() }}
-    </div>
+        <div class="person-directory-scroll-state" id="personLoadSentinel" data-person-load-sentinel data-next-url="{{ $people->nextPageUrl() ?: '' }}" role="status" aria-live="polite" @if(!$people->hasMorePages()) hidden @endif>
+            <span class="spinner-border" aria-hidden="true"></span>
+            <span id="personLoadMessage">برای مشاهده اشخاص بعدی، کمی پایین‌تر بروید.</span>
+        </div>
+        <div class="p-3 text-center" id="personLoadFallback" hidden>
+            <button type="button" class="btn btn-outline-primary btn-sm">بارگذاری اشخاص بعدی</button>
+        </div>
+    </section>
 </div>
 
-
-
-@foreach($people as $person)
-<div class="modal fade person-edit-modal" id="editPersonModal{{ $loop->iteration }}" tabindex="-1" aria-hidden="true" data-province-id="{{ $person['province_id'] ?? '' }}" data-city-id="{{ $person['city_id'] ?? '' }}">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <form class="modal-content" method="POST" action="{{ route('persons.update', $person['key']) }}">
+<div class="modal fade" id="editPersonModal" tabindex="-1" aria-labelledby="editPersonModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" method="POST" action="#" id="editPersonForm">
             @csrf
             @method('PUT')
             <div class="modal-header">
-                <h5 class="modal-title">✏️ ویرایش شخص</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <h5 class="modal-title" id="editPersonModalTitle">ویرایش شخص</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
             </div>
             <div class="modal-body">
                 <div class="row g-3">
-                    <div class="col-md-6"><label class="form-label">نام شخص *</label><input name="name" class="form-control" value="{{ $person['name'] }}" required></div>
-                    <div class="col-md-6"><label class="form-label">شماره تماس *</label><input name="mobile" class="form-control" value="{{ $person['mobile'] }}" required></div>
-                    <div class="col-md-12">
-                        <label class="form-label d-block mb-2">نوع شخص *</label>
-                        <div class="d-flex gap-4">
-                            @if($person['is_customer'])<input type="hidden" name="types[]" value="customer">@endif
-                            <div class="form-check"><input class="form-check-input" type="checkbox" name="types[]" value="customer" id="edit_customer_{{ $loop->iteration }}" @checked($person['is_customer']) @disabled($person['is_customer'])><label class="form-check-label" for="edit_customer_{{ $loop->iteration }}">مشتری</label></div>
-                            <div class="form-check"><input class="form-check-input" type="checkbox" name="types[]" value="supplier" id="edit_supplier_{{ $loop->iteration }}" @checked($person['is_supplier'])><label class="form-check-label" for="edit_supplier_{{ $loop->iteration }}">تامین‌کننده</label></div>
-                        </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="edit_person_name">نام شخص *</label>
+                        <input id="edit_person_name" name="name" class="form-control" required maxlength="255">
                     </div>
-                    <div class="col-md-4"><label class="form-label">استان</label><select name="province_id" class="form-select person-province-select"><option value=""></option></select></div>
-                    <div class="col-md-4"><label class="form-label">شهر</label><select name="city_id" class="form-select person-city-select"><option value=""></option></select></div>
-                    <div class="col-md-4"><label class="form-label">کد پستی</label><input name="postal_code" class="form-control" value="{{ $person['postal_code'] }}"></div>
-                    <div class="col-md-12"><label class="form-label">آدرس</label><input name="address" class="form-control" value="{{ $person['address'] }}"></div>
-                    <div class="col-md-12"><label class="form-label">توضیحات</label><textarea name="description" rows="3" class="form-control">{{ $person['description'] }}</textarea></div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="edit_person_mobile">شماره تماس *</label>
+                        <input id="edit_person_mobile" name="mobile" class="form-control" required maxlength="20" inputmode="tel">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label d-block mb-2">نوع شخص *</label>
+                        <input type="hidden" name="types[]" value="customer" id="edit_person_customer_hidden" disabled>
+                        <div class="d-flex gap-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="types[]" value="customer" id="edit_person_customer">
+                                <label class="form-check-label" for="edit_person_customer">مشتری</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="types[]" value="supplier" id="edit_person_supplier">
+                                <label class="form-check-label" for="edit_person_supplier">تأمین‌کننده</label>
+                            </div>
+                        </div>
+                        <small class="text-muted d-block mt-1" id="edit_person_customer_role_hint"></small>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="edit_person_province">استان</label>
+                        <select name="province_id" id="edit_person_province" class="form-select"><option value=""></option></select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="edit_person_city">شهر</label>
+                        <select name="city_id" id="edit_person_city" class="form-select"><option value=""></option></select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="edit_person_postal_code">کد پستی</label>
+                        <input name="postal_code" id="edit_person_postal_code" class="form-control" maxlength="20">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="edit_person_address">آدرس</label>
+                        <input name="address" id="edit_person_address" class="form-control" maxlength="1000">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="edit_person_description">توضیحات</label>
+                        <textarea name="description" id="edit_person_description" rows="3" class="form-control" maxlength="2000"></textarea>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">بستن</button>
-                <button class="btn btn-primary">ذخیره تغییرات</button>
+                <button class="btn btn-primary" type="submit">ذخیره تغییرات</button>
             </div>
         </form>
     </div>
 </div>
-@endforeach
 
 <div class="modal fade" id="personModal" tabindex="-1" aria-labelledby="personModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <form class="modal-content" method="POST" action="{{ route('persons.store') }}">
             @csrf
             <div class="modal-header">
-                <h5 class="modal-title" id="personModalLabel">➕ ساخت شخص جدید</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <h5 class="modal-title" id="personModalLabel">ساخت شخص جدید</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
             </div>
-
             <div class="modal-body">
                 <div class="row g-3">
                     <div class="col-md-6">
@@ -134,14 +210,12 @@
                         <input name="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name') }}" required>
                         @error('name') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-
                     <div class="col-md-6">
                         <label class="form-label">شماره تماس *</label>
                         <input name="mobile" class="form-control @error('mobile') is-invalid @enderror" value="{{ old('mobile') }}" required>
                         @error('mobile') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-
-                    <div class="col-md-12">
+                    <div class="col-12">
                         <label class="form-label d-block mb-2">نوع شخص *</label>
                         <div class="d-flex gap-4">
                             <div class="form-check">
@@ -150,46 +224,36 @@
                             </div>
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox" name="types[]" value="supplier" id="type_supplier" @checked(collect(old('types', []))->contains('supplier'))>
-                                <label class="form-check-label" for="type_supplier">تامین‌کننده</label>
+                                <label class="form-check-label" for="type_supplier">تأمین‌کننده</label>
                             </div>
                         </div>
                         @error('types') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
                     </div>
-
                     <div class="col-md-4">
                         <label class="form-label">استان</label>
-                        <select name="province_id" id="person_province_id" class="form-select @error('province_id') is-invalid @enderror">
-                            <option value=""></option>
-                        </select>
+                        <select name="province_id" id="person_province_id" class="form-select @error('province_id') is-invalid @enderror"><option value=""></option></select>
                     </div>
-
                     <div class="col-md-4">
                         <label class="form-label">شهر</label>
-                        <select name="city_id" id="person_city_id" class="form-select @error('city_id') is-invalid @enderror">
-                            <option value=""></option>
-                        </select>
+                        <select name="city_id" id="person_city_id" class="form-select @error('city_id') is-invalid @enderror"><option value=""></option></select>
                     </div>
-
                     <div class="col-md-4">
                         <label class="form-label">کد پستی</label>
                         <input name="postal_code" class="form-control @error('postal_code') is-invalid @enderror" value="{{ old('postal_code') }}">
                     </div>
-
-                    <div class="col-md-12">
+                    <div class="col-12">
                         <label class="form-label">آدرس</label>
                         <input name="address" class="form-control @error('address') is-invalid @enderror" value="{{ old('address') }}">
                     </div>
-
-                    <div class="col-md-12">
+                    <div class="col-12">
                         <label class="form-label">توضیحات</label>
                         <textarea name="description" rows="3" class="form-control @error('description') is-invalid @enderror">{{ old('description') }}</textarea>
                     </div>
                 </div>
             </div>
-
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">بستن</button>
-                <button class="btn btn-primary">ثبت شخص</button>
+                <button class="btn btn-primary" type="submit">ثبت شخص</button>
             </div>
         </form>
     </div>
@@ -208,63 +272,63 @@ document.addEventListener('DOMContentLoaded', function () {
 const PERSON_AREA_API = "{{ url('/preinvoice/api/area') }}";
 
 function personInitSelect2(selectEl, placeholder) {
-    if (!window.jQuery || !window.jQuery.fn?.select2) return;
+    if (!selectEl || !window.jQuery || !window.jQuery.fn?.select2) return;
     const $el = $(selectEl);
     if ($el.hasClass('select2-hidden-accessible')) {
         $el.off('select2:select select2:clear');
         $el.select2('destroy');
     }
-    $el.select2({ width:'100%', dir:'rtl', placeholder, allowClear:true, dropdownParent: $el.closest('.modal') });
-    $el.on('select2:select select2:clear', function(){ this.dispatchEvent(new Event('change',{bubbles:true})); });
+    $el.select2({ width:'100%', dir:'rtl', placeholder, allowClear:true, dropdownParent:$el.closest('.modal') });
+    $el.on('select2:select select2:clear', function () {
+        this.dispatchEvent(new Event('change', { bubbles:true }));
+    });
 }
 
 document.addEventListener('DOMContentLoaded', async function () {
     let provinces = [];
     try {
-        const res = await fetch(PERSON_AREA_API, { headers: { 'Accept': 'application/json' } });
-        const json = await res.json();
+        const response = await fetch(PERSON_AREA_API, { headers:{ 'Accept':'application/json' } });
+        const json = await response.json();
         provinces = json?.data?.provinces ?? [];
-    } catch (e) {
+    } catch (error) {
         provinces = [];
     }
 
-    const fillProvinceOptions = (provinceSelect, selectedProvinceId = null) => {
-        provinceSelect.innerHTML = '<option value=""></option>';
-        provinces.forEach((province) => {
+    const fillProvinceOptions = (select, selectedId = null) => {
+        if (!select) return;
+        select.innerHTML = '<option value=""></option>';
+        provinces.forEach(province => {
             const option = document.createElement('option');
             option.value = province.id;
             option.textContent = province.name;
-            if (selectedProvinceId && Number(option.value) === Number(selectedProvinceId)) option.selected = true;
-            provinceSelect.appendChild(option);
+            if (selectedId && Number(selectedId) === Number(province.id)) option.selected = true;
+            select.appendChild(option);
         });
     };
 
-    const setCityOptions = (citySelect, provinceId, selectedCityId = null) => {
-        const province = provinces.find((p) => Number(p.id) === Number(provinceId));
+    const setCityOptions = (select, provinceId, selectedId = null) => {
+        if (!select) return;
+        const province = provinces.find(item => Number(item.id) === Number(provinceId));
         const cities = province?.cities ?? [];
-
-        citySelect.innerHTML = '<option value=""></option>';
-        cities.forEach((city) => {
+        select.innerHTML = '<option value=""></option>';
+        cities.forEach(city => {
             const option = document.createElement('option');
             option.value = city.id;
             option.textContent = city.name;
-            if (selectedCityId && Number(selectedCityId) === Number(city.id)) option.selected = true;
-            citySelect.appendChild(option);
+            if (selectedId && Number(selectedId) === Number(city.id)) option.selected = true;
+            select.appendChild(option);
         });
-        citySelect.disabled = cities.length === 0;
-        if (window.jQuery) $(citySelect).trigger('change.select2');
+        select.disabled = cities.length === 0;
+        if (window.jQuery) $(select).trigger('change.select2');
     };
 
     const initLocationPair = (provinceSelect, citySelect, selectedProvinceId = null, selectedCityId = null) => {
         if (!provinceSelect || !citySelect) return;
-
         fillProvinceOptions(provinceSelect, selectedProvinceId);
         setCityOptions(citySelect, provinceSelect.value, selectedCityId);
-
         provinceSelect.addEventListener('change', function () {
             setCityOptions(citySelect, this.value, null);
         });
-
         personInitSelect2(provinceSelect, 'انتخاب استان...');
         personInitSelect2(citySelect, 'انتخاب شهر...');
     };
@@ -276,14 +340,99 @@ document.addEventListener('DOMContentLoaded', async function () {
         {{ old('city_id') ? (int) old('city_id') : 'null' }}
     );
 
-    document.querySelectorAll('.person-edit-modal').forEach((modal) => {
-        initLocationPair(
-            modal.querySelector('.person-province-select'),
-            modal.querySelector('.person-city-select'),
-            modal.dataset.provinceId || null,
-            modal.dataset.cityId || null
-        );
+    const editModal = document.getElementById('editPersonModal');
+    const editForm = document.getElementById('editPersonForm');
+    const editProvince = document.getElementById('edit_person_province');
+    const editCity = document.getElementById('edit_person_city');
+    initLocationPair(editProvince, editCity);
+
+    document.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-person-edit]');
+        if (!button) return;
+        let person;
+        try {
+            person = JSON.parse(button.getAttribute('data-person') || '{}');
+        } catch (error) {
+            return;
+        }
+
+        editForm.action = button.dataset.updateUrl || '#';
+        document.getElementById('editPersonModalTitle').textContent = 'ویرایش شخص · ' + (person.name || '');
+        document.getElementById('edit_person_name').value = person.name || '';
+        document.getElementById('edit_person_mobile').value = person.mobile || '';
+        document.getElementById('edit_person_address').value = person.address || '';
+        document.getElementById('edit_person_postal_code').value = person.postal_code || '';
+        document.getElementById('edit_person_description').value = person.description || '';
+
+        const hasCustomerRole = person.is_customer === true;
+        const customerHidden = document.getElementById('edit_person_customer_hidden');
+        const customerCheckbox = document.getElementById('edit_person_customer');
+        const supplierCheckbox = document.getElementById('edit_person_supplier');
+        customerHidden.disabled = !hasCustomerRole;
+        customerCheckbox.checked = hasCustomerRole;
+        customerCheckbox.disabled = hasCustomerRole;
+        supplierCheckbox.checked = person.is_supplier === true;
+        document.getElementById('edit_person_customer_role_hint').textContent = hasCustomerRole
+            ? 'نقش مشتری و سوابق مالی آن قابل حذف نیست.'
+            : 'در صورت نیاز می‌توانید نقش مشتری را نیز به این شخص اضافه کنید.';
+
+        fillProvinceOptions(editProvince, person.province_id || null);
+        setCityOptions(editCity, person.province_id || null, person.city_id || null);
+        if (window.jQuery) {
+            $(editProvince).trigger('change.select2');
+            $(editCity).trigger('change.select2');
+        }
+        bootstrap.Modal.getOrCreateInstance(editModal).show();
     });
+
+    const rows = document.getElementById('personDirectoryRows');
+    const sentinel = document.getElementById('personLoadSentinel');
+    const message = document.getElementById('personLoadMessage');
+    const fallback = document.getElementById('personLoadFallback');
+    let nextUrl = sentinel?.dataset.nextUrl || '';
+    let loading = false;
+    let observer = null;
+
+    async function loadNextPeople() {
+        if (loading || !nextUrl) return;
+        loading = true;
+        if (message) message.textContent = 'در حال دریافت اشخاص بعدی...';
+        try {
+            const url = new URL(nextUrl, window.location.origin);
+            url.searchParams.set('fragment', '1');
+            const response = await fetch(url.toString(), {
+                headers: { 'Accept':'application/json', 'X-Requested-With':'XMLHttpRequest' }
+            });
+            if (!response.ok) throw new Error('دریافت فهرست اشخاص ناموفق بود.');
+            const result = await response.json();
+            if (result.html) rows.insertAdjacentHTML('beforeend', result.html);
+            nextUrl = result.next_url || '';
+            if (sentinel) sentinel.dataset.nextUrl = nextUrl;
+            if (!nextUrl) {
+                if (message) message.textContent = 'همه اشخاص بارگذاری شدند.';
+                if (sentinel) sentinel.querySelector('.spinner-border')?.remove();
+                observer?.disconnect();
+                if (fallback) fallback.hidden = true;
+            } else if (message) {
+                message.textContent = 'برای مشاهده اشخاص بعدی، پایین‌تر بروید.';
+            }
+        } catch (error) {
+            if (message) message.textContent = 'بارگذاری انجام نشد؛ دوباره تلاش کنید.';
+            if (fallback) fallback.hidden = false;
+        } finally {
+            loading = false;
+        }
+    }
+
+    if (fallback) fallback.querySelector('button')?.addEventListener('click', loadNextPeople);
+    if (sentinel && nextUrl && 'IntersectionObserver' in window) {
+        observer = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) loadNextPeople();
+        }, { rootMargin:'450px 0px' });
+        observer.observe(sentinel);
+    } else if (sentinel && nextUrl && fallback) {
+        fallback.hidden = false;
+    }
 });
 </script>
 @endpush
