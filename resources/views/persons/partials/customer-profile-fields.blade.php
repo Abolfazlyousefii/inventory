@@ -6,6 +6,9 @@
 @endphp
 
 <div class="col-12" id="{{ $prefix }}_customer_fields" @if(!$visible) hidden @endif>
+    @if($editing)
+        <input type="hidden" name="customer_city" id="{{ $prefix }}_legacy_city" value="">
+    @endif
     <section class="person-customer-profile">
         <div class="person-customer-profile-heading">
             <div>

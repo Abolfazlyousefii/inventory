@@ -168,4 +168,30 @@ class CustomerRegistrationFormTest extends TestCase
             ->assertSee('09351112222')
             ->assertSee('"phones"', false);
     }
+    public function test_editing_a_legacy_customer_without_location_ids_preserves_its_existing_city_name(): void
+    {
+        $customer = Customer::factory()->create([
+            'first_name' => 'مشتری شهر قدیمی',
+            'mobile' => '09121113333',
+            'city' => 'گرگان قدیمی',
+            'province_id' => null,
+            'city_id' => null,
+        ]);
+
+        $response = $this->actingAs($this->owner())
+            ->get(route('persons.index'))
+            ->assertOk();
+
+        $response->assertSee('id="edit_person_legacy_city"', false)
+            ->assertSee('person.customer_city', false);
+
+        $this->actingAs($this->owner())->put(route('persons.update', 'customer-'.$customer->id), [
+            'name' => 'مشتری شهر قدیمی',
+            'mobile' => '09121113333',
+            'types' => ['customer'],
+        ])->assertRedirect(route('persons.index'));
+
+        $this->assertSame('گرگان قدیمی', $customer->fresh()->city);
+    }
+
 }

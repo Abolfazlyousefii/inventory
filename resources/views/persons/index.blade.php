@@ -545,6 +545,17 @@ document.addEventListener('DOMContentLoaded', async function () {
     const editCity = document.getElementById('edit_person_city');
     initLocationPair(editProvince, editCity);
 
+    const editLegacyCity = document.getElementById('edit_person_legacy_city');
+    editProvince?.addEventListener('change', function () {
+        if (editLegacyCity) editLegacyCity.value = '';
+    });
+    editCity?.addEventListener('change', function () {
+        if (!editLegacyCity) return;
+        editLegacyCity.value = this.value
+            ? (this.options[this.selectedIndex]?.textContent || '').trim()
+            : '';
+    });
+
     document.addEventListener('click', function (event) {
         const button = event.target.closest('[data-person-edit]');
         if (!button) return;
@@ -584,6 +595,7 @@ document.addEventListener('DOMContentLoaded', async function () {
 
         fillProvinceOptions(editProvince, person.province_id || null);
         setCityOptions(editCity, person.province_id || null, person.city_id || null);
+        if (editLegacyCity) editLegacyCity.value = person.customer_city || '';
         if (window.jQuery) {
             $(editProvince).trigger('change.select2');
             $(editCity).trigger('change.select2');
