@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
+use App\Models\CustomerPhone;
 use App\Support\IranLocations;
+use App\Support\PhoneNormalizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class CustomerApiController extends Controller
@@ -47,6 +48,7 @@ class CustomerApiController extends Controller
             : null;
         $items = Customer::query()
             ->with('assignment.seller:id,name,is_active,can_access_erp')
+            ->with('phones:id,customer_id,phone,is_primary')
             ->withBalance()
             ->where(function($qq) use ($terms, $fullNameExpression, $normalizedNameLike, $nameExpressions, $exact, $directId){
                 if ($exact) $qq->orWhere('customers.id', $exact->id);
@@ -61,8 +63,11 @@ class CustomerApiController extends Controller
                         ->orWhereRaw("{$fullNameExpression} LIKE ?", [$like])
                         ->orWhere('mobile', 'like', $like);
 
+                    $qq->orWhereHas('phones', fn ($phoneQuery) => $phoneQuery->where('phone', 'like', $like));
+
                     if ($compactLike !== '%%') {
-                        $qq->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(mobile, ''), ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", [$compactLike]);
+                        $qq->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(mobile, ''), ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", [$compactLike])
+                            ->orWhereHas('phones', fn ($phoneQuery) => $phoneQuery->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(phone, ''), ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", [$compactLike]));
                     }
                 }
                 foreach ($nameExpressions as $expression) {
@@ -92,6 +97,10 @@ class CustomerApiController extends Controller
                 'first_name' => $c->first_name,
                 'last_name' => $c->last_name,
                 'mobile' => $c->mobile,
+                'phones' => $c->phones->map(fn ($phone) => [
+                    'phone' => (string) $phone->phone,
+                    'is_primary' => (bool) $phone->is_primary,
+                ])->values()->all(),
                 'address' => $c->address,
                 'postal_code' => $c->postal_code,
                 'extra_description' => $c->extra_description,
@@ -164,6 +173,7 @@ class CustomerApiController extends Controller
         $scope = request()->validate(['sale_authorization_context' => 'nullable|uuid', 'draft_uuid' => 'nullable|string|max:100']);
         $order = !empty($scope['draft_uuid']) ? \App\Models\PreinvoiceOrder::where('uuid', $scope['draft_uuid'])->where('created_by', request()->user()->id)->first() : null;
         app(\App\Services\CustomerSaleAuthorization::class)->assertCanSell($customer, request()->user(), $scope['sale_authorization_context'] ?? null, $order, read: true);
+        $customer->load('phones:id,customer_id,phone,is_primary');
         $customer->loadSum([
             'ledgers as debit_sum' => fn ($q) => $q->effectiveForBalance()->where('type', 'debit'),
         ], 'amount')->loadSum([
@@ -179,6 +189,10 @@ class CustomerApiController extends Controller
                     'first_name' => $customer->first_name,
                     'last_name' => $customer->last_name,
                     'mobile' => $customer->mobile,
+                    'phones' => $customer->phones->map(fn ($phone) => [
+                        'phone' => (string) $phone->phone,
+                        'is_primary' => (bool) $phone->is_primary,
+                    ])->values()->all(),
                     'address' => $customer->address,
                     'postal_code' => $customer->postal_code,
                     'extra_description' => $customer->extra_description,
@@ -201,16 +215,53 @@ class CustomerApiController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'customer_name' => 'nullable|string|max:255',
-            'first_name' => 'nullable|string|max:255',
-            'last_name'  => 'nullable|string|max:255',
-            'mobile'     => ['required','string','max:20', Rule::unique('customers','mobile')],
-            'address'    => 'nullable|string|max:2000',
-            'postal_code' => 'nullable|string|max:20',
-            'extra_description' => 'nullable|string|max:2000',
-            'province_id'=> 'nullable|integer',
-            'city_id'    => 'nullable|integer',
+            'customer_name' => ['nullable', 'string', 'max:255'],
+            'first_name' => ['nullable', 'string', 'max:255'],
+            'last_name' => ['nullable', 'string', 'max:255'],
+            'mobile' => ['required', 'string', 'max:20'],
+            'additional_phones' => ['nullable', 'array', 'max:9'],
+            'additional_phones.*' => ['nullable', 'string', 'max:20'],
+            'company_name' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:10000'],
+            'address' => ['nullable', 'string', 'max:2000'],
+            'postal_code' => ['nullable', 'string', 'max:20'],
+            'extra_description' => ['nullable', 'string', 'max:2000'],
+            'province_id' => ['nullable', 'integer'],
+            'city_id' => ['nullable', 'integer'],
         ]);
+
+        $name = trim((string) ($data['customer_name'] ?? $data['first_name'] ?? ''));
+        if ($name === '') {
+            throw ValidationException::withMessages(['customer_name' => 'نام مشتری را وارد کنید.']);
+        }
+
+        $mobile = PhoneNormalizer::normalize((string) $data['mobile']);
+        if ($mobile === '') {
+            throw ValidationException::withMessages(['mobile' => 'شماره موبایل معتبر نیست.']);
+        }
+
+        $additionalPhones = collect($data['additional_phones'] ?? [])
+            ->map(fn ($phone) => trim((string) $phone))
+            ->filter()
+            ->map(fn ($phone) => PhoneNormalizer::normalize($phone))
+            ->values();
+
+        if ($additionalPhones->contains('')) {
+            throw ValidationException::withMessages(['additional_phones' => 'یکی از شماره‌های تماس معتبر نیست.']);
+        }
+
+        $phoneNumbers = collect([$mobile])->merge($additionalPhones)->values();
+        if ($phoneNumbers->unique()->count() !== $phoneNumbers->count()) {
+            throw ValidationException::withMessages(['additional_phones' => 'شماره اصلی و شماره‌های دیگر نباید تکراری باشند.']);
+        }
+
+        $normalizedExistingPhones = Customer::query()->get(['id', 'mobile'])->contains(
+            fn (Customer $candidate) => in_array(PhoneNormalizer::normalize((string) $candidate->mobile), $phoneNumbers->all(), true)
+        );
+        $registeredAdditionalPhone = CustomerPhone::query()->whereIn('phone', $phoneNumbers)->exists();
+        if ($normalizedExistingPhones || $registeredAdditionalPhone) {
+            throw ValidationException::withMessages(['mobile' => 'یکی از شماره‌های تماس قبلاً برای مشتری دیگری ثبت شده است.']);
+        }
 
         $provinceId = !empty($data['province_id']) ? (int) $data['province_id'] : null;
         $cityId = !empty($data['city_id']) ? (int) $data['city_id'] : null;
@@ -223,11 +274,15 @@ class CustomerApiController extends Controller
             throw ValidationException::withMessages(['city_id' => 'شهر انتخاب‌شده با استان انتخاب‌شده همخوانی ندارد.']);
         }
 
-        $customer = DB::transaction(function () use ($data, $provinceId, $cityId, $request) {
+        $city = collect(IranLocations::cities($provinceId))->firstWhere('id', $cityId);
+        $customer = DB::transaction(function () use ($data, $name, $mobile, $phoneNumbers, $provinceId, $cityId, $city, $request) {
             $customer = Customer::create([
-                'first_name' => $data['customer_name'] ?? $data['first_name'] ?? '',
+                'first_name' => $name,
                 'last_name' => $data['last_name'] ?? null,
-                'mobile' => $data['mobile'],
+                'mobile' => $mobile,
+                'company_name' => $data['company_name'] ?? null,
+                'city' => $city['name'] ?? null,
+                'notes' => $data['notes'] ?? null,
                 'address' => $data['address'] ?? null,
                 'postal_code' => $data['postal_code'] ?? null,
                 'extra_description' => $data['extra_description'] ?? null,
@@ -235,6 +290,13 @@ class CustomerApiController extends Controller
                 'city_id' => $cityId,
                 'is_active' => true,
             ]);
+
+            foreach ($phoneNumbers as $index => $phone) {
+                $customer->phones()->create([
+                    'phone' => $phone,
+                    'is_primary' => $index === 0,
+                ]);
+            }
 
             app(\App\Services\CustomerOwnership::class)->assignNewCustomer($customer, $request->user());
 
@@ -249,13 +311,17 @@ class CustomerApiController extends Controller
                     'first_name' => $customer->first_name,
                     'last_name' => $customer->last_name,
                     'mobile' => $customer->mobile,
+                    'phones' => $customer->phones()->get(['phone', 'is_primary'])->map(fn ($phone) => [
+                        'phone' => (string) $phone->phone,
+                        'is_primary' => (bool) $phone->is_primary,
+                    ])->values()->all(),
                     'address' => $customer->address,
                     'postal_code' => $customer->postal_code,
                     'extra_description' => $customer->extra_description,
-                    'province_id' => (int)($customer->province_id ?? 0),
-                    'city_id' => (int)($customer->city_id ?? 0),
-                ]
-            ]
+                    'province_id' => (int) ($customer->province_id ?? 0),
+                    'city_id' => (int) ($customer->city_id ?? 0),
+                ],
+            ],
         ], 201);
     }
 }

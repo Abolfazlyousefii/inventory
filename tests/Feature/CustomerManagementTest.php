@@ -52,7 +52,8 @@ class CustomerManagementTest extends TestCase
         $this->actingAs($this->admin)->get(route('persons.index', ['role' => 'customer', 'create' => 'customer']))
             ->assertOk()
             ->assertSee('ثبت مشتری جدید')
-            ->assertSee('id="type_customer" checked', false);
+            ->assertSee('id="person_customer_fixed_role"', false)
+            ->assertDontSee('id="type_supplier"', false);
         $this->actingAs($this->admin)->get('/customers/create')->assertNotFound();
         $this->actingAs($this->admin)->get("/customers/{$customer->id}/edit")->assertNotFound();
     }

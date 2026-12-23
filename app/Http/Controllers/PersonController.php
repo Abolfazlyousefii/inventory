@@ -136,6 +136,7 @@ class PersonController extends Controller
         $types = collect($data['types'])->unique()->values();
         $provinceId = !empty($data['province_id']) ? (int) $data['province_id'] : null;
         $cityId = !empty($data['city_id']) ? (int) $data['city_id'] : null;
+        $customerCity = $this->resolveCustomerCityName($provinceId, $cityId, $data['customer_city'] ?? null);
 
         if ($provinceId && !IranLocations::provinceExists($provinceId)) {
             throw ValidationException::withMessages(['province_id' => 'استان انتخاب‌شده معتبر نیست.']);
@@ -166,14 +167,14 @@ class PersonController extends Controller
         }
 
         $actor = $request->user();
-        DB::transaction(function () use ($data, $types, $provinceId, $cityId, $actor) {
+        DB::transaction(function () use ($data, $types, $provinceId, $cityId, $customerCity, $actor) {
             if ($types->contains('customer')) {
                 $customer = Customer::create([
                     'first_name' => $data['name'],
                     'last_name' => null,
                     'mobile' => $data['mobile'],
                     'company_name' => $data['company_name'] ?? null,
-                    'city' => $data['customer_city'] ?? null,
+                    'city' => $customerCity,
                     'notes' => $data['notes'] ?? null,
                     'reservation_tier' => $data['reservation_tier'] ?? null,
                     'address' => $data['address'] ?? null,
@@ -255,6 +256,7 @@ class PersonController extends Controller
         $types = collect($data['types'])->unique()->values();
         $provinceId = !empty($data['province_id']) ? (int) $data['province_id'] : null;
         $cityId = !empty($data['city_id']) ? (int) $data['city_id'] : null;
+        $customerCity = $this->resolveCustomerCityName($provinceId, $cityId, $data['customer_city'] ?? null);
 
         if ($provinceId && !IranLocations::provinceExists($provinceId)) {
             throw ValidationException::withMessages(['province_id' => 'استان انتخاب‌شده معتبر نیست.']);
@@ -290,7 +292,7 @@ class PersonController extends Controller
         }
 
         $actor = $request->user();
-        DB::transaction(function () use ($customer, $supplier, $data, $types, $provinceId, $cityId, $actor) {
+        DB::transaction(function () use ($customer, $supplier, $data, $types, $provinceId, $cityId, $customerCity, $actor) {
             $province = IranLocations::province($provinceId);
             $city = collect(IranLocations::cities($provinceId))->firstWhere('id', $cityId);
 
@@ -300,7 +302,7 @@ class PersonController extends Controller
                     'last_name' => null,
                     'mobile' => $data['mobile'],
                     'company_name' => $data['company_name'] ?? null,
-                    'city' => $data['customer_city'] ?? null,
+                    'city' => $customerCity,
                     'notes' => $data['notes'] ?? null,
                     'reservation_tier' => $data['reservation_tier'] ?? $customer?->reservation_tier,
                     'address' => $data['address'] ?? null,
@@ -315,10 +317,7 @@ class PersonController extends Controller
                     $this->syncCustomerPhones($customer, $data['customer_phone_numbers']);
                 } else {
                     $customer = Customer::create($customerData + ['is_active' => true]);
-                    $customer->phones()->create([
-                        'phone' => $data['mobile'],
-                        'is_primary' => true,
-                    ]);
+                    $this->syncCustomerPhones($customer, $data['customer_phone_numbers']);
                     app(\App\Services\CustomerOwnership::class)->assignNewCustomerToCreator($customer, $actor);
                 }
             } elseif ($customer) {
@@ -474,6 +473,20 @@ class PersonController extends Controller
             ->values()
             ->sortByDesc(fn (array $person) => $person['updated_at'])
             ->values();
+    }
+
+    private function resolveCustomerCityName(?int $provinceId, ?int $cityId, ?string $fallback = null): ?string
+    {
+        if ($provinceId && $cityId) {
+            $city = collect(IranLocations::cities($provinceId))->firstWhere('id', $cityId);
+            if (filled($city['name'] ?? null)) {
+                return (string) $city['name'];
+            }
+        }
+
+        $fallback = trim((string) $fallback);
+
+        return $fallback !== '' ? $fallback : null;
     }
 
     private function syncCustomerPhones(Customer $customer, array $phoneNumbers): void

@@ -164,8 +164,8 @@
                         <input id="edit_person_name" name="name" class="form-control" required maxlength="255">
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label" for="edit_person_mobile">شماره تماس *</label>
-                        <input id="edit_person_mobile" name="mobile" class="form-control" required maxlength="20" inputmode="tel">
+                        <label class="form-label" for="edit_person_mobile">شماره تماس اصلی *</label>
+                        <input id="edit_person_mobile" name="mobile" class="form-control" required maxlength="20" inputmode="tel" dir="ltr">
                     </div>
                     <div class="col-12">
                         <label class="form-label d-block mb-2">نوع شخص *</label>
@@ -198,27 +198,13 @@
                         <label class="form-label" for="edit_person_address">آدرس</label>
                         <input name="address" id="edit_person_address" class="form-control" maxlength="1000">
                     </div>
-                    <div class="col-12" id="edit_person_customer_fields" hidden>
-                        <div class="border rounded-3 p-3 bg-light-subtle">
-                            <div class="fw-semibold small mb-3">اطلاعات تکمیلی مشتری</div>
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label" for="edit_person_company_name">نام فروشگاه / شرکت</label>
-                                    <input name="company_name" id="edit_person_company_name" class="form-control" maxlength="255">
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label" for="edit_person_customer_city">شهر (اطلاعات مشتری)</label>
-                                    <input name="customer_city" id="edit_person_customer_city" class="form-control" maxlength="255">
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label" for="edit_person_notes">یادداشت داخلی مشتری</label>
-                                    <textarea name="notes" id="edit_person_notes" rows="2" class="form-control" maxlength="10000"></textarea>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    @include('persons.partials.customer-profile-fields', [
+                        'prefix' => 'edit_person',
+                        'editing' => true,
+                        'visible' => false,
+                    ])
                     <div class="col-12">
-                        <label class="form-label" for="edit_person_description">توضیحات</label>
+                        <label class="form-label" for="edit_person_description">توضیحات تکمیلی</label>
                         <textarea name="description" id="edit_person_description" rows="3" class="form-control" maxlength="2000"></textarea>
                     </div>
                 </div>
@@ -242,29 +228,33 @@
             <div class="modal-body">
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <label class="form-label">نام شخص *</label>
-                        <input name="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name') }}" required>
+                        <label class="form-label" for="person_name">{{ $createType === 'customer' ? 'نام مشتری *' : 'نام شخص *' }}</label>
+                        <input id="person_name" name="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name') }}" required maxlength="255">
                         @error('name') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">شماره تماس *</label>
-                        <input name="mobile" class="form-control @error('mobile') is-invalid @enderror" value="{{ old('mobile') }}" required>
+                        <label class="form-label" for="person_mobile">شماره تماس اصلی *</label>
+                        <input id="person_mobile" name="mobile" class="form-control @error('mobile') is-invalid @enderror" value="{{ old('mobile') }}" required maxlength="20" inputmode="tel" dir="ltr">
                         @error('mobile') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-                    <div class="col-12">
-                        <label class="form-label d-block mb-2">نوع شخص *</label>
-                        <div class="d-flex gap-4">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="types[]" value="customer" id="type_customer" @checked(collect(old('types', $createType === 'customer' ? ['customer'] : []))->contains('customer'))>
-                                <label class="form-check-label" for="type_customer">مشتری</label>
+                    @if($createType === 'customer')
+                        <input type="hidden" name="types[]" value="customer" id="person_customer_fixed_role">
+                    @else
+                        <div class="col-12">
+                            <label class="form-label d-block mb-2">نوع شخص *</label>
+                            <div class="d-flex gap-4">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="types[]" value="customer" id="type_customer" @checked(collect(old('types', []))->contains('customer'))>
+                                    <label class="form-check-label" for="type_customer">مشتری</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="types[]" value="supplier" id="type_supplier" @checked(collect(old('types', []))->contains('supplier'))>
+                                    <label class="form-check-label" for="type_supplier">تأمین‌کننده</label>
+                                </div>
                             </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="types[]" value="supplier" id="type_supplier" @checked(collect(old('types', []))->contains('supplier'))>
-                                <label class="form-check-label" for="type_supplier">تأمین‌کننده</label>
-                            </div>
+                            @error('types') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
                         </div>
-                        @error('types') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
-                    </div>
+                    @endif
                     <div class="col-md-4">
                         <label class="form-label">استان</label>
                         <select name="province_id" id="person_province_id" class="form-select @error('province_id') is-invalid @enderror"><option value=""></option></select>
@@ -281,28 +271,14 @@
                         <label class="form-label">آدرس</label>
                         <input name="address" class="form-control @error('address') is-invalid @enderror" value="{{ old('address') }}">
                     </div>
-                    <div class="col-12" id="person_customer_fields" @if($createType !== 'customer' && !collect(old('types', []))->contains('customer')) hidden @endif>
-                        <div class="border rounded-3 p-3 bg-light-subtle">
-                            <div class="fw-semibold small mb-3">اطلاعات تکمیلی مشتری</div>
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label" for="person_company_name">نام فروشگاه / شرکت</label>
-                                    <input name="company_name" id="person_company_name" class="form-control" maxlength="255" value="{{ old('company_name') }}">
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label" for="person_customer_city">شهر (اطلاعات مشتری)</label>
-                                    <input name="customer_city" id="person_customer_city" class="form-control" maxlength="255" value="{{ old('customer_city') }}">
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label" for="person_notes">یادداشت داخلی مشتری</label>
-                                    <textarea name="notes" id="person_notes" rows="2" class="form-control" maxlength="10000">{{ old('notes') }}</textarea>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    @include('persons.partials.customer-profile-fields', [
+                        'prefix' => 'person',
+                        'editing' => false,
+                        'visible' => $createType === 'customer' || collect(old('types', []))->contains('customer'),
+                    ])
                     <div class="col-12">
-                        <label class="form-label">توضیحات</label>
-                        <textarea name="description" rows="3" class="form-control @error('description') is-invalid @enderror">{{ old('description') }}</textarea>
+                        <label class="form-label" for="person_description">توضیحات تکمیلی</label>
+                        <textarea name="description" id="person_description" rows="3" class="form-control @error('description') is-invalid @enderror" maxlength="2000">{{ old('description') }}</textarea>
                     </div>
                 </div>
             </div>
@@ -344,7 +320,7 @@
 </div>
 @endif
 
-@if ($errors->hasAny(['name', 'mobile', 'types', 'province_id', 'city_id', 'address', 'postal_code', 'description', 'company_name', 'customer_city', 'notes', 'reservation_tier']))
+@if ($errors->hasAny(['name', 'mobile', 'additional_phones', 'types', 'province_id', 'city_id', 'address', 'postal_code', 'description', 'company_name', 'customer_city', 'notes', 'reservation_tier']))
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     bootstrap.Modal.getOrCreateInstance(document.getElementById('personModal')).show();
@@ -494,6 +470,75 @@ document.addEventListener('DOMContentLoaded', async function () {
         document.getElementById('edit_person_customer_fields').hidden = !this.checked;
     });
 
+    const buildAdditionalPhoneRow = (phone = '') => {
+        const row = document.createElement('div');
+        row.className = 'person-extra-phone-row';
+
+        const input = document.createElement('input');
+        input.type = 'tel';
+        input.name = 'additional_phones[]';
+        input.className = 'form-control';
+        input.maxLength = 20;
+        input.inputMode = 'tel';
+        input.dir = 'ltr';
+        input.placeholder = 'شماره تماس دیگر';
+        input.value = phone || '';
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn btn-outline-danger btn-sm';
+        remove.dataset.removePhone = '1';
+        remove.setAttribute('aria-label', 'حذف شماره تماس');
+        remove.textContent = 'حذف';
+
+        row.append(input, remove);
+        return row;
+    };
+
+    const replaceAdditionalPhoneRows = (list, phones = []) => {
+        if (!list) return;
+        list.replaceChildren();
+        phones.forEach(phone => list.appendChild(buildAdditionalPhoneRow(phone)));
+    };
+
+    document.addEventListener('click', function (event) {
+        const removeButton = event.target.closest('[data-remove-phone]');
+        if (removeButton) {
+            const fieldset = removeButton.closest('[data-phone-fields]');
+            removeButton.closest('.person-extra-phone-row')?.remove();
+            const addButton = fieldset?.querySelector('[data-add-phone]');
+            if (addButton) {
+                addButton.disabled = false;
+                addButton.innerHTML = '<span aria-hidden="true">＋</span> افزودن شماره تماس';
+            }
+            return;
+        }
+
+        const addButton = event.target.closest('[data-add-phone]');
+        if (!addButton) return;
+
+        const fieldset = addButton.closest('[data-phone-fields]');
+        const list = fieldset?.querySelector('[data-phone-list]');
+        if (!list) return;
+
+        const count = list.querySelectorAll('input[name="additional_phones[]"]').length;
+        if (count >= 9) {
+            addButton.disabled = true;
+            addButton.textContent = 'حداکثر ۹ شماره دیگر';
+            return;
+        }
+
+        const row = buildAdditionalPhoneRow();
+        list.appendChild(row);
+        row.querySelector('input')?.focus();
+        if (count + 1 >= 9) {
+            addButton.disabled = true;
+            addButton.textContent = 'حداکثر ۹ شماره دیگر';
+        }
+    });
+
+    const editAdditionalPhoneList = document.getElementById('edit_person_additional_phones');
+
     const editModal = document.getElementById('editPersonModal');
     const editForm = document.getElementById('editPersonForm');
     const editProvince = document.getElementById('edit_person_province');
@@ -514,11 +559,14 @@ document.addEventListener('DOMContentLoaded', async function () {
         document.getElementById('editPersonModalTitle').textContent = 'ویرایش شخص · ' + (person.name || '');
         document.getElementById('edit_person_name').value = person.name || '';
         document.getElementById('edit_person_mobile').value = person.mobile || '';
+        const extraPhones = (Array.isArray(person.phones) ? person.phones : [])
+            .filter(phone => phone && phone.phone && !phone.is_primary && phone.phone !== person.mobile)
+            .map(phone => phone.phone);
+        replaceAdditionalPhoneRows(editAdditionalPhoneList, extraPhones);
         document.getElementById('edit_person_address').value = person.address || '';
         document.getElementById('edit_person_postal_code').value = person.postal_code || '';
         document.getElementById('edit_person_description').value = person.description || '';
         document.getElementById('edit_person_company_name').value = person.company_name || '';
-        document.getElementById('edit_person_customer_city').value = person.customer_city || '';
         document.getElementById('edit_person_notes').value = person.customer_notes || '';
         
         const hasCustomerRole = person.is_customer === true;
