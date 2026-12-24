@@ -194,7 +194,7 @@ test('shows a retry action after a network error and retries the same page', asy
     await tick();
 
     assert.equal(h.loadMore.hidden, false);
-    assert.equal(h.loadMore.textContent, 'تلاش مجدد');
+    assert.equal(h.loadMore.textContent, 'تلاش دوباره');
     assert.equal(h.loading.hidden, true);
 
     const event = h.loadMore.fire('click');
