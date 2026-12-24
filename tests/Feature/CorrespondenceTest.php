@@ -668,4 +668,48 @@ class CorrespondenceTest extends TestCase
     }
 
 
+
+    public function test_inbox_navigation_and_filter_controls_have_distinct_muted_color_variants(): void
+    {
+        $actor = $this->person();
+        $boxes = ['inbox', 'sent', 'drafts', 'received', 'referred', 'archive'];
+
+        foreach ($boxes as $box) {
+            $html = $this->actingAs($actor)
+                ->get(route('correspondence.index', ['box' => $box]))
+                ->assertOk()
+                ->getContent();
+
+            $this->assertStringContainsString('ci-heading--'.$box, $html);
+            $this->assertStringContainsString('ci-tab--'.$box, $html);
+        }
+
+        $html = $this->get(route('correspondence.index', ['box' => 'inbox']))
+            ->assertOk()
+            ->getContent();
+
+        foreach (['unread', 'urgent', 'pending', 'near'] as $filter) {
+            $this->assertStringContainsString('ci-quick-link--'.$filter, $html);
+        }
+
+        foreach (['all', 'letter', 'to', 'cc'] as $kind) {
+            $this->assertStringContainsString('ci-kind-link--'.$kind, $html);
+        }
+
+        foreach ([
+            '--ci-blue-soft',
+            '--ci-violet-soft',
+            '--ci-green-soft',
+            '--ci-amber-soft',
+            '--ci-slate-soft',
+            '.ci-tab--inbox.is-active',
+            '.ci-tab--drafts.is-active',
+            '.ci-quick-link--urgent',
+            '.ci-kind-link--cc.is-active',
+        ] as $designHook) {
+            $this->assertStringContainsString($designHook, $html);
+        }
+    }
+
+
 }
