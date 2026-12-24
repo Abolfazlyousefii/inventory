@@ -480,4 +480,24 @@ class CorrespondenceTest extends TestCase
         );
     }
 
+    public function test_correspondence_compose_has_polished_heading_fields_and_accessible_attachment_picker(): void
+    {
+        $sender = $this->person();
+        $response = $this->actingAs($sender)->get(route('correspondence.create'))->assertOk();
+
+        $response->assertSee('co-compose-hero', false)
+            ->assertSee('co-compose-field--subject', false)
+            ->assertSee('co-compose-field--body', false)
+            ->assertSee('co-section-step', false)
+            ->assertSee('co-picker-symbol', false)
+            ->assertSee('co-upload-zone', false)
+            ->assertSee('co-upload-input', false)
+            ->assertSee('aria-describedby="co-attachment-help"', false);
+
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*type="file"[^>]*name="attachments\\[\\]"[^>]*multiple[^>]*data-co-files/',
+            $response->getContent()
+        );
+    }
+
 }
