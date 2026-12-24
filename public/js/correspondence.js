@@ -163,5 +163,129 @@
     };
     window.addEventListener('hashchange', revealHash);
     revealHash();
+    document.querySelectorAll('[data-co-infinite-scroll]').forEach(container => {
+        const list = container.querySelector('[data-co-mail-items]');
+        const sentinel = container.querySelector('[data-co-infinite-sentinel]');
+        const loading = container.querySelector('[data-co-infinite-loading]');
+        const end = container.querySelector('[data-co-infinite-end]');
+        const loadMore = container.querySelector('[data-co-load-more]');
+
+        if (!list || !sentinel) return;
+
+        let nextUrl = container.dataset.nextPageUrl || loadMore?.getAttribute('href') || '';
+        let isLoading = false;
+        let observer = null;
+        const seen = new Set(
+            [...list.querySelectorAll('[data-co-row-key]')]
+                .map(row => row.dataset.coRowKey)
+                .filter(Boolean)
+        );
+
+        const attachObserver = () => {
+            if (!nextUrl || typeof window.IntersectionObserver !== 'function') {
+                if (loadMore && nextUrl) loadMore.hidden = false;
+                return;
+            }
+
+            observer = new window.IntersectionObserver(entries => {
+                if (entries.some(entry => entry.isIntersecting)) void loadNextPage();
+            }, {rootMargin: '420px 0px'});
+            observer.observe(sentinel);
+            if (loadMore) loadMore.hidden = true;
+        };
+
+        const loadNextPage = async () => {
+            if (isLoading || !nextUrl) return;
+
+            isLoading = true;
+            if (loading) loading.hidden = false;
+            if (loadMore) {
+                loadMore.hidden = true;
+                loadMore.setAttribute('aria-disabled', 'true');
+            }
+
+            try {
+                const target = new URL(nextUrl, window.location.href);
+                if (target.origin !== window.location.origin) {
+                    throw new Error('The next correspondence page must be same-origin.');
+                }
+
+                const response = await window.fetch(target.href, {
+                    credentials: 'same-origin',
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                });
+
+                if (!response.ok) throw new Error('Unable to load the next correspondence page.');
+
+                const payload = await response.json();
+                if (typeof payload.html !== 'string') {
+                    throw new Error('The correspondence response is invalid.');
+                }
+
+                const template = document.createElement('template');
+                template.innerHTML = payload.html;
+                const incomingRows = [...template.content.querySelectorAll('[data-co-row-key]')];
+                const fragment = document.createDocumentFragment();
+
+                incomingRows.forEach(row => {
+                    const key = row.dataset.coRowKey;
+                    if (!key || seen.has(key)) return;
+                    seen.add(key);
+                    fragment.append(row);
+                });
+
+                list.append(fragment);
+                nextUrl = typeof payload.next_page_url === 'string' ? payload.next_page_url : '';
+
+                if (loadMore) {
+                    if (nextUrl) {
+                        loadMore.href = nextUrl;
+                        loadMore.textContent = 'بارگذاری بیشتر';
+                    } else {
+                        loadMore.hidden = true;
+                    }
+                    loadMore.removeAttribute('aria-disabled');
+                }
+
+                observer?.disconnect();
+                observer = null;
+
+                if (nextUrl) {
+                    attachObserver();
+                } else if (end) {
+                    end.hidden = false;
+                }
+            } catch (error) {
+                observer?.disconnect();
+                observer = null;
+
+                if (loadMore) {
+                    loadMore.href = nextUrl || '#';
+                    loadMore.textContent = 'تلاش دوباره';
+                    loadMore.hidden = !nextUrl;
+                    loadMore.removeAttribute('aria-disabled');
+                }
+            } finally {
+                isLoading = false;
+                if (loading) loading.hidden = true;
+            }
+        };
+
+        loadMore?.addEventListener('click', event => {
+            if (!nextUrl || isLoading) return;
+            event.preventDefault();
+            void loadNextPage();
+        });
+
+        if (nextUrl) {
+            attachObserver();
+        } else if (loadMore) {
+            loadMore.hidden = true;
+        }
+    });
+
     document.querySelectorAll('[data-co-print]').forEach(button => button.addEventListener('click', () => window.print()));
 })();

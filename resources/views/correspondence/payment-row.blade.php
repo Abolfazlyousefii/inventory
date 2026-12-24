@@ -1,5 +1,5 @@
 @php($needsView = $unreadPaymentIds->has($item->id))
-<li @class(['co-mail-item', 'co-unread'=>$needsView]) data-co-payment-kind="{{ $item->kind }}" data-co-attention="{{ $needsView ? '1' : '0' }}">
+<li data-co-row-key="payment:{{ $item->id }}" @class(['co-mail-item', 'co-unread'=>$needsView]) data-co-payment-kind="{{ $item->kind }}" data-co-attention="{{ $needsView ? '1' : '0' }}">
     <a class="co-mail-row" href="{{ route(\App\Models\PersonnelEntry::inboxRoutePrefix($item->kind).'.show', ['entry'=>$item->id, 'mailbox'=>$mailboxContext]) }}">
         <div class="co-mail-main">
             <span class="co-mail-icon">@include('correspondence.icon',['icon'=>'file'])</span>
