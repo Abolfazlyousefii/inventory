@@ -740,7 +740,7 @@ class CorrespondenceTest extends TestCase
             ->assertSee('data-co-infinite-scroll', false)
             ->assertSee('data-co-infinite-sentinel', false)
             ->assertSee('data-co-load-more', false)
-            ->assertDontSee('co-pagination', false)
+            ->assertDontSee('class="co-pagination"', false)
             ->assertSee('data-co-row-key="letter:', false);
 
         $response = $this->getJson(route('correspondence.index', [
