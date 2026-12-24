@@ -7,6 +7,7 @@ use App\Models\PersonnelAttachment;
 use App\Models\PersonnelEntry;
 use App\Models\User;
 use App\Services\Correspondence\MailboxPayments;
+use App\Services\Personnel\LeaveDecisionActions;
 use App\Services\Personnel\PersonnelAccess;
 use App\Services\Personnel\PersonnelDates;
 use App\Services\Personnel\PersonnelWorkflow;
@@ -69,6 +70,11 @@ class PersonnelWorkflowController extends Controller
             ]);
         }
         [$query,$team] = $this->filteredEntries($request);
+
+        if ($kind === 'leave' && ($canUse || $canReview)) {
+            app(LeaveDecisionActions::class)->markPendingAsViewed($user);
+        }
+
         $entries = $query->latest('id')->paginate(15)->appends(
             $kind === 'report' ? array_diff_key($request->query(), ['report_day' => true]) : $request->query()
         );

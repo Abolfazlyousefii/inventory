@@ -33,11 +33,14 @@
         \App\Support\PermissionCatalog::userHasPermission($correspondenceUser, 'personnel.leaves.use')
         || \App\Support\PermissionCatalog::userHasPermission($correspondenceUser, 'personnel.leaves.review')
     );
-    $pendingLeaveCount = $leaveMenuVisible
-        ? app(\App\Services\Personnel\LeaveDecisionActions::class)->pendingCount($correspondenceUser)
+    $unseenLeaveCount = $leaveMenuVisible
+        ? app(\App\Services\Personnel\LeaveDecisionActions::class)->unseenCount($correspondenceUser)
         : 0;
-    $pendingLeaveCountText = strtr((string) $pendingLeaveCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
-    $pendingLeaveBadgeText = $pendingLeaveCount > 99 ? '۹۹+' : $pendingLeaveCountText;
+    $unseenLeaveCountText = strtr((string) $unseenLeaveCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
+    $unseenLeaveBadgeText = $unseenLeaveCount > 99 ? '۹۹+' : $unseenLeaveCountText;
+    $personnelAttentionCount = $correspondenceCount + $unseenLeaveCount;
+    $personnelAttentionCountText = strtr((string) $personnelAttentionCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
+    $personnelAttentionBadgeText = $personnelAttentionCount > 99 ? '۹۹+' : $personnelAttentionCountText;
     $personnelPermissions = ['users.view', 'permissions.view', 'roles.view', 'personnel.leaves.use', 'personnel.leaves.review', 'personnel.reports.use', 'personnel.reports.review', 'personnel.payment-requests.use', 'personnel.payment-requests.review'];
     $personnelVisible = $correspondenceVisible || collect($personnelPermissions)->contains(
         fn (string $permission): bool => \App\Support\PermissionCatalog::userHasPermission(auth()->user(), $permission)
@@ -286,25 +289,19 @@
         @if($personnelVisible)
             <div class="sidebar-accordion-item {{ $personnelActive ? 'is-open' : '' }}" data-accordion-section="personnel">
                 <button type="button" class="sidebar-section-title sidebar-accordion-trigger {{ $personnelActive ? 'is-active' : '' }}" data-accordion-trigger aria-expanded="{{ $personnelActive ? 'true' : 'false' }}" title="پرسنل و همکاری">
-                    <span class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>@if($correspondenceVisible)<span class="sidebar-correspondence-badge sidebar-correspondence-badge--parent" data-correspondence-badge data-count="{{ $correspondenceCount }}" title="{{ $correspondenceCountText }} مورد نیازمند مشاهده" aria-label="{{ $correspondenceCountText }} مورد نیازمند مشاهده" @if(!$correspondenceCount) hidden @endif>{{ $correspondenceBadgeText }}</span>@endif</span><span class="sidebar-label">پرسنل و همکاری</span></span>
+                    <span class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="sidebar-correspondence-badge sidebar-personnel-total-badge" data-personnel-total-badge data-count="{{ $personnelAttentionCount }}" title="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" aria-label="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" @if(!$personnelAttentionCount) hidden @endif>{{ $personnelAttentionBadgeText }}</span></span><span class="sidebar-label">پرسنل و همکاری</span></span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
                 <div class="sidebar-accordion-panel" data-accordion-panel><div class="sidebar-submenu">
                     @canAnyPermission(['users.view','permissions.view','roles.view'])<a class="sidebar-sublink {{ $is('users.*','admin.permissions.*','admin.roles.*','admin.personnel.*') }}" href="{{ route('users.index') }}">مدیریت پرسنل و چارت سازمانی</a>@endcanAnyPermission
                     @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])
                         <a class="sidebar-sublink sidebar-leave-link {{ $is('personnel.leaves.*') }}"
-                           href="{{ route('personnel.leaves.index', $pendingLeaveCount ? ['tab' => 'team'] : []) }}">
-                            <span class="sidebar-leave-icon">
-                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <rect x="3" y="5" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/>
-                                    <path d="M8 3v4M16 3v4M3 10h18M8 15l2.2 2.2L16 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                                </svg>
-                                <span class="sidebar-leave-badge" data-personnel-leave-badge data-count="{{ $pendingLeaveCount }}" role="status" aria-live="polite" aria-atomic="true"
-                                      title="{{ $pendingLeaveCountText }} درخواست مرخصی نیازمند اقدام"
-                                      aria-label="{{ $pendingLeaveCountText }} درخواست مرخصی نیازمند اقدام"
-                                      @if(!$pendingLeaveCount) hidden @endif>{{ $pendingLeaveBadgeText }}</span>
-                            </span>
+                           href="{{ route('personnel.leaves.index', $unseenLeaveCount ? ['tab' => 'team'] : []) }}">
                             <span class="sidebar-leave-label">مرخصی‌های پرسنل</span>
+                            <span class="sidebar-leave-badge" data-personnel-leave-badge data-count="{{ $unseenLeaveCount }}" role="status" aria-live="polite" aria-atomic="true"
+                                  title="{{ $unseenLeaveCountText }} درخواست مرخصی مشاهده‌نشده"
+                                  aria-label="{{ $unseenLeaveCountText }} درخواست مرخصی مشاهده‌نشده"
+                                  @if(!$unseenLeaveCount) hidden @endif>{{ $unseenLeaveBadgeText }}</span>
                         </a>
                     @endcanAnyPermission
                     

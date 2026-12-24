@@ -33,7 +33,7 @@ def html(history=False):
     page = re.sub(r'\s+id="[^"]+"', '', page) if history else ''
     return f'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="mock">
     <link rel="stylesheet" href="/lib/bootstrap.rtl.min.css"><link rel="stylesheet" href="/css/Vazirmatn.css"><link rel="stylesheet" href="/css/admin-theme.css"><link rel="stylesheet" href="/css/app-shell.css"><link rel="stylesheet" href="/css/personnel-leave-actions.css"><link rel="stylesheet" href="/css/sidebar.css"><link rel="stylesheet" href="/css/app-theme.css"></head>
-    <body data-notifications-count-url="/notifications/unread-count" data-notifications-latest-url="/notifications/latest"><div class="app-layout"><aside class="app-sidebar"><div class="sidebar-scroll"><div class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" viewBox="0 0 24 24"></svg><span class="sidebar-correspondence-badge sidebar-correspondence-badge--parent" data-correspondence-badge hidden></span></span><span class="sidebar-label">پرسنل و همکاری</span></div><a class="sidebar-sublink sidebar-correspondence-link">مکاتبات اداری<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-correspondence-badge hidden></span></a><a class="sidebar-sublink sidebar-leave-link"><span class="sidebar-leave-icon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"></rect></svg><span class="sidebar-leave-badge" data-personnel-leave-badge data-count="0" hidden></span></span><span class="sidebar-leave-label">مرخصی‌های پرسنل</span></a></div></aside><header style="height:62px;display:flex;justify-content:flex-end;align-items:center;padding:12px">{bell}</header>{page}</div><div id="notificationBackdrop" class="notification-backdrop" aria-hidden="true" hidden></div>{panel}<script src="/js/app-shell.js"></script><script defer src="/js/personnel-leave-actions.js"></script></body></html>'''
+    <body data-notifications-count-url="/notifications/unread-count" data-notifications-latest-url="/notifications/latest"><div class="app-layout"><aside class="app-sidebar"><div class="sidebar-scroll"><div class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" viewBox="0 0 24 24"></svg><span class="sidebar-correspondence-badge sidebar-personnel-total-badge" data-personnel-total-badge data-count="0" hidden></span></span><span class="sidebar-label">پرسنل و همکاری</span></div><a class="sidebar-sublink sidebar-correspondence-link">مکاتبات اداری<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-correspondence-badge hidden></span></a><a class="sidebar-sublink sidebar-leave-link"><span class="sidebar-leave-label">مرخصی‌های پرسنل</span><span class="sidebar-leave-badge" data-personnel-leave-badge data-count="0" hidden></span></a></div></aside><header style="height:62px;display:flex;justify-content:flex-end;align-items:center;padding:12px">{bell}</header>{page}</div><div id="notificationBackdrop" class="notification-backdrop" aria-hidden="true" hidden></div>{panel}<script src="/js/app-shell.js"></script><script defer src="/js/personnel-leave-actions.js"></script></body></html>'''
 
 
 with sync_playwright() as playwright:
@@ -54,7 +54,7 @@ with sync_playwright() as playwright:
         query = parse_qs(url.query)
         count = lambda: sum(not i['read_at'] for i in items)
         if path == '/notifications/unread-count':
-            route.fulfill(json={'count': count(), 'correspondence_count': correspondence['count'], 'pending_leave_count': leave_count['count']})
+            route.fulfill(json={'count': count(), 'correspondence_count': correspondence['count'], 'unseen_leave_count': leave_count['count']})
         elif path == '/notifications/latest':
             if fail['list']:
                 route.fulfill(status=500, json={'message': 'failed'})
@@ -64,7 +64,7 @@ with sync_playwright() as playwright:
             limit = int(query.get('per_page', ['6'])[0])
             last = max(1, math.ceil(len(rows) / limit))
             number = min(last, int(query.get('page', ['1'])[0]))
-            route.fulfill(json={'items': rows[(number-1)*limit:number*limit], 'count': count(), 'correspondence_count': correspondence['count'], 'pending_leave_count': leave_count['count'], 'total': len(rows), 'page': number, 'last_page': last})
+            route.fulfill(json={'items': rows[(number-1)*limit:number*limit], 'count': count(), 'correspondence_count': correspondence['count'], 'unseen_leave_count': leave_count['count'], 'total': len(rows), 'page': number, 'last_page': last})
         elif path == '/personnel/leaves/42/decision':
             assert route.request.method == 'POST'
             decisions.append(route.request.post_data or '')
@@ -97,9 +97,10 @@ with sync_playwright() as playwright:
     page.route('**/*', route_request)
     page.goto('http://127.0.0.1:8765/')
     expect(page.locator('#notifBadge')).to_have_text('۱۲۰')
-    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۲')
-    expect(page.locator('[data-correspondence-badge]').last).to_have_text('۲')
-    expect(page.locator('[data-correspondence-badge]').first).to_be_visible()
+    expect(page.locator('[data-correspondence-badge]')).to_have_text('۲')
+    expect(page.locator('[data-personnel-total-badge]')).to_have_text('۲')
+    expect(page.locator('[data-personnel-total-badge]')).to_be_visible()
+    expect(page.locator('[data-personnel-leave-badge]')).to_be_hidden()
     page.locator('#notifBell').click()
     expect(page.locator('#notifList .notif-card')).to_have_count(6)
     expect(page.locator('#notificationBackdrop')).to_be_visible()
@@ -132,29 +133,35 @@ with sync_playwright() as playwright:
     expect(page.locator('.notif-center .notif-card')).to_have_count(20)
     expect(page.locator('#notifUnreadText')).to_have_text('۰ خوانده‌نشده')
     assert len(items) == 120 and all(i['read_at'] for i in items)
-    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۲')
-    correspondence['count'] = 105
-    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    expect(page.locator('[data-correspondence-badge]').first).to_have_text('۹۹+')
-    correspondence['count'] = 0
-    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    expect(page.locator('[data-correspondence-badge]').first).to_have_attribute('hidden', '')
-    expect(page.locator('[data-correspondence-badge]').last).to_have_attribute('hidden', '')
-
     leave_count['count'] = 3
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator('[data-personnel-leave-badge]')).to_be_visible()
     expect(page.locator('[data-personnel-leave-badge]')).to_have_text('۳')
-    icon_box = page.locator('.sidebar-leave-icon').bounding_box()
+    expect(page.locator('[data-personnel-total-badge]')).to_have_text('۵')
+    expect(page.locator('.sidebar-leave-link svg')).to_have_count(0)
+    label_box = page.locator('.sidebar-leave-label').bounding_box()
     badge_box = page.locator('[data-personnel-leave-badge]').bounding_box()
-    assert badge_box['x'] < icon_box['x'] + icon_box['width'] / 2
-    assert badge_box['y'] < icon_box['y'] + icon_box['height'] / 2
+    assert badge_box['x'] + badge_box['width'] <= label_box['x'] + 1
+
+    correspondence['count'] = 105
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(page.locator('[data-correspondence-badge]')).to_have_text('۹۹+')
+    expect(page.locator('[data-personnel-total-badge]')).to_have_text('۹۹+')
+
+    correspondence['count'] = 0
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(page.locator('[data-correspondence-badge]')).to_have_attribute('hidden', '')
+    expect(page.locator('[data-personnel-total-badge]')).to_have_text('۳')
+
     leave_count['count'] = 120
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator('[data-personnel-leave-badge]')).to_have_text('۹۹+')
+    expect(page.locator('[data-personnel-total-badge]')).to_have_text('۹۹+')
+
     leave_count['count'] = 0
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator('[data-personnel-leave-badge]')).to_have_attribute('hidden', '')
+    expect(page.locator('[data-personnel-total-badge]')).to_have_attribute('hidden', '')
     items.insert(0, item(121))
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator('#notifBadge')).to_have_text('۱')

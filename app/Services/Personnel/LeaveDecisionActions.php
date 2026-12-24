@@ -4,7 +4,9 @@ namespace App\Services\Personnel;
 
 use App\Models\PersonnelEntry;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class LeaveDecisionActions
 {
@@ -14,25 +16,63 @@ class LeaveDecisionActions
         return ['entry_id' => $entry->id, 'version' => $entry->version, 'url' => route('personnel.leaves.decision', $entry->id, false)];
     }
 
-    public function pendingCount(User $user): int
+    public function unseenCount(User $user): int
     {
-        $access = app(PersonnelAccess::class);
-        if (! PersonnelAccess::active($user)
-            || (! $access->canReview($user, 'leave') && ! $access->canUse($user, 'leave'))) {
-            return 0;
+        return $this->pendingEntriesFor($user, true)
+            ->get()
+            ->filter(fn (PersonnelEntry $entry): bool => $this->forEntry($entry, $user) !== null)
+            ->count();
+    }
+
+    /**
+     * Opening the leave workspace acknowledges the current inbox for this user.
+     * It never changes the request or approval-step status.
+     */
+    public function markPendingAsViewed(User $user): void
+    {
+        $entries = $this->pendingEntriesFor($user, true)->get();
+        $stepIds = $entries
+            ->filter(fn (PersonnelEntry $entry): bool => $this->forEntry($entry, $user) !== null)
+            ->flatMap(fn (PersonnelEntry $entry) => $entry->steps
+                ->where('status', 'pending')
+                ->where('approver_id', $user->id)
+                ->pluck('id'))
+            ->unique()
+            ->values();
+
+        if ($stepIds->isEmpty()) {
+            return;
         }
 
-        $candidates = PersonnelEntry::query()
+        DB::table('personnel_steps')
+            ->whereIn('id', $stepIds->all())
+            ->where('approver_id', $user->id)
+            ->where('status', 'pending')
+            ->whereNull('viewed_at')
+            ->update(['viewed_at' => now(), 'updated_at' => now()]);
+    }
+
+    private function pendingEntriesFor(User $user, bool $unseenOnly): Builder
+    {
+        $access = app(PersonnelAccess::class);
+        $query = PersonnelEntry::query()
             ->where('kind', 'leave')
             ->where('status', 'pending')
-            ->where('user_id', '!=', $user->id)
-            ->whereHas('steps', fn ($steps) => $steps
-                ->where('approver_id', $user->id)
-                ->where('status', 'pending'))
-            ->with('steps')
-            ->get();
+            ->where('user_id', '!=', $user->id);
 
-        return $candidates->filter(fn (PersonnelEntry $entry): bool => $this->forEntry($entry, $user) !== null)->count();
+        if (! PersonnelAccess::active($user)
+            || (! $access->canReview($user, 'leave') && ! $access->canUse($user, 'leave'))) {
+            return $query->whereRaw('1 = 0')->with('steps');
+        }
+
+        return $query
+            ->whereHas('steps', function ($steps) use ($user, $unseenOnly) {
+                $steps->where('approver_id', $user->id)->where('status', 'pending');
+                if ($unseenOnly) {
+                    $steps->whereNull('viewed_at');
+                }
+            })
+            ->with('steps');
     }
 
     public function forNotifications(Collection $notifications, User $user): array
