@@ -370,7 +370,7 @@ class PersonnelWorkflowTest extends TestCase
         $this->actingAs($supervisor)->get('/personnel/leaves?tab=team')->assertOk()->assertSee('data-personnel-decision',false);
     }
 
-    public function test_leave_sidebar_badge_tracks_only_the_current_actionable_approver(): void
+    public function test_leave_sidebar_badge_counts_unseen_current_approvals_and_opening_leave_page_marks_them_seen(): void
     {
         $this->withoutVite();
         [$staff, $substitute, $supervisor, $internal] = $this->team();
@@ -379,73 +379,81 @@ class PersonnelWorkflowTest extends TestCase
             ->postJson('/personnel/leaves', $this->leave($substitute))
             ->assertCreated();
 
-        $entry = PersonnelEntry::firstOrFail();
+        $secondStaff = $this->person(
+            ['department' => 'فروش', 'manager_id' => $supervisor->id],
+            ['personnel.leaves.use']
+        );
+        $secondLeave = $this->leave($substitute);
+        $secondDate = Jalalian::fromCarbon(now()->addDays(6))->format('Y/m/d');
+        $secondLeave['start_date'] = $secondLeave['end_date'] = $secondDate;
+        $this->actingAs($secondStaff)
+            ->postJson('/personnel/leaves', $secondLeave)
+            ->assertCreated();
 
-        $substituteHtml = $this->actingAs($substitute)
-            ->get('/personnel/leaves?tab=team')
+        $entries = PersonnelEntry::where('kind', 'leave')->orderBy('id')->get();
+        $this->assertCount(2, $entries);
+
+        $sidebarBeforeView = $this->actingAs($substitute)
+            ->get('/notifications')
             ->assertOk()
+            ->assertSee('data-personnel-total-badge', false)
             ->assertSee('data-personnel-leave-badge', false)
-            ->assertSee('data-count="1"', false)
+            ->assertSee('data-count="2"', false)
+            ->assertDontSee('sidebar-leave-icon', false)
             ->getContent();
 
-        $this->assertStringContainsString('۱', $substituteHtml);
+        $this->assertStringContainsString('data-personnel-total-badge data-count="2"', $sidebarBeforeView);
+        $this->assertStringContainsString('data-personnel-leave-badge data-count="2"', $sidebarBeforeView);
+
         $this->getJson(route('notifications.unread-count'))
             ->assertOk()
-            ->assertJsonPath('pending_leave_count', 1);
+            ->assertJsonPath('unseen_leave_count', 2);
 
-        $supervisorHtml = $this->actingAs($supervisor)
-            ->get('/personnel/leaves?tab=team')
+        // Visiting the leave workspace acknowledges the assigned inbox as a whole,
+        // even when the user lands on "my leaves"; no row click or decision is required.
+        $leavePage = $this->get('/personnel/leaves?tab=mine')
             ->assertOk()
+            ->assertSee('data-personnel-leave-badge', false)
             ->getContent();
 
         $this->assertMatchesRegularExpression(
-            '/<span\\b(?=[^>]*data-personnel-leave-badge)(?=[^>]*data-count="0")(?=[^>]*\\shidden(?:\\s|>))[^>]*>/',
-            $supervisorHtml
+            '/<span\b(?=[^>]*data-personnel-leave-badge)(?=[^>]*data-count="0")(?=[^>]*\shidden(?:\s|>))[^>]*>/',
+            $leavePage
         );
+
+        foreach ($entries as $entry) {
+            $step = $entry->steps()->where('approver_id', $substitute->id)->firstOrFail()->fresh();
+            $this->assertNotNull($step->viewed_at);
+            $this->assertSame('pending', $step->status);
+            $this->assertSame('pending', $entry->fresh()->status);
+        }
+
         $this->getJson(route('notifications.unread-count'))
             ->assertOk()
-            ->assertJsonPath('pending_leave_count', 0);
+            ->assertJsonPath('unseen_leave_count', 0);
 
-        $this->actingAs($substitute)
-            ->postJson('/personnel/leaves/'.$entry->id.'/decision', ['action' => 'approve', 'version' => 1])
+        // A newly active approval step is unseen for its new approver.
+        $this->postJson('/personnel/leaves/'.$entries[0]->id.'/decision', ['action' => 'approve', 'version' => 1])
             ->assertOk();
 
-        $substituteAfterDecision = $this->actingAs($substitute)
-            ->get('/personnel/leaves?tab=team')
-            ->assertOk()
-            ->getContent();
-
-        $this->assertMatchesRegularExpression(
-            '/<span\\b(?=[^>]*data-personnel-leave-badge)(?=[^>]*data-count="0")(?=[^>]*\\shidden(?:\\s|>))[^>]*>/',
-            $substituteAfterDecision
-        );
-
-        $supervisorAfterDecision = $this->actingAs($supervisor)
-            ->get('/personnel/leaves?tab=team')
-            ->assertOk()
-            ->assertSee('data-personnel-leave-badge', false)
-            ->assertSee('data-count="1"', false)
-            ->getContent();
-
-        $this->assertStringContainsString('۱', $supervisorAfterDecision);
-        $this->getJson(route('notifications.latest'))
-            ->assertOk()
-            ->assertJsonPath('pending_leave_count', 1);
-
         $this->actingAs($supervisor)
-            ->postJson('/personnel/leaves/'.$entry->id.'/decision', ['action' => 'approve', 'version' => 2])
+            ->getJson(route('notifications.unread-count'))
+            ->assertOk()
+            ->assertJsonPath('unseen_leave_count', 1);
+
+        $this->get('/personnel/leaves?tab=team')->assertOk();
+
+        $this->getJson(route('notifications.unread-count'))
+            ->assertOk()
+            ->assertJsonPath('unseen_leave_count', 0);
+
+        $this->postJson('/personnel/leaves/'.$entries[0]->id.'/decision', ['action' => 'approve', 'version' => 2])
             ->assertOk();
 
         $this->actingAs($internal)
-            ->get('/personnel/leaves?tab=team')
+            ->getJson(route('notifications.unread-count'))
             ->assertOk()
-            ->assertSee('data-personnel-leave-badge', false)
-            ->assertSee('data-count="1"', false);
-
-        $this->getJson(route('notifications.unread-count'))
-            ->assertOk()
-            ->assertJsonPath('pending_leave_count', 1);
+            ->assertJsonPath('unseen_leave_count', 1);
     }
-
 
 }
