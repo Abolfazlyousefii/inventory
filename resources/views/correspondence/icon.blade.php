@@ -27,6 +27,8 @@
         @case('file') <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7M8 14h8m-8 3h6"/> @break
         @case('person') <circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/> @break
         @case('clip') <path d="m9 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9m-7 11 8-8"/> @break
+        @case('upload') <path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v4h16v-4"/> @break
+        @case('info') <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/> @break
         @default <circle cx="12" cy="12" r="3"/>
     @endswitch
 </svg>

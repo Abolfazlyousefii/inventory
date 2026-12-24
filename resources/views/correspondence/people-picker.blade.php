@@ -7,7 +7,11 @@
         : ($name !== 'cc' || count($picked) || $hasRecipientErrors);
 @endphp
 <details class="co-picker" data-co-picker @if($shouldOpen) open @endif>
-    <summary><strong>{{ $label }}</strong><small class="co-muted" data-co-count aria-live="polite">{{ count($picked) }} نفر انتخاب شده</small></summary>
+    <summary>
+        <span class="co-picker-symbol">@include('correspondence.icon',['icon'=>$name === 'cc' ? 'copy' : 'person'])</span>
+        <span class="co-picker-summary"><strong>{{ $label }}</strong><small>{{ $name === 'cc' ? 'دریافت‌کنندگان رونوشت نامه' : 'افرادی که نامه برای آن‌ها ارسال می‌شود' }}</small></span>
+        <small class="co-muted" data-co-count aria-live="polite">{{ count($picked) }} نفر انتخاب شده</small>
+    </summary>
     <div class="co-picker-inner">
     <div class="co-picker-tools">
         <input type="search" class="co-input" data-co-person-search aria-label="جست‌وجو در {{ $label }}" placeholder="نام، واحد یا سمت…">

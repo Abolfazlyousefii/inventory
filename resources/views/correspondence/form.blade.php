@@ -16,7 +16,18 @@
     }
 @endphp
 <div @class(['co','co-compose-page','co-reply-compose'=>$isReply && !$letter->sent_at]) dir="rtl">
-    <header class="co-heading"><div><span class="co-eyebrow">دبیرخانه سازمانی</span><h1>{{ $letter->sent_at?'ویرایش نامه رسمی':($letter->exists?'ویرایش پیش‌نویس':($isReply?'پاسخ به نامه':'نامه جدید')) }}</h1></div><a class="co-button" href="{{ $letter->sent_at?route('correspondence.show',$letter):($related?route('correspondence.show',$related):route('correspondence.index',['box'=>$letter->exists?'drafts':'inbox'])) }}">@include('correspondence.icon',['icon'=>'back']) بازگشت</a></header>
+    <header class="co-compose-hero">
+        <div class="co-compose-hero-main">
+            <span class="co-compose-hero-icon">@include('correspondence.icon',['icon'=>'office-mail'])</span>
+            <div class="co-compose-hero-copy">
+                <span class="co-eyebrow">دبیرخانه سازمانی</span>
+                <h1>{{ $letter->sent_at?'ویرایش نامه رسمی':($letter->exists?'ویرایش پیش‌نویس':($isReply?'پاسخ به نامه':'نامه جدید')) }}</h1>
+                <p>{{ $isReply ? 'پاسخ رسمی به مکاتبه ثبت‌شده' : 'اطلاعات مکاتبه را تکمیل و برای گیرندگان مجاز ارسال کنید.' }}</p>
+            </div>
+            <span class="co-compose-state"><span></span>{{ $letter->sent_at ? 'نسخه رسمی' : ($letter->exists ? 'پیش‌نویس' : 'آماده ثبت') }}</span>
+        </div>
+        <a class="co-button co-compose-back" href="{{ $letter->sent_at?route('correspondence.show',$letter):($related?route('correspondence.show',$related):route('correspondence.index',['box'=>$letter->exists?'drafts':'inbox'])) }}">@include('correspondence.icon',['icon'=>'back']) بازگشت به کارتابل</a>
+    </header>
     @if($letter->sent_at)
         <div class="co-notice">شماره {{ $letter->number }} ثابت است. فرصت ویرایش تا <strong>{{ \App\Support\JalaliDate::dateTime($letter->sent_at->copy()->addMinutes(15)) }}</strong>؛ تغییر گیرندگان مجاز نیست.</div>
     @endif
@@ -28,6 +39,11 @@
         @if($related && !$letter->exists)<input type="hidden" name="related_letter_id" value="{{ $related->id }}"><input type="hidden" name="relation_type" value="{{ $relationType }}">@endif
         @if($isReply && !$letter->sent_at)
             <section class="co-compose-card co-compose-card--recipients co-compose-section co-reply-recipient-section" aria-label="گیرنده پاسخ">
+                <div class="co-block-title">
+                    <span class="co-block-icon">@include('correspondence.icon',['icon'=>'person'])</span>
+                    <div><h2>گیرنده پاسخ</h2><p>گیرنده اصلی به‌صورت خودکار از نامه مبنا تعیین شده است.</p></div>
+                    <span class="co-section-step">۰۱</span>
+                </div>
                 <div class="co-reply-recipient">
                     <span class="co-reply-avatar">@include('correspondence.icon',['icon'=>'person'])</span>
                     <div class="co-reply-recipient-text">
@@ -66,6 +82,7 @@
                 <div class="co-block-title">
                     <span class="co-block-icon">@include('correspondence.icon',['icon'=>'person'])</span>
                     <div><h2 id="co-recipients-heading">{{ $isReply ? 'گیرندگان پاسخ' : 'گیرندگان نامه' }}</h2><p>{{ $isReply ? 'گیرندگان پاسخ بر اساس چارت سازمانی و واحد کاری شما نمایش داده می‌شوند.' : 'فقط همکاران مجاز بر اساس چارت سازمانی در این فهرست نمایش داده می‌شوند.' }}</p></div>
+                    <span class="co-section-step">۰۱</span>
                 </div>
                 <div class="co-recipient-stack">
                     @include('correspondence.people-picker',['name'=>'to','label'=>'گیرندگان اصلی','selected'=>old('to',old('compose_form')?[]:($letter->exists?$letter->recipients->where('kind','to')->pluck('user_id')->all():($related && (int)$related->sender_id!==(int)auth()->id() && $relatedSenderCanReceiveReply?[$related->sender_id]:[]))),'collapsed'=>true])
@@ -78,15 +95,25 @@
         <section class="co-compose-card co-compose-card--content co-compose-section" aria-labelledby="co-content-heading">
             <div class="co-block-title">
                 <span class="co-block-icon">@include('correspondence.icon',['icon'=>'file'])</span>
-                <div><h2 id="co-content-heading">{{ $isReply ? 'محتوای پاسخ' : 'محتوای نامه' }}</h2><p>موضوع و متن مکاتبه را وارد کنید.</p></div>
+                <div><h2 id="co-content-heading">{{ $isReply ? 'محتوای پاسخ' : 'محتوای نامه' }}</h2><p>موضوع و متن مکاتبه را با دقت تکمیل کنید.</p></div>
+                <span class="co-section-step">{{ $letter->sent_at ? '۰۱' : '۰۲' }}</span>
             </div>
-            <label>{{ $isReply ? 'موضوع پاسخ' : 'موضوع' }}<input class="co-input" name="subject" maxlength="255" value="{{ old('subject',$defaultSubject) }}" placeholder="عنوان رسمی نامه" data-co-required></label>
-            <label>{{ $isReply ? 'متن پاسخ' : 'متن نامه' }}<textarea class="co-input co-editor" name="body" rows="{{ $isReply && !$letter->sent_at ? 7 : 12 }}" maxlength="50000" placeholder="{{ $isReply ? 'پاسخ خود را بنویسید…' : 'با سلام و احترام، …' }}" data-co-required>{{ old('body',$letter->body) }}</textarea></label>
+            <label class="co-compose-field co-compose-field--subject">
+                <span class="co-field-label">{{ $isReply ? 'موضوع پاسخ' : 'موضوع نامه' }} <span class="co-required-mark">الزامی</span></span>
+                <input class="co-input" name="subject" maxlength="255" value="{{ old('subject',$defaultSubject) }}" placeholder="عنوان کوتاه و روشن مکاتبه را وارد کنید" data-co-required>
+                <small class="co-field-hint">موضوع باید به‌روشنی هدف نامه را مشخص کند.</small>
+            </label>
+            <label class="co-compose-field co-compose-field--body">
+                <span class="co-field-label">{{ $isReply ? 'متن پاسخ' : 'متن نامه' }} <span class="co-required-mark">الزامی</span></span>
+                <textarea class="co-input co-editor" name="body" rows="{{ $isReply && !$letter->sent_at ? 7 : 12 }}" maxlength="50000" placeholder="{{ $isReply ? 'پاسخ خود را بنویسید…' : 'با سلام و احترام، …' }}" data-co-required>{{ old('body',$letter->body) }}</textarea>
+                <small class="co-field-hint">متن رسمی نامه را کامل و شفاف بنویسید. حداکثر ۵۰٬۰۰۰ نویسه.</small>
+            </label>
         </section>
         <details class="co-disclosure co-compose-card co-compose-card--settings" @if(old('priority',$letter->priority) !== 'normal' || old('due_at',$letter->due_at) || $errors->has('priority') || $errors->has('due_at')) open @endif>
             <summary>
                 <span class="co-block-icon">@include('correspondence.icon',['icon'=>'sliders'])</span>
                 <span class="co-compose-summary-copy"><strong>اولویت و مهلت اقدام</strong><small>تنظیمات اختیاری نامه</small></span>
+                <span class="co-section-step">{{ $letter->sent_at ? '۰۲' : '۰۳' }}</span>
             </summary>
         <div class="co-grid">
             <label>اولویت<select class="co-input" name="priority" required>
@@ -103,22 +130,37 @@
         <section class="co-compose-card co-compose-card--attachments co-attachment-editor co-compose-section" aria-labelledby="co-attachments-heading">
             <div class="co-block-title">
                 <span class="co-block-icon">@include('correspondence.icon',['icon'=>'clip'])</span>
-                <div><h2 id="co-attachments-heading">پیوست‌های نامه</h2><p>فایل‌های مورد نیاز را به نامه اضافه کنید.</p></div>
+                <div><h2 id="co-attachments-heading">پیوست‌های نامه</h2><p>اسناد و فایل‌های مرتبط را به مکاتبه اضافه کنید.</p></div>
+                <span class="co-section-step">{{ $letter->sent_at ? '۰۳' : '۰۴' }}</span>
             </div>
-            <label>انتخاب فایل (اختیاری)<input type="file" class="co-input" name="attachments[]" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.zip" data-co-files></label>
-            <small class="co-muted">حداکثر ۱۰ فایل؛ هر فایل تا ۲۰ مگابایت.</small><div data-co-file-list aria-live="polite"></div>
+            <div class="co-upload-wrap">
+                <input id="co-attachments-input" type="file" class="co-upload-input" name="attachments[]" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.zip" data-co-files aria-describedby="co-attachment-help">
+                <label class="co-upload-zone" for="co-attachments-input">
+                    <span class="co-upload-symbol">@include('correspondence.icon',['icon'=>'upload'])</span>
+                    <span class="co-upload-copy"><strong>فایل‌های موردنظر را انتخاب کنید</strong><small>PDF، Word، Excel، تصویر و ZIP</small></span>
+                    <span class="co-upload-action">انتخاب فایل</span>
+                </label>
+            </div>
+            <small id="co-attachment-help" class="co-field-hint">حداکثر ۱۰ فایل؛ حجم هر فایل حداکثر ۲۰ مگابایت.</small>
+            <div class="co-upload-selected" data-co-file-list aria-live="polite"></div>
             @foreach($letter->attachments as $file)
                 <label class="co-file"><input type="checkbox" name="remove_attachments[]" value="{{ $file->id }}" @checked(in_array($file->id,(array)old('remove_attachments',[])))><span>حذف از نسخه جاری: {{ $file->name }}</span><a href="{{ route('correspondence.download',[$letter,$file->id]) }}">دریافت</a></label>
             @endforeach
         </section>
         <footer class="co-actions co-form-actions co-compose-actions">
-            @if($letter->sent_at)
-                <button class="co-button co-primary" type="submit" name="intent" value="update" data-co-send>ثبت نسخه جدید</button>
-            @else
-                <button class="co-button co-primary" type="submit" name="intent" value="send" data-co-send @disabled($replyBlocked)>@include('correspondence.icon',['icon'=>'send']) {{ $isReply ? 'ارسال پاسخ' : 'ارسال نامه' }}</button>
-                <button class="co-button" type="submit" name="intent" value="draft" @disabled($replyBlocked)>ذخیره پیش‌نویس</button>
-            @endif
-            <a class="co-button" href="{{ $related?route('correspondence.show',$related):route('correspondence.index') }}">انصراف</a>
+            <div class="co-compose-footer-copy">
+                <span class="co-compose-footer-icon">@include('correspondence.icon',['icon'=>'info'])</span>
+                <span><strong>قبل از ارسال بررسی کنید</strong><small>موضوع، متن و گیرندگان نامه را بازبینی کنید.</small></span>
+            </div>
+            <div class="co-compose-footer-actions">
+                @if($letter->sent_at)
+                    <button class="co-button co-primary" type="submit" name="intent" value="update" data-co-send>ثبت نسخه جدید</button>
+                @else
+                    <button class="co-button co-primary" type="submit" name="intent" value="send" data-co-send @disabled($replyBlocked)>@include('correspondence.icon',['icon'=>'send']) {{ $isReply ? 'ارسال پاسخ' : 'ارسال نامه' }}</button>
+                    <button class="co-button co-draft-action" type="submit" name="intent" value="draft" @disabled($replyBlocked)>@include('correspondence.icon',['icon'=>'drafts']) ذخیره پیش‌نویس</button>
+                @endif
+                <a class="co-button co-cancel-action" href="{{ $related?route('correspondence.show',$related):route('correspondence.index') }}">انصراف</a>
+            </div>
         </footer>
     </form>
     @if($letter->exists && !$letter->sent_at)
