@@ -636,4 +636,36 @@ class CorrespondenceTest extends TestCase
     }
 
 
+
+    public function test_emoji_picker_popovers_align_inside_the_right_to_left_correspondence_content(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person();
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload(
+            [$recipient->id],
+            ['subject' => 'Emoji picker layout regression']
+        ))->assertRedirect();
+
+        $letter = Letter::where('subject', 'Emoji picker layout regression')->firstOrFail();
+
+        $html = $this->actingAs($sender)
+            ->get(route('correspondence.show', $letter))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '/\\.co \\.co-emoji-panel\\s*\\{(?=[^}]*inset-inline-start\\s*:\\s*0\\s*;)(?=[^}]*inset-inline-end\\s*:\\s*auto\\s*;)[^}]*\\}/s',
+            $html,
+            'The shared emoji picker must open leftward from its right-aligned trigger in RTL layouts.'
+        );
+
+        $this->assertMatchesRegularExpression(
+            '/\\.co\\.cw \\.cw-reply-tools \\.co-emoji-panel\\s*\\{(?=[^}]*inset-inline-start\\s*:\\s*0\\s*;)(?=[^}]*inset-inline-end\\s*:\\s*auto\\s*;)[^}]*\\}/s',
+            $html,
+            'The shared-reply emoji picker must not extend underneath the fixed right sidebar.'
+        );
+    }
+
+
 }
