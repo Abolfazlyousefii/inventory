@@ -379,7 +379,7 @@ html[data-app-theme="dark"] .co .co-compose-card--attachments{--co-compose-icon-
     outline:2px solid var(--co-ink);outline-offset:2px;
 }
 .co .co-emoji-panel{
-    position:absolute;inset-block-start:calc(100% + 8px);inset-inline-end:0;z-index:30;
+    position:absolute;inset-block-start:calc(100% + 8px);inset-inline-start:0;inset-inline-end:auto;z-index:30;
     display:grid;gap:10px;width:min(320px,calc(100vw - 64px));padding:12px;
     border:1px solid var(--co-line);border-radius:12px;background:var(--co-surface);
     box-shadow:0 12px 30px rgb(23 39 55 / 14%);

@@ -2163,8 +2163,9 @@ html[data-app-theme="dark"] .co.cw {
     font-size: .7rem;
 }
 .co.cw .cw-reply-tools .co-emoji-panel {
-    inset-inline-end: 0;
-    inset-inline-start: auto;
+    /* In RTL, inline-start is the right edge; keep the panel inside the content column. */
+    inset-inline-start: 0;
+    inset-inline-end: auto;
     bottom: calc(100% + 8px);
     top: auto;
 }
