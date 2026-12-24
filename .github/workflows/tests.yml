@@ -34,6 +34,14 @@ jobs:
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite
           coverage: none
 
+      - name: Check changed source syntax
+        run: |
+          php -l app/Services/Personnel/LeaveDecisionActions.php
+          php -l app/Http/Controllers/NotificationController.php
+          php -l tests/Feature/PersonnelWorkflowTest.php
+          node --check public/js/app-shell.js
+          python -m py_compile tests/browser/notification-center.py
+
       - name: Install Composer dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
 
