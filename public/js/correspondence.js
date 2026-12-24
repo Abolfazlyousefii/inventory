@@ -51,7 +51,7 @@
                 const nextLength = textarea.value.length - (end - start) + emoji.length;
 
                 if (textarea.maxLength >= 0 && nextLength > textarea.maxLength) {
-                    textarea.setCustomValidity('ظرفیت متن بیش از حد مجاز است.');
+                    textarea.setCustomValidity('ظرفیت متن نامه تکمیل شده است.');
                     textarea.reportValidity();
                     textarea.focus({preventScroll:true});
                     return;
