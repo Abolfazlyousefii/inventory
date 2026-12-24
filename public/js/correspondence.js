@@ -2,6 +2,59 @@
     'use strict';
     const normalize = value => value.toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim();
     const number = new Intl.NumberFormat('fa-IR');
+    document.querySelectorAll('[data-co-emoji-picker]').forEach(picker => {
+        const toggle = picker.querySelector('[data-co-emoji-toggle]');
+        const panel = picker.querySelector('[data-co-emoji-panel]');
+        const close = picker.querySelector('[data-co-emoji-close]');
+        const textarea = picker.closest('[data-co-compose]')?.querySelector('[data-co-letter-body]');
+
+        if (!toggle || !panel || !textarea) return;
+
+        const setOpen = open => {
+            panel.hidden = !open;
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+
+        const clearEmojiValidity = () => textarea.setCustomValidity('');
+        textarea.addEventListener('input', clearEmojiValidity);
+
+        picker.querySelectorAll('[data-co-emoji]').forEach(button => {
+            button.addEventListener('click', () => {
+                const emoji = button.dataset.coEmoji;
+                const start = textarea.selectionStart ?? textarea.value.length;
+                const end = textarea.selectionEnd ?? textarea.value.length;
+                const nextLength = textarea.value.length - (end - start) + emoji.length;
+
+                if (textarea.maxLength >= 0 && nextLength > textarea.maxLength) {
+                    textarea.setCustomValidity('ظرفیت متن نامه تکمیل شده است.');
+                    textarea.reportValidity();
+                    textarea.focus({preventScroll:true});
+                    return;
+                }
+
+                clearEmojiValidity();
+                textarea.setRangeText(emoji, start, end, 'end');
+                textarea.dispatchEvent(new Event('input', {bubbles:true}));
+                setOpen(false);
+                textarea.focus({preventScroll:true});
+            });
+        });
+
+        toggle.addEventListener('click', () => setOpen(panel.hidden));
+        close?.addEventListener('click', () => {
+            setOpen(false);
+            toggle.focus();
+        });
+        picker.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || panel.hidden) return;
+            event.preventDefault();
+            setOpen(false);
+            toggle.focus();
+        });
+        document.addEventListener('pointerdown', event => {
+            if (!picker.contains(event.target)) setOpen(false);
+        });
+    });
     document.querySelectorAll('[data-co-picker]').forEach(picker => {
         const search = picker.querySelector('[data-co-person-search]');
         const people = [...picker.querySelectorAll('[data-co-person]')];

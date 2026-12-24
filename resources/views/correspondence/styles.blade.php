@@ -350,4 +350,67 @@ html[data-app-theme="dark"] .co .co-compose-card--attachments{--co-compose-icon-
     .co .co-compose-footer-actions .co-primary{grid-column:auto}
 }
 
+
+/* Compose finishing touches and accessible emoji insertion. */
+.co .co-compose-card .co-block-title>div{flex:1;min-width:0}
+.co .co-compose-card--content .co-editor{
+    height:300px;
+    min-height:240px;
+    max-height:70vh;
+    line-height:1.9;
+    direction:rtl;
+    text-align:right;
+    overflow-wrap:anywhere;
+}
+.co.co-reply-compose .co-compose-card--content .co-editor{height:230px;min-height:180px}
+.co .co-body-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0}
+.co .co-body-toolbar>.co-field-label{min-width:0}
+.co .co-emoji-control{position:relative;display:inline-flex;flex:none}
+.co .co-emoji-toggle{
+    display:inline-flex;align-items:center;justify-content:center;gap:7px;
+    min-height:36px;padding:6px 11px;border:1px solid var(--co-line);
+    border-radius:9px;background:var(--co-soft);color:var(--co-ink);
+    font:inherit;font-size:.74rem;font-weight:700;line-height:1.5;cursor:pointer;
+    transition:border-color .15s,background .15s,box-shadow .15s;
+}
+.co .co-emoji-toggle .co-icon{width:17px;height:17px}
+.co .co-emoji-toggle:hover{border-color:var(--co-ink);background:var(--co-tint)}
+.co .co-emoji-toggle:focus-visible,.co .co-emoji-close:focus-visible,.co .co-emoji-option:focus-visible{
+    outline:2px solid var(--co-ink);outline-offset:2px;
+}
+.co .co-emoji-panel{
+    position:absolute;inset-block-start:calc(100% + 8px);inset-inline-end:0;z-index:30;
+    display:grid;gap:10px;width:min(320px,calc(100vw - 64px));padding:12px;
+    border:1px solid var(--co-line);border-radius:12px;background:var(--co-surface);
+    box-shadow:0 12px 30px rgb(23 39 55 / 14%);
+}
+.co .co-emoji-panel[hidden]{display:none!important}
+.co .co-emoji-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.co .co-emoji-panel-head>div{display:grid;gap:2px;min-width:0}
+.co .co-emoji-panel-head strong{font-size:.77rem;font-weight:750;color:var(--co-text)}
+.co .co-emoji-panel-head small{font-size:.68rem;font-weight:400;color:var(--co-muted)}
+.co .co-emoji-close{
+    display:grid;place-items:center;flex:none;width:29px;height:29px;
+    border:1px solid var(--co-line);border-radius:8px;background:var(--co-soft);
+    color:var(--co-muted);font:inherit;font-size:1.1rem;line-height:1;cursor:pointer;
+}
+.co .co-emoji-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.co .co-emoji-option{
+    display:grid;place-items:center;min-width:0;min-height:39px;padding:3px;
+    border:1px solid transparent;border-radius:8px;background:var(--co-soft);
+    color:var(--co-text);font-family:inherit;font-size:1.2rem;line-height:1;cursor:pointer;
+    transition:background .12s,border-color .12s,transform .12s;
+}
+.co .co-emoji-option:hover{border-color:var(--co-line);background:var(--co-tint);transform:translateY(-1px)}
+html[data-app-theme="dark"] .co .co-emoji-toggle{background:var(--co-soft);border-color:var(--co-line);color:var(--co-ink)}
+html[data-app-theme="dark"] .co .co-emoji-panel{box-shadow:0 12px 30px rgb(0 0 0 / 28%)}
+@container co (max-width:650px){
+    .co .co-compose-card--content .co-editor{height:240px;min-height:200px;max-height:60vh}
+    .co .co-emoji-panel{width:min(320px,calc(100vw - 56px))}
+}
+@container co (max-width:390px){
+    .co .co-emoji-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+    .co .co-emoji-toggle{min-height:34px;padding-inline:9px}
+}
+
 </style>
