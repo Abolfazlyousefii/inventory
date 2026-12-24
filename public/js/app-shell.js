@@ -268,12 +268,14 @@
         const updatePersonnelLeaveCount = count => {
             if (!Number.isSafeInteger(count) || count < 0) return;
             document.querySelectorAll('[data-personnel-leave-badge]').forEach(badge => {
-                badge.dataset.count = String(count);
-                badge.textContent = count > 99 ? faNumber(99) + '+' : faNumber(count);
+                const countValue = String(count);
+                const badgeText = count > 99 ? faNumber(99) + '+' : faNumber(count);
                 const label = faNumber(count) + ' درخواست مرخصی نیازمند اقدام';
-                badge.title = label;
-                badge.setAttribute('aria-label', label);
-                badge.hidden = count === 0;
+                if (badge.dataset.count !== countValue) badge.dataset.count = countValue;
+                if (badge.textContent !== badgeText) badge.textContent = badgeText;
+                if (badge.title !== label) badge.title = label;
+                if (badge.getAttribute('aria-label') !== label) badge.setAttribute('aria-label', label);
+                if (badge.hidden !== (count === 0)) badge.hidden = count === 0;
             });
         };
         const updateNotificationCount = count => {
