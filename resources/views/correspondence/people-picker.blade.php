@@ -6,7 +6,7 @@
         ? $hasRecipientErrors
         : ($name !== 'cc' || count($picked) || $hasRecipientErrors);
 @endphp
-<details class="co-picker" data-co-picker @if($shouldOpen) open @endif>
+<details class="co-picker" data-co-picker@if($shouldOpen) open@endif>
     <summary><strong>{{ $label }}</strong><small class="co-muted" data-co-count aria-live="polite">{{ count($picked) }} نفر انتخاب شده</small></summary>
     <div class="co-picker-inner">
     <div class="co-picker-tools">
