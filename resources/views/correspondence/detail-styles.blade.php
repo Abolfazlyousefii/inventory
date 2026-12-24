@@ -745,4 +745,576 @@
     }
 }
 
+
+
+/* Phase 3 — visual refinement of correspondence history and workflow. */
+.co.cw .cw-tracking {
+    border: 1px solid var(--co-line);
+    border-radius: var(--cw-radius);
+    background: var(--co-surface);
+    box-shadow: var(--co-shadow);
+}
+.co.cw .cw-tracking-head {
+    padding: 20px var(--cw-pad) 13px;
+}
+.co.cw .cw-tracking-head h2 {
+    position: relative;
+    padding-inline-start: 13px;
+    font-size: .98rem;
+    font-weight: 800;
+    line-height: 1.8;
+}
+.co.cw .cw-tracking-head h2::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    top: .42em;
+    width: 4px;
+    height: 18px;
+    border-radius: 4px;
+    background: var(--co-accent);
+}
+.co.cw .cw-tracking-head .cw-help {
+    margin-top: 3px;
+    font-size: .73rem;
+}
+.co.cw .cw-track-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 7px;
+    padding: 0 var(--cw-pad) 10px;
+    border-bottom: 1px solid var(--co-line);
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.co.cw .cw-track-tabs button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    gap: 7px;
+    min-height: 39px;
+    padding: 7px 11px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--co-muted);
+    font-size: .75rem;
+    font-weight: 650;
+    line-height: 1.6;
+    white-space: nowrap;
+    transition: color .15s, background .15s, border-color .15s;
+}
+.co.cw .cw-track-tabs button .co-icon {
+    width: 16px;
+    height: 16px;
+}
+.co.cw .cw-track-tabs button:hover {
+    border-color: var(--co-line);
+    background: var(--co-soft);
+    color: var(--co-text);
+}
+.co.cw .cw-track-tabs button[aria-selected="true"] {
+    border-color: var(--co-line);
+    background: var(--co-tint);
+    color: var(--co-ink);
+    font-weight: 800;
+}
+.co.cw .cw-track-tabs button span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    min-height: 21px;
+    padding: 1px 6px;
+    border: 1px solid var(--co-line);
+    border-radius: 6px;
+    background: var(--co-surface);
+    color: var(--co-muted);
+    font-size: .67rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+.co.cw .cw-track-tabs button[aria-selected="true"] span {
+    border-color: transparent;
+    background: var(--co-accent);
+    color: #fff;
+}
+.co.cw .cw-track-tabs button:focus-visible {
+    outline: 2px solid var(--co-ink);
+    outline-offset: 2px;
+}
+.co.cw .cw-track-content {
+    min-width: 0;
+    padding: 20px var(--cw-pad) 23px;
+}
+.co.cw .cw-track-content > [data-cw-panel] {
+    display: grid;
+    gap: 13px;
+    min-width: 0;
+}
+.co.cw .cw-track-content .cw-fallback-title {
+    margin: 0;
+    color: var(--co-ink);
+    font-size: .82rem;
+    font-weight: 800;
+    line-height: 1.8;
+}
+.co.cw .cw-tracking:not(.cw-enhanced) [data-cw-panel] + [data-cw-panel] {
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--co-line);
+}
+
+/* Event history timeline */
+.co.cw #cw-events .co-timeline {
+    display: grid;
+    gap: 0;
+    max-width: 100%;
+    padding: 2px 0;
+    margin: 0;
+    list-style: none;
+}
+.co.cw #cw-events .co-timeline li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 17px minmax(0, 1fr);
+    gap: 11px;
+    min-width: 0;
+    padding: 0 0 13px;
+    overflow-wrap: anywhere;
+}
+.co.cw #cw-events .co-timeline li:last-child {
+    padding-bottom: 0;
+}
+.co.cw #cw-events .co-timeline li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 7px;
+    top: 17px;
+    bottom: 0;
+    border-inline-start: 1px solid var(--co-line);
+}
+.co.cw #cw-events .co-timeline-dot {
+    position: relative;
+    z-index: 1;
+    width: 15px;
+    height: 15px;
+    margin-top: 13px;
+    border: 3px solid var(--co-accent);
+    border-radius: 50%;
+    background: var(--co-surface);
+    box-shadow: 0 0 0 3px var(--co-tint);
+}
+.co.cw #cw-events .co-timeline li > div:last-child {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--co-line);
+    border-radius: 11px;
+    background: var(--co-soft);
+}
+.co.cw #cw-events .co-timeline strong {
+    color: var(--co-text);
+    font-size: .82rem;
+    font-weight: 800;
+    line-height: 1.8;
+}
+.co.cw #cw-events .co-timeline small {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0;
+    padding: 3px 8px;
+    border: 1px solid var(--co-line);
+    border-radius: 6px;
+    background: var(--co-surface);
+    color: var(--co-muted);
+    font-size: .68rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+.co.cw #cw-events .co-timeline p {
+    margin: 0;
+    color: var(--co-text);
+    font-size: .77rem;
+    line-height: 1.95;
+    overflow-wrap: anywhere;
+}
+.co.cw #cw-events .co-timeline p.co-pre {
+    padding: 9px 11px;
+    border-inline-start: 2px solid var(--co-line);
+    border-radius: 7px;
+    background: var(--co-surface);
+    white-space: pre-wrap;
+}
+.co.cw #cw-events .co-timeline p a {
+    color: var(--co-ink);
+    font-weight: 700;
+    text-decoration: none;
+}
+.co.cw #cw-events .co-timeline p a:hover {
+    text-decoration: underline;
+}
+.co.cw #cw-events .co-timeline:empty::after {
+    content: "هنوز رویدادی برای این نامه ثبت نشده است.";
+    display: block;
+    padding: 16px;
+    border: 1px dashed var(--co-line);
+    border-radius: 10px;
+    background: var(--co-soft);
+    color: var(--co-muted);
+    font-size: .77rem;
+}
+
+/* Read receipts and personal action status */
+.co.cw #cw-people .co-table-wrap {
+    overflow: hidden;
+    border: 1px solid var(--co-line);
+    border-radius: 11px;
+    background: var(--co-surface);
+}
+.co.cw #cw-people .co-table {
+    width: 100%;
+    margin: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.co.cw #cw-people .co-table thead {
+    background: var(--co-soft);
+}
+.co.cw #cw-people .co-table th {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--co-line);
+    color: var(--co-muted);
+    font-size: .71rem;
+    font-weight: 800;
+    text-align: right;
+    white-space: nowrap;
+}
+.co.cw #cw-people .co-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--co-line);
+    color: var(--co-text);
+    font-size: .77rem;
+    line-height: 1.8;
+    vertical-align: middle;
+}
+.co.cw #cw-people .co-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+.co.cw #cw-people .co-table tbody tr:hover td {
+    background: var(--co-soft);
+}
+.co.cw #cw-people .co-table td:first-child {
+    font-weight: 750;
+}
+.co.cw #cw-people .co-detail-read {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 4px 8px;
+    border: 1px solid var(--co-line);
+    border-radius: 7px;
+    background: var(--co-soft);
+    color: var(--co-muted);
+    font-size: .7rem;
+    line-height: 1.7;
+}
+.co.cw #cw-people .co-detail-read.is-read {
+    border-color: transparent;
+    background: var(--co-success-bg);
+    color: var(--co-success);
+}
+.co.cw #cw-people .co-detail-read .co-icon {
+    width: 15px;
+    height: 15px;
+}
+.co.cw #cw-people .co-detail-state {
+    min-height: 25px;
+    padding: 3px 9px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font-size: .69rem;
+    font-weight: 750;
+}
+
+/* Referral cards and their action forms */
+.co.cw #cw-referrals .co-referral {
+    display: grid;
+    gap: 11px;
+    min-width: 0;
+    padding: 15px 16px;
+    border: 1px solid var(--co-line);
+    border-inline-start: 3px solid var(--co-ink);
+    border-radius: 11px;
+    background: var(--co-surface);
+    box-shadow: var(--co-shadow);
+    scroll-margin-top: 90px;
+}
+.co.cw #cw-referrals .co-section-heading {
+    align-items: center;
+    gap: 8px 12px;
+}
+.co.cw #cw-referrals .co-section-heading > strong {
+    min-width: 0;
+    color: var(--co-text);
+    font-size: .81rem;
+    font-weight: 800;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+}
+.co.cw #cw-referrals .co-referral > small {
+    display: block;
+    color: var(--co-muted);
+    font-size: .7rem;
+    line-height: 1.9;
+    overflow-wrap: anywhere;
+}
+.co.cw #cw-referrals .co-referral > small a {
+    color: var(--co-ink);
+    font-weight: 700;
+    text-decoration: none;
+}
+.co.cw #cw-referrals .co-referral > small a:hover {
+    text-decoration: underline;
+}
+.co.cw #cw-referrals .co-referral > p.co-pre {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--co-line);
+    border-radius: 8px;
+    background: var(--co-soft);
+    color: var(--co-text);
+    font-size: .77rem;
+    line-height: 1.95;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.co.cw #cw-referrals .co-referral .co-notice {
+    margin: 0;
+    padding: 11px 12px;
+    border: 1px solid var(--co-line);
+    border-radius: 9px;
+    background: var(--co-success-bg);
+    color: var(--co-success);
+    font-size: .76rem;
+    line-height: 1.9;
+}
+.co.cw #cw-referrals .co-referral .co-stack {
+    display: grid;
+    gap: 9px;
+    padding-top: 11px;
+    border-top: 1px solid var(--co-line);
+}
+.co.cw #cw-referrals .co-referral .co-input {
+    min-height: 39px;
+    border-radius: 8px;
+    background: var(--co-soft);
+    font-size: .77rem;
+}
+.co.cw #cw-referrals .co-referral textarea.co-input {
+    min-height: 90px;
+}
+.co.cw #cw-referrals .co-referral .co-button {
+    justify-self: start;
+    min-height: 37px;
+    padding: 6px 12px;
+    font-size: .74rem;
+}
+.co.cw #cw-referrals > .co-muted {
+    padding: 15px;
+    border: 1px dashed var(--co-line);
+    border-radius: 10px;
+    background: var(--co-soft);
+}
+
+/* Preserved letter versions */
+.co.cw #cw-versions > .co-muted {
+    margin: 0;
+    color: var(--co-muted);
+    font-size: .74rem;
+    line-height: 1.9;
+}
+.co.cw #cw-versions .co-version {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 1px solid var(--co-line);
+    border-radius: 11px;
+    background: var(--co-surface);
+    overflow: hidden;
+}
+.co.cw #cw-versions .co-version > summary {
+    display: flex;
+    align-items: center;
+    gap: 7px 12px;
+    min-height: 49px;
+    padding: 10px 14px;
+    background: var(--co-soft);
+    color: var(--co-text);
+    font-size: .78rem;
+    font-weight: 800;
+    line-height: 1.8;
+}
+.co.cw #cw-versions .co-version > summary:hover {
+    color: var(--co-ink);
+}
+.co.cw #cw-versions .co-version[open] {
+    border-color: var(--co-ink);
+}
+.co.cw #cw-versions .co-version[open] > summary {
+    border-bottom: 1px solid var(--co-line);
+    background: var(--co-tint);
+    color: var(--co-ink);
+}
+.co.cw #cw-versions .co-version-content {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    padding: 15px;
+}
+.co.cw #cw-versions .co-version-content > strong {
+    color: var(--co-text);
+    font-size: .85rem;
+    font-weight: 800;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+}
+.co.cw #cw-versions .co-version-content > p:not(.co-pre) {
+    margin: 0;
+    color: var(--co-muted);
+    font-size: .73rem;
+    line-height: 1.8;
+}
+.co.cw #cw-versions .co-version-content > p.co-pre {
+    margin: 0;
+    padding: 12px 13px;
+    border: 1px solid var(--co-line);
+    border-radius: 9px;
+    background: var(--co-soft);
+    color: var(--co-text);
+    font-size: .79rem;
+    line-height: 2;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.co.cw #cw-versions .co-version-content .co-file {
+    margin: 0;
+}
+
+/* Small-screen history panels */
+@container co (max-width: 620px) {
+    .co.cw .cw-tracking-head {
+        padding: 16px 16px 10px;
+    }
+    .co.cw .cw-track-tabs {
+        gap: 5px;
+        padding: 0 16px 9px;
+    }
+    .co.cw .cw-track-tabs button {
+        min-height: 37px;
+        padding: 6px 9px;
+        font-size: .72rem;
+    }
+    .co.cw .cw-track-content {
+        padding: 16px;
+    }
+    .co.cw #cw-people .co-table-wrap {
+        overflow: visible;
+        border: 0;
+        background: transparent;
+    }
+    .co.cw #cw-people .co-table,
+    .co.cw #cw-people .co-table tbody,
+    .co.cw #cw-people .co-table tr {
+        display: block;
+        width: 100%;
+    }
+    .co.cw #cw-people .co-table thead {
+        display: none;
+    }
+    .co.cw #cw-people .co-table tr {
+        margin-bottom: 9px;
+        padding: 7px 10px;
+        border: 1px solid var(--co-line);
+        border-radius: 10px;
+        background: var(--co-soft);
+    }
+    .co.cw #cw-people .co-table tr:last-child {
+        margin-bottom: 0;
+    }
+    .co.cw #cw-people .co-table td {
+        display: grid;
+        grid-template-columns: minmax(82px, 30%) minmax(0, 1fr);
+        gap: 8px;
+        padding: 7px 2px;
+        border: 0;
+        background: transparent;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+    .co.cw #cw-people .co-table td::before {
+        content: attr(data-label);
+        color: var(--co-muted);
+        font-size: .69rem;
+        font-weight: 600;
+    }
+    .co.cw #cw-events .co-timeline li {
+        grid-template-columns: 15px minmax(0, 1fr);
+        gap: 9px;
+        padding-bottom: 11px;
+    }
+    .co.cw #cw-events .co-timeline li:not(:last-child)::before {
+        inset-inline-start: 6px;
+    }
+    .co.cw #cw-events .co-timeline-dot {
+        width: 13px;
+        height: 13px;
+        margin-top: 13px;
+    }
+    .co.cw #cw-events .co-timeline li > div:last-child {
+        padding: 11px 12px;
+    }
+    .co.cw #cw-referrals .co-referral {
+        padding: 12px;
+    }
+    .co.cw #cw-versions .co-version > summary {
+        padding: 9px 11px;
+        font-size: .74rem;
+    }
+    .co.cw #cw-versions .co-version-content {
+        padding: 12px;
+    }
+}
+@container co (max-width: 420px) {
+    .co.cw .cw-track-tabs {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        scrollbar-width: thin;
+    }
+    .co.cw .cw-track-tabs button {
+        flex: 0 0 auto;
+    }
+    .co.cw #cw-events .co-timeline li > div:last-child {
+        padding: 10px;
+    }
+    .co.cw #cw-people .co-table td {
+        grid-template-columns: minmax(72px, 28%) minmax(0, 1fr);
+        gap: 6px;
+    }
+    .co.cw #cw-referrals .co-referral .co-button {
+        width: 100%;
+        justify-self: stretch;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .co.cw .cw-track-tabs button {
+        transition: none;
+    }
+}
+
 </style>
