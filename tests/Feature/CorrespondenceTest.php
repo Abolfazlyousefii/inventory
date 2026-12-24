@@ -471,7 +471,7 @@ class CorrespondenceTest extends TestCase
             ->assertSee('data-co-picker', false);
 
         $this->assertMatchesRegularExpression(
-            '/<details class="co-picker" data-co-picker>\s*<summary><strong>گیرندگان اصلی<\/strong>/',
+            '/<details class="co-picker" data-co-picker\s*>\s*<summary><strong>گیرندگان اصلی<\/strong>/',
             $html
         );
         $this->assertDoesNotMatchRegularExpression(
