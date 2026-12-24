@@ -406,3 +406,66 @@
 .app-sidebar .sidebar-correspondence-link{flex:1}
 .app-sidebar .sidebar-correspondence-badge--child{min-width:24px;height:24px;text-decoration:none}
 .app-sidebar .sidebar-correspondence-badge--child:focus-visible{outline:2px solid currentColor;box-shadow:0 0 0 4px var(--sidebar-tone)}
+
+
+
+/* Actionable leave count: anchored to the upper-left of the calendar icon. */
+.app-sidebar .sidebar-leave-link {
+    gap: 9px;
+    min-width: 0;
+}
+.app-sidebar .sidebar-leave-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 25px;
+    width: 25px;
+    height: 25px;
+    border: 1px solid var(--sidebar-line);
+    border-radius: 7px;
+    background: var(--sidebar-soft);
+    color: var(--sidebar-tone);
+    isolation: isolate;
+}
+.app-sidebar .sidebar-leave-icon svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+}
+.app-sidebar .sidebar-leave-label {
+    min-width: 0;
+}
+.app-sidebar .sidebar-leave-badge {
+    position: absolute;
+    z-index: 2;
+    top: -6px;
+    left: -6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border: 1px solid var(--app-surface);
+    border-radius: 999px;
+    background: #be123c;
+    color: #fff;
+    box-shadow: 0 0 0 1px var(--app-surface);
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+}
+.app-sidebar .sidebar-leave-badge[hidden] {
+    display: none !important;
+}
+.app-sidebar .sidebar-sublink.active .sidebar-leave-icon,
+.app-sidebar .sidebar-leave-link:hover .sidebar-leave-icon {
+    border-color: var(--sidebar-tone);
+    background: var(--sidebar-soft);
+    color: var(--sidebar-tone);
+}

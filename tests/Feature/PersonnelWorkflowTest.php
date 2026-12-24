@@ -369,4 +369,83 @@ class PersonnelWorkflowTest extends TestCase
         $this->getJson('/notifications/latest')->assertOk()->assertJsonPath('items.0.decision',null);
         $this->actingAs($supervisor)->get('/personnel/leaves?tab=team')->assertOk()->assertSee('data-personnel-decision',false);
     }
+
+    public function test_leave_sidebar_badge_tracks_only_the_current_actionable_approver(): void
+    {
+        $this->withoutVite();
+        [$staff, $substitute, $supervisor, $internal] = $this->team();
+
+        $this->actingAs($staff)
+            ->postJson('/personnel/leaves', $this->leave($substitute))
+            ->assertCreated();
+
+        $entry = PersonnelEntry::firstOrFail();
+
+        $substituteHtml = $this->actingAs($substitute)
+            ->get('/personnel/leaves?tab=team')
+            ->assertOk()
+            ->assertSee('data-personnel-leave-badge', false)
+            ->assertSee('data-count="1"', false)
+            ->getContent();
+
+        $this->assertStringContainsString('۱', $substituteHtml);
+        $this->getJson(route('notifications.unread-count'))
+            ->assertOk()
+            ->assertJsonPath('pending_leave_count', 1);
+
+        $supervisorHtml = $this->actingAs($supervisor)
+            ->get('/personnel/leaves?tab=team')
+            ->assertOk()
+            ->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '/<span\\b(?=[^>]*data-personnel-leave-badge)(?=[^>]*data-count="0")(?=[^>]*\\shidden(?:\\s|>))[^>]*>/',
+            $supervisorHtml
+        );
+        $this->getJson(route('notifications.unread-count'))
+            ->assertOk()
+            ->assertJsonPath('pending_leave_count', 0);
+
+        $this->actingAs($substitute)
+            ->postJson('/personnel/leaves/'.$entry->id.'/decision', ['action' => 'approve', 'version' => 1])
+            ->assertOk();
+
+        $substituteAfterDecision = $this->actingAs($substitute)
+            ->get('/personnel/leaves?tab=team')
+            ->assertOk()
+            ->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '/<span\\b(?=[^>]*data-personnel-leave-badge)(?=[^>]*data-count="0")(?=[^>]*\\shidden(?:\\s|>))[^>]*>/',
+            $substituteAfterDecision
+        );
+
+        $supervisorAfterDecision = $this->actingAs($supervisor)
+            ->get('/personnel/leaves?tab=team')
+            ->assertOk()
+            ->assertSee('data-personnel-leave-badge', false)
+            ->assertSee('data-count="1"', false)
+            ->getContent();
+
+        $this->assertStringContainsString('۱', $supervisorAfterDecision);
+        $this->getJson(route('notifications.latest'))
+            ->assertOk()
+            ->assertJsonPath('pending_leave_count', 1);
+
+        $this->actingAs($supervisor)
+            ->postJson('/personnel/leaves/'.$entry->id.'/decision', ['action' => 'approve', 'version' => 2])
+            ->assertOk();
+
+        $this->actingAs($internal)
+            ->get('/personnel/leaves?tab=team')
+            ->assertOk()
+            ->assertSee('data-personnel-leave-badge', false)
+            ->assertSee('data-count="1"', false);
+
+        $this->getJson(route('notifications.unread-count'))
+            ->assertOk()
+            ->assertJsonPath('pending_leave_count', 1);
+    }
+
+
 }

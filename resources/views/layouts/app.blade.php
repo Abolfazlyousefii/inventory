@@ -65,7 +65,7 @@
     <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
 
     <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261129-notif8">
-    <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261220-correspondence">
+    <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261225-personnel-leave-badge">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v={{ filemtime(public_path('css/personnel-leave-actions.css')) }}">
 

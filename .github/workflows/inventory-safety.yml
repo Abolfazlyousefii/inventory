@@ -57,6 +57,8 @@ jobs:
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonStatusManagementTest.php
       - name: Run correspondence compose UI regression tests
         run: php tests/run.php --configuration phpunit.xml tests/Feature/CorrespondenceTest.php
+      - name: Run personnel leave workflow and sidebar badge regression tests
+        run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonnelWorkflowTest.php
       - run: php tests/run-inventory.php --log-junit inventory-results.xml
       - uses: actions/upload-artifact@v4
         if: always()

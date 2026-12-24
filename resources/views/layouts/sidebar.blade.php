@@ -29,6 +29,15 @@
         ? ($correspondenceUnreadCount ?? $correspondencePopup['count'] ?? app(\App\Services\Correspondence\UnreadCorrespondence::class)->count($correspondenceUser)) : 0;
     $correspondenceCountText = strtr((string) $correspondenceCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $correspondenceBadgeText = $correspondenceCount > 99 ? '۹۹+' : $correspondenceCountText;
+    $leaveMenuVisible = $correspondenceUser instanceof \App\Models\User && (
+        \App\Support\PermissionCatalog::userHasPermission($correspondenceUser, 'personnel.leaves.use')
+        || \App\Support\PermissionCatalog::userHasPermission($correspondenceUser, 'personnel.leaves.review')
+    );
+    $pendingLeaveCount = $leaveMenuVisible
+        ? app(\App\Services\Personnel\LeaveDecisionActions::class)->pendingCount($correspondenceUser)
+        : 0;
+    $pendingLeaveCountText = strtr((string) $pendingLeaveCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
+    $pendingLeaveBadgeText = $pendingLeaveCount > 99 ? '۹۹+' : $pendingLeaveCountText;
     $personnelPermissions = ['users.view', 'permissions.view', 'roles.view', 'personnel.leaves.use', 'personnel.leaves.review', 'personnel.reports.use', 'personnel.reports.review', 'personnel.payment-requests.use', 'personnel.payment-requests.review'];
     $personnelVisible = $correspondenceVisible || collect($personnelPermissions)->contains(
         fn (string $permission): bool => \App\Support\PermissionCatalog::userHasPermission(auth()->user(), $permission)
@@ -282,7 +291,22 @@
                 </button>
                 <div class="sidebar-accordion-panel" data-accordion-panel><div class="sidebar-submenu">
                     @canAnyPermission(['users.view','permissions.view','roles.view'])<a class="sidebar-sublink {{ $is('users.*','admin.permissions.*','admin.roles.*','admin.personnel.*') }}" href="{{ route('users.index') }}">مدیریت پرسنل و چارت سازمانی</a>@endcanAnyPermission
-                    @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])<a class="sidebar-sublink {{ $is('personnel.leaves.*') }}" href="{{ route('personnel.leaves.index') }}">مرخصی‌های پرسنل</a>@endcanAnyPermission
+                    @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])
+                        <a class="sidebar-sublink sidebar-leave-link {{ $is('personnel.leaves.*') }}"
+                           href="{{ route('personnel.leaves.index', $pendingLeaveCount ? ['tab' => 'team'] : []) }}">
+                            <span class="sidebar-leave-icon">
+                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <rect x="3" y="5" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/>
+                                    <path d="M8 3v4M16 3v4M3 10h18M8 15l2.2 2.2L16 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                                <span class="sidebar-leave-badge" data-personnel-leave-badge data-count="{{ $pendingLeaveCount }}" role="status" aria-live="polite" aria-atomic="true"
+                                      title="{{ $pendingLeaveCountText }} درخواست مرخصی نیازمند اقدام"
+                                      aria-label="{{ $pendingLeaveCountText }} درخواست مرخصی نیازمند اقدام"
+                                      @if(!$pendingLeaveCount) hidden @endif>{{ $pendingLeaveBadgeText }}</span>
+                            </span>
+                            <span class="sidebar-leave-label">مرخصی‌های پرسنل</span>
+                        </a>
+                    @endcanAnyPermission
                     
                     @canAnyPermission(['personnel.reports.use','personnel.reports.review'])<a class="sidebar-sublink {{ $is('personnel.reports.*') }}" href="{{ route('personnel.reports.index') }}">گزارش‌های کار</a>@endcanAnyPermission
                     @if($correspondenceVisible)
