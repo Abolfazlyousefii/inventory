@@ -846,10 +846,8 @@ class CorrespondenceTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        $this->assertMatchesRegularExpression(
-            '/<span class="ci-infinite-end" data-co-infinite-end>.*?<\\/span>/s',
-            $html
-        );
+        $this->assertStringContainsString('data-co-infinite-end', $html);
+        $this->assertStringNotContainsString('data-co-infinite-end hidden', $html);
         $this->assertStringContainsString('ci-mobile-mail-card', $html);
         $this->assertStringContainsString('.co .ci-mobile-mail-card', $html);
     }
