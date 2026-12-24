@@ -294,12 +294,12 @@
                     @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])
                         <a class="sidebar-sublink sidebar-leave-link {{ $is('personnel.leaves.*') }}"
                            href="{{ route('personnel.leaves.index', $pendingLeaveCount ? ['tab' => 'team'] : []) }}">
-                            <span class="sidebar-leave-icon" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" fill="none">
+                            <span class="sidebar-leave-icon">
+                                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                     <rect x="3" y="5" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/>
                                     <path d="M8 3v4M16 3v4M3 10h18M8 15l2.2 2.2L16 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
                                 </svg>
-                                <span class="sidebar-leave-badge" data-personnel-leave-badge data-count="{{ $pendingLeaveCount }}"
+                                <span class="sidebar-leave-badge" data-personnel-leave-badge data-count="{{ $pendingLeaveCount }}" role="status" aria-live="polite" aria-atomic="true"
                                       title="{{ $pendingLeaveCountText }} درخواست مرخصی نیازمند اقدام"
                                       aria-label="{{ $pendingLeaveCountText }} درخواست مرخصی نیازمند اقدام"
                                       @if(!$pendingLeaveCount) hidden @endif>{{ $pendingLeaveBadgeText }}</span>
