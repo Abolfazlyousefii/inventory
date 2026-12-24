@@ -69,11 +69,12 @@ class PersonnelWorkflowController extends Controller
                 'box' => $box, 'entry_kind' => $kind, 'status' => $filters['status'] ?? null, 'subject' => $filters['q'] ?? null,
             ]);
         }
+        [$query,$team] = $this->filteredEntries($request);
+
         if ($kind === 'leave' && ($canUse || $canReview)) {
             app(LeaveDecisionActions::class)->markPendingAsViewed($user);
         }
 
-        [$query,$team] = $this->filteredEntries($request);
         $entries = $query->latest('id')->paginate(15)->appends(
             $kind === 'report' ? array_diff_key($request->query(), ['report_day' => true]) : $request->query()
         );
