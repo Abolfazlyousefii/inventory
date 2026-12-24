@@ -2,5 +2,5 @@
     @include('correspondence.styles')
 @endpush
 @push('scripts')
-    <script defer src="{{ asset('js/correspondence.js') }}?v=4-emoji-toolbar"></script>
+    <script defer src="{{ asset('js/correspondence.js') }}?v=5-conversation-editor"></script>
 @endpush
