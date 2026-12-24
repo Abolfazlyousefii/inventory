@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Check correspondence emoji picker
-        run: node --check public/js/correspondence.js && node --test tests/Js/correspondence-emoji-picker.test.cjs
+        run: node --check public/js/correspondence.js && node --test tests/Js/correspondence-emoji-picker.test.cjs tests/Js/correspondence-infinite-scroll.test.cjs
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}

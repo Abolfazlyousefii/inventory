@@ -712,4 +712,54 @@ class CorrespondenceTest extends TestCase
     }
 
 
+
+    public function test_correspondence_inbox_loads_more_rows_as_json_without_visible_pagination(): void
+    {
+        $sender = $this->person();
+        $reader = $this->person();
+        $other = $this->person();
+
+        for ($i = 1; $i <= 23; $i++) {
+            $letter = Letter::create([
+                'sender_id' => $sender->id,
+                'submission_key' => (string) Str::uuid(),
+                'subject' => 'Infinite scroll example '.$i,
+                'body' => 'Body',
+                'priority' => 'normal',
+                'sent_at' => now()->subSeconds($i),
+            ]);
+
+            $letter->recipients()->create(['user_id' => $reader->id, 'kind' => 'to']);
+            $letter->recipients()->create(['user_id' => $other->id, 'kind' => 'to']);
+            $letter->mailboxes()->create(['user_id' => $reader->id, 'status' => 'pending']);
+        }
+
+        $this->actingAs($reader)
+            ->get(route('correspondence.index', ['box' => 'inbox', 'subject' => 'Infinite']))
+            ->assertOk()
+            ->assertSee('data-co-infinite-scroll', false)
+            ->assertSee('data-co-infinite-sentinel', false)
+            ->assertSee('data-co-load-more', false)
+            ->assertDontSee('co-pagination', false)
+            ->assertSee('data-co-row-key="letter:', false);
+
+        $response = $this->getJson(route('correspondence.index', [
+            'box' => 'inbox',
+            'subject' => 'Infinite',
+            'page' => 2,
+        ]));
+
+        $response->assertOk()
+            ->assertJsonStructure(['html', 'next_page_url', 'has_more', 'current_page', 'per_page'])
+            ->assertJsonPath('has_more', false)
+            ->assertJsonPath('current_page', 2)
+            ->assertJsonPath('per_page', 20);
+
+        $html = $response->json('html');
+        $this->assertSame(3, substr_count($html, 'class="co-mail-item'));
+        $this->assertStringContainsString('data-co-row-key="letter:', $html);
+        $this->assertStringNotContainsString('co-pagination', $html);
+    }
+
+
 }
