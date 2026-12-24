@@ -500,4 +500,34 @@ class CorrespondenceTest extends TestCase
         );
     }
 
+
+    public function test_new_document_type_page_uses_distinct_cards_and_respects_payment_request_access(): void
+    {
+        $staff = $this->person('staff');
+
+        $this->actingAs($staff)
+            ->get(route('correspondence.choose-type'))
+            ->assertOk()
+            ->assertSee('co-type-grid', false)
+            ->assertSee('co-type-card--letter', false)
+            ->assertSee(route('correspondence.create'), false)
+            ->assertSee('شروع مکاتبه')
+            ->assertDontSee('co-type-card--advance', false)
+            ->assertDontSee('co-type-card--expense', false);
+
+        $admin = $this->person('internal_manager');
+        $admin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
+
+        $this->actingAs($admin)
+            ->get(route('correspondence.choose-type'))
+            ->assertOk()
+            ->assertSee('co-type-card--letter', false)
+            ->assertSee('co-type-card--advance', false)
+            ->assertSee('co-type-card--expense', false)
+            ->assertSee('co-type-card-icon--advance', false)
+            ->assertSee('co-type-card-icon--expense', false)
+            ->assertSee(route('correspondence.advances.create'), false)
+            ->assertSee(route('correspondence.expenses.create'), false);
+    }
+
 }

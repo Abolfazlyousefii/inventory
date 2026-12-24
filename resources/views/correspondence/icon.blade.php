@@ -24,6 +24,8 @@
         @case('filter') <path d="M4 7h16M7 12h10m-7 5h4"/> @break
         @case('print') <path d="M7 8V3h10v5M7 16H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2"/><rect x="7" y="13" width="10" height="8" rx="1"/> @break
         @case('download') <path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/> @break
+        @case('wallet') <path d="M20 8V5a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v8a2 2 0 0 1-2 2H6a3 3 0 0 1-3-3V6"/><path d="M20 12h-4a2 2 0 0 0 0 4h4z"/> @break
+        @case('receipt') <path d="M5 3h14v18l-3-2-4 2-4-2-3 2z"/><path d="M8 8h8M8 12h8M8 16h4"/> @break
         @case('file') <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7M8 14h8m-8 3h6"/> @break
         @case('person') <circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/> @break
         @case('clip') <path d="m9 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9m-7 11 8-8"/> @break
