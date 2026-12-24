@@ -37,6 +37,8 @@ jobs:
         run: php tests/run.php --configuration phpunit.xml tests/Feature/StocktakeCategoryUnifiedLifecycleTest.php tests/Feature/StocktakeCategoryRestoreReadOnlyTest.php tests/Feature/StockCountLifecycleSafetyTest.php
       - name: Check purchase form inline JavaScript
         run: node --test tests/Js/purchase-sale-price-approval.test.cjs
+      - name: Check correspondence emoji picker
+        run: node --check public/js/correspondence.js && node --test tests/Js/correspondence-emoji-picker.test.cjs
       - name: Test purchase cash-value calculator
         run: node --test tests/Js/purchase-cash-value-calculator.test.cjs
       - name: Test purchase cash-value calculator page integration
