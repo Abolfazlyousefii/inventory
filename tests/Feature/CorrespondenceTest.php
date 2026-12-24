@@ -564,4 +564,40 @@ class CorrespondenceTest extends TestCase
             ->assertSee($body);
     }
 
+
+    public function test_letter_detail_has_distinct_phase_one_document_and_action_regions(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person();
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload(
+            [$recipient->id],
+            ['subject' => 'Phase one detail presentation']
+        ))->assertRedirect();
+
+        $letter = Letter::where('subject', 'Phase one detail presentation')->firstOrFail();
+
+        $response = $this->actingAs($sender)
+            ->get(route('correspondence.show', $letter))
+            ->assertOk();
+
+        $html = $response->getContent();
+
+        foreach ([
+            'cw-letter-overview',
+            'cw-letter-title-wrap',
+            'cw-letter-status',
+            'cw-meta-card--to',
+            'cw-meta-card--cc',
+            'cw-meta-card--due',
+            'cw-meta-card--status',
+            'cw-body-card',
+            'cw-side-state',
+            'cw-action-primary',
+        ] as $hook) {
+            $this->assertStringContainsString($hook, $html, "Missing phase-one detail design hook: {$hook}");
+        }
+    }
+
+
 }
