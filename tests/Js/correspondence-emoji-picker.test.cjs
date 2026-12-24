@@ -58,9 +58,13 @@ function createHarness({value = '', start = 0, end = 0, maxLength = 50000} = {})
         return true;
     };
 
+    const target = arguments[0]?.target ?? 'letter';
     const form = {
         querySelector(selector) {
-            return selector === '[data-co-letter-body]' ? textarea : null;
+            if (selector === '[data-co-letter-body], [data-co-discussion-body]') return textarea;
+            if (selector === '[data-co-letter-body]' && target === 'letter') return textarea;
+            if (selector === '[data-co-discussion-body]' && target === 'discussion') return textarea;
+            return null;
         },
     };
 
@@ -68,17 +72,33 @@ function createHarness({value = '', start = 0, end = 0, maxLength = 50000} = {})
     const panel = new Element();
     const close = new Element();
     const emoji = new Element();
+    emoji.hidden = false;
     emoji.dataset.coEmoji = '🙏';
+    emoji.dataset.coEmojiKeywords = 'تشکر سپاس قدردانی';
+
+    const agreementEmoji = new Element();
+    agreementEmoji.hidden = false;
+    agreementEmoji.dataset.coEmoji = '👍';
+    agreementEmoji.dataset.coEmojiKeywords = 'تایید موافق قبول';
+
+    const search = new Element();
+    search.value = '';
+    const emptyState = new Element();
+    emptyState.hidden = true;
 
     const picker = new Element();
-    picker.closest = selector => selector === '[data-co-compose]' ? form : null;
+    picker.closest = selector => selector === 'form'
+        ? form
+        : (selector === '[data-co-compose]' && target === 'letter' ? form : null);
     picker.querySelector = selector => ({
         '[data-co-emoji-toggle]': toggle,
         '[data-co-emoji-panel]': panel,
         '[data-co-emoji-close]': close,
+        '[data-co-emoji-search]': search,
+        '[data-co-emoji-empty]': emptyState,
     })[selector] ?? null;
-    picker.querySelectorAll = selector => selector === '[data-co-emoji]' ? [emoji] : [];
-    picker.contains = target => [picker, toggle, panel, close, emoji].includes(target);
+    picker.querySelectorAll = selector => selector === '[data-co-emoji]' ? [emoji, agreementEmoji] : [];
+    picker.contains = target => [picker, toggle, panel, close, emoji, agreementEmoji, search, emptyState].includes(target);
 
     const documentListeners = {};
     const document = {
@@ -99,7 +119,7 @@ function createHarness({value = '', start = 0, end = 0, maxLength = 50000} = {})
 
     vm.runInNewContext(source, {document, window, Intl, Event});
 
-    return {textarea, toggle, panel, close, emoji, picker, documentListeners};
+    return {textarea, toggle, panel, close, emoji, agreementEmoji, search, emptyState, picker, documentListeners};
 }
 
 test('inserts an emoji at the selected cursor range and restores textarea focus', () => {
@@ -147,3 +167,35 @@ test('does not insert an emoji when it would exceed the textarea maxlength', () 
     assert.equal(h.textarea.reportedValidity, true);
     assert.equal(h.panel.hidden, false);
 });
+
+
+test('filters emoji by Persian search terms and shows an empty state when nothing matches', () => {
+    const h = createHarness();
+
+    h.toggle.fire('click');
+    h.search.value = 'تشکر';
+    h.search.fire('input');
+
+    assert.equal(h.emoji.hidden, false);
+    assert.equal(h.agreementEmoji.hidden, true);
+    assert.equal(h.emptyState.hidden, true);
+
+    h.search.value = 'مورد ناموجود';
+    h.search.fire('input');
+
+    assert.equal(h.emoji.hidden, true);
+    assert.equal(h.agreementEmoji.hidden, true);
+    assert.equal(h.emptyState.hidden, false);
+});
+
+test('uses the discussion reply textarea as the emoji insertion target', () => {
+    const h = createHarness({target: 'discussion', value: 'پاسخ سازمانی', start: 5, end: 13});
+
+    h.toggle.fire('click');
+    h.emoji.fire('click');
+
+    assert.equal(h.textarea.value, 'پاسخ 🙏');
+    assert.equal(h.textarea.focused, true);
+    assert.equal(h.textarea.lastEvent.type, 'input');
+});
+

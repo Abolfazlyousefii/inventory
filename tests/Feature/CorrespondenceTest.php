@@ -600,4 +600,40 @@ class CorrespondenceTest extends TestCase
     }
 
 
+
+    public function test_shared_reply_composer_has_a_searchable_emoji_editor_and_distinguishes_own_messages(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person();
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload(
+            [$recipient->id],
+            ['subject' => 'Phase two conversation editor']
+        ))->assertRedirect();
+
+        $letter = Letter::where('subject', 'Phase two conversation editor')->firstOrFail();
+
+        $this->actingAs($recipient)
+            ->get(route('correspondence.show', $letter))
+            ->assertOk()
+            ->assertSee('cw-reply-composer', false)
+            ->assertSee('data-co-discussion-body', false)
+            ->assertSee('data-co-emoji-picker', false)
+            ->assertSee('data-co-emoji-search', false)
+            ->assertSee('data-co-emoji-keywords="تشکر', false)
+            ->assertSee('id="co-discussion-emoji-panel"', false)
+            ->assertSee('data-co-emoji-empty', false)
+            ->assertSee('ارسال پاسخ', false);
+
+        $this->post(route('correspondence.discussion.store', $letter), [
+            'discussion_body' => 'پاسخ من 😊',
+        ])->assertRedirect();
+
+        $this->get(route('correspondence.show', $letter))
+            ->assertOk()
+            ->assertSee('cw-legacy-row is-mine', false)
+            ->assertSee('پاسخ من 😊');
+    }
+
+
 }
