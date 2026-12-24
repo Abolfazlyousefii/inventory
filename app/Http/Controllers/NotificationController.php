@@ -63,7 +63,7 @@ class NotificationController extends Controller
             })->values(),
             'count' => $this->countFor($user),
             'correspondence_count' => app(UnreadCorrespondence::class)->count($user),
-            'pending_leave_count' => app(LeaveDecisionActions::class)->pendingCount($user),
+            'unseen_leave_count' => app(LeaveDecisionActions::class)->unseenCount($user),
             'total' => $notifications->total(),
             'page' => $notifications->currentPage(),
             'last_page' => $notifications->lastPage(),
@@ -77,7 +77,7 @@ class NotificationController extends Controller
         return $this->json([
             'count' => $this->countFor($user),
             'correspondence_count' => app(UnreadCorrespondence::class)->count($user),
-            'pending_leave_count' => app(LeaveDecisionActions::class)->pendingCount($user),
+            'unseen_leave_count' => app(LeaveDecisionActions::class)->unseenCount($user),
         ]);
     }
 
