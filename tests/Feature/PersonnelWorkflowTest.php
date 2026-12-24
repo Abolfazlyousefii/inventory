@@ -372,6 +372,7 @@ class PersonnelWorkflowTest extends TestCase
 
     public function test_leave_sidebar_badge_tracks_only_the_current_actionable_approver(): void
     {
+        $this->withoutVite();
         [$staff, $substitute, $supervisor, $internal] = $this->team();
 
         $this->actingAs($staff)
