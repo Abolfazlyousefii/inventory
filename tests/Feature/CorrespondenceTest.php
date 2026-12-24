@@ -451,4 +451,33 @@ class CorrespondenceTest extends TestCase
         $this->actingAs($cc)->get('/correspondence/'.$letters[0]->id)->assertOk();
     }
 
+    public function test_new_correspondence_compose_uses_card_sections_and_keeps_primary_recipients_collapsed_by_default(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person('staff');
+        $recipient->update(['manager_id' => $sender->id]);
+
+        $response = $this->actingAs($sender)
+            ->get(route('correspondence.create'))
+            ->assertOk();
+
+        $html = $response->getContent();
+
+        $response->assertSee('co-compose-card--recipients', false)
+            ->assertSee('co-compose-card--content', false)
+            ->assertSee('co-compose-card--settings', false)
+            ->assertSee('co-compose-card--attachments', false)
+            ->assertSee('co-compose-actions', false)
+            ->assertSee('data-co-picker', false);
+
+        $this->assertMatchesRegularExpression(
+            '/<details class="co-picker" data-co-picker>\s*<summary><strong>گیرندگان اصلی<\/strong>/',
+            $html
+        );
+        $this->assertDoesNotMatchRegularExpression(
+            '/<details class="co-picker" data-co-picker open>\s*<summary><strong>گیرندگان اصلی<\/strong>/',
+            $html
+        );
+    }
+
 }

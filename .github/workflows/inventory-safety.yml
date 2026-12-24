@@ -53,6 +53,8 @@ jobs:
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonDirectoryConsolidationTest.php
       - name: Run person status management regression tests
         run: php tests/run.php --configuration phpunit.xml tests/Feature/PersonStatusManagementTest.php
+      - name: Run correspondence compose UI regression tests
+        run: php tests/run.php --configuration phpunit.xml tests/Feature/CorrespondenceTest.php
       - run: php tests/run-inventory.php --log-junit inventory-results.xml
       - uses: actions/upload-artifact@v4
         if: always()
