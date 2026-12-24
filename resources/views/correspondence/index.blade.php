@@ -29,7 +29,7 @@
     $hasFilters = collect($filters)->except(['box','entry_kind','recipient_kind'])->filter()->isNotEmpty();
 @endphp
 <div class="co co-inbox" dir="rtl">
-    @include('correspondence.inbox-heading',['headingActionUrl'=>route('correspondence.choose-type'),'headingActionLabel'=>'نامه جدید'])
+    @include('correspondence.inbox-heading',['headingActionUrl'=>route('correspondence.choose-type'),'headingActionLabel'=>'نامه جدید','headingAccent'=>$box])
     <section class="co-panel co-inbox-panel ci-panel">
         <form method="get" action="{{ route('correspondence.index') }}" class="co-filters ci-filters">
             <input type="hidden" name="box" value="{{ $box }}">
@@ -79,7 +79,7 @@
             </div>
             <div class="ci-quick" aria-label="فیلترهای سریع">
                 @if($counts['payouts'] > 0)
-                    <a class="ci-quick-link ci-attention" href="{{ route('correspondence.index',['box'=>'inbox','status'=>'awaiting_payment']) }}">
+                    <a class="ci-quick-link ci-quick-link--payouts ci-quick-link--payment ci-attention" href="{{ route('correspondence.index',['box'=>'inbox','status'=>'awaiting_payment']) }}">
                         @include('correspondence.icon',['icon'=>'file'])<span>در انتظار واریز</span><strong>{{ $fa($counts['payouts']) }}</strong>
                     </a>
                 @endif
@@ -89,7 +89,7 @@
                     ['pending','ارجاع در انتظار اقدام',['box'=>'received','status'=>'pending']],
                     ['near','مهلت نزدیک',['box'=>'search','near'=>1]],
                 ] as [$key,$label,$params])
-                    <a class="ci-quick-link {{ $key==='unread'?'ci-attention':'' }}" href="{{ route('correspondence.index',$params) }}" @if($key==='unread') data-co-unread-count="{{ $counts[$key] }}" @endif>@include('correspondence.icon',['icon'=>$key==='unread'?'mail':$key])<span>{{ $label }}</span><strong>{{ $fa($counts[$key]) }}</strong></a>
+                    <a @class(['ci-quick-link', 'ci-quick-link--'.$key, 'ci-attention' => $key==='unread']) href="{{ route('correspondence.index',$params) }}" @if($key==='unread') data-co-unread-count="{{ $counts[$key] }}" @endif>@include('correspondence.icon',['icon'=>$key==='unread'?'mail':$key])<span>{{ $label }}</span><strong>{{ $fa($counts[$key]) }}</strong></a>
                 @endforeach
             </div>
         </div>

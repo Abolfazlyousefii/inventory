@@ -80,4 +80,101 @@ html[data-app-theme="dark"] .co.co-inbox{--ci-rose:#e7aec3;--ci-rose-soft:#3c2b3
  .co .ci-filter-disclosure>summary.ci-filter-toggle{inset-block-start:calc(var(--ci-control-height) + var(--ci-control-gap));inset-inline-start:0;inset-inline-end:auto;width:calc((100% - var(--ci-control-gap))/2)}
 }
 @container co (max-width:300px){.co .ci-filters .co-filter-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Phase 1 — calm semantic color system for inbox navigation and controls. */
+.co.co-inbox {
+    --ci-blue:#3f7898; --ci-blue-soft:#eef5f9; --ci-blue-line:#d8e6ef;
+    --ci-cyan:#267e88; --ci-cyan-soft:#eaf6f6; --ci-cyan-line:#cfe7e6;
+    --ci-violet:#7762a6; --ci-violet-soft:#f3effa; --ci-violet-line:#e2daf0;
+    --ci-green:#2e775f; --ci-green-soft:#ecf6f0; --ci-green-line:#d4e9dd;
+    --ci-amber:#956b2c; --ci-amber-soft:#fbf4e8; --ci-amber-line:#efe0c4;
+    --ci-orange:#a45d30; --ci-orange-soft:#fcf1ea; --ci-orange-line:#f0ddce;
+    --ci-slate:#64748b; --ci-slate-soft:#f1f4f7; --ci-slate-line:#dee5eb;
+}
+html[data-app-theme="dark"] .co.co-inbox {
+    --ci-blue:#a6d9f4; --ci-blue-soft:#203b4e; --ci-blue-line:#345366;
+    --ci-cyan:#9bd8d9; --ci-cyan-soft:#1e3d40; --ci-cyan-line:#31565a;
+    --ci-violet:#c4b1f0; --ci-violet-soft:#392f4b; --ci-violet-line:#514363;
+    --ci-green:#9ad8c4; --ci-green-soft:#1e403a; --ci-green-line:#31594e;
+    --ci-amber:#f3c477; --ci-amber-soft:#453a29; --ci-amber-line:#5e4d35;
+    --ci-orange:#f1b58b; --ci-orange-soft:#453429; --ci-orange-line:#634a37;
+    --ci-slate:#c0ccd8; --ci-slate-soft:#303b48; --ci-slate-line:#455261;
+}
+
+/* Header accent follows the active mailbox without recoloring the whole page. */
+.co .ci-heading .ci-heading-icon {transition:background-color .16s,border-color .16s,color .16s}
+.co .ci-heading--inbox .ci-heading-icon {color:var(--ci-blue);background:var(--ci-blue-soft);border-color:var(--ci-blue-line)}
+.co .ci-heading--sent .ci-heading-icon {color:var(--ci-cyan);background:var(--ci-cyan-soft);border-color:var(--ci-cyan-line)}
+.co .ci-heading--drafts .ci-heading-icon {color:var(--ci-violet);background:var(--ci-violet-soft);border-color:var(--ci-violet-line)}
+.co .ci-heading--received .ci-heading-icon {color:var(--ci-amber);background:var(--ci-amber-soft);border-color:var(--ci-amber-line)}
+.co .ci-heading--referred .ci-heading-icon {color:var(--ci-green);background:var(--ci-green-soft);border-color:var(--ci-green-line)}
+.co .ci-heading--archive .ci-heading-icon {color:var(--ci-slate);background:var(--ci-slate-soft);border-color:var(--ci-slate-line)}
+.co .ci-heading--search .ci-heading-icon,.co .ci-heading--default .ci-heading-icon {color:var(--co-ink);background:var(--co-tint);border-color:var(--co-line)}
+
+/* Mailbox tabs: one quiet pastel identity per destination. */
+.co .ci-nav {gap:5px;padding:5px;border:1px solid var(--co-line);border-radius:11px;background:var(--co-soft)}
+.co .ci-tab {--ci-tab-ink:var(--co-ink);--ci-tab-soft:var(--co-tint);--ci-tab-line:var(--co-line);min-height:37px;padding:7px 12px;border-radius:8px;border-color:transparent}
+.co .ci-tab--inbox {--ci-tab-ink:var(--ci-blue);--ci-tab-soft:var(--ci-blue-soft);--ci-tab-line:var(--ci-blue-line)}
+.co .ci-tab--sent {--ci-tab-ink:var(--ci-cyan);--ci-tab-soft:var(--ci-cyan-soft);--ci-tab-line:var(--ci-cyan-line)}
+.co .ci-tab--drafts {--ci-tab-ink:var(--ci-violet);--ci-tab-soft:var(--ci-violet-soft);--ci-tab-line:var(--ci-violet-line)}
+.co .ci-tab--received {--ci-tab-ink:var(--ci-amber);--ci-tab-soft:var(--ci-amber-soft);--ci-tab-line:var(--ci-amber-line)}
+.co .ci-tab--referred {--ci-tab-ink:var(--ci-green);--ci-tab-soft:var(--ci-green-soft);--ci-tab-line:var(--ci-green-line)}
+.co .ci-tab--archive {--ci-tab-ink:var(--ci-slate);--ci-tab-soft:var(--ci-slate-soft);--ci-tab-line:var(--ci-slate-line)}
+.co .ci-tab--search {--ci-tab-ink:var(--ci-blue);--ci-tab-soft:var(--ci-blue-soft);--ci-tab-line:var(--ci-blue-line)}
+.co .ci-tab:not(.is-active) .co-icon {color:var(--ci-tab-ink);opacity:.88}
+.co .ci-tab.is-active {background:var(--ci-tab-soft);color:var(--ci-tab-ink);border-color:var(--ci-tab-line);box-shadow:inset 0 1px 0 rgb(255 255 255 / 45%)}
+.co .ci-tab.is-active .co-icon {color:var(--ci-tab-ink)}
+.co .ci-tab--inbox.is-active,.co .ci-tab--sent.is-active,.co .ci-tab--drafts.is-active,
+.co .ci-tab--received.is-active,.co .ci-tab--referred.is-active,.co .ci-tab--archive.is-active {
+    background:var(--ci-tab-soft);color:var(--ci-tab-ink);border-color:var(--ci-tab-line)
+}
+.co .ci-tab:focus-visible {outline:2px solid var(--ci-tab-ink);outline-offset:2px}
+
+/* Search and advanced filters gain a little depth, not extra visual weight. */
+.co .ci-searchbar .co-search-field {border:1px solid var(--co-line);border-radius:9px;background:var(--co-soft);transition:border-color .15s,box-shadow .15s,background-color .15s}
+.co .ci-searchbar .co-search-field:focus-within {border-color:var(--ci-blue);background:var(--co-surface);box-shadow:0 0 0 3px var(--ci-blue-soft)}
+.co .ci-searchbar .co-search-field>.co-icon {color:var(--ci-blue)}
+.co .ci-searchbar .ci-search-submit {box-shadow:0 2px 7px rgb(33 103 128 / 13%)}
+.co .ci-filter-disclosure>summary.ci-filter-toggle {border:1px solid var(--ci-amber-line);background:var(--ci-amber-soft);color:var(--ci-amber)}
+.co .ci-filter-disclosure>summary.ci-filter-toggle:hover,.co .ci-filter-disclosure[open]>summary.ci-filter-toggle {border-color:var(--ci-amber);background:var(--ci-amber-soft);color:var(--ci-amber)}
+.co .ci-filter-toggle>.co-icon {color:var(--ci-amber)}
+.co .ci-filter-count {border:1px solid var(--ci-amber-line);background:var(--co-surface);color:var(--ci-amber)}
+.co .ci-filter-options {border-color:var(--ci-amber-line);background:linear-gradient(135deg,var(--ci-amber-soft),var(--co-soft) 55%)}
+.co .ci-filter-heading h2 {color:var(--ci-amber)}
+.co .ci-filter-actions .ci-filter-clear {color:var(--ci-orange)}
+
+/* Quick filters communicate urgency and meaning through small color chips. */
+.co .ci-quick-link {--ci-chip-ink:var(--co-muted);--ci-chip-soft:var(--co-surface);--ci-chip-line:var(--co-line);min-height:31px;padding:4px 9px;border-color:var(--ci-chip-line);background:var(--ci-chip-soft);color:var(--ci-chip-ink);transition:background-color .15s,border-color .15s,color .15s}
+.co .ci-quick-link--unread {--ci-chip-ink:var(--ci-blue);--ci-chip-soft:var(--ci-blue-soft);--ci-chip-line:var(--ci-blue-line)}
+.co .ci-quick-link--urgent {--ci-chip-ink:var(--ci-rose);--ci-chip-soft:var(--ci-rose-soft);--ci-chip-line:var(--ci-rose-line)}
+.co .ci-quick-link--pending {--ci-chip-ink:var(--ci-amber);--ci-chip-soft:var(--ci-amber-soft);--ci-chip-line:var(--ci-amber-line)}
+.co .ci-quick-link--near {--ci-chip-ink:var(--ci-orange);--ci-chip-soft:var(--ci-orange-soft);--ci-chip-line:var(--ci-orange-line)}
+.co .ci-quick-link--payouts {--ci-chip-ink:var(--ci-green);--ci-chip-soft:var(--ci-green-soft);--ci-chip-line:var(--ci-green-line)}
+.co .ci-quick-link .co-icon {color:var(--ci-chip-ink)}
+.co .ci-quick-link strong {display:inline-grid;place-items:center;min-width:18px;min-height:18px;padding:0 5px;border-radius:6px;background:color-mix(in srgb,var(--ci-chip-ink) 10%,transparent);color:var(--ci-chip-ink)}
+.co .ci-quick-link:hover {border-color:var(--ci-chip-ink);background:var(--ci-chip-soft);color:var(--ci-chip-ink)}
+
+/* Document-kind tabs keep the same language as the mailbox colors. */
+.co .ci-kind-link {--ci-kind-ink:var(--co-ink);--ci-kind-soft:var(--co-tint);--ci-kind-line:var(--co-line)}
+.co .ci-kind-link--all {--ci-kind-ink:var(--ci-cyan);--ci-kind-soft:var(--ci-cyan-soft);--ci-kind-line:var(--ci-cyan-line)}
+.co .ci-kind-link--letter {--ci-kind-ink:var(--ci-blue);--ci-kind-soft:var(--ci-blue-soft);--ci-kind-line:var(--ci-blue-line)}
+.co .ci-kind-link--to {--ci-kind-ink:var(--ci-green);--ci-kind-soft:var(--ci-green-soft);--ci-kind-line:var(--ci-green-line)}
+.co .ci-kind-link--cc {--ci-kind-ink:var(--ci-violet);--ci-kind-soft:var(--ci-violet-soft);--ci-kind-line:var(--ci-violet-line)}
+.co .ci-kind-link--advance {--ci-kind-ink:var(--ci-amber);--ci-kind-soft:var(--ci-amber-soft);--ci-kind-line:var(--ci-amber-line)}
+.co .ci-kind-link--expense {--ci-kind-ink:var(--ci-orange);--ci-kind-soft:var(--ci-orange-soft);--ci-kind-line:var(--ci-orange-line)}
+.co .ci-kind-link:not(.is-active) .co-icon {color:var(--ci-kind-ink);opacity:.9}
+.co .ci-kind-link.is-active {border-color:var(--ci-kind-line);background:var(--ci-kind-soft);color:var(--ci-kind-ink);box-shadow:inset 0 1px 0 rgb(255 255 255 / 45%)}
+.co .ci-kind-link.is-active .co-icon,.co .ci-kind-link.is-active strong {color:var(--ci-kind-ink)}
+.co .ci-kind-link.is-active strong {padding:1px 5px;border-radius:5px;background:color-mix(in srgb,var(--ci-kind-ink) 11%,transparent)}
+.co .ci-kind-link--all.is-active,.co .ci-kind-link--letter.is-active,.co .ci-kind-link--to.is-active,.co .ci-kind-link--cc.is-active {border-color:var(--ci-kind-line);background:var(--ci-kind-soft);color:var(--ci-kind-ink)}
+.co .ci-kind-link:focus-visible {outline:2px solid var(--ci-kind-ink);outline-offset:2px}
+
+@container co (max-width:700px) {
+    .co .ci-nav {padding:4px;border-radius:10px}
+    .co .ci-tab {min-height:39px;padding-inline:5px}
+}
+@media (prefers-reduced-motion:reduce) {
+    .co .ci-heading .ci-heading-icon,.co .ci-tab,.co .ci-quick-link,.co .ci-searchbar .co-search-field {transition:none}
+}
+
 </style>
