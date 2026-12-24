@@ -108,26 +108,7 @@
                     <label class="co-field-label" for="co-letter-body">
                         {{ $isReply ? 'متن پاسخ' : 'متن نامه' }} <span class="co-required-mark">الزامی</span>
                     </label>
-                    <div class="co-emoji-control" data-co-emoji-picker>
-                        <button class="co-emoji-toggle" type="button" data-co-emoji-toggle aria-expanded="false" aria-controls="co-emoji-panel" aria-haspopup="true">
-                            @include('correspondence.icon',['icon'=>'smile'])
-                            <span>افزودن ایموجی</span>
-                        </button>
-                        <div class="co-emoji-panel" id="co-emoji-panel" data-co-emoji-panel hidden role="group" aria-label="انتخاب ایموجی برای متن نامه">
-                            <div class="co-emoji-panel-head">
-                                <div>
-                                    <strong>ایموجی‌های پرکاربرد</strong>
-                                    <small>در محل نشانگر تایپ درج می‌شوند.</small>
-                                </div>
-                                <button class="co-emoji-close" type="button" data-co-emoji-close aria-label="بستن پنل ایموجی">×</button>
-                            </div>
-                            <div class="co-emoji-grid">
-                                @foreach(['😊','🙂','🙏','🤝','❤️','👍','✨','🎉','📌','📎','📝','📄','📅','⏰','⚠️','✅','❌','💡','📦','🚚','💰','🔔','📍','🌹'] as $emoji)
-                                    <button class="co-emoji-option" type="button" data-co-emoji="{{ $emoji }}" aria-label="درج ایموجی {{ $emoji }}" title="{{ $emoji }}">{{ $emoji }}</button>
-                                @endforeach
-                            </div>
-                        </div>
-                    </div>
+                    @include('correspondence.emoji-picker', ['panelId' => 'co-emoji-panel', 'emojiLabel' => 'متن نامه'])
                 </div>
                 <textarea id="co-letter-body" class="co-input co-editor" name="body" rows="{{ $isReply && !$letter->sent_at ? 7 : 12 }}" maxlength="50000" placeholder="{{ $isReply ? 'پاسخ خود را بنویسید…' : 'با سلام و احترام، …' }}" data-co-letter-body data-co-required aria-describedby="co-letter-body-help">{{ old('body',$letter->body) }}</textarea>
                 <small id="co-letter-body-help" class="co-field-hint">متن رسمی نامه را کامل و شفاف بنویسید. حداکثر ۵۰٬۰۰۰ نویسه.</small>

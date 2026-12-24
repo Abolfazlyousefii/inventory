@@ -6,19 +6,44 @@
         const toggle = picker.querySelector('[data-co-emoji-toggle]');
         const panel = picker.querySelector('[data-co-emoji-panel]');
         const close = picker.querySelector('[data-co-emoji-close]');
-        const textarea = picker.closest('[data-co-compose]')?.querySelector('[data-co-letter-body]');
+        const search = picker.querySelector('[data-co-emoji-search]');
+        const emptyState = picker.querySelector('[data-co-emoji-empty]');
+        const form = picker.closest('form') ?? picker.closest('[data-co-compose]');
+        const textarea = form?.querySelector('[data-co-letter-body], [data-co-discussion-body]');
 
         if (!toggle || !panel || !textarea) return;
+
+        const emojis = [...picker.querySelectorAll('[data-co-emoji]')];
+        const filterEmojis = () => {
+            const query = normalize(search?.value ?? '');
+            let visible = 0;
+
+            emojis.forEach(button => {
+                const keywords = normalize(`${button.dataset.coEmoji ?? ''} ${button.dataset.coEmojiKeywords ?? ''}`);
+                const matches = !query || keywords.includes(query);
+                button.hidden = !matches;
+                if (matches) visible++;
+            });
+
+            if (emptyState) emptyState.hidden = visible > 0;
+        };
 
         const setOpen = open => {
             panel.hidden = !open;
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+
+            if (!open && search?.value) {
+                search.value = '';
+                filterEmojis();
+            }
         };
 
         const clearEmojiValidity = () => textarea.setCustomValidity('');
         textarea.addEventListener('input', clearEmojiValidity);
+        search?.addEventListener('input', filterEmojis);
+        filterEmojis();
 
-        picker.querySelectorAll('[data-co-emoji]').forEach(button => {
+        emojis.forEach(button => {
             button.addEventListener('click', () => {
                 const emoji = button.dataset.coEmoji;
                 const start = textarea.selectionStart ?? textarea.value.length;
@@ -26,7 +51,7 @@
                 const nextLength = textarea.value.length - (end - start) + emoji.length;
 
                 if (textarea.maxLength >= 0 && nextLength > textarea.maxLength) {
-                    textarea.setCustomValidity('ظرفیت متن نامه تکمیل شده است.');
+                    textarea.setCustomValidity('ظرفیت متن بیش از حد مجاز است.');
                     textarea.reportValidity();
                     textarea.focus({preventScroll:true});
                     return;
@@ -40,7 +65,11 @@
             });
         });
 
-        toggle.addEventListener('click', () => setOpen(panel.hidden));
+        toggle.addEventListener('click', () => {
+            const open = panel.hidden;
+            setOpen(open);
+            if (open) search?.focus({preventScroll:true});
+        });
         close?.addEventListener('click', () => {
             setOpen(false);
             toggle.focus();

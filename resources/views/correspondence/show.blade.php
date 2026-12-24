@@ -169,16 +169,45 @@
         @endif
         @if($legacyReplies->isNotEmpty())
             <div class="cw-legacy" id="co-legacy-replies"><h3>گفت‌وگوی مشترک</h3>
-                @foreach($legacyReplies as $reply)<div class="cw-legacy-row"><strong>{{ $reply->user->name }}</strong><time>{{ \App\Support\JalaliDate::dateTime($reply->created_at) }}</time><p class="co-pre">{{ $reply->data['body'] ?? '' }}</p></div>@endforeach
+                @foreach($legacyReplies as $reply)
+                    <div @class(['cw-legacy-row', 'is-mine' => (int) $reply->user_id === (int) $actor->id])>
+                        <div class="cw-legacy-meta">
+                            <span class="cw-message-avatar">@include('correspondence.icon',['icon'=>'person'])</span>
+                            <div class="cw-message-author">
+                                <strong>{{ $reply->user->name }}</strong>
+                                <small>پاسخ در گفت‌وگوی مشترک</small>
+                            </div>
+                            <time>{{ \App\Support\JalaliDate::dateTime($reply->created_at) }}</time>
+                        </div>
+                        <p class="co-pre">{{ $reply->data['body'] ?? '' }}</p>
+                    </div>
+                @endforeach
             </div>
         @endif
         @if($open && $letter->related_letter_id === null)
-            <form class="co-stack cw-legacy" method="post" action="{{ route('correspondence.discussion.store', $letter) }}">
+            <form class="cw-reply-composer" method="post" action="{{ route('correspondence.discussion.store', $letter) }}" data-co-discussion-composer>
                 @csrf
-                <label for="co-discussion-body">پاسخ برای فرستنده، گیرندگان و رونوشت‌ها</label>
-                <textarea id="co-discussion-body" class="co-input" name="discussion_body" rows="4" maxlength="50000" required>{{ old('discussion_body') }}</textarea>
-                @error('discussion_body')<p role="alert">{{ $message }}</p>@enderror
-                <button class="co-button co-primary" type="submit">ارسال پاسخ مشترک</button>
+                <header class="cw-reply-composer-head">
+                    <span class="cw-reply-composer-icon">@include('correspondence.icon',['icon'=>'send'])</span>
+                    <div>
+                        <h3>پاسخ در گفت‌وگوی مشترک</h3>
+                        <p>پیام شما برای فرستنده، گیرندگان و افراد رونوشت نمایش داده می‌شود.</p>
+                    </div>
+                    <span class="cw-reply-composer-badge">پاسخ مشترک</span>
+                </header>
+                <div class="cw-reply-field">
+                    <label for="co-discussion-body">متن پاسخ</label>
+                    <textarea id="co-discussion-body" class="co-input" name="discussion_body" rows="4" maxlength="50000" required data-co-discussion-body aria-describedby="co-discussion-help">{{ old('discussion_body') }}</textarea>
+                    <div class="cw-reply-tools">
+                        @include('correspondence.emoji-picker', ['panelId' => 'co-discussion-emoji-panel', 'emojiLabel' => 'پاسخ مشترک'])
+                        <small id="co-discussion-help">حداکثر ۵۰٬۰۰۰ نویسه · متن پاسخ پس از ارسال در سوابق نامه حفظ می‌شود.</small>
+                    </div>
+                    @error('discussion_body')<p class="cw-reply-error" role="alert">{{ $message }}</p>@enderror
+                </div>
+                <footer class="cw-reply-composer-foot">
+                    <span class="cw-reply-footnote">@include('correspondence.icon',['icon'=>'info']) پاسخ برای همه اعضای مجاز این مکاتبه قابل مشاهده است.</span>
+                    <button class="co-button co-primary" type="submit">@include('correspondence.icon',['icon'=>'send']) ارسال پاسخ</button>
+                </footer>
             </form>
         @endif
         <div class="cw-thread-list">

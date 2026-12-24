@@ -413,4 +413,45 @@ html[data-app-theme="dark"] .co .co-emoji-panel{box-shadow:0 12px 30px rgb(0 0 0
     .co .co-emoji-toggle{min-height:34px;padding-inline:9px}
 }
 
+
+/* Searchable emoji picker — shared by the composer and conversation replies. */
+.co .co-emoji-search {
+    width: 100%;
+    min-width: 0;
+    min-height: 37px;
+    padding: 8px 10px;
+    border: 1px solid var(--co-line);
+    border-radius: 8px;
+    background: var(--co-soft);
+    color: var(--co-text);
+    font: inherit;
+    font-size: .73rem;
+    line-height: 1.6;
+}
+.co .co-emoji-search::placeholder {
+    color: var(--co-muted);
+    opacity: .85;
+}
+.co .co-emoji-search:focus {
+    border-color: var(--co-ink);
+    outline: 2px solid var(--co-tint);
+    outline-offset: 1px;
+}
+.co .co-emoji-option[hidden] {
+    display: none !important;
+}
+.co .co-emoji-empty {
+    margin: 0;
+    padding: 9px 10px;
+    border: 1px dashed var(--co-line);
+    border-radius: 8px;
+    background: var(--co-soft);
+    color: var(--co-muted);
+    font-size: .7rem;
+    text-align: center;
+}
+.co .co-emoji-empty[hidden] {
+    display: none !important;
+}
+
 </style>
