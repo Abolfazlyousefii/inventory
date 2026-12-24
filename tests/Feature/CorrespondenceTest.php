@@ -531,4 +531,37 @@ class CorrespondenceTest extends TestCase
             ->assertSee('--co-type-accent: #b96a2d', false);
     }
 
+
+    public function test_compose_emoji_picker_is_accessible_and_letter_body_preserves_emoji(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person('staff');
+        $recipient->update(['manager_id' => $sender->id]);
+
+        $this->actingAs($sender)
+            ->get(route('correspondence.create'))
+            ->assertOk()
+            ->assertSee('data-co-emoji-picker', false)
+            ->assertSee('data-co-emoji-toggle', false)
+            ->assertSee('aria-expanded="false"', false)
+            ->assertSee('data-co-emoji-panel', false)
+            ->assertSee('aria-controls="co-emoji-panel"', false)
+            ->assertSee('data-co-letter-body', false)
+            ->assertSee('data-co-emoji="🙏"', false);
+
+        $body = 'با سلام 😊🙏✨';
+
+        $this->post(route('correspondence.store'), $this->payload([$recipient->id], ['body' => $body]))
+            ->assertRedirect();
+
+        $letter = Letter::where('subject', 'Test letter')->firstOrFail();
+
+        $this->assertSame($body, $letter->fresh()->body);
+
+        $this->actingAs($recipient)
+            ->get(route('correspondence.show', $letter))
+            ->assertOk()
+            ->assertSee($body);
+    }
+
 }
