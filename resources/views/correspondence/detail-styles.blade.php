@@ -374,9 +374,7 @@
 .co.cw .cw-top .co-primary {
     box-shadow: 0 2px 5px rgb(33 103 128 / 12%);
 }
-.co.cw .cw-top .co-button:focus-visible,
-.co.cw .cw-thread-row:focus-visible,
-.co.cw .cw-track-tabs button:focus-visible {
+.co.cw .cw-top .co-button:focus-visible {
     outline-offset: 3px;
 }
 @container co (max-width: 880px) {
