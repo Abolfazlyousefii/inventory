@@ -762,4 +762,97 @@ class CorrespondenceTest extends TestCase
     }
 
 
+
+    public function test_inbox_statuses_use_distinct_semantic_badges_and_drafts_have_their_own_state(): void
+    {
+        $sender = $this->person();
+        $reader = $this->person();
+        $statuses = ['pending', 'reviewing', 'answered', 'completed', 'sent', 'closed'];
+
+        foreach ($statuses as $index => $status) {
+            $letter = Letter::create([
+                'sender_id' => $sender->id,
+                'submission_key' => (string) Str::uuid(),
+                'subject' => 'Status badge '.$status,
+                'body' => 'Body',
+                'priority' => 'normal',
+                'sent_at' => now()->subSeconds($index + 1),
+                'closed_at' => $status === 'closed' ? now() : null,
+            ]);
+
+            $letter->recipients()->create(['user_id' => $reader->id, 'kind' => 'to']);
+            $letter->mailboxes()->create([
+                'user_id' => $reader->id,
+                'status' => $status === 'closed' ? 'pending' : $status,
+            ]);
+        }
+
+        $inboxHtml = $this->actingAs($reader)
+            ->get(route('correspondence.index', ['box' => 'inbox']))
+            ->assertOk()
+            ->getContent();
+
+        foreach ($statuses as $status) {
+            $this->assertStringContainsString('co-status-'.$status, $inboxHtml);
+        }
+
+        Letter::create([
+            'sender_id' => $reader->id,
+            'submission_key' => (string) Str::uuid(),
+            'subject' => 'Draft status badge',
+            'body' => 'Draft body',
+            'priority' => 'normal',
+        ]);
+
+        $draftHtml = $this->get(route('correspondence.index', ['box' => 'drafts']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('co-status-draft', $draftHtml);
+    }
+
+    public function test_filtered_empty_mailbox_explains_no_results_and_offers_to_clear_filters(): void
+    {
+        $reader = $this->person();
+
+        $html = $this->actingAs($reader)
+            ->get(route('correspondence.index', ['box' => 'inbox', 'subject' => 'No matching subject']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('data-co-empty-state', $html);
+        $this->assertStringContainsString('نتیجه‌ای پیدا نشد', $html);
+        $this->assertStringContainsString('پاک کردن فیلترها', $html);
+        $this->assertStringContainsString('ci-empty-action', $html);
+    }
+
+    public function test_single_page_inbox_shows_the_end_state_and_uses_mobile_mail_cards(): void
+    {
+        $sender = $this->person();
+        $reader = $this->person();
+        $letter = Letter::create([
+            'sender_id' => $sender->id,
+            'submission_key' => (string) Str::uuid(),
+            'subject' => 'Single page end state',
+            'body' => 'Body',
+            'priority' => 'normal',
+            'sent_at' => now(),
+        ]);
+        $letter->recipients()->create(['user_id' => $reader->id, 'kind' => 'to']);
+        $letter->mailboxes()->create(['user_id' => $reader->id, 'status' => 'pending']);
+
+        $html = $this->actingAs($reader)
+            ->get(route('correspondence.index', ['box' => 'inbox']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '/<span class="ci-infinite-end" data-co-infinite-end>.*?<\\/span>/s',
+            $html
+        );
+        $this->assertStringContainsString('ci-mobile-mail-card', $html);
+        $this->assertStringContainsString('.co .ci-mobile-mail-card', $html);
+    }
+
+
 }
