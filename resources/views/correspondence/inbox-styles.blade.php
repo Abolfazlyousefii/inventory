@@ -189,4 +189,108 @@ html[data-app-theme="dark"] .co.co-inbox {
 @keyframes ci-infinite-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.ci-infinite-spinner{animation:none}}
 
+
+/* Final polish — semantic lifecycle badges, empty state and mobile mail cards. */
+.co .co-status {
+    display:inline-flex;align-items:center;width:fit-content;max-width:100%;
+    min-height:24px;padding:2px 8px;border:1px solid var(--co-line);border-radius:7px;
+    background:var(--co-soft);color:var(--co-muted);font-size:.72rem;font-weight:700;
+    line-height:1.55;overflow-wrap:anywhere;
+}
+.co .co-status-pending,.co .co-status-awaiting_payment {
+    color:var(--ci-amber);background:var(--ci-amber-soft);border-color:var(--ci-amber-line);
+}
+.co .co-status-reviewing {
+    color:var(--ci-cyan);background:var(--ci-cyan-soft);border-color:var(--ci-cyan-line);
+}
+.co .co-status-answered,.co .co-status-completed,.co .co-status-approved,.co .co-status-paid {
+    color:var(--ci-green);background:var(--ci-green-soft);border-color:var(--ci-green-line);
+}
+.co .co-status-sent,.co .co-status-submitted,.co .co-status-read {
+    color:var(--ci-blue);background:var(--ci-blue-soft);border-color:var(--ci-blue-line);
+}
+.co .co-status-closed,.co .co-status-cancelled {
+    color:var(--ci-slate);background:var(--ci-slate-soft);border-color:var(--ci-slate-line);
+}
+.co .co-status-rejected {
+    color:var(--ci-rose);background:var(--ci-rose-soft);border-color:var(--ci-rose-line);
+}
+.co .co-status-needs_revision {
+    color:var(--ci-orange);background:var(--ci-orange-soft);border-color:var(--ci-orange-line);
+}
+.co .co-status-draft {
+    color:var(--ci-violet);background:var(--ci-violet-soft);border-color:var(--ci-violet-line);
+}
+
+/* Helpful, actionable empty state for filtered mailboxes. */
+.co .ci-empty-state {
+    min-height:260px;gap:12px;padding:30px 18px;border-style:solid;border-color:var(--co-line);
+    background:linear-gradient(145deg,var(--co-soft),var(--co-surface) 68%);
+}
+.co .ci-empty-state .ci-empty-icon {
+    width:58px;height:58px;margin:0 0 2px;border:1px solid var(--ci-blue-line);
+    background:var(--ci-blue-soft);color:var(--ci-blue);
+}
+.co .ci-empty-copy {display:grid;justify-items:center;gap:5px;max-width:440px}
+.co .ci-empty-copy h3 {font-size:.94rem;font-weight:800}
+.co .ci-empty-copy p {color:var(--co-muted);font-size:.78rem;line-height:1.9}
+.co .ci-empty-action {min-height:36px;margin-top:3px;padding:6px 12px;font-size:.75rem}
+
+/* Infinite-scroll feedback is visible only in its active state. */
+.co .ci-infinite-status {min-height:48px;padding:11px 8px}
+.co .ci-infinite-end {
+    display:inline-flex;align-items:center;gap:8px;padding:5px 11px;
+    border:1px solid var(--ci-green-line);border-radius:999px;
+    background:var(--ci-green-soft);color:var(--ci-green);font-size:.7rem;font-weight:700;
+}
+.co .ci-infinite-end::before {
+    content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor;
+}
+.co .ci-infinite-loading[hidden],.co .ci-infinite-end[hidden],.co .ci-load-more[hidden] {
+    display:none !important;
+}
+
+/* Mobile: preserve the same information, but make every row a readable card. */
+@container co (max-width:700px) {
+    .co .ci-mobile-mail-card {
+        overflow:hidden;border:1px solid var(--co-line);border-radius:12px;
+        background:var(--co-surface);box-shadow:0 2px 8px rgb(23 39 55 / 3%);
+    }
+    .co .ci-mobile-mail-card .co-mail-row {
+        grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 24px;
+        align-items:start;gap:10px 11px;padding:13px;
+    }
+    .co .ci-mobile-mail-card .co-mail-main {grid-column:1/3;grid-row:1}
+    .co .ci-mobile-mail-card .co-mail-open {
+        grid-column:3;grid-row:1;width:29px;height:29px;
+        border:1px solid var(--co-line);border-radius:8px;background:var(--co-soft);
+    }
+    .co .ci-mobile-mail-card .co-mail-sender {
+        display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;
+        grid-column:1;grid-row:2;font-size:.73rem;overflow-wrap:anywhere;
+    }
+    .co .ci-mobile-mail-card .co-mail-status {
+        display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:5px;
+        grid-column:2/4;grid-row:2;text-align:start;
+    }
+    .co .ci-mobile-mail-card .co-mail-date {
+        grid-column:1/-1;grid-row:3;display:flex;align-items:baseline;flex-wrap:wrap;
+        gap:4px 8px;padding-top:8px;border-top:1px solid var(--co-line);
+    }
+    .co .ci-mobile-mail-card .co-mail-date small {margin:0}
+    .co .ci-mobile-mail-card .co-status,.co .ci-mobile-mail-card .co-pill {font-size:.68rem}
+    .co .ci-mobile-mail-card .co-mail-row:hover {background:var(--co-soft)}
+}
+@container co (max-width:420px) {
+    .co .ci-mobile-mail-card .co-mail-row {
+        grid-template-columns:minmax(0,1fr) 24px;gap:8px 10px;padding:11px;
+    }
+    .co .ci-mobile-mail-card .co-mail-main {grid-column:1;grid-row:1}
+    .co .ci-mobile-mail-card .co-mail-open {grid-column:2;grid-row:1}
+    .co .ci-mobile-mail-card .co-mail-sender {grid-column:1/-1;grid-row:2}
+    .co .ci-mobile-mail-card .co-mail-status {grid-column:1/-1;grid-row:3;justify-content:flex-start}
+    .co .ci-mobile-mail-card .co-mail-date {grid-column:1/-1;grid-row:4}
+    .co .ci-empty-state {min-height:220px;padding:22px 13px}
+}
+
 </style>

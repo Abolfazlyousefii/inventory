@@ -27,6 +27,7 @@
     $fa = fn ($value) => strtr((string) $value, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $advancedCount = collect($filters)->only(['number','sender','priority','status','read','from','until','near','attention'])->filter()->count();
     $hasFilters = collect($filters)->except(['box','entry_kind','recipient_kind'])->filter()->isNotEmpty();
+    $emptyIsFiltered = $hasFilters || $box === 'search';
 @endphp
 <div class="co co-inbox" dir="rtl">
     @include('correspondence.inbox-heading',['headingActionUrl'=>route('correspondence.choose-type'),'headingActionLabel'=>'نامه جدید','headingAccent'=>$box])
@@ -97,7 +98,18 @@
             @include('correspondence.inbox-tabs')
         @endif
         @if($letters->isEmpty())
-            <div class="co-empty"><span class="co-empty-icon">@include('correspondence.icon',['icon'=>$paymentOnly?'file':'mail'])</span><h3>{{ $includesPayments ? 'موردی در این فهرست نیست' : 'نامه‌ای در این فهرست نیست' }}</h3></div>
+            <div class="co-empty ci-empty-state" data-co-empty-state>
+                <span class="co-empty-icon ci-empty-icon">@include('correspondence.icon',['icon'=>$emptyIsFiltered?'search':($paymentOnly?'file':'mail')])</span>
+                <div class="ci-empty-copy">
+                    <h3>{{ $emptyIsFiltered ? 'نتیجه‌ای پیدا نشد' : ($includesPayments ? 'درخواستی در این فهرست نیست' : 'نامه‌ای در این صندوق نیست') }}</h3>
+                    <p>{{ $emptyIsFiltered ? 'عبارت جست‌وجو یا فیلترهای انتخاب‌شده را تغییر دهید یا فیلترها را پاک کنید.' : 'در حال حاضر موردی برای نمایش در این بخش وجود ندارد.' }}</p>
+                </div>
+                @if($hasFilters)
+                    <a class="co-button ci-empty-action" href="{{ route('correspondence.index',['box'=>$box,'entry_kind'=>$entryKind,'recipient_kind'=>$recipientKind]) }}">پاک کردن فیلترها</a>
+                @elseif($box === 'search')
+                    <a class="co-button ci-empty-action" href="{{ route('correspondence.index',['box'=>'inbox']) }}">بازگشت به صندوق ورودی</a>
+                @endif
+            </div>
         @else
             <div class="ci-infinite-scroll" data-co-infinite-scroll data-next-page-url="{{ $letters->nextPageUrl() ?? '' }}">
                 <div class="co-mail-list">
@@ -111,7 +123,7 @@
                         <span class="ci-infinite-spinner" aria-hidden="true"></span>
                         در حال بارگذاری نامه‌های بعدی…
                     </span>
-                    <span class="ci-infinite-end" data-co-infinite-end hidden>همه موارد نمایش داده شدند.</span>
+                    <span class="ci-infinite-end" data-co-infinite-end @if($letters->hasMorePages()) hidden @endif>همه موارد نمایش داده شدند.</span>
                     <span class="ci-infinite-sentinel" data-co-infinite-sentinel aria-hidden="true"></span>
                     <a class="ci-load-more" data-co-load-more href="{{ $letters->nextPageUrl() ?: '#' }}" @if(!$letters->hasMorePages()) hidden @endif>بارگذاری بیشتر</a>
                 </div>

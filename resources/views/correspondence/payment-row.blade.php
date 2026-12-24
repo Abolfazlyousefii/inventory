@@ -1,5 +1,5 @@
 @php($needsView = $unreadPaymentIds->has($item->id))
-<li data-co-row-key="payment:{{ $item->id }}" @class(['co-mail-item', 'co-unread'=>$needsView]) data-co-payment-kind="{{ $item->kind }}" data-co-attention="{{ $needsView ? '1' : '0' }}">
+<li data-co-row-key="payment:{{ $item->id }}" @class(['co-mail-item', 'ci-mobile-mail-card', 'co-unread'=>$needsView]) data-co-payment-kind="{{ $item->kind }}" data-co-attention="{{ $needsView ? '1' : '0' }}">
     <a class="co-mail-row" href="{{ route(\App\Models\PersonnelEntry::inboxRoutePrefix($item->kind).'.show', ['entry'=>$item->id, 'mailbox'=>$mailboxContext]) }}">
         <div class="co-mail-main">
             <span class="co-mail-icon">@include('correspondence.icon',['icon'=>'file'])</span>
@@ -21,7 +21,7 @@
             </div>
         </div>
         <div class="co-mail-sender"><span class="co-mobile-label">فرستنده</span>{{ $item->user?->name }}</div>
-        <div class="co-mail-status"><span @class(['co-status','co-status-completed'=>in_array($item->status, \App\Models\PersonnelEntry::PAYMENT_ARCHIVE, true)])>{{ $item->label() }}</span>@if($item->status === 'awaiting_payment' && ($item->payload['payout_review_required'] ?? false))<span class="co-pill">بررسی واریز قبلی</span>@endif @if($current = $item->steps->firstWhere('status','pending'))<span class="co-pill">نزد {{ $current->approver_name }}</span>@endif</div>
+        <div class="co-mail-status"><span @class(['co-status', 'co-status-'.$item->status])>{{ $item->label() }}</span>@if($item->status === 'awaiting_payment' && ($item->payload['payout_review_required'] ?? false))<span class="co-pill">بررسی واریز قبلی</span>@endif @if($current = $item->steps->firstWhere('status','pending'))<span class="co-pill">نزد {{ $current->approver_name }}</span>@endif</div>
         <div class="co-mail-date"><span class="co-mobile-label">تاریخ ارسال</span>{{ \App\Support\JalaliDate::dateTime($item->submitted_at ?? $item->created_at) }}</div>
         <span class="co-mail-open"><span class="co-sr-only">مشاهده درخواست</span>@include('correspondence.icon',['icon'=>'arrow'])</span>
     </a>
