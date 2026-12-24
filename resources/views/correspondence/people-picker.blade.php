@@ -1,5 +1,12 @@
-@php($picked = array_map('strval', (array) $selected))
-<details class="co-picker" data-co-picker @if($name !== 'cc' || count($picked) || $errors->has($name) || $errors->has($name.'.*')) open @endif>
+@php
+    $picked = array_map('strval', (array) $selected);
+    $collapsed = (bool) ($collapsed ?? false);
+    $hasRecipientErrors = $errors->has($name) || $errors->has($name.'.*');
+    $shouldOpen = $collapsed
+        ? $hasRecipientErrors
+        : ($name !== 'cc' || count($picked) || $hasRecipientErrors);
+@endphp
+<details class="co-picker" data-co-picker @if($shouldOpen) open @endif>
     <summary><strong>{{ $label }}</strong><small class="co-muted" data-co-count aria-live="polite">{{ count($picked) }} نفر انتخاب شده</small></summary>
     <div class="co-picker-inner">
     <div class="co-picker-tools">

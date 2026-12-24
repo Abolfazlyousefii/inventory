@@ -93,7 +93,45 @@ html[data-app-theme="dark"] .co .co-directive-hint{color:#e7aec3}
 .co .co-empty{min-height:280px;display:grid;align-content:center;justify-items:center;gap:10px;text-align:center;padding:24px 12px;border:1px dashed var(--co-line);border-radius:12px}.co .co-empty-icon{width:58px;height:58px;border-radius:16px;margin-bottom:4px}.co .co-empty-icon .co-icon{width:28px;height:28px}.co .co-empty p{color:var(--co-muted);font-size:.84rem}.co .co-empty .co-button{margin-top:4px}
 .co .co-pagination{display:flex;justify-content:center;min-width:0}.co .co-pagination .pagination{margin:0;flex-wrap:wrap;justify-content:center;gap:3px}.co .co-pagination svg{width:18px;height:18px}.co .co-pagination nav{max-width:100%}
 /* Compose */
-.co.co-compose-page{max-width:960px}.co .co-compose{gap:22px;padding:26px}.co .co-compose-section{display:grid;gap:15px;min-width:0}.co .co-compose-section+.co-compose-section{padding-top:22px;border-top:1px solid var(--co-line)}
+.co.co-compose-page{max-width:960px}.co .co-compose{gap:22px;padding:26px}.co .co-compose-section{display:grid;gap:15px;min-width:0}.co .co-compose-section+.co-compose-section{padding-top:0;border-top:0}
+.co .co-compose{display:grid;gap:14px;padding:0}
+.co .co-compose-card{display:grid;gap:16px;min-width:0;padding:21px;background:var(--co-surface);border:1px solid var(--co-line);border-radius:14px;box-shadow:var(--co-shadow)}
+.co .co-compose-card .co-block-title{gap:12px;align-items:center}
+.co .co-compose-card .co-block-title h2{font-size:1rem;font-weight:780;letter-spacing:-.01em}
+.co .co-compose-card .co-block-title p{font-size:.76rem;line-height:1.75;margin-top:3px}
+.co .co-compose-card .co-block-icon{width:44px;height:44px;border:1px solid var(--co-line);border-radius:13px;background:var(--co-compose-icon-bg,var(--co-tint));color:var(--co-compose-icon-fg,var(--co-ink));box-shadow:inset 0 1px 0 rgb(255 255 255 / 55%)}
+.co .co-compose-card .co-block-icon .co-icon{width:21px;height:21px;stroke-width:1.8}
+.co .co-compose-card--recipients{--co-compose-icon-bg:#edf5fb;--co-compose-icon-fg:#28658d}
+.co .co-compose-card--content{--co-compose-icon-bg:#eaf6f3;--co-compose-icon-fg:#21735f}
+.co .co-compose-card--settings{--co-compose-icon-bg:#fff5e7;--co-compose-icon-fg:#95651d}
+.co .co-compose-card--attachments{--co-compose-icon-bg:#f3effb;--co-compose-icon-fg:#7153a1}
+.co .co-compose-card--settings{display:block;padding:0 20px;overflow:hidden}
+.co .co-compose-card--settings>summary{display:flex;align-items:center;gap:12px;min-height:76px;padding:13px 0}
+.co .co-compose-card--settings>summary::after{margin-inline-start:auto}
+.co .co-compose-summary-copy{display:grid;gap:2px;min-width:0}
+.co .co-compose-summary-copy strong{font-size:.9rem;font-weight:750}
+.co .co-compose-summary-copy small{font-size:.74rem;color:var(--co-muted);font-weight:400}
+.co .co-compose-card--settings[open]{padding-bottom:18px}
+.co .co-compose-card--settings[open]>summary{border-bottom:1px solid var(--co-line);margin-bottom:16px}
+.co .co-compose-card--settings .co-grid{padding-inline:2px}
+.co .co-compose-card--attachments{background:var(--co-surface);border:1px solid var(--co-line);border-style:solid;padding:21px}
+.co .co-compose-card--attachments .co-attachment-editor{background:var(--co-soft)}
+.co .co-compose-actions{padding:13px 16px;border:1px solid var(--co-line);border-radius:12px;background:var(--co-soft);gap:9px}
+.co .co-form-actions{border-top:0;padding-top:13px}
+.co .co-compose-actions>a:last-child{margin-inline-start:auto}
+.co .co-picker>summary{min-height:48px}
+.co .co-picker>summary .co-muted{display:inline-flex;align-items:center;justify-content:center;min-height:25px;padding:2px 9px;border:1px solid var(--co-line);border-radius:99px;background:var(--co-soft);font-size:.7rem;white-space:nowrap}
+.co .co-compose-card--recipients .co-picker{background:var(--co-soft);border-color:transparent}
+.co .co-compose-card--recipients .co-picker[open]{background:var(--co-surface);border-color:var(--co-line)}
+.co .co-compose-card--recipients .co-picker-inner{padding-inline:2px}
+.co .co-compose-card--recipients .co-picker-tools .co-small{background:var(--co-soft)}
+.co .co-compose-card--content .co-editor{min-height:250px}
+html[data-app-theme="dark"] .co .co-compose-card--recipients{--co-compose-icon-bg:#203b4e;--co-compose-icon-fg:#a6d9f4}
+html[data-app-theme="dark"] .co .co-compose-card--content{--co-compose-icon-bg:#1e403a;--co-compose-icon-fg:#9ad8c4}
+html[data-app-theme="dark"] .co .co-compose-card--settings{--co-compose-icon-bg:#453a29;--co-compose-icon-fg:#f3c477}
+html[data-app-theme="dark"] .co .co-compose-card--attachments{--co-compose-icon-bg:#392f4b;--co-compose-icon-fg:#c4b1f0}
+@container co (max-width:700px){.co .co-compose{gap:10px}.co .co-compose-card{padding:16px;gap:13px}.co .co-compose-card--settings{padding:0 15px}.co .co-compose-card--settings[open]{padding-bottom:14px}.co .co-compose-card--settings>summary{min-height:66px}.co .co-compose-card--attachments{padding:16px}.co .co-compose-actions{padding:11px}}
+
 .co .co-block-title{display:flex;gap:11px;align-items:center;min-width:0}.co .co-block-title p,.co .co-aside-title p{color:var(--co-muted);font-size:.77rem;margin-top:2px}.co .co-block-icon{width:38px;height:38px;border-radius:9px}
 .co .co-recipient-stack{display:grid;gap:10px;min-width:0}.co .co-picker{padding:0 14px;border:1px solid var(--co-line);border-radius:11px;background:var(--co-surface)}
 .co .co-picker>summary{padding:10px 0}.co .co-picker[open]>.co-picker-inner{display:grid;gap:12px;padding:12px 0 14px;border-top:1px solid var(--co-line)}
@@ -172,4 +210,44 @@ html[data-app-theme="dark"] .co .co-directive-hint{color:#e7aec3}
 .co .co-receipt-name{flex:1;min-width:0;overflow-wrap:anywhere}.co .co-receipt-name strong{display:block;font-size:.8rem;font-weight:650}.co .co-receipt-name small,.co .co-receipt-person-status small{display:block;color:var(--co-muted);font-size:.7rem;font-weight:400}
 .co .co-receipt-person-status{font-size:.73rem;font-weight:550;text-align:end;flex:none;max-width:50%;overflow-wrap:anywhere}.co .co-receipt-person-status>span{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap}.co .co-receipt-note{font-size:.72rem;color:var(--co-muted);border-top:1px solid var(--co-line);padding-top:9px}
 @container co (max-width:420px){.co .co-receipt-panel{padding:12px}.co .co-receipt-person{gap:7px}.co .co-receipt-avatar{display:none}.co .co-receipt-person-status{font-size:.69rem;max-width:48%}}
+/* Compose card visual system — scoped to correspondence forms. */
+.co .co-compose-section+.co-compose-section{padding-top:0;border-top:0}
+.co .co-compose{display:grid;gap:14px;padding:0}
+.co .co-compose-card{display:grid;gap:16px;min-width:0;padding:21px;background:var(--co-surface);border:1px solid var(--co-line);border-radius:14px;box-shadow:var(--co-shadow)}
+.co .co-compose-card .co-block-title{gap:12px;align-items:center}
+.co .co-compose-card .co-block-title h2{font-size:1rem;font-weight:780;letter-spacing:-.01em}
+.co .co-compose-card .co-block-title p{font-size:.76rem;line-height:1.75;margin-top:3px}
+.co .co-compose-card .co-block-icon{width:44px;height:44px;border:1px solid var(--co-line);border-radius:13px;background:var(--co-compose-icon-bg,var(--co-tint));color:var(--co-compose-icon-fg,var(--co-ink));box-shadow:inset 0 1px 0 rgb(255 255 255 / 55%)}
+.co .co-compose-card .co-block-icon .co-icon{width:21px;height:21px;stroke-width:1.8}
+.co .co-compose-card--recipients{--co-compose-icon-bg:#edf5fb;--co-compose-icon-fg:#28658d}
+.co .co-compose-card--content{--co-compose-icon-bg:#eaf6f3;--co-compose-icon-fg:#21735f}
+.co .co-compose-card--settings{--co-compose-icon-bg:#fff5e7;--co-compose-icon-fg:#95651d}
+.co .co-compose-card--attachments{--co-compose-icon-bg:#f3effb;--co-compose-icon-fg:#7153a1}
+.co .co-compose-card--settings{display:block;padding:0 20px;overflow:hidden}
+.co .co-compose-card--settings>summary{display:flex;align-items:center;gap:12px;min-height:76px;padding:13px 0}
+.co .co-compose-card--settings>summary::after{margin-inline-start:auto}
+.co .co-compose-summary-copy{display:grid;gap:2px;min-width:0}
+.co .co-compose-summary-copy strong{font-size:.9rem;font-weight:750}
+.co .co-compose-summary-copy small{font-size:.74rem;color:var(--co-muted);font-weight:400}
+.co .co-compose-card--settings[open]{padding-bottom:18px}
+.co .co-compose-card--settings[open]>summary{border-bottom:1px solid var(--co-line);margin-bottom:16px}
+.co .co-compose-card--settings .co-grid{padding-inline:2px}
+.co .co-compose-card--attachments{background:var(--co-surface);border:1px solid var(--co-line);border-style:solid;padding:21px}
+.co .co-compose-card--attachments .co-attachment-editor{background:var(--co-soft)}
+.co .co-compose-actions{padding:13px 16px;border:1px solid var(--co-line);border-radius:12px;background:var(--co-soft);gap:9px}
+.co .co-form-actions{border-top:0;padding-top:13px}
+.co .co-compose-actions>a:last-child{margin-inline-start:auto}
+.co .co-picker>summary{min-height:48px}
+.co .co-picker>summary .co-muted{display:inline-flex;align-items:center;justify-content:center;min-height:25px;padding:2px 9px;border:1px solid var(--co-line);border-radius:99px;background:var(--co-soft);font-size:.7rem;white-space:nowrap}
+.co .co-compose-card--recipients .co-picker{background:var(--co-soft);border-color:transparent}
+.co .co-compose-card--recipients .co-picker[open]{background:var(--co-surface);border-color:var(--co-line)}
+.co .co-compose-card--recipients .co-picker-inner{padding-inline:2px}
+.co .co-compose-card--recipients .co-picker-tools .co-small{background:var(--co-soft)}
+.co .co-compose-card--content .co-editor{min-height:250px}
+html[data-app-theme="dark"] .co .co-compose-card--recipients{--co-compose-icon-bg:#203b4e;--co-compose-icon-fg:#a6d9f4}
+html[data-app-theme="dark"] .co .co-compose-card--content{--co-compose-icon-bg:#1e403a;--co-compose-icon-fg:#9ad8c4}
+html[data-app-theme="dark"] .co .co-compose-card--settings{--co-compose-icon-bg:#453a29;--co-compose-icon-fg:#f3c477}
+html[data-app-theme="dark"] .co .co-compose-card--attachments{--co-compose-icon-bg:#392f4b;--co-compose-icon-fg:#c4b1f0}
+@container co (max-width:700px){.co .co-compose{gap:10px}.co .co-compose-card{padding:16px;gap:13px}.co .co-compose-card--settings{padding:0 15px}.co .co-compose-card--settings[open]{padding-bottom:14px}.co .co-compose-card--settings>summary{min-height:66px}.co .co-compose-card--attachments{padding:16px}.co .co-compose-actions{padding:11px}}
+
 </style>
