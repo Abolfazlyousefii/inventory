@@ -352,8 +352,6 @@ html[data-app-theme="dark"] .co .co-compose-card--attachments{--co-compose-icon-
 
 
 /* Compose finishing touches and accessible emoji insertion. */
-.co .co-compose-hero-main{flex:1 1 auto;min-width:0}
-.co .co-compose-state{margin-inline-start:auto}
 .co .co-compose-card .co-block-title>div{flex:1;min-width:0}
 .co .co-compose-card--content .co-editor{
     height:300px;
@@ -407,8 +405,6 @@ html[data-app-theme="dark"] .co .co-compose-card--attachments{--co-compose-icon-
 html[data-app-theme="dark"] .co .co-emoji-toggle{background:var(--co-soft);border-color:var(--co-line);color:var(--co-ink)}
 html[data-app-theme="dark"] .co .co-emoji-panel{box-shadow:0 12px 30px rgb(0 0 0 / 28%)}
 @container co (max-width:650px){
-    .co .co-compose-hero-main{flex-wrap:wrap}
-    .co .co-compose-state{margin-inline-start:0;margin-inline-end:auto}
     .co .co-compose-card--content .co-editor{height:240px;min-height:200px;max-height:60vh}
     .co .co-emoji-panel{width:min(320px,calc(100vw - 56px))}
 }
