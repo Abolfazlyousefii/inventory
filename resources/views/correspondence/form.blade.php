@@ -57,7 +57,7 @@
                         $copyPeople = $people->reject(fn ($person) => (int) $person->id === (int) $related->sender_id);
                         $copySelected = array_values(array_intersect(array_map('intval',(array)old('cc',old('compose_form')?[]:$letter->recipients->where('kind','cc')->pluck('user_id')->all())), $copyPeople->pluck('id')->map(fn ($id)=>(int)$id)->all()));
                     @endphp
-                    @include('correspondence.people-picker',['name'=>'cc','label'=>'افزودن رونوشت (اختیاری)','selected'=>$copySelected,'people'=>$copyPeople])
+                    @include('correspondence.people-picker',['name'=>'cc','label'=>'افزودن رونوشت (اختیاری)','selected'=>$copySelected,'people'=>$copyPeople,'collapsed'=>true])
                     @error('cc')<p class="co-reply-blocked" role="alert">{{ $message }}</p>@enderror
                 @endif
             </section>
