@@ -192,9 +192,13 @@ test('uses the discussion reply textarea as the emoji insertion target', () => {
     const h = createHarness({target: 'discussion', value: 'پاسخ سازمانی', start: 5, end: 13});
 
     h.toggle.fire('click');
+    h.search.value = 'تشکر';
+    h.search.fire('input');
     h.emoji.fire('click');
 
     assert.equal(h.textarea.value, 'پاسخ 🙏');
+    assert.equal(h.search.value, '');
+    assert.equal(h.emoji.hidden, false);
     assert.equal(h.textarea.focused, true);
     assert.equal(h.textarea.lastEvent.type, 'input');
 });
