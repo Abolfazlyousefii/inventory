@@ -29,6 +29,48 @@
             gap: 14px;
             min-width: 0;
         }
+        .co.co-choose-type .co-type-card--letter {
+            --co-type-accent: #23677f;
+            --co-type-accent-strong: #174d62;
+            --co-type-tint: #edf7fa;
+            --co-type-border: #c8e0e8;
+            --co-type-card-bg: #fbfeff;
+        }
+        .co.co-choose-type .co-type-card--advance {
+            --co-type-accent: #16815d;
+            --co-type-accent-strong: #126448;
+            --co-type-tint: #edf8f2;
+            --co-type-border: #c8e6d5;
+            --co-type-card-bg: #fbfefc;
+        }
+        .co.co-choose-type .co-type-card--expense {
+            --co-type-accent: #b96a2d;
+            --co-type-accent-strong: #8d4b1f;
+            --co-type-tint: #fff5e9;
+            --co-type-border: #f0d9c1;
+            --co-type-card-bg: #fffdfa;
+        }
+        html[data-app-theme="dark"] .co.co-choose-type .co-type-card--letter {
+            --co-type-accent: #67bfd8;
+            --co-type-accent-strong: #a0dced;
+            --co-type-tint: #193844;
+            --co-type-border: #315e6e;
+            --co-type-card-bg: #172b34;
+        }
+        html[data-app-theme="dark"] .co.co-choose-type .co-type-card--advance {
+            --co-type-accent: #51c394;
+            --co-type-accent-strong: #93e0bc;
+            --co-type-tint: #183a30;
+            --co-type-border: #2d654e;
+            --co-type-card-bg: #1a2e26;
+        }
+        html[data-app-theme="dark"] .co.co-choose-type .co-type-card--expense {
+            --co-type-accent: #e5a56a;
+            --co-type-accent-strong: #f2c08e;
+            --co-type-tint: #47311f;
+            --co-type-border: #795333;
+            --co-type-card-bg: #35281d;
+        }
         .co.co-choose-type .co-type-card {
             display: flex;
             flex-direction: column;
@@ -36,19 +78,20 @@
             min-width: 0;
             min-height: 205px;
             padding: 20px;
-            border: 1px solid var(--co-line);
+            border: 1px solid var(--co-type-border, var(--co-line));
             border-radius: 14px;
-            background: var(--co-surface);
+            background: var(--co-type-card-bg, var(--co-surface));
             color: var(--co-text);
             text-decoration: none;
+            box-shadow: inset 0 3px 0 var(--co-type-accent, var(--co-ink));
             transition: border-color .16s ease, background .16s ease, box-shadow .16s ease, transform .16s ease;
         }
         .co.co-choose-type .co-type-card:hover {
-            border-color: var(--co-ink);
-            background: var(--co-soft);
+            border-color: var(--co-type-accent);
+            background: var(--co-type-tint);
             color: var(--co-text);
             text-decoration: none;
-            box-shadow: 0 9px 24px rgb(23 39 55 / 7%);
+            box-shadow: inset 0 3px 0 var(--co-type-accent), 0 10px 24px rgb(23 39 55 / 9%);
             transform: translateY(-2px);
         }
         .co.co-choose-type .co-type-card:focus-visible {
@@ -67,10 +110,10 @@
             flex: 0 0 auto;
             width: 48px;
             height: 48px;
-            border: 1px solid var(--co-line);
+            border: 1px solid var(--co-type-accent);
             border-radius: 12px;
-            background: var(--co-tint);
-            color: var(--co-ink);
+            background: var(--co-type-accent);
+            color: #fff;
         }
         .co.co-choose-type .co-type-card-icon .co-icon {
             width: 23px;
@@ -83,7 +126,7 @@
             padding-top: 2px;
         }
         .co.co-choose-type .co-type-card-copy strong {
-            color: var(--co-text);
+            color: var(--co-type-accent-strong);
             font-size: .96rem;
             font-weight: 750;
             line-height: 1.7;
@@ -100,11 +143,13 @@
             justify-content: space-between;
             gap: 10px;
             margin-top: auto;
-            padding-top: 13px;
-            border-top: 1px solid var(--co-line);
-            color: var(--co-ink);
+            padding: 9px 11px;
+            border: 1px solid var(--co-type-border);
+            border-radius: 9px;
+            background: var(--co-type-tint);
+            color: var(--co-type-accent-strong);
             font-size: .78rem;
-            font-weight: 700;
+            font-weight: 750;
             line-height: 1.6;
         }
         .co.co-choose-type .co-type-card-arrow {
@@ -112,6 +157,11 @@
             align-items: center;
             justify-content: center;
             flex: 0 0 auto;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: var(--co-type-accent);
+            color: #fff;
             transition: transform .16s ease;
         }
         .co.co-choose-type .co-type-card-arrow .co-icon {

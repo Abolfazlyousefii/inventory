@@ -512,8 +512,8 @@ class CorrespondenceTest extends TestCase
             ->assertSee('co-type-card--letter', false)
             ->assertSee(route('correspondence.create'), false)
             ->assertSee('شروع مکاتبه')
-            ->assertDontSee('co-type-card--advance', false)
-            ->assertDontSee('co-type-card--expense', false);
+            ->assertDontSee('<a class="co-type-card co-type-card--advance"', false)
+            ->assertDontSee('<a class="co-type-card co-type-card--expense"', false);
 
         $admin = $this->person('internal_manager');
         $admin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
@@ -521,13 +521,14 @@ class CorrespondenceTest extends TestCase
         $this->actingAs($admin)
             ->get(route('correspondence.choose-type'))
             ->assertOk()
-            ->assertSee('co-type-card--letter', false)
-            ->assertSee('co-type-card--advance', false)
-            ->assertSee('co-type-card--expense', false)
-            ->assertSee('co-type-card-icon--advance', false)
-            ->assertSee('co-type-card-icon--expense', false)
-            ->assertSee(route('correspondence.advances.create'), false)
-            ->assertSee(route('correspondence.expenses.create'), false);
+            ->assertSee('<a class="co-type-card co-type-card--letter"', false)
+            ->assertSee('<a class="co-type-card co-type-card--advance"', false)
+            ->assertSee('<a class="co-type-card co-type-card--expense"', false)
+            ->assertSee('href="'.route('correspondence.advances.create').'"', false)
+            ->assertSee('href="'.route('correspondence.expenses.create').'"', false)
+            ->assertSee('--co-type-accent: #23677f', false)
+            ->assertSee('--co-type-accent: #16815d', false)
+            ->assertSee('--co-type-accent: #b96a2d', false);
     }
 
 }
