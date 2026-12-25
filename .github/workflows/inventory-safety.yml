@@ -3,9 +3,9 @@ name: Inventory safety
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'tests/**', 'database/**', 'resources/**', 'public/js/**', 'composer.*', 'package*.json', 'vite.config.js', 'phpunit*.xml', '.github/workflows/inventory-safety.yml']
+    paths: ['app/**', 'tests/**', 'database/**', 'resources/**', 'public/js/**', 'public/css/**', 'composer.*', 'package*.json', 'vite.config.js', 'phpunit*.xml', '.github/workflows/inventory-safety.yml']
   pull_request:
-    paths: ['app/**', 'tests/**', 'database/**', 'resources/**', 'composer.*', 'package*.json', 'vite.config.js', 'phpunit.xml', '.github/workflows/inventory-safety.yml']
+    paths: ['app/**', 'tests/**', 'database/**', 'resources/**', 'public/css/**', 'composer.*', 'package*.json', 'vite.config.js', 'phpunit.xml', '.github/workflows/inventory-safety.yml']
 
 permissions:
   contents: read
@@ -33,6 +33,8 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - name: Run app-shell and sidebar icon regression tests
+        run: php tests/run.php --configuration phpunit.xml tests/Unit/AppShellLayoutTest.php
       - name: Check stocktake category browser JavaScript
         run: node --check public/js/stocktake-category-document.js && node --check public/js/stocktake-category-finalize.js
       - name: Run focused category stocktake regression tests

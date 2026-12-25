@@ -57,24 +57,57 @@
     };
 @endphp
 
-<svg class="sidebar-symbols" aria-hidden="true">
+<svg class="sidebar-symbols" aria-hidden="true" focusable="false">
     <symbol id="sidebar-icon-dashboard" viewBox="0 0 24 24">
-        <path d="M4 13a8 8 0 1116 0M12 13l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="8" height="8" rx="1.8"/>
+            <rect x="13" y="3" width="8" height="5" rx="1.8"/>
+            <rect x="13" y="10" width="8" height="11" rx="1.8"/>
+            <rect x="3" y="13" width="8" height="8" rx="1.8"/>
+        </g>
     </symbol>
     <symbol id="sidebar-icon-products" viewBox="0 0 24 24">
-        <path d="M4 7l8-4 8 4-8 4-8-4zm0 0v10l8 4 8-4V7M12 11v10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m12 3 8.5 4.5L12 12 3.5 7.5 12 3Z"/>
+            <path d="M3.5 7.5V17L12 21l8.5-4V7.5M12 12v9"/>
+            <path d="m7.7 5.3 8.6 4.5"/>
+        </g>
     </symbol>
     <symbol id="sidebar-icon-warehouse" viewBox="0 0 24 24">
-        <path d="M3 10l9-6 9 6v10H3V10zm4 10v-7h10v7M8 13h8M8 16h8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10 12 4l9 6v10H3V10Z"/>
+            <path d="M7 20v-7h10v7M8 9.5h.01M12 9.5h.01M16 9.5h.01"/>
+            <path d="M9 13v7m6-7v7"/>
+        </g>
     </symbol>
     <symbol id="sidebar-icon-sales" viewBox="0 0 24 24">
-        <path d="M3 4h2l2.2 10.2a2 2 0 002 1.6h7.7a2 2 0 001.9-1.4L20 8H7M10 20h.01M17 20h.01M10 11l1.5 1.5L15 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 8h14l1 13H4L5 8Z"/>
+            <path d="M9 8V6a3 3 0 0 1 6 0v2"/>
+            <path d="M9 12h.01M15 12h.01"/>
+        </g>
     </symbol>
     <symbol id="sidebar-icon-finance" viewBox="0 0 24 24">
-        <path d="M4 6.5A2.5 2.5 0 016.5 4H18a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V6.5zm0 1.5h14a2 2 0 012 2v4h-5a2 2 0 110-4h5M15 12h.01" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 6.5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-11a1 1 0 0 1 1-1Z"/>
+            <path d="M3 9h18M7 6.5v-2a1.5 1.5 0 0 1 1.5-1.5H16"/>
+            <path d="M16 14h.01"/>
+        </g>
+    </symbol>
+    <symbol id="sidebar-icon-personnel" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
+        </g>
     </symbol>
     <symbol id="sidebar-icon-config" viewBox="0 0 24 24">
-        <path d="M12 8.5a3.5 3.5 0 110 7 3.5 3.5 0 010-7zm0-5v2m0 13v2M3.5 12h2m13 0h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6h16M4 12h16M4 18h16"/>
+            <circle cx="8" cy="6" r="2"/>
+            <circle cx="15" cy="12" r="2"/>
+            <circle cx="10" cy="18" r="2"/>
+        </g>
     </symbol>
 </svg>
 
@@ -111,7 +144,7 @@
                href="{{ route('dashboard') }}"
                title="داشبورد">
                 <span class="sidebar-section-main">
-                    <svg class="sidebar-icon" aria-hidden="true"><use href="#sidebar-icon-dashboard"/></svg>
+                    <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-dashboard"/></svg>
                     <span class="sidebar-label">داشبورد</span>
                 </span>
             </a>
@@ -125,7 +158,7 @@
                         aria-expanded="{{ $productsActive ? 'true' : 'false' }}"
                         title="کالاهای آریا">
                     <span class="sidebar-section-main">
-                        <svg class="sidebar-icon" aria-hidden="true"><use href="#sidebar-icon-products"/></svg>
+                        <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-products"/></svg>
                         <span class="sidebar-label">کالاهای آریا</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -166,7 +199,7 @@
                         aria-expanded="{{ $warehouseActive ? 'true' : 'false' }}"
                         title="{{ config('app.warehouse_section_name', 'انبارداری شرکت آریا') }}">
                     <span class="sidebar-section-main">
-                        <svg class="sidebar-icon" aria-hidden="true"><use href="#sidebar-icon-warehouse"/></svg>
+                        <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-warehouse"/></svg>
                         <span class="sidebar-label">{{ config('app.warehouse_section_name', 'انبارداری شرکت آریا') }}</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -215,7 +248,7 @@
                         aria-expanded="{{ $salesActive ? 'true' : 'false' }}"
                         title="بازرگانی و فروش">
                     <span class="sidebar-section-main">
-                        <svg class="sidebar-icon" aria-hidden="true"><use href="#sidebar-icon-sales"/></svg>
+                        <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-sales"/></svg>
                         <span class="sidebar-label">بازرگانی و فروش</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -259,7 +292,7 @@
                         aria-expanded="{{ $financeActive ? 'true' : 'false' }}"
                         title="مالی">
                     <span class="sidebar-section-main">
-                        <svg class="sidebar-icon" aria-hidden="true"><use href="#sidebar-icon-finance"/></svg>
+                        <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-finance"/></svg>
                         <span class="sidebar-label">مالی</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -289,7 +322,7 @@
         @if($personnelVisible)
             <div class="sidebar-accordion-item {{ $personnelActive ? 'is-open' : '' }}" data-accordion-section="personnel">
                 <button type="button" class="sidebar-section-title sidebar-accordion-trigger {{ $personnelActive ? 'is-active' : '' }}" data-accordion-trigger aria-expanded="{{ $personnelActive ? 'true' : 'false' }}" title="پرسنل و همکاری">
-                    <span class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="sidebar-correspondence-badge sidebar-personnel-total-badge" data-personnel-total-badge data-count="{{ $personnelAttentionCount }}" title="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" aria-label="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" @if(!$personnelAttentionCount) hidden @endif>{{ $personnelAttentionBadgeText }}</span></span><span class="sidebar-label">پرسنل و همکاری</span></span>
+                    <span class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-personnel"/></svg><span class="sidebar-correspondence-badge sidebar-personnel-total-badge" data-personnel-total-badge data-count="{{ $personnelAttentionCount }}" title="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" aria-label="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" @if(!$personnelAttentionCount) hidden @endif>{{ $personnelAttentionBadgeText }}</span></span><span class="sidebar-label">پرسنل و همکاری</span></span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
                 <div class="sidebar-accordion-panel" data-accordion-panel><div class="sidebar-submenu">
@@ -324,7 +357,7 @@
                         aria-expanded="{{ $configActive ? 'true' : 'false' }}"
                         title="پیکربندی">
                     <span class="sidebar-section-main">
-                        <svg class="sidebar-icon" aria-hidden="true"><use href="#sidebar-icon-config"/></svg>
+                        <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-config"/></svg>
                         <span class="sidebar-label">پیکربندی</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
