@@ -81,8 +81,15 @@
                         </div>
                     </details>
                 </div>
-                <label>از تاریخ فاکتور<input class="sr-date" name="date_from" required autocomplete="off" dir="ltr" value="{{ $fa($filters['date_from']) }}"></label>
-                <label>تا تاریخ فاکتور<input class="sr-date" name="date_to" required autocomplete="off" dir="ltr" value="{{ $fa($filters['date_to']) }}"></label>
+                @foreach(['date_from'=>'از تاریخ فاکتور', 'date_to'=>'تا تاریخ فاکتور'] as $name=>$caption)
+                    @php $dateValue = old($name, $filters[$name]); @endphp
+                    <label class="sr-date-field">{{ $caption }}
+                        <input class="sr-date" name="{{ $name }}" type="text" data-jdp data-jdp-only-date
+                               required autocomplete="off" dir="ltr" maxlength="16" placeholder="سال/ماه/روز"
+                               aria-describedby="sr-date-error" value="{{ is_string($dateValue) ? $dateValue : '' }}">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h3m4 0h3"/></svg>
+                    </label>
+                @endforeach
                 <label>نوع برگشت<select name="condition">
                     @foreach($conditions as $value=>$option)<option value="{{ $value }}" @selected($kind===$value)>{{ $option }}</option>@endforeach
                 </select></label>
@@ -94,6 +101,7 @@
                 <label class="sr-search">جست‌وجو<input type="search" name="q" value="{{ $filters['q'] }}" placeholder="شماره فاکتور یا نام مشتری" maxlength="120"></label>
                 <button class="sr-btn sr-primary" type="submit">نمایش گزارش</button>
             </div>
+            <p id="sr-date-error" role="alert" class="sr-error" hidden></p>
         </form>
         @if($filters['invoice_filter']!=='all')
             <p class="sr-notice">مجموع و درصدها فقط بر اساس فاکتورهای «{{ $filters['invoice_filter_label'] }}» محاسبه شده‌اند. <a href="{{ $url(['invoice_filter'=>'all']) }}">مقایسه با همهٔ فاکتورها</a></p>
@@ -145,15 +153,15 @@
                     @php
                         $returnedUrl = $summary['returned_count'] ? $url(['invoice_filter'=>'returned']).'#sr-invoices' : null;
                         $totals = [
-                            ['جمع فروش', $num($summary['sales']), $num($summary['count']).' فاکتور', '#sr-invoices'],
-                            ['مبلغ '.$returnLabel, $num($summary['return_amount']), $num($summary['returned_count']).' فاکتور با برگشت', $returnedUrl],
-                            ['درصد '.$returnLabel.' از فروش', $rate($summary['rate']), $returnedUrl ? 'مشاهدهٔ فاکتورهای دارای برگشت' : 'بدون برگشت', $returnedUrl],
+                            ['جمع فروش', $num($summary['sales']), 'ریال', $num($summary['count']).' فاکتور', '#sr-invoices'],
+                            ['مبلغ '.$returnLabel, $num($summary['return_amount']), 'ریال', $num($summary['returned_count']).' فاکتور با برگشت', $returnedUrl],
+                            ['درصد '.$returnLabel.' از فروش', $rate($summary['rate']), null, $returnedUrl ? 'مشاهدهٔ فاکتورهای دارای برگشت' : 'بدون برگشت', $returnedUrl],
                         ];
                     @endphp
-                    @foreach($totals as [$title, $value, $hint, $href])
+                    @foreach($totals as [$title, $value, $unit, $hint, $href])
                         <a class="sr-stat" @if($href) href="{{ $href }}" @else aria-disabled="true" @endif>
                             <span>{{ $title }}</span>
-                            <strong><bdi>{{ $value }}</bdi></strong>
+                            <strong><bdi>{{ $value }}</bdi>@if($unit) <span class="sr-currency">{{ $unit }}</span>@endif</strong>
                             <small>{{ $hint }}</small>
                             @if($href)<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg>@endif
                         </a>

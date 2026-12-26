@@ -17,7 +17,9 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
             }
             if (u.pathname === '/finance/reports/seller-returns') {
                 const sellers = [...u.searchParams].filter(([key]) => /^seller_ids?(?:\[\d*\])?$/.test(key)).map(([,id])=>id);
-                const state = u.searchParams.get('condition') === 'healthy' ? 'healthy' :
+                const state = u.searchParams.get('date_from') === '1405/08/01' && u.searchParams.get('date_to') === '1405/08/30'
+                    && sellers.length === 1 && sellers[0] === firstSellerId ? 'aban' :
+                    u.searchParams.get('condition') === 'healthy' ? 'healthy' :
                     u.searchParams.get('page') === '2' ? 'page2' : u.searchParams.has('many') ? 'many' :
                     sellers.length === 1 && sellers[0] === firstSellerId ? 'single' :
                     u.searchParams.get('invoice_filter') === 'returned' ? 'returned' :
@@ -68,12 +70,73 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         assert.equal(await filters.isVisible(), false);
         assert.equal(await invoices.first().isVisible(), false);
         assert.equal(await page.locator('.sr-months table').isVisible(), false);
-        assert.equal(await page.locator('[name=date_from]').inputValue(), '۱۴۰۵/۰۸/۰۱');
-        await page.screenshot({path:'tmp/sr-desktop.png'});
+        assert.deepEqual(await stats.locator('.sr-currency').allTextContents(), ['ریال','ریال']);
+        assert.equal(await stats.last().locator('.sr-currency').count(), 0);
         const series = await page.locator('#sr-chart-data').evaluate(el => JSON.parse(el.textContent));
         assert.equal(series.summary.count, 41);
         const seller = series.sellers.find(row => row.seller === 'فروشنده نمونه اول');
         firstSellerId = String(seller.seller_id);
+        {
+            const from = filters.locator('[name=date_from]'), to = filters.locator('[name=date_to]');
+            const ascii = text => text.replace(/[۰-۹٠-٩]/g, digit => digit.charCodeAt(0) & 15);
+            assert.equal(ascii(await from.inputValue()), '1405/08/01');
+            assert.equal(ascii(await to.inputValue()), '1405/09/29');
+            await page.locator('#sr-more').click();
+            const calendar = page.locator('jdp-container:visible');
+            const chooseDay = async (input, month, day) => {
+                await input.click();
+                await calendar.waitFor();
+                assert.equal(await calendar.locator('.jdp-year select').inputValue(), '1405');
+                assert.equal(await calendar.locator('.jdp-month select').inputValue(), String(month));
+                assert.equal(await calendar.locator('.jdp-time:visible').count(), 0);
+                const days = calendar.locator('.jdp-day:not(.not-in-month)');
+                assert.equal(await days.count(), 30);
+                await days.nth(day - 1).click();
+                await calendar.waitFor({state:'hidden'});
+                assert.equal(ascii(await input.inputValue()), '1405/0'+month+'/'+String(day).padStart(2,'0'));
+            };
+            const pickSeller = async () => {
+                await page.locator('#sr-sellers summary').click();
+                const box = filters.locator('[name="seller_ids[]"][value="'+firstSellerId+'"]');
+                await box.check();
+                await page.locator('#sr-done').click();
+                return box.inputValue();
+            };
+            const submitRange = async (control, start, end, sellerId) => {
+                await control.click();
+                await page.waitForURL(url => url.searchParams.has('date_from'));
+                const params = new URL(page.url()).searchParams;
+                assert.equal(params.get('date_from'), start);
+                assert.equal(params.get('date_to'), end);
+                assert.deepEqual(params.getAll('seller_ids[]'), [sellerId]);
+            };
+            await chooseDay(from, 8, 2);
+            await chooseDay(to, 9, 15);
+            assert.equal(await filters.locator('[data-from][aria-current]').count(), 0);
+            const apply = filters.locator('button[type=submit]');
+            await submitRange(apply, '1405/08/02', '1405/09/15', await pickSeller());
+
+            await page.goto(base);
+            await page.locator('#sr-more').click();
+            await from.fill('۱۴۰۵/۰۹/۲۵');
+            await to.fill('١٤٠٥/٠٩/١٠');
+            await apply.click();
+            await page.locator('#sr-filters input:invalid, #sr-filters [aria-invalid=true], .sr [role=alert]:visible').first().waitFor({state:'attached'});
+            assert.equal(page.url(), base, 'A reversed date range must be rejected before navigation');
+            await submitRange(filters.locator('[data-from="1405/08/01"][data-to="1405/08/30"]'),
+                '1405/08/01', '1405/08/30', await pickSeller());
+            assert.equal(await invoices.count(), 4);
+            assert.equal(await filters.locator('[data-from][aria-current]').innerText(), 'ماه قبل');
+            for (const link of await page.locator('[data-export]').all()) {
+                const params = new URL(await link.getAttribute('href')).searchParams;
+                assert.equal(params.get('date_from'), '1405/08/01');
+                assert.equal(params.get('date_to'), '1405/08/30');
+                assert.equal(params.get('seller_ids[0]'),firstSellerId);
+            }
+            await page.goto(base);
+            await expectChart();
+        }
+        await page.screenshot({path:'tmp/sr-desktop.png'});
         const sellerLink = table.locator('[data-seller="'+firstSellerId+'"]');
         const sellerColumn = chart.locator('a.sr-column[data-seller="'+firstSellerId+'"]');
         assert.equal(await stats.first().getAttribute('href'), '#sr-invoices');
@@ -85,6 +148,16 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         await stats.first().click();
         await invoices.first().waitFor({state:'visible'});
         assert.equal(await invoices.count(), 30);
+        assert.equal(await invoices.first().locator('.sr-seq').innerText(), '۱');
+        assert.equal(await invoices.first().locator('.sr-reference > bdi').innerText(), '۰۲۱۴۱');
+        assert.equal(await invoices.first().locator('.sr-net bdi').innerText(), '۶۹۰٬۰۳۰٬۰۰۰');
+        assert.equal(await invoices.locator('.sr-lines:visible').count(), 0);
+        const firstToggle = invoices.first().locator('.sr-expand');
+        await firstToggle.click();
+        assert.equal(await firstToggle.getAttribute('aria-expanded'), 'true');
+        assert.equal(await invoices.locator('.sr-lines:visible').count(), 1);
+        await firstToggle.press('Enter');
+        assert.equal(await invoices.locator('.sr-lines:visible').count(), 0);
         await stats.nth(1).click();
         await page.waitForURL(/invoice_filter=returned.*#sr-invoices$/);
         await invoices.first().waitFor({state:'visible'});
@@ -260,7 +333,7 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         assert.equal(await page.locator('.sr-months tbody tr:visible').count(), 2);
         await page.locator('#sr-invoices > summary').click();
         const first = invoices.first();
-        await first.locator('.sr-lines summary').click();
+        await first.locator('.sr-expand').click();
         assert.match(await first.locator('.sr-lines a:visible').getAttribute('href'), /\/vouchers\/section\/return-from-sale\//);
         assert.match(await first.locator('.sr-main a').getAttribute('href'), /\/invoices\//);
         await page.locator('#sr-invoices').evaluate(el => el.scrollIntoView({behavior: 'instant'}));
@@ -288,7 +361,7 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
             await view.click();
             await expectStage(table);
             await page.locator('#sr-invoices > summary').click();
-            await first.locator('.sr-lines summary').click();
+            await first.locator('.sr-expand').click();
             await checkLayout('invoice lines');
             if(width === 390) {
                 await first.evaluate(el=>el.scrollIntoView({behavior: 'instant', block:'center'}));
@@ -299,6 +372,7 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
         await page.waitForURL(/page=2/);
         await first.waitFor({state:'visible'});
         assert.equal(await page.locator('.sr-invoice:visible').count(), 11);
+        assert.equal(await first.locator('.sr-seq').textContent(), '۳۱');
         await page.setViewportSize({width:1400, height:920});
         await page.goto(base+'/export?format=print');
         assert.equal(await page.locator('table:visible').count(), 2);

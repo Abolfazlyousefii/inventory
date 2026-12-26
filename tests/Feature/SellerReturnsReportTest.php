@@ -254,6 +254,57 @@ class SellerReturnsReportTest extends TestCase
         $this->getJson(route(self::ROUTE.'.export', $params))->assertUnprocessable()->assertJsonValidationErrors('date_from');
     }
 
+    public function test_one_day_range_accepts_mixed_digits_and_includes_the_last_second_but_not_tomorrow(): void
+    {
+        $this->seedSales();
+        $params = [
+            'date_from' => '۱۴۰۵/۹/۳۰', 'date_to' => '١٤٠٥/٠٩/٣٠',
+            'seller_ids' => [$this->second->id], 'condition' => 'damaged', 'status' => 'shipped',
+        ];
+        $response = $this->report($params);
+        $query = $response->viewData('query');
+        $this->assertSame('1405/09/30', $query['date_from']);
+        $this->assertSame('1405/09/30', $query['date_to']);
+        $report = $response->viewData('report');
+        $this->assertSame(['00103'], array_column($report['invoices'], 'number'));
+        $this->assertSame(20000, $report['summary']['return_amount']);
+        $this->get(route(self::ROUTE.'.export', ['format' => 'print'] + $query))->assertOk()->assertViewHas('report', $report);
+    }
+
+    public function test_custom_range_requires_both_valid_jalali_dates_on_screen_and_in_exports(): void
+    {
+        $this->seedSales();
+        foreach ([
+            [['date_from' => '1405/09/01'], 'date_to'],
+            [['date_from' => '', 'date_to' => '1405/09/30'], 'date_from'],
+            [['date_from' => '1405/09/01', 'date_to' => '۱۴۰۵/۰۹/۳۱'], 'date_to'],
+            [['date_from' => '1404/12/30', 'date_to' => '1405/01/01'], 'date_from'],
+            [['date_from' => '1405/09/30', 'date_to' => '1405/09/29'], 'date_from'],
+        ] as [$params, $field]) {
+            $this->getJson(route(self::ROUTE, $params))->assertUnprocessable()->assertJsonValidationErrors($field);
+            foreach (['print', 'xlsx'] as $format) {
+                $this->getJson(route(self::ROUTE.'.export', $params + ['format' => $format]))
+                    ->assertUnprocessable()->assertJsonValidationErrors($field);
+            }
+        }
+    }
+
+    public function test_presets_cross_nowruz_with_the_correct_last_day_of_esfand(): void
+    {
+        $this->seedSales();
+        foreach (['2025-03-21' => ['1403/12/01', '1403/12/30', '1404/01/01'],
+            '2026-03-21' => ['1404/12/01', '1404/12/29', '1405/01/01']] as $date => [$start, $end, $today]) {
+            $this->travelTo(Carbon::parse($date.' 12:00:00'));
+            $response = $this->get(route(self::ROUTE))->assertOk();
+            $periods = $response->viewData('presets');
+            $this->assertSame([$start, $end], $periods['ماه قبل']);
+            $this->assertSame([$today, $today], $periods['این ماه']);
+            $this->assertSame([$start, $today], $periods['این ماه و ماه قبل']);
+            $this->assertSame($start, $response->viewData('query')['date_from']);
+            $this->assertSame($today, $response->viewData('query')['date_to']);
+        }
+    }
+
     public function test_issued_cohort_counts_each_invoice_once_and_keeps_later_applied_returns(): void
     {
         $this->seedSales();

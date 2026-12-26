@@ -93,8 +93,10 @@ final class SellerReturnsReportController extends Controller
     private function filters(Request $request, array $sellers): array
     {
         $eligible = Rule::in(array_keys($sellers));
+        // Only a request without a date range should fall back to the default period.
+        $dateRules = [$request->hasAny(['date_from', 'date_to']) ? 'required' : 'nullable', 'string', 'max:16'];
         $data = $request->validate([
-            'date_from' => ['nullable', 'string', 'max:16'], 'date_to' => ['nullable', 'string', 'max:16'],
+            'date_from' => $dateRules, 'date_to' => $dateRules,
             'seller_id' => ['nullable', 'integer', $eligible], 'seller_ids' => ['nullable', 'array'],
             'seller_ids.*' => ['required', 'integer', $eligible],
             'condition' => ['nullable', Rule::in(array_keys(self::CONDITIONS))],
@@ -103,14 +105,22 @@ final class SellerReturnsReportController extends Controller
             'q' => ['nullable', 'string', 'max:120'], 'sort' => ['nullable', Rule::in(array_keys(self::SORT))],
             'page' => ['nullable', 'integer', 'min:1'],
         ], [
+            'date_from.required' => 'تاریخ شروع را وارد کنید.',
+            'date_to.required' => 'تاریخ پایان را وارد کنید.',
             'seller_id.in' => 'فروشندهٔ انتخاب‌شده یافت نشد.',
             'seller_ids.*.in' => 'فروشندهٔ انتخاب‌شده یافت نشد.',
         ]);
         [$defaultFrom, $defaultTo] = $this->periods()['این ماه و ماه قبل'];
         $from = JalaliDate::toGregorianDate($data['date_from'] ?? $defaultFrom);
         $to = JalaliDate::toGregorianDate($data['date_to'] ?? $defaultTo);
-        if (! $from || ! $to || $to < $from) {
-            throw ValidationException::withMessages(['date_from' => 'بازهٔ تاریخ فاکتور را به شمسی و به ترتیب شروع و پایان وارد کنید.']);
+        if (! $from) {
+            throw ValidationException::withMessages(['date_from' => 'تاریخ شروع را به شمسی وارد کنید، مانند ۱۴۰۵/۰۹/۰۱.']);
+        }
+        if (! $to) {
+            throw ValidationException::withMessages(['date_to' => 'تاریخ پایان را به شمسی وارد کنید، مانند ۱۴۰۵/۰۹/۳۰.']);
+        }
+        if ($to < $from) {
+            throw ValidationException::withMessages(['date_from' => 'تاریخ شروع نمی‌تواند بعد از تاریخ پایان باشد.']);
         }
         $ids = isset($data['seller_id']) ? [(int) $data['seller_id']] : array_values(array_unique(array_map('intval', $data['seller_ids'] ?? [])));
         $condition = $data['condition'] ?? 'all';
