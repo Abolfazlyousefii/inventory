@@ -48,7 +48,7 @@
         </form>
     @endif
     @if($canViewInvoice)<a class="btn btn-sm btn-outline-primary" href="{{ route('invoices.show',$invoice->uuid) }}">مشاهده فاکتور</a>@endif
-    @if(!$agreed || \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'invoices.print'))
+    @if((!$salesDesk && !$agreed) || \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'invoices.print'))
         <a class="btn btn-sm btn-outline-secondary" href="{{ route('invoices.print',$invoice->uuid) }}">چاپ</a>
     @endif
 </div>

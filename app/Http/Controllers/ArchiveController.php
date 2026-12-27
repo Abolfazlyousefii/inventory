@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\PreinvoiceOrder;
 use App\Services\SalesDocumentAccessService;
 use App\Services\SalesPrintDocumentService;
+use App\Support\{PageAccessCatalog, SalesWorkflow};
 use Illuminate\Http\Request;
 
 class ArchiveController extends Controller
@@ -30,8 +31,14 @@ class ArchiveController extends Controller
             // This route is also linked from warehouse review. Its pick slip never carries ledger or banking data.
             $access = app(SalesDocumentAccessService::class);
             $user = $request->user();
+            $owner = $access->isPreinvoiceOwner($order, $user) || (int) $order->seller_id === (int) $user->id;
+            $inReview = in_array($order->sales_stage, ['manager', 'finance', 'returned'], true);
+            $reviewer = $inReview && SalesWorkflow::canReview($user, $order->sales_stage);
+            if ($inReview) {
+                abort_unless($owner || $reviewer || PageAccessCatalog::userCan($user, 'page.sales.preinvoice_warehouse_review'), 403);
+            }
             $customerCopy = $request->query('mode', $request->query('print')) !== 'warehouse'
-                && ($access->isPreinvoiceOwner($order, $user) || $access->isManager($user) || $access->isFinance($user));
+                && ($inReview ? ($owner || $reviewer) : ($owner || $access->isManager($user) || $access->isFinance($user)));
             $printData = $printService->preinvoiceData($order, $customerCopy ? 'customer' : 'warehouse');
 
             return view('prints.invoice', compact('printData'));

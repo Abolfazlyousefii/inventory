@@ -320,7 +320,7 @@ class PreinvoiceController extends Controller
     public function draftIndex(Request $request)
     {
         $this->reservationExpiryService->releaseOverdueSalesOrders();
-        $activeTab = (string) $request->query('tab', 'preinvoices');
+        $activeTab = $request->query('tab', 'preinvoices');
         if (! in_array($activeTab, ['preinvoices', 'expired', 'reapprovals'], true)) {
             $activeTab = 'preinvoices';
         }
@@ -343,35 +343,43 @@ class PreinvoiceController extends Controller
         $todayStart = now()->startOfDay();
         $expiredTodayQuery = PreinvoiceOrder::query()
             ->where('status', PreinvoiceOrder::STATUS_RESERVATION_EXPIRED)
+            ->when(SalesWorkflow::enabled() || Schema::hasColumn('preinvoice_orders', 'sales_stage'), fn ($q) => $q
+                ->where(fn ($stage) => $stage->whereNull('sales_stage')->orWhere('sales_stage', 'finance')))
             ->where('stock_released_at', '>=', $todayStart)
             ->where('stock_released_at', '<', $todayStart->copy()->addDay());
 
-        $expiredOrders = (clone $expiredTodayQuery)
+        // Arriving from an old tab after another user processed the last row
+        // must not open an empty page or carry another tab's pagination along.
+        $paginate = static function ($query, string $tab) use ($request, $activeTab) {
+            $key = $tab.'_page';
+            $total = (clone $query)->reorder()->count();
+            $page = $tab === $activeTab ? filter_var($request->query($key), FILTER_VALIDATE_INT) : 1;
+            $page = min(max(1, (int) $page), max(1, (int) ceil($total / 20)));
+
+            return $query->paginate(20, ['*'], $key, $page, $total)->appends(['tab' => $tab]);
+        };
+        $expiredOrders = $paginate((clone $expiredTodayQuery)
             ->with(['creator:id,name', 'items:id,preinvoice_order_id,quantity'])
             ->orderByDesc('stock_released_at')
-            ->orderByDesc('id')
-            ->paginate(20, ['*'], 'expired_page')
-            ->withQueryString();
+            ->orderByDesc('id'), 'expired');
 
-        $orders = $pendingQuery->paginate(20, ['*'], 'preinvoices_page')->withQueryString();
+        $orders = $paginate($pendingQuery, 'preinvoices');
         $creditExcesses = $activeTab === 'preinvoices' && SalesWorkflow::enabled()
             ? app(SalesCredit::class)->financeExcesses($orders->getCollection())
             : [];
 
-        $financeReapprovalInvoices = Invoice::query()
+        $financeReapprovalInvoices = $paginate(Invoice::query()
             ->where('status', Invoice::STATUS_PENDING_FINANCE_REAPPROVAL)
             ->with(['preinvoiceOrder.creator:id,name', 'statusChangedByUser:id,name', 'items.product', 'items.variant'])
             ->orderByDesc('items_updated_at')
-            ->orderByDesc('id')
-            ->paginate(20, ['*'], 'reapprovals_page')
-            ->withQueryString();
+            ->orderByDesc('id'), 'reapprovals');
         $financeReapprovalChanges = $activeTab === 'reapprovals'
             ? $this->financeReapprovalChangesService->forInvoices($financeReapprovalInvoices->getCollection())
             : [];
 
-        $pendingCount = (clone $basePreinvoiceQuery)->count();
-        $expiredCount = (clone $expiredTodayQuery)->count();
-        $reapprovalCount = Invoice::query()->where('status', Invoice::STATUS_PENDING_FINANCE_REAPPROVAL)->count();
+        $pendingCount = $orders->total();
+        $expiredCount = $expiredOrders->total();
+        $reapprovalCount = $financeReapprovalInvoices->total();
         $stats = [
             'pending_finance' => $pendingCount,
             'reservation_expired' => $expiredCount,
@@ -391,7 +399,7 @@ class PreinvoiceController extends Controller
         $canFinanceApprove = $this->canHandleFinanceActions();
         $filters = $request->query();
 
-        return view('preinvoice.drafts-index', compact(
+        return response()->view('preinvoice.drafts-index', compact(
             'orders',
             'creditExcesses',
             'expiredOrders',
@@ -404,7 +412,7 @@ class PreinvoiceController extends Controller
             'reapprovalCount',
             'stats',
             'filters'
-        ));
+        ))->header('Cache-Control', 'private, no-store');
     }
 
     private function attachFinanceReservationMeta(PreinvoiceOrder $order): void
@@ -424,6 +432,19 @@ class PreinvoiceController extends Controller
         $status = (string) $request->query('status', '');
         $query = PreinvoiceOrder::query()->with(['creator:id,name'])->withCount('items');
         $stages = SalesWorkflow::enabled() ? MySalesDocumentsService::REVIEW_STAGES : [];
+        if ($stages) {
+            $visibleStages = ['completed'];
+            if (SalesWorkflow::canReview($request->user(), 'finance')) {
+                $visibleStages[] = 'finance';
+            }
+            if (SalesWorkflow::canReview($request->user(), 'manager')) {
+                $visibleStages[] = 'manager';
+                $visibleStages[] = 'returned';
+            } else {
+                $stages = [];
+            }
+            $query->where(fn ($q) => $q->whereNull('sales_stage')->orWhereIn('sales_stage', $visibleStages));
+        }
         $statusLabels = PreinvoiceOrder::statusLabels() + array_intersect_key($this->myPreinvoiceStatusLabels(), $stages);
         if (isset($stages[$status])) {
             $query->where('status', PreinvoiceOrder::STATUS_PENDING_FINANCE)->where('sales_stage', $stages[$status]);
@@ -3132,6 +3153,16 @@ class PreinvoiceController extends Controller
 
     private function redirectLegacyWarehouseFlow(): \Illuminate\Http\RedirectResponse
     {
+        if (SalesWorkflow::enabled()) {
+            $user = auth()->user();
+            foreach (['vouchers.sales.queue', 'warehouse.shipping.index', 'preinvoice.draft.index', 'sales-workflow.index'] as $route) {
+                if ($user && PageAccessCatalog::userCanRoute($user, $route)) {
+                    return redirect()->route($route);
+                }
+            }
+            return redirect()->route('access.unassigned');
+        }
+
         return redirect()->route('preinvoice.draft.index')
             ->with('warning', 'روند تایید انبار قدیمی غیرفعال شده است. پیش‌فاکتورها اکنون مستقیم در صف مالی بررسی می‌شوند.');
     }
@@ -3278,6 +3309,7 @@ class PreinvoiceController extends Controller
         $order = PreinvoiceOrder::with(['items.product', 'items.variant', 'creator:id,name', 'customer:id,crm_customer_id,reservation_tier'])
             ->where('uuid', $uuid)
             ->firstOrFail();
+        abort_unless(in_array($order->sales_stage, [null, 'finance'], true), 403);
         if ($order->status === PreinvoiceOrder::STATUS_PENDING_FINANCE && ! $order->invoice()->exists()) {
             return $this->financeEdit($uuid);
         }

@@ -66,6 +66,11 @@ class SalesDocumentAccessService {
                 && !$order->stock_released_at && $order->stock_frozen_until?->isFuture();
         }
 
+        if ($order->sales_stage !== null && $order->status === PreinvoiceOrder::STATUS_RESERVATION_EXPIRED
+            && \App\Support\SalesWorkflow::enabled()) {
+            return $this->isPreinvoiceOwner($order, $user);
+        }
+
         if ( !in_array((string) $order->status, [
             PreinvoiceOrder::STATUS_DRAFT,
             PreinvoiceOrder::STATUS_RETURNED_TO_SALES,

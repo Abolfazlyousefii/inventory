@@ -8,9 +8,11 @@
   $label = $o->getAttribute('finance_reservation_label');
   $expiresIso = $o->stock_frozen_until?->toIso8601String();
 @endphp
-@if(($approvedSales ?? false) && $o->sales_stage === 'finance')
+@if($salesDesk ?? \App\Support\SalesWorkflow::enabled())
   @php
-    $plan = $o->sales_terms['plan'] ?? [];
+    $legacy = $o->sales_stage === null;
+    $reviewUrl = $legacy ? route('preinvoice.draft.finance', $o->uuid) : route('sales-workflow.show', $o);
+    $plan = $legacy ? [] : ($o->sales_terms['plan'] ?? []);
     $cash = $plan['cash'] ?? null;
     $total = $plan['total'] ?? null;
     $cheques = collect(is_array($plan['cheques'] ?? null) ? $plan['cheques'] : []);
@@ -18,7 +20,7 @@
     $openAmount = $valid ? ($plan['open_amount'] ?? 0) : 0;
     $withoutReceipt = $openAmount > 0 && $openAmount === $total;
     $chequeTotal = $valid ? $cheques->sum('amount') : null;
-    $history = collect($o->sales_history);
+    $history = collect($legacy ? [] : $o->sales_history);
     $decision = $history->last();
     $lastReturn = $history->last(static fn ($entry) => ($entry['action'] ?? '') === 'برگشت به مدیر فروش');
     $returnReason = trim((string) ($lastReturn['note'] ?? ''));
@@ -27,10 +29,11 @@
   <article class="fq-sale" data-reservation-row aria-labelledby="fq-sale-{{ $o->id }}">
     <div class="fq-sale-customer">
       <header>
-        <a id="fq-sale-{{ $o->id }}" class="fq-sale-code" href="{{ route('sales-workflow.show', $o) }}">
+        <a id="fq-sale-{{ $o->id }}" class="fq-sale-code" href="{{ $reviewUrl }}">
           <span class="visually-hidden">پیش‌فاکتور</span><bdi dir="ltr">{{ FqFormat::fa($o->uuid) }}</bdi>
         </a>
         <strong>{{ FqFormat::fa($o->customer_name ?: 'بدون نام') }}</strong>
+        @if($legacy)<span class="fq-sale-legacy">روند قبلی</span>@endif
         @if($openAmount)
           <span class="fq-sale-open">حساب‌باز · <bdi dir="ltr">{{ FqFormat::number($openAmount) }}</bdi> ریال</span>
         @endif
@@ -54,7 +57,14 @@
         <span>ثبت <bdi dir="ltr">{{ FqFormat::dateTime($o->created_at) }}</bdi></span>
       </div>
     </div>
-    @if($valid)
+    @if($legacy)
+      <div class="fq-sale-terms">
+        <dl class="fq-sale-amounts">
+          <div><dt>مبلغ پیش‌فاکتور <small>(ریال)</small></dt><dd><bdi dir="ltr">{{ FqFormat::number($o->total_price) }}</bdi></dd></div>
+          <div><dt>شرایط پرداخت</dt><dd>{{ FqFormat::fa(\Illuminate\Support\Str::limit($o->payment_terms_note ?: '—', 70)) }}</dd></div>
+        </dl>
+      </div>
+    @elseif($valid)
       <div class="fq-sale-terms">
         <dl class="fq-sale-amounts">
           <div><dt>جمع مصوب <small>(ریال)</small></dt><dd><bdi dir="ltr">{{ FqFormat::number($total) }}</bdi></dd></div>
@@ -94,7 +104,9 @@
       </div>
     </div>
     <footer class="fq-sale-footer">
-      @if($managerNote !== '' || $returnReason !== '')
+      @if($legacy)
+        <div class="fq-sale-note">این پیش‌فاکتور با روند قبلی بررسی می‌شود.</div>
+      @elseif($managerNote !== '' || $returnReason !== '')
         <div class="fq-sale-note">
           @if($returnReason !== '' || mb_strlen($managerNote) > 100)
             <details>

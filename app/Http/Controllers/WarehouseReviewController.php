@@ -29,20 +29,10 @@ class WarehouseReviewController extends Controller
             'rejected_only' => ['nullable', 'boolean'],
         ]);
 
-        $orders = PreinvoiceOrder::query()
+        $orders = $this->reviewableOrders()
             ->with(['creator:id,name', 'warehouseReviewer:id,name'])
             ->withCount(['items', 'warehouseReviewItemLogs as changes_count'])
             ->withMax('warehouseReviewLogs as last_review_action_at', 'created_at')
-            ->where(function (Builder $query) {
-                $query->whereHas('warehouseReviewSnapshots')
-                    ->orWhereHas('warehouseReviewLogs')
-                    ->orWhereIn('status', [
-                        PreinvoiceOrder::STATUS_RESERVED_WAITING_WAREHOUSE,
-                        PreinvoiceOrder::STATUS_WAREHOUSE_APPROVED_WAITING_FINANCE,
-                        PreinvoiceOrder::STATUS_CANCELLED_BY_WAREHOUSE,
-                        PreinvoiceOrder::STATUS_RETURNED_TO_WAREHOUSE,
-                    ]);
-            })
             ->when(!empty($filters['uuid']), fn (Builder $query) => $query->where('uuid', 'like', '%' . $filters['uuid'] . '%'))
             ->when(!empty($filters['customer']), fn (Builder $query) => $query->where('customer_name', 'like', '%' . $filters['customer'] . '%'))
             ->when(!empty($filters['creator_id']), fn (Builder $query) => $query->where('created_by', (int) $filters['creator_id']))
@@ -82,8 +72,26 @@ class WarehouseReviewController extends Controller
         return view('warehouse-reviews.print', compact('order', 'comparisonRows', 'timeline'));
     }
 
+    private function reviewableOrders(): Builder
+    {
+        return PreinvoiceOrder::query()
+            ->when(\App\Support\SalesWorkflow::enabled(), fn ($q) => $q
+                ->where(fn ($stage) => $stage->whereNull('sales_stage')->orWhere('sales_stage', 'completed')))
+            ->where(function (Builder $query) {
+                $query->whereHas('warehouseReviewSnapshots')
+                    ->orWhereHas('warehouseReviewLogs')
+                    ->orWhereIn('status', [
+                        PreinvoiceOrder::STATUS_RESERVED_WAITING_WAREHOUSE,
+                        PreinvoiceOrder::STATUS_WAREHOUSE_APPROVED_WAITING_FINANCE,
+                        PreinvoiceOrder::STATUS_CANCELLED_BY_WAREHOUSE,
+                        PreinvoiceOrder::STATUS_RETURNED_TO_WAREHOUSE,
+                    ]);
+            });
+    }
+
     private function loadOrder(PreinvoiceOrder $order): PreinvoiceOrder
     {
+        abort_unless($this->reviewableOrders()->whereKey($order->getKey())->exists(), 403);
         return $order->load([
             'items.product',
             'items.variant',

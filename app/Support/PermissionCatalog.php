@@ -688,6 +688,9 @@ class PermissionCatalog
 
     public static function userHasPermission($user, string $permission): bool
     {
+        if ($user instanceof User && ($queue = SalesQueueAccess::permission($user, $permission)) !== null) {
+            return $queue;
+        }
         if ($permission === MessengerAccess::PERMISSION) {
             return $user instanceof User && MessengerAccess::allows($user);
         }
@@ -777,7 +780,7 @@ class PermissionCatalog
             'vouchers.sales.products.categories' => 'warehouse.collection.view',
             'vouchers.sales.products.by-category' => 'warehouse.collection.view',
             'vouchers.sales.products.variants' => 'warehouse.collection.view',
-            'finance.invoices.reapprove' => 'invoices.change_status',
+            'finance.invoices.reapprove' => 'preinvoices.finance.confirm',
             'vouchers.return-from-sale.categories.index' => 'sales_returns.create',
             'vouchers.return-from-sale.categories.products' => 'sales_returns.create',
             'vouchers.return-from-sale.legacy.print' => 'sales_returns.print',
@@ -1073,8 +1076,8 @@ class PermissionCatalog
             'preinvoice.warehouse.save' => 'preinvoices.warehouse.edit',
             'preinvoice.warehouse.approve' => 'preinvoices.warehouse.confirm',
             'preinvoice.warehouse.reject' => 'preinvoices.warehouse.cancel',
-            'preinvoice.draft.index' => 'preinvoices.drafts.view',
-            'preinvoice.draft.legacy-credit' => 'preinvoices.drafts.view',
+            'preinvoice.draft.index' => 'preinvoices.finance.view',
+            'preinvoice.draft.legacy-credit' => 'preinvoices.finance.view',
             'preinvoice.draft.edit' => 'preinvoices.own.view',
             'preinvoice.draft.update' => 'preinvoices.own.view',
             'preinvoice.draft.finance' => 'preinvoices.finance.view',

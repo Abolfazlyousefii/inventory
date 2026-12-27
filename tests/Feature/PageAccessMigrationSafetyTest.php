@@ -73,7 +73,11 @@ it('reports an empty assigned role as not configured and uncovered', function ()
 
 it('resolves every explicitly requested legacy permission disposition', function () {
     $expected = ['account_statements.adjust','finance.reports.view','permissions.assign_roles','posts.create','posts.delete','posts.edit','posts.view','products.price_changes.apply','products.price_changes.cancel','products.price_changes.create','sales_returns.edit_applied','sales_returns.void_applied','unions.create','unions.delete','unions.edit','unions.view','warehouse.collection.adjust_price','warehouse.collection.edit','warehouse.collection.queue.view','warehouse.collection.receive','warehouse.collection.start','warehouse.collection.submit_reapproval','warehouse.collection.view','warehouse.reservations.release','warehouse.reservations.view','warehouse.shipping.queue.view','warehouse.shipping.ship','warehouse.shipping.view'];
-    expect(array_keys(PageAccessCatalog::legacyMigrationDispositions()))->toEqualCanonicalizing($expected);
+    // The global messenger was added to the inventory of legacy permissions.
+    $expected[] = 'messenger.use';
+    $dispositions = PageAccessCatalog::legacyMigrationDispositions();
+    expect($dispositions['messenger.use'])->toBe(['status' => 'no_real_page', 'page_permission' => null])
+        ->and(array_keys($dispositions))->toEqualCanonicalizing($expected);
 });
 
 it('generates the role matrix without database writes and flags multiple-role evidence ambiguous', function () {

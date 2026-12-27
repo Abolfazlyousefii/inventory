@@ -56,7 +56,8 @@ final class SalesWorkflowController extends Controller
                 fn ($query) => $query->orderBy('stock_frozen_until')->orderBy('id'))
             ->paginate(30)->withQueryString();
 
-        return view('sales-workflow.index', compact('orders', 'q', 'filter', 'counts', 'deadline'));
+        return response()->view('sales-workflow.index', compact('orders', 'q', 'filter', 'counts', 'deadline'))
+            ->header('Cache-Control', 'private, no-store');
     }
 
     private function checkStage(PreinvoiceOrder $order, User $actor, ?string $action = null): void

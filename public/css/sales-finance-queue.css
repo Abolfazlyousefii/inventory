@@ -81,7 +81,7 @@
     margin-block-start: .55rem;
 }
 .fq-credit-warning strong { margin-inline-start: .15rem; font-weight: 750; }
-.fq-sale-resubmitted, .fq-sale-open {
+.fq-sale-resubmitted, .fq-sale-open, .fq-sale-legacy {
     padding: .1rem .5rem;
     border-radius: .4rem;
     color: var(--fq-return);
@@ -89,6 +89,7 @@
     font-size: .75rem;
     font-weight: 600;
 }
+.fq-sale-legacy { background:var(--fq-pale); color:var(--fq-muted); }
 .fq-sale a.fq-sale-code {
     display: inline-flex;
     align-items: center;

@@ -953,6 +953,10 @@ class PageAccessCatalog
 
     public static function userCan(User $user, string $pagePermission): bool
     {
+        $queue = SalesQueueAccess::page($user, $pagePermission);
+        if ($queue !== null) {
+            return $queue;
+        }
         if ($pagePermission === 'page.sales.manager_review'
             && SalesWorkflow::localAssignment($user, config('sales_workflow.local_review_user_id'))) {
             return true;
@@ -969,6 +973,10 @@ class PageAccessCatalog
 
     public static function userCanRoute(User $user, ?string $routeName): bool
     {
+        $queue = SalesQueueAccess::route($user, $routeName);
+        if ($queue !== null) {
+            return $queue;
+        }
         if (($routeName === 'account-statements.open-account.update' || str_starts_with($routeName ?? '', 'sales-credit.'))
             && ! OpenAccountAccess::canManage($user)) {
             return false;

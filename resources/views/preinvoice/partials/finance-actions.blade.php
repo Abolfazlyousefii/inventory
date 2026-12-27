@@ -11,6 +11,6 @@
         </button>
     </form>
     @else
-    <a class="btn btn-sm btn-success" href="{{ route('preinvoice.draft.finance',$o->uuid) }}">مشاهده و تأیید</a>
+    <a class="btn btn-sm btn-success {{ ($salesDesk ?? false) ? 'fq-sale-review' : '' }}" href="{{ route('preinvoice.draft.finance',$o->uuid) }}">مشاهده و تأیید</a>
     @endif
 </div>

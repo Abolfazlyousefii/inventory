@@ -8,8 +8,6 @@
   $fmtDate = fn ($date) => $date ? FqDisplay::dateTime($date) : '—';
   $dateFa = $fmtDate;
   $salesDesk = \App\Support\SalesWorkflow::enabled();
-  $approvedSales = $activeTab === 'preinvoices' && $salesDesk
-      && $orders->getCollection()->contains('sales_stage', 'finance');
 
   $preinvoiceReturnReasons = ['اصلاح قیمت','اصلاح تعداد','اطلاعات مشتری ناقص','مشکل شرایط پرداخت','مغایرت کالا','نیاز به توضیح بیشتر','سایر'];
   $preinvoiceCancelReasons = ['درخواست مشتری','عدم تأیید شرایط پرداخت','قیمت یا شرایط نامعتبر','ثبت اشتباه','انصراف فروشنده','سایر'];
@@ -73,26 +71,21 @@
   @endif
 
   @if($activeTab==='preinvoices')
-    @php
-      // Keep the reservation deadline order even on pages that mix both workflows.
-      $groups = $approvedSales ? $orders->getCollection()->chunkWhile(
-          static fn ($row, $key, $group) => $row->sales_stage === $group->last()->sales_stage
-      ) : [$orders];
-    @endphp
     <div class="fq-card overflow-hidden">
-      @foreach($groups as $group)
-        @if($approvedSales && $group->first()->sales_stage === 'finance')
+        @if($salesDesk)
+          {{-- Keep both generations in deadline order. Each row opens only its own finance path. --}}
           <div class="fq-approved">
-            @foreach($group as $o)
+            @forelse($orders as $o)
               @include('preinvoice.partials.finance-row', ['o' => $o])
-            @endforeach
+            @empty
+              <div class="empty-state">در حال حاضر پیش‌فاکتوری در انتظار تأیید مالی نیست.</div>
+            @endforelse
           </div>
         @else
           <div class="desktop-table table-responsive"><table class="table fq-table align-middle mb-0"><thead class="table-light"><tr><th>شماره/مشتری</th><th>فروشنده</th><th>اقلام</th><th>مبلغ نهایی</th><th>شرایط پرداخت</th><th>تاریخ ثبت</th><th>رزرو</th><th class="text-end">عملیات</th></tr></thead><tbody>
-            @forelse($group as $o) @include('preinvoice.partials.finance-row',['o'=>$o,'mobile'=>false]) @empty <tr><td colspan="8"><div class="empty-state">در حال حاضر پیش‌فاکتوری در انتظار تأیید مالی نیست.</div></td></tr> @endforelse
-          </tbody></table></div><div class="mobile-list p-2">@forelse($group as $o) @include('preinvoice.partials.finance-row',['o'=>$o,'mobile'=>true]) @empty <div class="empty-state">در حال حاضر پیش‌فاکتوری در انتظار تأیید مالی نیست.</div> @endforelse</div>
+            @forelse($orders as $o) @include('preinvoice.partials.finance-row',['o'=>$o,'mobile'=>false]) @empty <tr><td colspan="8"><div class="empty-state">در حال حاضر پیش‌فاکتوری در انتظار تأیید مالی نیست.</div></td></tr> @endforelse
+          </tbody></table></div><div class="mobile-list p-2">@forelse($orders as $o) @include('preinvoice.partials.finance-row',['o'=>$o,'mobile'=>true]) @empty <div class="empty-state">در حال حاضر پیش‌فاکتوری در انتظار تأیید مالی نیست.</div> @endforelse</div>
         @endif
-      @endforeach
       <div class="p-2">{{ $orders->links() }}</div>
     </div>
   @elseif($activeTab==='expired')
@@ -121,6 +114,8 @@
 @include('preinvoice.partials.finance-modals')
 
 <script>
+// A completed review can move an order out of the tab cached by the browser.
+window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 document.querySelectorAll('[data-guard-submit]').forEach(f=>f.addEventListener('submit',()=>{const b=f.querySelector('button[type="submit"],button:not([type])'); if(b){b.disabled=true;b.dataset.oldText=b.textContent;b.innerHTML='<span class="spinner-border spinner-border-sm"></span> در حال ارسال';}}));
 function fmt(sec){sec=Math.max(0,Math.floor(sec));const h=String(Math.floor(sec/3600)).padStart(2,'0'),m=String(Math.floor(sec%3600/60)).padStart(2,'0'),s=String(sec%60).padStart(2,'0');return `${h}:${m}:${s}`.replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d])}
 function tick(){let expired=false;document.querySelectorAll('[data-reservation-timer]').forEach(el=>{const exp=el.dataset.expiresAt;if(!exp){el.querySelector('.reservation-countdown').textContent=el.dataset.label||'رزرو بدون محدودیت زمانی';return}const total=parseInt(el.dataset.totalSeconds||'0'),left=Math.floor((new Date(exp)-new Date())/1000),c=el.querySelector('.reservation-countdown'),badge=el.querySelector('.reservation-status'),bar=el.querySelector('.timer-progress span');c.textContent=left>0?fmt(left):'رزرو منقضی شده';c.className='reservation-countdown '+(left<=0?'timer-expired':left<900?'timer-red':left<3600?'timer-yellow':'timer-green');if(bar&&total>0)bar.style.width=Math.max(0,Math.min(100,left/total*100))+'%';if(left<=0){expired=true; if(badge){badge.textContent='منقضی‌شده';badge.className='badge text-bg-danger reservation-status'} el.closest('[data-reservation-row]')?.querySelectorAll('[data-disable-on-expire]').forEach(b=>b.disabled=true);}}); if(expired&&!window.__fqRefresh){window.__fqRefresh=true;setTimeout(()=>location.reload(),5000)}} tick(); setInterval(tick,1000);

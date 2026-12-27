@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\PageAccessCatalog;
+use App\Support\SalesQueueAccess;
 use App\Support\SellerReturnsAccess;
 use Closure;
 use Illuminate\Http\Request;
@@ -23,6 +24,10 @@ class EnsurePageAccess
         $routeName = $request->route()?->getName();
         if (SellerReturnsAccess::deniesRoute($user, $routeName)) {
             return $this->denied($request, 'شما به این گزارش دسترسی ندارید.');
+        }
+        $queue = SalesQueueAccess::route($user, $routeName);
+        if ($queue === false || ($page && SalesQueueAccess::page($user, $page['permission']) === false)) {
+            return $this->denied($request, 'شما به این صف دسترسی ندارید.');
         }
         if ($user->isAdministrator()) return $next($request);
 
