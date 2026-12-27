@@ -130,6 +130,10 @@ class ProductSalesStatusBulkService
                 }
             }
 
+            if ($desired) {
+                app(WeeklySalesQuotaPeriod::class)->captureVariants($analysis['effective_variant_ids'], 'sales_enabled');
+            }
+
             return $document->fresh('items');
         }, 3);
     }

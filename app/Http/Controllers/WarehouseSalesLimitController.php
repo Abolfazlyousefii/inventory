@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\WarehouseSalesLimitRequest;
 use App\Models\WarehouseSalesLimitRule;
 use App\Services\WarehouseSalesLimits;
+use App\Services\WeeklySalesQuotaPeriod;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,10 @@ class WarehouseSalesLimitController extends Controller
 {
     public function index()
     {
-        return view('warehouse.sales-limits.index',['categories'=>DB::table('categories')->orderBy('name')->get(['id','name','parent_id'])]);
+        return view('warehouse.sales-limits.index',[
+            'categories' => DB::table('categories')->orderBy('name')->get(['id','name','parent_id']),
+            'quotaApprovers' => app(\App\Services\SalesQuotaAccess::class)->approvers(),
+        ]);
     }
 
     public function lookup(Request $request,WarehouseSalesLimits $service)
@@ -61,7 +65,9 @@ class WarehouseSalesLimitController extends Controller
             ->orderByDesc('r.version')->limit(30)->get(['r.version','r.action','r.created_at','u.name']);
         $data = $service->payload($rule, true);
         if ($request->boolean('current')) {
-            $current = $service->withCurrentStock($rule->settings, $data['snapshot']);
+            $current = WeeklySalesQuotaPeriod::isWeekly($rule->settings)
+                ? $service->preview($rule->settings)
+                : $service->withCurrentStock($rule->settings, $data['snapshot']);
             $data['current'] = [
                 'stock' => $current['stock'],
                 'limit' => $current['limit'],
@@ -94,16 +100,39 @@ class WarehouseSalesLimitController extends Controller
 
     public function activation(Request $request, WarehouseSalesLimitRule $rule, WarehouseSalesLimits $service)
     {
+        $action = $request->input('action');
+        $recover = in_array($action, ['recover', 'recover_and_activate'], true);
+        $exceptions = $action === 'exceptions';
         $data = $request->validate([
             'version'=>['required','integer','min:1'],
-            'enabled'=>['required','boolean'],
+            'action'=>['sometimes', 'required', Rule::in(['exceptions', 'recover', 'recover_and_activate'])],
+            'enabled'=>$action === null ? ['required', 'boolean'] : ['missing'],
+            'override_enabled'=>$exceptions ? ['required', 'boolean'] : ['missing'],
+            'override_approver_user_id'=>$exceptions && $request->boolean('override_enabled')
+                ? ['nullable', 'integer', 'min:1'] : ['missing'],
+            'week_start'=>$recover ? ['required', 'date_format:Y-m-d'] : ['missing'],
+            'reason'=>$recover ? ['required', 'string', 'min:10', 'max:1000'] : ['missing'],
+            'confirm'=>$recover ? ['required', 'accepted'] : ['missing'],
         ], [
             'version.*'=>'نسخهٔ قانون معتبر نیست. فهرست را تازه‌سازی کنید.',
             'enabled.*'=>'وضعیت فعال‌سازی را مشخص کنید.',
+            'reason.*'=>'دلیل بازیابی باید بین ۱۰ تا ۱۰۰۰ نویسه باشد.',
+            'week_start.*'=>'هفتهٔ بازیابی معتبر نیست. فهرست را تازه‌سازی کنید.',
+            'confirm.*'=>'بازیابی مبنا نیاز به تأیید صریح دارد.',
         ]);
-        $updated = $service->changeActivation(
-            $rule, (int) $request->user()->id, (int) $data['version'], (bool) $data['enabled']
-        );
+        $actor = (int) $request->user()->id;
+        $version = (int) $data['version'];
+        if ($exceptions) {
+            $updated = $service->changeWeeklyExceptions($rule, $actor, $version, (bool) $data['override_enabled'],
+                isset($data['override_approver_user_id']) ? (int) $data['override_approver_user_id'] : null);
+        } elseif ($action === 'recover') {
+            app(WeeklySalesQuotaPeriod::class)->recover($rule, $actor, $version, $data['reason'], $data['week_start']);
+            $updated = $rule->refresh();
+        } elseif ($action === 'recover_and_activate') {
+            $updated = $service->changeActivation($rule, $actor, $version, true, $data['week_start'], $data['reason']);
+        } else {
+            $updated = $service->changeActivation($rule, $actor, $version, (bool) $data['enabled']);
+        }
         return response()->json($service->payload($updated, true));
     }
 }

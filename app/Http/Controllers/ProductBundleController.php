@@ -198,6 +198,9 @@ class ProductBundleController extends Controller
                     'برای تبدیل به حالت خودکار، موجودی آماده و سهمیه قطعات باید صفر باشد.']);
             }
             $locked->update(['bundle_stock_mode' => $data['bundle_stock_mode']]);
+            if ($toPhysical) {
+                app(\App\Services\WeeklySalesQuotaPeriod::class)->captureVariants([$variantId], 'physical_bundle');
+            }
         }, 3);
         return $this->savedBundle($product->id, 'روش موجودی بسته تغییر کرد؛ موجودی واقعی بسته در فاکتور قابل استفاده است.');
     }
@@ -410,6 +413,9 @@ class ProductBundleController extends Controller
                 }
             }
             $locked->forceFill(['is_sellable' => $enable])->save();
+            if ($enable && $locked->wasChanged('is_sellable') && $locked->bundle_stock_mode !== 'automatic') {
+                app(\App\Services\WeeklySalesQuotaPeriod::class)->captureVariants([(int) $variant->id], 'sales_enabled');
+            }
             $this->auditManagementAction($locked, (int) $request->user()->id, $enable ? 'resume' : 'pause', $data['reason']);
         }, 3);
         return $this->savedBundle($product->id, $enable ? 'فروش سبد فعال شد.' : 'فروش سبد متوقف شد؛ رزروهای قبلی محفوظ هستند.');

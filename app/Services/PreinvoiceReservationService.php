@@ -315,6 +315,7 @@ class PreinvoiceReservationService
             $source = $item->source_warehouse_id;
 
             if ($delta > 0) {
+                app(WeeklySalesQuotaPeriod::class)->assertOfficialIncreaseAllowed($variantId, $source ? (int) $source : null, (bool) $order->external_order_id);
                 $variant = ProductVariant::query()->whereKey($variantId)->lockForUpdate()->firstOrFail();
                 $available = app(PreinvoiceBundleStockService::class)->free($productId, $variantId, $source);
                 if ($delta > $available) {

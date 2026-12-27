@@ -709,9 +709,6 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::delete('/financial-documents/{document}', [\App\Http\Controllers\FinancialAccountDocumentController::class, 'destroy'])->name('financial-documents.destroy');
     Route::post('/persons', [PersonController::class, 'store'])->name('persons.store');
     Route::put('/persons/{personKey}', [PersonController::class, 'update'])->name('persons.update');
-    Route::patch('/persons/{personKey}/status', [PersonController::class, 'updateStatus'])
-        ->where('personKey', '[A-Za-z0-9_-]+')
-        ->name('persons.status.update');
 
     // Suppliers
     Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');
@@ -773,6 +770,10 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::post('/preinvoice/autosave/{uuid}/discard', [PreinvoiceController::class, 'discardAutosave'])->name('preinvoice.autosave.discard');
     Route::post('/preinvoice/reservations/heartbeat', [PreinvoiceController::class, 'heartbeatReservations'])->name('preinvoice.reservations.heartbeat');
     Route::post('/preinvoice/reservations/release-token', [PreinvoiceController::class, 'releaseReservationToken'])->name('preinvoice.reservations.release-token');
+    Route::post('/preinvoice/quota-requests/preview', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'preview'])->middleware('throttle:30,1,quota-preview')->name('preinvoice.quota-requests.preview');
+    Route::post('/preinvoice/quota-requests', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'request'])->middleware('throttle:5,1,quota-store')->name('preinvoice.quota-requests.store');
+    Route::get('/preinvoice/quota-requests/{draftUuid}/status', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'status'])->middleware('throttle:30,1,quota-status')->name('preinvoice.quota-requests.status');
+    Route::post('/preinvoice/quota-requests/{uuid}/cancel', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'cancel'])->middleware('throttle:10,1,quota-cancel')->name('preinvoice.quota-requests.cancel');
 
     Route::prefix('warehouse/reviews')->name('warehouse.reviews.')->group(function () {
         Route::get('/', [WarehouseReviewController::class, 'index'])->name('index');
@@ -822,7 +823,11 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     }); // Scoped sales CSRF protection, independent of legacy module exceptions.
 
     // Customers
+    Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
+    Route::get('/customers/create', [CustomerController::class, 'create'])->name('customers.create');
     Route::post('/customers', [CustomerController::class, 'store'])->name('customers.store');
+    Route::get('/customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
+    Route::get('/customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
     Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
 
@@ -1009,4 +1014,18 @@ require __DIR__."/correspondence.php";
 require __DIR__."/messenger.php";
 
 require __DIR__.'/personnel-attendance-demo.php';
+
+
+
+Route::middleware(['auth', \App\Http\Middleware\ProtectSalesCsrf::class])
+    ->prefix('commercial/sales-activity/quota-requests')
+    ->name('commercial.sales-activity.quota-requests.')
+    ->group(function () {
+        Route::get('pending-count', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'pendingCount'])->name('pending-count');
+        Route::get('{uuid}', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'show'])->name('show');
+        Route::post('{uuid}/otp', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'sendOtp'])->middleware('throttle:5,1,quota-otp')->name('otp');
+        Route::post('{uuid}/approve', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'approve'])->middleware('throttle:10,1,quota-approve')->name('approve');
+        Route::post('{uuid}/reject', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'reject'])->middleware('throttle:10,1,quota-reject')->name('reject');
+        Route::post('{uuid}/sms/{outboxId}/retry', [\App\Http\Controllers\SalesQuotaApprovalController::class, 'retrySms'])->whereNumber('outboxId')->middleware('throttle:10,1,quota-sms.retry')->name('sms.retry');
+    });
 

@@ -156,9 +156,34 @@ class AuthorizationCatalogRegressionTest extends TestCase
         $this->assertNotSame(hash('sha256', implode("\n", $legacyOnly)), PermissionCatalog::versionHash());
     }
 
+    public function test_quota_routes_match_their_page_and_legacy_action_permissions(): void
+    {
+        $actions = PermissionCatalog::routePermissions();
+        $denied = User::factory()->create();
+        foreach ([
+            ['preinvoice.quota-requests.', ['preview', 'store', 'status', 'cancel'], 'page.sales.preinvoices', 'preinvoices.create'],
+            ['commercial.sales-activity.quota-requests.', ['pending-count', 'show', 'otp', 'approve', 'reject', 'sms.retry'], 'page.commercial.sales_activity', 'commercial.sales_activity.view'],
+        ] as [$prefix, $suffixes, $page, $action]) {
+            $pageUser = $this->pageUser($page);
+            $actionUser = User::factory()->create();
+            $actionUser->permissions()->attach($this->permission($action)->id);
+            foreach ($suffixes as $suffix) {
+                $name = $prefix.$suffix;
+                $this->assertTrue(Route::has($name), $name);
+                $this->assertSame([$page], PageAccessCatalog::permissionsForRoute($name), $name);
+                $this->assertSame($action, $actions[$name] ?? null, $name);
+                $this->assertTrue(PageAccessCatalog::userCanRoute($pageUser, $name), $name);
+                $this->assertTrue(PageAccessCatalog::userCanRoute($actionUser, $name), $name);
+                $this->assertFalse(PageAccessCatalog::userCanRoute($denied, $name), $name);
+            }
+        }
+    }
+
     public function test_critical_named_routes_have_explicit_page_owners(): void
     {
         $criticalPrefixes = [
+            'preinvoice.quota-requests.',
+            'commercial.sales-activity.quota-requests.',
             'vouchers.return-from-sale.',
             'commercial.invoice-reassignments.',
             'warehouse.inbound.',

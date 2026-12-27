@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\InvoiceChangeAuditRequested;
 use App\Exceptions\PreinvoiceItemStockException;
+use App\Models\ActivityLog;
 use App\Models\Customer;
 use App\Models\CustomerLedger;
 use App\Models\Invoice;
@@ -916,6 +917,7 @@ class PreinvoiceController extends Controller
             $this->syncItems($order, $products, true);
             $this->preinvoiceDiscountService->applyToOrder($order->fresh('items'), $validated);
             $order->update(['total_price' => $this->calculateOrderTotal($order->fresh('items'))]);
+            app(\App\Services\SalesQuotaApprovalService::class)->invalidateForChangedOrder($order);
 
             return $order->fresh('items.product', 'items.variant');
         });
@@ -1273,6 +1275,7 @@ class PreinvoiceController extends Controller
                 'رزرو موقت قدیمی پیش از ایجاد رزرو رسمی آزاد شد.'
             );
             $quota->check($order, $lockedRules);
+            app(\App\Services\SalesQuotaApprovalService::class)->invalidateForChangedOrder($order);
             $this->syncPreinvoiceReservations($order->fresh('items'), false, $reservationMeta);
             $order->update([
                 'total_price' => $this->calculateOrderTotal($order),
@@ -1368,6 +1371,7 @@ class PreinvoiceController extends Controller
                     'products' => 'توکن پیش‌نویس به سند دیگری متصل است؛ سند را دوباره باز کنید.',
                 ]);
             }
+            app(\App\Services\SalesQuotaApprovalService::class)->invalidateForChangedOrder($order);
             ActivityLogger::log('preinvoice_draft_saved', $order->fresh(), 'پیش‌فاکتور به صورت پیش‌نویس ذخیره شد.', [
                 'user_id' => auth()->id(),
                 'preinvoice_id' => $order->id,
@@ -1414,20 +1418,57 @@ class PreinvoiceController extends Controller
         return view('preinvoice.edit', compact('order', 'shippingMethods', 'canFinanceApprove', 'canEditItems', 'editAutosaveVersion'));
     }
 
+    private function weeklySubmissionFingerprint(array $submission): string
+    {
+        unset($submission['_token'], $submission['_method']);
+        return hash('sha256', serialize($submission));
+    }
+
+    // Only the latest committed weekly submission can authorize an exact replay.
+    // Older generic fingerprints do not prove that the order was in scope.
+    private function isCompletedWeeklyQuotaRetry(PreinvoiceOrder $order, ?array $submission): bool
+    {
+        $actor = auth()->user();
+        if ($submission === null || $order->status !== PreinvoiceOrder::STATUS_PENDING_FINANCE
+            || $order->stock_released_at || !$order->stock_frozen_until?->isFuture()
+            || $order->invoice || (int) $order->items_updated_by !== (int) $actor->id
+            || !($this->accessService->isPreinvoiceOwner($order, $actor)
+                || $this->accessService->isFinance($actor) || $this->accessService->isManager($actor))) {
+            return false;
+        }
+
+        $query = ActivityLog::query()->where('subject_type', PreinvoiceOrder::class)
+            ->where('subject_id', $order->id)->where('action', 'preinvoice_submitted')->latest('id');
+        // After waiting for another PUT, use a current read even under REPEATABLE READ.
+        if (DB::transactionLevel() > 0) {
+            $query->sharedLock();
+        }
+        $entry = $query->first();
+
+        return $entry && (int) $entry->user_id === (int) $actor->id
+            && isset($entry->properties['weekly_quota_submission_fingerprint'])
+            && hash_equals($entry->properties['weekly_quota_submission_fingerprint'], $this->weeklySubmissionFingerprint($submission));
+    }
+
     public function updateDraft(string $uuid, Request $request)
     {
         abort_unless(auth()->check(), 403);
         $order = PreinvoiceOrder::with(['items', 'invoice.items'])->where('uuid', $uuid)->firstOrFail();
-        abort_unless($this->accessService->canSellerEditPreinvoiceItems($order, auth()->user()), 403);
-
         $intent = (string) $request->input('intent', 'submit');
         $isSubmit = $intent !== 'draft';
+        $submission = $intent === 'submit' && Str::isUuid($request->input('reservation_token'))
+            ? $request->input()
+            : null;
+        if ($this->isCompletedWeeklyQuotaRetry($order, $submission)) {
+            return $this->draftUpdateResponse($order, $request, true, ['expires_at' => $order->stock_frozen_until]);
+        }
+        abort_unless($this->accessService->canSellerEditPreinvoiceItems($order, auth()->user()), 403);
 
         // Do not make a non-locking stock decision before the transaction. The final
         // official reservation below is the authoritative, concurrent-safe stock check.
         $validated = $this->validateDraftPayload($request, false, $order);
 
-        $reservationMeta = ReservationSideEffects::transaction(function () use ($order, $validated, $isSubmit) {
+        $reservationMeta = ReservationSideEffects::transaction(function () use ($order, $validated, $isSubmit, $submission) {
             app(\App\Services\InventoryCountFreezeService::class)->fence();
             $stocktakeWarning = $this->blockedCountSubmissionMessage($validated['products']);
             if ($stocktakeWarning !== null) $isSubmit = false;
@@ -1439,6 +1480,9 @@ class PreinvoiceController extends Controller
                 ->whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+            if ($this->isCompletedWeeklyQuotaRetry($order, $submission)) {
+                return ['expires_at' => $order->stock_frozen_until];
+            }
             if (! $this->accessService->canSellerEditPreinvoiceItems($order, auth()->user())) {
                 throw ValidationException::withMessages([
                     'preinvoice' => 'این پیش‌فاکتور در وضعیت قابل ویرایش یا ثبت نهایی مجدد نیست.',
@@ -1499,13 +1543,14 @@ class PreinvoiceController extends Controller
             $this->syncItems($order, $validated['products'], true);
             $this->preinvoiceDiscountService->applyToOrder($order->fresh('items'), $validated);
 
+            $weeklyAssessed = false;
             if ($isSubmit) {
                 $this->releaseTemporaryDraftTokens(
                     [$validated['reservation_token'] ?? null, $order->draft_token],
                     'submitted_to_finance',
                     'رزرو موقت قدیمی پیش از ایجاد/همگام‌سازی رزرو رسمی آزاد شد.'
                 );
-                $quota->check($order, $lockedRules);
+                $weeklyAssessed = $quota->check($order, $lockedRules);
             }
 
             if (! $isSubmit) {
@@ -1556,6 +1601,7 @@ class PreinvoiceController extends Controller
                 'draft_token' => $isSubmit ? $order->draft_token : $draftToken,
             ]);
 
+            app(\App\Services\SalesQuotaApprovalService::class)->invalidateForChangedOrder($order);
             if (! $isSubmit && ! $stockLocked && ! $order->invoice) {
                 $reservationResult = $this->draftReservationService->syncReservationRows(
                     $draftToken,
@@ -1596,15 +1642,30 @@ class PreinvoiceController extends Controller
                 'old_status' => $oldStatus,
                 'new_status' => $isSubmit ? PreinvoiceOrder::STATUS_PENDING_FINANCE : PreinvoiceOrder::STATUS_DRAFT,
                 'user_id' => auth()->id(),
+                ...($weeklyAssessed && $submission !== null
+                    ? ['weekly_quota_submission_fingerprint' => $this->weeklySubmissionFingerprint($submission)]
+                    : []),
             ]);
 
             return $reservationMeta + ['stocktake_warning' => $stocktakeWarning];
         });
 
+        return $this->draftUpdateResponse($order, $request, $isSubmit, $reservationMeta);
+    }
+
+    private function draftUpdateResponse(PreinvoiceOrder $order, Request $request, bool $isSubmit, array $reservationMeta)
+    {
         if (! empty($reservationMeta['stocktake_warning'])) {
             return back()->with('preinvoice_submit_succeeded', true)->with('warning', $reservationMeta['stocktake_warning']);
         }
-        return back()
+        // Once submitted, a pending-finance document cannot be reopened in the draft editor.
+        $response = $isSubmit
+            ? ($this->accessService->isPreinvoiceOwner($order, $request->user())
+                ? redirect()->route('preinvoice.my.show', $order->uuid)
+                : redirect()->route('preinvoice.create'))
+            : back();
+
+        return $response
             ->with('preinvoice_submit_succeeded', true)
             ->with('success', $isSubmit ? $this->finalSubmitSuccessMessage($reservationMeta) : '✅ پیش‌فاکتور به صورت پیش‌نویس ذخیره شد و موجودی آن رزرو شد.');
     }
@@ -3106,6 +3167,17 @@ class PreinvoiceController extends Controller
         return view('preinvoice.finance', compact('order', 'customerBalanceStatus', 'customerBalanceAmount'));
     }
 
+    private function financeResultRedirect(Invoice $invoice): \Illuminate\Http\RedirectResponse
+    {
+        $actor = auth()->user();
+        if (PageAccessCatalog::userCanRoute($actor, 'invoices.show')
+            && $this->accessService->canViewInvoiceReadonly($invoice, $actor)) {
+            return redirect()->route('invoices.show', $invoice->uuid);
+        }
+
+        return redirect()->route('preinvoice.draft.index');
+    }
+
     public function finalize(string $uuid, Request $request)
     {
         abort_unless($this->canHandleFinanceActions(), 403);
@@ -3113,7 +3185,7 @@ class PreinvoiceController extends Controller
         $order = PreinvoiceOrder::with(['items', 'invoice'])->where('uuid', $uuid)->firstOrFail();
         if ($order->invoice || $order->status === PreinvoiceOrder::STATUS_CONVERTED_TO_INVOICE) {
             if ($order->invoice) {
-                return redirect()->route('invoices.show', $order->invoice->uuid)->with('success', 'این پیش‌فاکتور قبلاً به فاکتور تبدیل شده است.');
+                return $this->financeResultRedirect($order->invoice)->with('success', 'این پیش‌فاکتور قبلاً به فاکتور تبدیل شده است.');
             }
             abort(409, 'این پیش‌فاکتور قبلاً تبدیل شده است.');
         }
@@ -3390,7 +3462,7 @@ class PreinvoiceController extends Controller
             throw $exception;
         }
 
-        return redirect()->route('invoices.show', $invoice->uuid)
+        return $this->financeResultRedirect($invoice)
             ->with('success', '✅ تایید مالی انجام شد و پیش‌فاکتور به فاکتور/حواله انبار تبدیل شد.');
     }
 

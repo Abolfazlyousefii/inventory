@@ -29,6 +29,7 @@
                             <option value="sub">زیردسته</option>
                             <option value="product">کالا</option>
                             <option value="variant">تنوع</option>
+                            <option value="all_variants">تمام تنوع‌های قابل فروش انبار مرکزی</option>
                         </select>
                     </label>
                     <div id="scope-picker" class="slp">
@@ -50,10 +51,24 @@
                             <select id="period">
                                 <option value="range">کل بازهٔ انتخابی</option>
                                 <option value="day">روزانه</option>
+                                <option value="week" hidden>هفتگی (شنبه تا جمعه)</option>
                             </select>
                         </label>
                     </div>
                     <p class="field-help" id="period-help"></p>
+                    <div id="weekly-settings" hidden>
+                        <label class="field">زمان شروع<select id="weekly-start"><option value="next_week">شنبه هفته بعد</option><option value="now">شروع همین حالا (دوره اول کوتاه)</option></select></label>
+                        <label class="field weekly-override-toggle"><input id="weekly-override-enabled" type="checkbox" checked> اجازه درخواست استثنا تا سقف قطعی ۵۰٪</label>
+                        <label class="field" id="weekly-approver-field">مدیر تأییدکننده استثنا
+                            <select id="weekly-approver">
+                                <option value="">انتخاب مدیر دارای مجوز مستقیم</option>
+                                @foreach($quotaApprovers as $approver)
+                                    <option value="{{ $approver->id }}">{{ $approver->name }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <p class="field-help" id="weekly-override-help">سهمیه عادی ۳۰٪ همیشه اعمال می‌شود. در صورت فعال بودن این گزینه، عبور از ۳۰٪ فقط با درخواست فروشنده و تأیید همین مدیر از طریق OTP ممکن است. مدیر باید مجوز مستقیم و شماره همراه معتبر داشته باشد.</p>
+                    </div>
                     <div class="fields two validity">
                         <label>از تاریخ شمسی<input id="date-from" data-jdp data-jdp-only-date placeholder="شروع بازه" autocomplete="off" dir="ltr"></label>
                         <label>تا تاریخ شمسی<input id="date-to" data-jdp data-jdp-only-date placeholder="پایان بازه" autocomplete="off" dir="ltr"></label>
@@ -72,7 +87,7 @@
 <div class="field-label">نوع سقف فروش</div><div class="segment" id="cap-modes" aria-label="نوع سقف"><button type="button" data-mode="percent" aria-pressed="true">درصد موجودی</button><button type="button" data-mode="count" aria-pressed="false">تعداد ثابت</button><button type="button" data-mode="hybrid" aria-pressed="false">درصد + تعداد</button></div>
 <div class="fields two cap-fields"><label id="percent-field">درصد موجودی<div class="input-unit"><input id="percent" type="text" inputmode="decimal" value="۱۰" autocomplete="off"><span>٪</span></div></label><label id="count-field" hidden>حداکثر تعداد<div class="input-unit"><input id="fixed" type="text" inputmode="numeric" value="۲۰" autocomplete="off"><span>عدد</span></div></label><label>حداقل سفارش<div class="input-unit"><input id="minimum" type="text" inputmode="numeric" value="۰" autocomplete="off"><span>عدد</span></div></label></div><p class="field-help" id="cap-help">سقف درصدی رو به پایین گرد می‌شود؛ صفر یعنی امکان سفارش ندارد.</p>
                     <details class="basis"><summary>مبنای محاسبهٔ سهمیه</summary>
-                        <p>برای سقف درصدی، موجودی آزاد انبار مرکزی هنگام ارسال پیش‌فاکتور ملاک است. مثلاً اگر موجودی ۲٬۰۰۰ عدد، سهمیه ۱۰٪ و مصرف قبلی ۶۰ عدد باشد، ۱۴۰ عدد دیگر مجاز است. بسته‌های خودکار مشمول نیستند.</p>
+                        <p id="basis-explanation">برای سقف درصدی، موجودی آزاد انبار مرکزی هنگام ارسال پیش‌فاکتور ملاک است. مثلاً اگر موجودی ۲٬۰۰۰ عدد، سهمیه ۱۰٪ و مصرف قبلی ۶۰ عدد باشد، ۱۴۰ عدد دیگر مجاز است. بسته‌های خودکار مشمول نیستند.</p>
                     </details>
                 </div>
                 <div id="loading-status" class="load-status" role="status" hidden></div>

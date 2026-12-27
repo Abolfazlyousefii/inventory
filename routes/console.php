@@ -129,3 +129,25 @@ Schedule::call(fn () => app(\App\Services\CnyPricingRunner::class)->tick())
 
 Schedule::call(fn () => Artisan::call('correspondence:remind'))
     ->name('correspondence-deadlines')->everyFiveMinutes()->withoutOverlapping(10);
+
+Artisan::command('sales-limits:prepare-weekly-period', function () {
+    app(\App\Services\WeeklySalesQuotaPeriod::class)->prepareActive();
+})->purpose('Prepare the active weekly sales quota baseline');
+
+Schedule::call(fn () => Artisan::call('sales-limits:prepare-weekly-period'))
+    ->name('weekly-sales-quota-period')->everyMinute()->timezone('Asia/Tehran')->withoutOverlapping(10);
+
+Artisan::command('sales-quota:expire-requests', function () {
+    $this->info('Expired quota approvals: '.app(\App\Services\SalesQuotaApprovalService::class)->expire());
+})->purpose('Expire pending sales quota requests and unused approvals');
+
+Artisan::command('sales-quota:dispatch-outbox', function () {
+    $result = app(\App\Services\SalesQuotaOutboxService::class)->dispatch((int) config('sales-quota.outbox_batch_size', 50));
+    $this->info('Sales quota SMS outbox: '.json_encode($result));
+})->purpose('Dispatch durable sales quota SMS notifications');
+
+Schedule::call(fn () => Artisan::call('sales-quota:expire-requests'))
+    ->name('sales-quota-expiry')->everyMinute()->timezone('Asia/Tehran')->withoutOverlapping(5);
+
+Schedule::call(fn () => Artisan::call('sales-quota:dispatch-outbox'))
+    ->name('sales-quota-sms-outbox')->everyMinute()->timezone('Asia/Tehran')->withoutOverlapping(5);

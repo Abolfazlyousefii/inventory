@@ -40,6 +40,7 @@ use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
@@ -156,6 +157,15 @@ class AppServiceProvider extends ServiceProvider
             }
 
             return false;
+        });
+
+        View::composer('layouts.sidebar', function ($view): void {
+            $manager = auth()->user();
+            $canView = $manager && app(\App\Services\SalesQuotaAccess::class)->canApprove($manager);
+            $view->with('quotaApproverVisible', (bool) $canView);
+            if ($canView && ! isset($view->getData()['quotaPendingCount'])) {
+                $view->with('quotaPendingCount', app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($manager));
+            }
         });
     }
 }

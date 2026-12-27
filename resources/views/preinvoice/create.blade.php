@@ -2,6 +2,9 @@
 
 
 @section('content')
+    @push('styles')
+        <link rel="stylesheet" href="{{ asset('css/preinvoice-sales-quota.css') }}?v={{ filemtime(public_path('css/preinvoice-sales-quota.css')) }}">
+    @endpush
     @include('preinvoice.partials.count-freeze-notice', ['order' => $order ?? null])
     <div id="preinvoiceStocktakeWarning" class="alert alert-warning" role="status" aria-live="polite" hidden>
         <div id="preinvoiceStocktakeWarningMessage"></div>
@@ -9,7 +12,7 @@
     </div>
 	@php
 		$order = $order ?? null;
-$customersPageUrl = $customersPageUrl ?? route('persons.index', ['role' => 'customer', 'create' => 'customer', 'source' => 'preinvoice']);
+$customersPageUrl = $customersPageUrl ?? '/customers';
 
 $initRows = old('products');
 $oldProductsPayload = old('products_payload');
@@ -1346,31 +1349,6 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			}
 		}
 
-        .preinvoice-customer-heading {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 10px;
-        }
-        .preinvoice-customer-heading .section-title {
-            margin: 0;
-        }
-        .preinvoice-customer-add {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 5px;
-            min-height: 36px;
-            padding-inline: 12px;
-            white-space: nowrap;
-        }
-        @media (max-width: 575.98px) {
-            .preinvoice-customer-heading {
-                flex-wrap: wrap;
-            }
-        }
-
 	</style>
 
 	<div class="container page-shell py-3">
@@ -1378,9 +1356,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 		<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
 			<div>
 				<h1 class="page-title">{{ $isEdit ? 'ویرایش پیش‌فاکتور' : 'ثبت پیش‌فاکتور' }}</h1>
-				@if($isEdit)
-					<div class="hint mt-1">کد سند: {{ $order->uuid }} | وضعیت: {{ $order->status_label }}</div>
-				@endif
+				<div class="hint mt-1">{{ $isEdit ? 'کد سند: ' . $order->uuid . ' | وضعیت: ' . $order->status_label : 'ثبت سریع کالا با کد ۴ رقمی محصول مادر' }}</div>
 			</div>
 			<div class="d-flex align-items-center gap-2 flex-wrap">
 				@unless($isEdit)
@@ -1405,7 +1381,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 					<div class="hint mt-1" id="localDraftBannerText">پیش‌نویس موردنظر را از فهرست پیش‌نویس‌های من انتخاب کنید.</div>
 				</div>
 				<div class="d-flex gap-2 flex-wrap">
-					<a href="{{ route('preinvoice.my.index', ['tab' => 'drafts']) }}" class="btn btn-sm btn-primary rounded-3">مشاهده پیش‌نویس‌های من</a>
+					<a href="{{ route('preinvoice.my.index', ['tab' => 'drafts']) }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary rounded-3">مشاهده پیش‌نویس‌های من</a>
 				</div>
 			</div>
 		</div>
@@ -1420,19 +1396,51 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 		@if(session('error'))
 			<div class="alert alert-danger border-0 shadow-sm rounded-4 fw-bold py-2" style="white-space:pre-wrap">{!! session('error') !!}</div>
 		@endif
-		@if($errors->any())
-			<div class="alert alert-danger border-0 shadow-sm rounded-4 py-2" id="topStockErrorSummary">
-				<div class="fw-bold mb-1">⚠️ خطا:</div>
-				@if(session('preinvoice_item_errors'))
-					<div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-						<span>{{ count(session('preinvoice_item_errors', [])) }} قلم نیاز به اصلاح موجودی دارند.</span>
-						<label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="showOnlyStockErrors"> نمایش فقط اقلام دارای خطا</label>
-					</div>
-				@else
-					<ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
-				@endif
-			</div>
-		@endif
+            @php
+                $quotaErrorCode = (string) $errors->first('sales_quota');
+                $quotaNeedsApproval = $quotaErrorCode === 'SALES_QUOTA_APPROVAL_REQUIRED';
+                $quotaSetupUnavailable = $quotaErrorCode === 'SALES_QUOTA_APPROVAL_DISABLED';
+                $dailyOrRangeLimit = (string) $errors->first('sales_limit') === 'SALES_LIMIT_DAILY_OR_RANGE';
+                $showQuotaGuidance = $quotaNeedsApproval || $quotaSetupUnavailable || $dailyOrRangeLimit;
+                $visibleErrorMessages = collect($errors->getMessages())->except(['sales_quota', 'sales_limit'])->flatten();
+            @endphp
+            @if($visibleErrorMessages->isNotEmpty())
+                <div class="alert {{ $showQuotaGuidance ? 'alert-warning sales-quota-validation-warning' : 'alert-danger' }} border-0 shadow-sm rounded-4 py-2" id="topStockErrorSummary" role="{{ $showQuotaGuidance ? 'status' : 'alert' }}">
+                    <div class="fw-bold mb-1">{{ $showQuotaGuidance ? 'توجه:' : 'ثبت انجام نشد:' }}</div>
+                    @if(session('preinvoice_item_errors'))
+                        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                            <span>{{ count(session('preinvoice_item_errors', [])) }} قلم نیاز به اصلاح موجودی دارند.</span>
+                            <label class="form-check small mb-0"><input class="form-check-input" type="checkbox" id="showOnlyStockErrors"> نمایش فقط اقلام دارای خطا</label>
+                        </div>
+                    @else
+                        <ul class="mb-0">
+                            @foreach($visibleErrorMessages as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
+            @endif
+
+        <dialog id="salesQuotaRequestDialog" class="sales-quota-request-dialog" dir="rtl" aria-labelledby="salesQuotaDialogTitle">
+            <div class="sales-quota-request-dialog__inner">
+                <header>
+                    <h3 id="salesQuotaDialogTitle">بررسی سهمیه هفتگی</h3>
+                    <p id="salesQuotaRequestFeedback" role="status" aria-live="polite" hidden></p>
+                </header>
+                <div id="salesQuotaRequestItems" tabindex="0" aria-label="جزئیات سهمیه هر تنوع" hidden></div>
+                <div id="salesQuotaRequestFields" hidden>
+                    <label for="salesQuotaRequestReason">دلیل درخواست افزایش سهمیه</label>
+                    <textarea id="salesQuotaRequestReason" rows="3" minlength="5" maxlength="1500" required placeholder="نیاز مشتری را در حداقل ۵ نویسه توضیح دهید."></textarea>
+                    <p>پس از تأیید مدیر فروش، همین پیش‌فاکتور را به مالی ارسال کنید. تأیید مدیر موجودی را رزرو نمی‌کند.</p>
+                </div>
+                <div class="sales-quota-request-dialog__actions">
+                    <button type="button" class="btn btn-light border" id="salesQuotaRequestClose">بازگشت و اصلاح تعداد</button>
+                    <button type="button" class="btn btn-light border" id="salesQuotaReviewRetry" hidden>بررسی دوباره</button>
+                    <button type="button" class="btn btn-primary" id="salesQuotaRequestSubmit" disabled hidden>ارسال درخواست برای مدیر فروش</button>
+                </div>
+            </div>
+        </dialog>
 
 		<form action="{{ $isEdit ? route('preinvoice.draft.update', [$order->uuid], false) : route('preinvoice.draft.save', absolute: false) }}" method="POST" id="orderForm" autocomplete="off">
 			@csrf
@@ -1442,7 +1450,8 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			<input type="hidden" name="customer_name" id="customer_name" value="{{ old('customer_name', $order->customer_name ?? '') }}">
 			<input type="hidden" name="customer_mobile" id="customer_mobile" value="{{ old('customer_mobile', $order->customer_mobile ?? '') }}">
 			<input type="hidden" name="payment_status" value="pending">
-			<input type="hidden" name="reservation_token" id="reservation_token" value="{{ old('reservation_token', $order->draft_token ?? '') }}">			<input type="hidden" name="autosave_uuid" id="autosave_uuid" value="">
+			<input type="hidden" name="reservation_token" id="reservation_token" value="{{ old('reservation_token', $order->draft_token ?? '') }}">			<input type="hidden" name="autosave_uuid" id="autosave_uuid" value="{{ old('autosave_uuid') }}">
+            <input type="hidden" name="autosave_version" id="autosave_version" value="{{ old('autosave_version') }}">
 			<input type="hidden" name="discount_breakdown" id="discount_breakdown" value="">
 			<input type="hidden" name="products_payload" id="products_payload" value="">
 			<input type="hidden" name="products_payload_count" id="products_payload_count" value="0">
@@ -1456,11 +1465,12 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			<div class="soft-card compact-card mb-3">
 				<div class="row g-2 align-items-end">
 					<div class="col-lg-5">
-						<div class="preinvoice-customer-heading">
-							<h2 class="section-title mb-0">مشتری</h2>
-							<a href="{{ $customersPageUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success rounded-3 preinvoice-customer-add text-nowrap flex-shrink-0">
-								<span aria-hidden="true">＋</span> ثبت مشتری
-							</a>
+						<div class="d-flex justify-content-between align-items-center mb-2">
+							<div>
+								<h2 class="section-title">مشتری</h2>
+								<div class="hint">جستجو با نام، موبایل یا کد مشتری؛ مشتری همکار نیازمند کد تأیید مسئول اوست.</div>
+							</div>
+							<a href="{{ $customersPageUrl }}" class="btn btn-sm btn-outline-success rounded-3">افزودن</a>
 						</div>
 						<select id="customer_search_select" class="form-select"></select>
 						@include('preinvoice.partials.customer-sale-approval')
@@ -1542,6 +1552,24 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				<div class="hint mb-2">مثلاً: ۲۰٪ نقدی، ۸۰٪ چک سه‌ماهه در سه فقره</div>
 				<textarea id="payment_terms_note" name="payment_terms_note" class="form-control form-control-sm" rows="2" placeholder="مثلاً ۲۰٪ نقدی، ۸۰٪ چک سه‌ماهه در سه فقره...">{{ $oldPaymentTermsNote }}</textarea>
 			</div>
+
+            <section id="salesQuotaRequestPanel" class="sales-quota-request-panel" hidden
+                data-error-code="{{ $errors->first('sales_quota') }}"
+                data-preview-url="{{ route('preinvoice.quota-requests.preview', [], false) }}"
+                data-request-url="{{ route('preinvoice.quota-requests.store', [], false) }}"
+                data-status-url="{{ route('preinvoice.quota-requests.status', ['draftUuid' => '__UUID__'], false) }}"
+                data-cancel-url-template="{{ route('preinvoice.quota-requests.cancel', ['uuid' => '__UUID__'], false) }}">
+                <div role="status" aria-live="polite">
+                    <strong data-sales-quota-title>سهمیه هفتگی مشتری</strong>
+                    <p data-sales-quota-status></p>
+                    <p data-sales-quota-connection hidden></p>
+                </div>
+                <div class="sales-quota-request-actions">
+                    <button type="button" class="btn btn-warning" id="salesQuotaRequestOpen" hidden>بررسی سهمیه</button>
+                    <button type="button" class="btn btn-light" id="salesQuotaRequestRefresh">بررسی وضعیت</button>
+                    <button type="button" class="btn btn-outline-secondary" id="salesQuotaRequestCancel" hidden>لغو درخواست</button>
+                </div>
+            </section>
 
 			<div class="soft-card final-card">
 				<input type="hidden" name="discount_amount" id="discount" value="0">
@@ -1865,8 +1893,10 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 
 		const BROWSER_SESSION_KEY = 'aria_preinvoice_browser_session_v1';
 		let isSyncingReservation = false;
-		let currentAutosaveUuid = IS_EDIT ? EDIT_ORDER_UUID : null;
-		let currentAutosaveVersion = IS_EDIT ? EDIT_AUTOSAVE_VERSION : null;
+		let currentAutosaveUuid = IS_EDIT ? EDIT_ORDER_UUID : (document.getElementById('autosave_uuid')?.value || null);
+		let currentAutosaveVersion = IS_EDIT ? EDIT_AUTOSAVE_VERSION : (document.getElementById('autosave_version')?.value || null);
+        let resolvePreinvoiceQuotaReady;
+        window.PreinvoiceQuotaReady = new Promise(resolve => { resolvePreinvoiceQuotaReady = resolve; });
 		let autosaveQueue = Promise.resolve();
 		let confirmedAutosavePayload = null;
 		let autosaveConflict = false;
@@ -2192,9 +2222,10 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			el.classList.toggle('is-saved', !!saved);
 		}
 
-		function showLocalDraftBanner() {
+		function showLocalDraftBanner(message = '') {
 			const banner = document.getElementById('localDraftBanner');
-			document.getElementById('localDraftBannerText').textContent = 'برای مشاهده، ادامه ویرایش یا حذف، پیش‌نویس موردنظر را از فهرست انتخاب کنید.';
+			const text = document.getElementById('localDraftBannerText');
+			if (text) text.textContent = message || 'برای مشاهده، ادامه ویرایش یا حذف، پیش‌نویس موردنظر را از فهرست انتخاب کنید.';
 			banner?.classList.add('is-visible');
 		}
 
@@ -2337,11 +2368,11 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				autosaveConflict = res.status === 409;
 				autosaveDirty = res.status >= 500;
 				if (res.status === 409 && json?.code === 'draft_version_conflict') {
-					if (!IS_EDIT) {
-						// Create-page autosaves can offer their normal recovery banner.
-						showDbAutosaveBanner({uuid: json.draft_uuid, saved_at: json.saved_at});
-					}
-					updateLocalDraftStatus('نسخه دیگری از این پیش‌نویس تغییر کرده است؛ صفحه را تازه‌سازی کنید.', false);
+					const message = IS_EDIT
+						? 'نسخه جدیدتری از این پیش‌نویس در سرور ذخیره شده است. برای جلوگیری از بازنویسی اطلاعات، ذخیره و ثبت در این صفحه متوقف شد. این صفحه را نبندید؛ فهرست پیش‌نویس‌ها را در زبانه جدید باز کنید و آخرین نسخه را بازیابی کنید.'
+						: 'نسخه دیگری از این پیش‌نویس در سرور تغییر کرده است. آخرین نسخه را از فهرست پیش‌نویس‌ها بررسی و بازیابی کنید.';
+					showLocalDraftBanner(message);
+					updateLocalDraftStatus('نسخه سرور جدیدتر است؛ ذخیره تا بازیابی نسخه معتبر متوقف شد.', false);
 				}
 				throw new Error(json?.message || 'ذخیره انجام نشد؛ پیش‌نویس قبلی حفظ شد.');
 			}
@@ -2350,6 +2381,8 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			}
 			currentAutosaveUuid = json.uuid || currentAutosaveUuid;
 			currentAutosaveVersion = json.version;
+            const autosaveVersionInput = document.getElementById('autosave_version');
+            if (autosaveVersionInput) autosaveVersionInput.value = currentAutosaveVersion || '';
 			if (json.draft_token && json.draft_token !== snapshot.reservation_token) {
 				const tokenInput = document.getElementById('reservation_token');
 				if (tokenInput) tokenInput.value = json.draft_token;
@@ -2362,6 +2395,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			if (confirmedAutosavePayload === signature) confirmedAutosavePayload = null;
 			const autosaveInput = document.getElementById('autosave_uuid');
 			if (autosaveInput) autosaveInput.value = currentAutosaveUuid || '';
+            const versionInput = document.getElementById('autosave_version'); if (versionInput) versionInput.value = currentAutosaveVersion || '';
 			const local = getLocalDraft();
 			if (local && local.reservation_token === snapshot.reservation_token) {
 				local.reservation_token = json.draft_token || snapshot.reservation_token;
@@ -2411,6 +2445,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 
 		function scheduleLocalDraftSave() {
 			if (isBootingPage || isHydratingLocalDraft || isSubmittingProgrammatically) return;
+            window.PreinvoiceQuota?.changed();
 			if (IS_EDIT) {
 				scheduleDbAutosave(300);
 				return;
@@ -2459,6 +2494,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			autosaveConflict = false;
 			confirmedAutosavePayload = null;
 			document.getElementById('autosave_uuid').value = currentAutosaveUuid || '';
+            const localVersionInput = document.getElementById('autosave_version'); if (localVersionInput) localVersionInput.value = currentAutosaveVersion || '';
 
 			clearVisibleFormOnly();
             if (draft.sale_authorization_context) document.getElementById('sale_authorization_context').value = draft.sale_authorization_context;
@@ -2501,11 +2537,23 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			updateLocalDraftStatus('پیش‌نویس لود شد', true);
 
 			isHydratingLocalDraft = false;
+            window.dispatchEvent(new Event('preinvoice:quota-draft-ready'));
 			scheduleLocalDraftSave();
 		}
 
+        // Older drafts can carry discounts that the current create form cannot edit.
+		function requiresDiscountEditor(draft) {
+            return Number(draft.discount?.value) > 0 || Number(draft.discount_amount) > 0
+                || Object.values(draft.discount_breakdown?.groups || {}).some(group => Number(group?.discount_value) > 0)
+                || Object.values(draft.items || {}).some(row => Number(row?.line_discount_amount) > 0);
+        }
+
 		async function applyDbAutosaveDraft(draft, synchronized = false) {
 			if (!draft) return;
+            if (!IS_EDIT && requiresDiscountEditor(draft)) {
+                showLocalDraftBanner('این پیش‌نویس تخفیف دارد. برای حفظ اطلاعات آن، سند را از فهرست پیش‌نویس‌ها باز کنید.');
+                return;
+            }
 			if (!synchronized) await autosaveQueue;
 			isHydratingLocalDraft = true;
 			collaborativeBase = null;
@@ -2515,6 +2563,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			confirmedAutosavePayload = null;
 			const autosaveInput = document.getElementById('autosave_uuid');
 			if (autosaveInput) autosaveInput.value = currentAutosaveUuid || '';
+            const versionInput = document.getElementById('autosave_version'); if (versionInput) versionInput.value = currentAutosaveVersion || '';
 			if (draft.draft_token) {
 				document.getElementById('reservation_token').value = draft.draft_token;
 				localStorage.setItem(RESERVATION_TOKEN_KEY, draft.draft_token);
@@ -2535,11 +2584,13 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				const varieties = getProductVarieties(product);
 				const v = varieties.find(item => draftVariantId === variantId(item));
 				if (!groupedSelections[productId]) {
+                    // Preserve historical display metadata only. Discounts remain disabled in all outgoing payloads.
+                    const savedGroup = Object.values(draft.discount_breakdown?.groups || {}).find(group => Number(group?.product_id) === productId);
 
 					groupedSelections[productId] = {
 						product: { id: productId, title: productTitle(product) || row.product?.title || ('محصول #' + productId), code: productCode(product) || row.product?.sku || '', bundle_contents: Array.isArray(product?.bundle_contents) ? product.bundle_contents : [] },
-						discount_type: 'amount',
-						discount_value: 0,
+						discount_type: savedGroup?.discount_type || 'amount',
+						discount_value: Number(savedGroup?.discount_value || 0),
 						items: []
 					};
 				}
@@ -2564,7 +2615,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 					source_warehouse_id: Number(row.source_warehouse_id ?? row.sales_source_warehouse_id ?? 0) || null,
 					quantity: effectiveQty,
 					price: Number(row.price ?? (v ? variantPrice(v, product) : 0)),
-					line_discount_amount: 0,
+					line_discount_amount: Number(row.line_discount_amount || 0),
 					model: v ? variantModel(v) : '—',
 					design: v ? variantDesign(v) : '—',
 					variant: v ? variantName(v) : '—',
@@ -2577,6 +2628,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			updateLocalDraftStatus('پیش‌نویس با رزرو موجودی بازیابی شد', true);
 			isHydratingLocalDraft = false;
 			collaborativeBase = collectAutosavePayload();
+            window.dispatchEvent(new Event('preinvoice:quota-draft-ready'));
 			if (!synchronized) updateLocalDraftStatus('پیش‌نویس بازیابی شد', true);
 		}
 
@@ -2663,6 +2715,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				if (JSON.stringify(collectAutosavePayload()) !== localSignature) return;
 				applyCollaborativePayload(chosen, remoteDraft);
 				currentAutosaveVersion = remoteDraft.version;
+                window.PreinvoiceQuota?.changed();
 				collaborativeBase = draftToCollaborativePayload(remoteDraft);
 				autosaveConflict = false;
 				autosaveDirty = !PreinvoiceMerge.equal(chosen, remote);
@@ -3645,7 +3698,12 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				submitGuardActive = false;
 				btn.disabled = false;
 				btn.textContent = oldText;
-				alert(err.message || sessionChangedMessage());
+				if (autosaveConflict) {
+					showLocalDraftBanner('نسخه جدیدتری از این پیش‌نویس در سرور وجود دارد. اطلاعات همین صفحه را نگه دارید؛ فهرست پیش‌نویس‌ها در زبانه جدید باز می‌شود تا آخرین نسخه را بررسی و بازیابی کنید.');
+					updateLocalDraftStatus('ثبت متوقف شد تا نسخه جدیدتر پیش‌نویس بازیابی شود.', false);
+				} else {
+					alert(err.message || sessionChangedMessage());
+				}
 				return false;
 			}
 			if (intent === 'draft') {
@@ -3674,6 +3732,16 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				btn.textContent = oldText;
 				return false;
 			}
+            // The final Laravel guard remains authoritative, even if the optional preview is unavailable.
+            if (window.PreinvoiceQuota && currentAutosaveUuid) {
+                btn.textContent = 'در حال بررسی سهمیه…';
+                if (!await window.PreinvoiceQuota.beforeSubmit()) {
+                    submitGuardActive = false;
+                    btn.textContent = oldText;
+                    updateSubmitState();
+                    return false;
+                }
+            }
 			normalizeBeforeSubmit();
 			try {
 				prepareProductsPayloadForSubmit();
@@ -3838,6 +3906,28 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			}
 
 			setTimeout(() => document.getElementById('motherCodeInput')?.focus(), 200);
+            window.PreinvoiceQuotaBridge = {
+                ensureSaved: async () => {
+                    if (isHydratingLocalDraft || isSubmittingProgrammatically) throw new Error('ابتدا منتظر پایان ذخیره پیش‌نویس بمانید.');
+                    if (ENABLE_SERVER_AUTOSAVE) {
+                        clearTimeout(autosaveTimer);
+                        await saveDbAutosaveNow();
+                    }
+                    return currentAutosaveUuid;
+                },
+                draftUuid: () => currentAutosaveUuid,
+                snapshot: () => ({
+                    draft_uuid: currentAutosaveUuid,
+                    customer_id: Number(document.getElementById('customer_id')?.value || 0) || null,
+                    products: collectProductsForAutosave().map(({id, variety_id, source_warehouse_id, quantity}) =>
+                        ({id, variety_id, source_warehouse_id, quantity})),
+                }),
+                csrf: () => document.querySelector('meta[name="csrf-token"]')?.content || document.querySelector('#orderForm input[name="_token"]')?.value || ''
+            };
+            resolvePreinvoiceQuotaReady?.();
 		});
 	</script>
+    @push('scripts')
+        <script defer src="{{ asset('js/preinvoice-sales-quota.js') }}?v={{ filemtime(public_path('js/preinvoice-sales-quota.js')) }}"></script>
+    @endpush
 @endsection

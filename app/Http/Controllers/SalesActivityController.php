@@ -12,6 +12,8 @@ use App\Services\SalesActivity\Calendar;
 use App\Services\SalesActivity\Dashboard;
 use App\Services\SalesActivity\Documents;
 use App\Services\SalesActivity\Reports;
+use App\Services\SalesQuotaAccess;
+use App\Services\SalesQuotaApprovalService;
 use App\Support\JalaliDate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +34,7 @@ class SalesActivityController extends Controller
 
     private function filters(Request $r): array
     {
-        return array_filter($r->validate(['seller'=>'nullable|integer|min:1','period'=>'nullable|in:today,week,month,custom','from'=>'nullable|string|max:10','to'=>'nullable|string|max:10','mode'=>'nullable|in:outcomes,documents','sort'=>'nullable|in:customers,overdue,pending','tab'=>'nullable|in:overview,queue,calendar','status'=>'nullable|in:waiting,pending,clarification,approved,legacy,all,overdue,old_overdue','q'=>'nullable|string|max:100','calendar'=>'nullable|in:month,week,day','date'=>'nullable|string|max:10','page'=>'nullable|integer|min:1']),fn ($value)=>$value!==null && $value!=='');
+        return array_filter($r->validate(['seller'=>'nullable|integer|min:1','period'=>'nullable|in:today,week,month,custom','from'=>'nullable|string|max:10','to'=>'nullable|string|max:10','mode'=>'nullable|in:outcomes,documents','sort'=>'nullable|in:customers,overdue,pending','tab'=>'nullable|in:overview,queue,calendar,quota_requests','status'=>'nullable|in:waiting,pending,clarification,approved,legacy,all,overdue,old_overdue','quota_q'=>'nullable|string|max:100','quota_seller'=>'nullable|integer|min:1','quota_request'=>'nullable|uuid','quota_from'=>'nullable|string|max:10','quota_to'=>'nullable|string|max:10','quota_status'=>'nullable|in:pending,approved,rejected,expired,cancelled,stale,consumed,all','q'=>'nullable|string|max:100','calendar'=>'nullable|in:month,week,day','date'=>'nullable|string|max:10','page'=>'nullable|integer|min:1']),fn ($value)=>$value!==null && $value!=='');
     }
 
     private function selected(array $filters): ?int { return isset($filters['seller'])?(int)$filters['seller']:null; }
@@ -40,11 +42,31 @@ class SalesActivityController extends Controller
 
     public function index(Request $r)
     {
-        abort_unless($this->access->canView($r->user()),403);
-        $filters=$this->filters($r);$filters+=['period'=>'week','mode'=>'outcomes','sort'=>'customers','tab'=>'overview','status'=>'waiting','calendar'=>'month'];
+        $quotaAccess = app(SalesQuotaAccess::class);
+        $canViewQuotaRequests = $quotaAccess->canApprove($r->user());
+        $canViewActivity = $this->access->canView($r->user());
+        $filters = $this->filters($r);
+        if (!$canViewActivity && $canViewQuotaRequests && empty($filters['tab'])) $filters['tab'] = 'quota_requests';
+        $filters += ['period'=>'week','mode'=>'outcomes','sort'=>'customers','tab'=>'overview','status'=>'waiting','quota_status'=>'pending','calendar'=>'month'];
+        $team = true;
+        $pageRoute = 'commercial.sales-activity.index';
+        $allCompany = $canViewActivity ? $this->access->allCompany($r->user()) : false;
+        $quotaPendingCount = $canViewQuotaRequests ? app(SalesQuotaApprovalService::class)->pendingCount($r->user()) : 0;
+
+        if ($filters['tab'] === 'quota_requests') {
+            abort_unless($canViewQuotaRequests, 403);
+            $members = $quotaAccess->inboxSellers($r->user());
+            $range = Dashboard::range(['period' => 'week']);
+            $quotaRequests = app(SalesQuotaApprovalService::class)->inbox($r->user(), $filters['quota_status']);
+            $data = compact('filters','members','range','team','pageRoute','allCompany','quotaRequests','quotaPendingCount','canViewQuotaRequests','canViewActivity');
+            return $this->response($r->ajax()?'panel':'index', $data);
+        }
+
+        abort_unless($canViewActivity,403);
         $members=$this->access->members($r->user());$ids=$this->access->teamIds($r->user(),$this->selected($filters));
-        $range=Dashboard::range($filters);$team=true;$pageRoute='commercial.sales-activity.index';$allCompany=$this->access->allCompany($r->user());
-        $data=compact('filters','members','range','team','pageRoute','allCompany');
+        $range=Dashboard::range($filters);
+        $canViewActivity = true;
+        $data=compact('filters','members','range','team','pageRoute','allCompany','quotaPendingCount','canViewQuotaRequests','canViewActivity');
         if ($filters['tab']==='overview') $data+=$this->dashboard->overview($ids,$members,$range,$filters['mode'],$filters['sort']);
         elseif ($filters['tab']==='queue') $data+=$this->queue($ids,$range,$filters,true);
         else $data['calendarData']=Calendar::data($this->dashboard->tasks($ids),$this->anchor($filters),$filters['calendar'], $ids);

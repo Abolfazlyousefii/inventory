@@ -6,7 +6,7 @@ const vm = require('node:vm');
 function setup() {
     const listeners = {}, rootListeners = {}, nodes = {};
     for (const key of ['[data-sale-code-panel]', '[data-sale-status]', '[data-sale-owner]', '[data-sale-request]', '[data-sale-verify]', '#saleApprovalCode']) {
-        nodes[key] = {hidden:true, value:'', dataset:{}, addEventListener(){}, matches:s=>s===key};
+        nodes[key] = {hidden:true, value:'', dataset:{}, addEventListener(){}, focus(){this.focused=true;}, matches:s=>s===key};
     }
     const root = {hidden:true, dataset:{request:'/request',verifyBase:'/approvals',customerBase:'/customers'}, querySelector:s=>nodes[s],querySelectorAll:()=>Object.values(nodes),addEventListener:(name,fn)=>rootListeners[name]=fn};
     const emitted = [], requests = [], responses = [];
@@ -37,7 +37,7 @@ test('selecting another customer ignores a delayed code request',async()=>{
 test('clearing selection during verification never selects the former customer',async()=>{
     const s=setup();s.choose(1);
     let pending=s.click('[data-sale-request]');s.respond({id:'approval',message:'sent'});await pending;
-    s.nodes['#saleApprovalCode'].value='123456';
+    s.nodes['#saleApprovalCode'].value='1234';
     pending=s.click('[data-sale-verify]');s.clear();s.respond({ok:true});await pending;
     assert.equal(s.requests.length,2);
     assert.equal(s.emitted.length,0);
@@ -47,13 +47,30 @@ test('clearing selection during verification never selects the former customer',
 test('verification fetches approved details and emits selection only after both succeed',async()=>{
     const s=setup();s.choose(1);
     let pending=s.click('[data-sale-request]');s.respond({id:'approval',message:'sent'});await pending;
-    s.nodes['#saleApprovalCode'].value='۱۲۳۴۵۶';
+    s.nodes['#saleApprovalCode'].value='۱۲۳۴';
     pending=s.click('[data-sale-verify]');
-    assert.equal(JSON.parse(s.requests[1].options.body).code,'123456');
+    assert.equal(JSON.parse(s.requests[1].options.body).code,'1234');
     s.respond({ok:true});await tick();
     assert.equal(s.emitted.length,0);
     s.respond({data:{customer:{id:1,name:'Approved'}}});await pending;
     assert.equal(s.emitted[0].type,'customer-sale-approved');
     assert.equal(s.emitted[0].detail.id,1);
     assert.equal(s.nodes['[data-sale-code-panel]'].hidden,true);
+});
+
+test('customer-owner approval focuses its four-digit field and refuses a six-digit quota code', async () => {
+    const s = setup();
+    s.choose(1);
+    const pending = s.click('[data-sale-request]');
+    s.respond({id:'approval',message:'sent'});
+    await pending;
+    const input = s.nodes['#saleApprovalCode'];
+    assert.equal(input.focused, true);
+    input.focused = false;
+    input.value = '۱۲۳۴۵۶';
+    await s.click('[data-sale-verify]');
+    assert.equal(input.focused, true);
+    assert.equal(s.nodes['[data-sale-status]'].dataset.error, 'true');
+    assert.equal(s.requests.length, 1);
+    assert.equal(s.emitted.length, 0);
 });

@@ -29,6 +29,7 @@ class SalesHavalehService
         private readonly SalePriceGuard $salePriceGuard,
         private readonly WarehouseInboundService $warehouseInbound,
         private readonly InvoiceReapprovalRevisionRecorder $revisionRecorder,
+        private readonly InvoiceSalesQuota $quota,
     ) {}
 
     public function updateItemsForInvoice(
@@ -42,6 +43,7 @@ class SalesHavalehService
         $changeNote = $changeNote !== null ? trim((string) $changeNote) : null;
 
         return DB::transaction(function () use ($invoice, $items, $userId, $changeReason, $changeNote) {
+            $rule = $this->quota->lockRule();
             $user = auth()->user();
             if (! $this->canEditSalesHavalehItems($invoice, $user)) {
                 abort(403, 'فقط فروشنده ثبت‌کننده سند، مدیر یا انبار مجاز به ویرایش اقلام است.');
@@ -69,7 +71,9 @@ class SalesHavalehService
                 ]);
             }
 
-            $this->validateRequestedStockAvailability($invoice, $items);
+            [$old, $desired] = $this->requestedQuantities($invoice, $items);
+            $this->quota->check($rule, $invoice, $old, collect($desired));
+            $this->validateRequestedStockAvailability($old, $desired);
 
             $requestedIds = collect($items)->pluck('id')->filter()->map(fn ($id) => (int) $id)->all();
 
@@ -217,11 +221,16 @@ class SalesHavalehService
                 throw ValidationException::withMessages(['edit_reason' => 'ثبت یادداشت ویرایش فاکتور برای مالی الزامی است.']);
             }
 
+            $rule = $this->quota->lockRule();
             $invoice = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             $invoice->assertFinanciallyMutable();
             $invoice->assertStockDeducted();
             $lockedItems = $invoice->items()->with(['product', 'variant'])->lockForUpdate()->get();
             $invoice->setRelation('items', $lockedItems);
+            if ($rule) {
+                [$old, $desired] = $this->requestedQuantities($invoice, $items, replaceVariants: true);
+                $this->quota->check($rule, $invoice, $old, collect($desired));
+            }
             $itemsById = $lockedItems->keyBy('id');
             $oldTotal = (int) $invoice->total;
             $pendingInboundLines = [];
@@ -485,7 +494,7 @@ class SalesHavalehService
     }
 
 
-    private function validateRequestedStockAvailability(Invoice $invoice, array $items): void
+    private function requestedQuantities(Invoice $invoice, array $items, bool $replaceVariants = false): array
     {
         $byId = $invoice->items->keyBy('id');
         $old = $invoice->items->groupBy(fn($line)=>$line->variant_id.':'.((int)($line->source_warehouse_id ?? 0)))
@@ -493,12 +502,19 @@ class SalesHavalehService
         $desired = [];
         foreach ($items as $row) {
             $existing = $byId->get((int)($row['id'] ?? 0));
-            $variant = (int)($row['variant_id'] ?? $existing?->variant_id ?? 0);
+            // Only the finance editor can replace a variant on an existing row.
+            $variant = $existing && !$replaceVariants ? (int) $existing->variant_id
+                : (int) ($row['variant_id'] ?? $existing?->variant_id ?? 0);
             $source = $existing?->source_warehouse_id;
             $key = $variant.':'.((int)($source ?? 0));
             $desired[$key] = ($desired[$key] ?? 0) + max(0,(int)($row['quantity'] ?? 0));
         }
         ksort($desired);
+        return [$old, $desired];
+    }
+
+    private function validateRequestedStockAvailability(\Illuminate\Support\Collection $old, array $desired): void
+    {
         foreach ($desired as $key=>$quantity) {
             $delta = $quantity-(int)($old[$key] ?? 0);
             if ($delta <= 0) continue;

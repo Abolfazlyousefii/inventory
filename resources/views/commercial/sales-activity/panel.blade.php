@@ -5,16 +5,19 @@
     $dateTime = [\App\Support\SalesActivityFormat::class,'dateTime'];
     $base = array_diff_key($filters,['page'=>true]);
     $url = fn(array $changes=[])=>route($pageRoute,array_replace($base,$changes));
+    $tabs = !empty($canViewActivity) ? ($team ? ['overview'=>'نمای کلی','queue'=>'بررسی ارتباط‌ها','calendar'=>'تقویم تیم'] : ['calendar'=>'تقویم پیگیری من','queue'=>'گزارش‌های ارتباط من']) : [];
+    if (!empty($canViewQuotaRequests)) $tabs['quota_requests'] = 'درخواست‌های سهمیه فروش';
 @endphp
 <div id="sf-panel" data-sf-refresh-url="{{ request()->fullUrl() }}" data-sf-fetched="{{ $fa(now()->format('H:i:s')) }}">
     <div class="sf-control-row">
         <nav class="sf-tabs" aria-label="نمای مدیریت فروش">
-            @foreach($team?['overview'=>'نمای کلی','queue'=>'بررسی ارتباط‌ها','calendar'=>'تقویم تیم']:['calendar'=>'تقویم پیگیری من','queue'=>'گزارش‌های ارتباط من'] as $key=>$label)
-                <a data-sf-nav href="{{ $url(['tab'=>$key]) }}" @if($filters['tab']===$key) aria-current="page" @endif>{{ $label }}</a>
+            @foreach($tabs as $key=>$label)
+                <a data-sf-nav href="{{ $url(['tab'=>$key]) }}" @if($filters['tab']===$key) aria-current="page" @endif>{{ $label }}@if($key==='quota_requests' && !empty($quotaPendingCount)) <span class="sf-quota-counter">{{ [\App\Support\SalesActivityFormat::class,'number']($quotaPendingCount) }}</span>@endif</a>
             @endforeach
         </nav>
         <div class="sf-refresh"><span id="sf-freshness" role="status" aria-live="polite">آخرین دریافت: {{ $fa(now()->format('H:i:s')) }}</span><button type="button" class="sf-button sf-icon-button" data-sf-refresh aria-label="تازه‌سازی">↻</button></div>
     </div>
+    @if($filters['tab']!=='quota_requests')
     <form class="sf-filters" data-sf-filter method="get" action="{{ route($pageRoute) }}">
         @foreach(array_diff_key($base,['seller'=>1,'period'=>1,'from'=>1,'to'=>1,'sort'=>1,'status'=>1,'q'=>1]) as $key=>$value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
         @if($team)<label>فروشنده<select name="seller"><option value="">همه فروشندگان مجاز</option>@foreach($members as $member)<option value="{{ $member->id }}" @selected((string)($filters['seller']??'')===(string)$member->id)>{{ $member->name }}@if(!$member->is_active) · غیرفعال@endif</option>@endforeach</select></label>@endif
@@ -37,8 +40,11 @@
         @if($filters['tab']==='overview')<label>ترتیب تیم<select name="sort">@foreach(['customers'=>'فعالیت','overdue'=>'پیگیری معطل','pending'=>'منتظر تصمیم'] as $key=>$label)<option value="{{ $key }}" @selected($filters['sort']===$key)>{{ $label }}</option>@endforeach</select></label>@else<input type="hidden" name="sort" value="{{ $filters['sort'] }}">@endif
         <button class="sf-button sf-primary" type="submit">اعمال فیلتر</button>
     </form>
+    @endif
     <p class="sf-request-error" id="sf-request-error" role="alert" hidden></p>
-    @if($filters['tab']==='overview')
+    @if($filters['tab']==='quota_requests')
+        @include('commercial.sales-activity.quota-requests')
+    @elseif($filters['tab']==='overview')
         @include('commercial.sales-activity.overview')
     @elseif($filters['tab']==='queue')
         <section class="sf-panel"><div class="sf-panel-head"><div><h2>{{ $kind==='reports'?'گزارش‌های ارتباط':'پیگیری‌های معطل' }}</h2><p>{{ $kind==='reports'?'مبنای صف: تاریخ ثبت آخرین نسخه':'مبنای صف: تاریخ موعد' }}</p></div><span class="sf-muted">{{ $num($rows->total()) }} مورد</span></div>

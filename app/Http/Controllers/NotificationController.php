@@ -63,6 +63,7 @@ class NotificationController extends Controller
             })->values(),
             'count' => $this->countFor($user),
             'correspondence_count' => app(UnreadCorrespondence::class)->count($user),
+            'sales_quota_pending_count' => app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($user),
             'total' => $notifications->total(),
             'page' => $notifications->currentPage(),
             'last_page' => $notifications->lastPage(),
@@ -74,6 +75,7 @@ class NotificationController extends Controller
         return $this->json([
             'count' => $this->countFor($request->user()),
             'correspondence_count' => app(UnreadCorrespondence::class)->count($request->user()),
+            'sales_quota_pending_count' => app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($request->user()),
         ]);
     }
 

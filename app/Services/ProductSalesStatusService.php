@@ -119,6 +119,10 @@ class ProductSalesStatusService
                 'inventory_to_site_synced' => false,
                 'site_to_inventory_verified' => false,
             ]);
+            // An already stocked variant can enter the weekly catalogue without a stock event.
+            if ($desired) {
+                app(WeeklySalesQuotaPeriod::class)->captureVariants($targets->pluck('id')->all(), 'sales_enabled');
+            }
             $document->update(['items_count' => $document->items()->count()]);
 
             return $document->fresh();

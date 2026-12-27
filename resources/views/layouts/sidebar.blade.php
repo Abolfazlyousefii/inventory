@@ -16,7 +16,7 @@
         || $isPath('vouchers', 'vouchers/*', 'sales-returns', 'sales-returns/*', 'warehouse/shipping', 'warehouse/shipping/*', 'warehouse/inbound-queue', 'warehouse/inbound-queue/*', 'warehouse-reservations', 'warehouse-reservations/*', 'warehouse/asset-trustee', 'warehouse/asset-trustee/*', 'stocktake', 'stocktake/*')
     );
 
-    $salesActive = $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.sales-activity.*', 'commercial.satisfaction.*');
+    $salesActive = $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'customers.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.sales-activity.*', 'commercial.satisfaction.*');
     $financeOperationsActive = $isRoute('finance.operations.*', 'finance.reports.payment-calculator.*', 'finance.saeidian-cheques.*');
     $financeReportsActive = $isRoute('finance.reports.*') && ! $financeOperationsActive;
     $financeActive = $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
@@ -29,6 +29,9 @@
         ? ($correspondenceUnreadCount ?? $correspondencePopup['count'] ?? app(\App\Services\Correspondence\UnreadCorrespondence::class)->count($correspondenceUser)) : 0;
     $correspondenceCountText = strtr((string) $correspondenceCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $correspondenceBadgeText = $correspondenceCount > 99 ? '۹۹+' : $correspondenceCountText;
+    $quotaApproverVisible = $correspondenceUser instanceof \App\Models\User && app(\App\Services\SalesQuotaAccess::class)->canApprove($correspondenceUser);
+    $quotaPendingCount = $quotaApproverVisible ? app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($correspondenceUser) : 0;
+    $quotaPendingBadge = $quotaPendingCount > 99 ? '۹۹+' : strtr((string) $quotaPendingCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $personnelPermissions = ['users.view', 'permissions.view', 'roles.view', 'personnel.leaves.use', 'personnel.leaves.review', 'personnel.reports.use', 'personnel.reports.review', 'personnel.payment-requests.use', 'personnel.payment-requests.review'];
     $personnelVisible = $correspondenceVisible || collect($personnelPermissions)->contains(
         fn (string $permission): bool => \App\Support\PermissionCatalog::userHasPermission(auth()->user(), $permission)
@@ -222,14 +225,16 @@
                             <a class="sidebar-sublink {{ $is('commercial.customers.index') }}" href="{{ route('commercial.customers.index') }}">مشتریان من</a>
                             <a class="sidebar-sublink {{ $is('commercial.followups.*', 'commercial.sales-activity.personal') }}" href="{{ route('commercial.sales-activity.personal') }}">پیگیری‌های من و تقویم</a>
                         @endcanAnyPermission
-                        @canPermission('commercial.sales_activity.view')
-                            <a class="sidebar-sublink {{ $is('commercial.sales-activity.index') }}" href="{{ route('commercial.sales-activity.index') }}">مدیریت فعالیت فروش</a>
-                        @endcanPermission
+                        @if(\App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'commercial.sales_activity.view') || $quotaApproverVisible)
+                            <a class="sidebar-sublink {{ $is('commercial.sales-activity.index') }}" href="{{ route('commercial.sales-activity.index', $quotaApproverVisible && !\App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'commercial.sales_activity.view') ? ['tab'=>'quota_requests'] : []) }}">
+                                مدیریت فعالیت فروش @if($quotaApproverVisible)<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-sales-quota-badge data-sales-quota-pending-count data-endpoint="{{ route('commercial.sales-activity.quota-requests.pending-count') }}" @if($quotaPendingCount === 0) hidden @endif>{{ $quotaPendingBadge }}</span>@endif
+                            </a>
+                        @endif
                         @canPermission('commercial.satisfaction.manage')
                             <a class="sidebar-sublink {{ $is('commercial.satisfaction.*') }}" href="{{ route('commercial.satisfaction.index') }}">ثبت رضایت مشتریان</a>
                         @endcanPermission
                         @canPermission('customers.view')
-                            <a class="sidebar-sublink {{ $is('persons.*') }}" href="{{ route('persons.index') }}">اشخاص و طرف‌حساب‌ها</a>
+                            <a class="sidebar-sublink {{ $is('customers.*', 'persons.*') }}" href="{{ route('persons.index') }}">اشخاص و طرف‌حساب‌ها</a>
                         @endcanPermission
                         @canAnyPermission(['page.commercial.invoice_reassignments','commercial.customers.transfer'])
                             <a class="sidebar-sublink {{ $is('commercial.transfers.*', 'commercial.invoice-reassignments.*', 'commercial.customers.transfers') }}" href="{{ route('commercial.transfers.index') }}">اسناد انتقال مشتری و فاکتور</a>

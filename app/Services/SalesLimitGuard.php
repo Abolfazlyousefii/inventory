@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\PreinvoiceOrder;
+use App\Models\PreinvoiceDraftReservation;
 use App\Models\WarehouseSalesLimitRule;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,7 @@ final class SalesLimitGuard
     public function __construct(
         private WarehouseSalesLimits $rules,
         private SalesLimitUsage $usage,
+        private SalesQuotaApprovalService $approvals,
     ) {}
 
     /** Acquire in a consistent order before writing order lines or releasing stock. */
@@ -29,57 +31,211 @@ final class SalesLimitGuard
             ->whereNull('archived_at')->orderBy('id')->lockForUpdate()->get();
     }
 
-    public function check(PreinvoiceOrder $order, ?Collection $rules): void
+    /** Return true only if at least one saved line passed an enforced weekly assessment. */
+    public function check(PreinvoiceOrder $order, ?Collection $rules): bool
     {
         if ($rules === null || $order->external_order_id) {
-            return;
+            return false;
         }
 
         $instant = now();
         $quantities = null;
+        $weeklyAssessed = false;
         foreach ($rules as $rule) {
             if (!$this->rules->enforced($rule, $instant->toDateString())) {
                 continue;
             }
             $quantities ??= $this->quantities($order);
             $settings = $rule->settings;
-            $snapshot = $rule->snapshot;
-            $matched = array_filter($snapshot['rows'], fn ($row) => isset($quantities[$row['key']]));
-            if (!$matched) {
+            if (WeeklySalesQuotaPeriod::isWeekly($settings)) {
+                $weeklyAssessed = $this->checkWeekly($order, $rule, $quantities) || $weeklyAssessed;
                 continue;
             }
-
-            $partyId = match ($settings['scope']) {
-                'customer' => $order->customer_id,
-                'seller' => $order->seller_id ?: $order->created_by,
-                default => null,
-            };
-            if (!$partyId && in_array($settings['scope'], ['customer', 'seller'], true)) {
-                $who = $settings['scope'] === 'customer' ? 'مشتری' : 'فروشنده';
-                throw ValidationException::withMessages(['preinvoice' => "برای بررسی سهمیه، {$who} پیش‌فاکتور باید مشخص باشد."]);
-            }
-
-            $shared = $settings['allocation'] === 'shared';
-            if (!$shared) {
-                $snapshot['rows'] = $matched;
-            }
-            // The order's own temporary hold has already been released. The stored
-            // snapshot fixes the selected keys, never the number allowed today.
-            $snapshot = $this->rules->withCurrentStock($settings, $snapshot, true);
-            $usage = $this->usage->calculate($settings, $snapshot, $partyId, $order->id, $instant->toDateTimeString(), true);
-            if ($shared) {
-                $requested = array_sum(array_map(fn ($row) => $quantities[$row['key']], $matched));
-                $this->validateAmount($settings, $rule->target_name.' (مشترک)', $requested, $snapshot['limit'], $usage);
-                continue;
-            }
-            foreach ($snapshot['rows'] as $row) {
-                $name = $row['product'].($row['variant_id'] ? ' · '.$row['variant'] : '');
-                $this->validateAmount($settings, $name, $quantities[$row['key']], $row['limit'], $usage['by_key'][$row['key']]);
-            }
+            $this->checkIndependentRule($order, $rule, $quantities, $instant, true, []);
         }
 
         // Resubmissions receive their new date. Failed reservations roll back this stamp too.
         $order->forceFill(['sales_limit_submitted_at' => $instant])->saveQuietly();
+
+        return $weeklyAssessed;
+    }
+
+    /** A weekly exception must never be offered as a way around a separate active limit. */
+    public function checkIndependentLimits(PreinvoiceOrder $order, iterable $rules, array $quantities, bool $lock): void
+    {
+        $instant = now();
+        $ownHolds = null;
+        foreach ($rules as $rule) {
+            if (WeeklySalesQuotaPeriod::isWeekly($rule->settings) || !$this->rules->enforced($rule, $instant->toDateString())) continue;
+            $ownHolds ??= $this->ownTemporaryHolds($order, $lock);
+            $this->checkIndependentRule($order, $rule, $quantities, $instant, $lock, $ownHolds);
+        }
+    }
+
+    private function checkIndependentRule(PreinvoiceOrder $order, WarehouseSalesLimitRule $rule, array $quantities,
+        \Carbon\CarbonInterface $instant, bool $lock, array $ownHolds): void
+    {
+        $settings = $rule->settings;
+        $snapshot = $rule->snapshot;
+        $matched = array_filter($snapshot['rows'], fn ($row) => isset($quantities[$row['key']]));
+        if (!$matched) {
+            return;
+        }
+
+        $partyId = match ($settings['scope']) {
+            'customer' => $order->customer_id,
+            'seller' => $order->seller_id ?: $order->created_by,
+            default => null,
+        };
+        if (!$partyId && in_array($settings['scope'], ['customer', 'seller'], true)) {
+            $who = $settings['scope'] === 'customer' ? 'مشتری' : 'فروشنده';
+            throw ValidationException::withMessages(['preinvoice' => "برای بررسی سهمیه، {$who} پیش‌فاکتور باید مشخص باشد."]);
+        }
+
+        $shared = $settings['allocation'] === 'shared';
+        if (!$shared) {
+            $snapshot['rows'] = $matched;
+        }
+        $snapshot = $this->rules->withCurrentStock($settings, $snapshot, $lock, $ownHolds);
+        $usage = $this->usage->calculate($settings, $snapshot, $partyId, $order->id, $instant->toDateTimeString(), $lock);
+        if ($shared) {
+            $requested = array_sum(array_map(fn ($row) => $quantities[$row['key']], $matched));
+            $this->validateAmount($settings, $rule->target_name.' (مشترک)', $requested, $snapshot['limit'], $usage);
+            return;
+        }
+        foreach ($snapshot['rows'] as $row) {
+            $name = self::displayItemName($row);
+            $this->validateAmount($settings, $name, $quantities[$row['key']], $row['limit'], $usage['by_key'][$row['key']]);
+        }
+    }
+
+    private function checkWeekly(PreinvoiceOrder $order, WarehouseSalesLimitRule $rule, array $quantities): bool
+    {
+        $assessment = $this->assessWeeklyOrder($order, $rule, false, $quantities);
+        $results = $assessment['results'];
+        $approvalRequired = false;
+
+        foreach ($results as $result) {
+            if ($result['result'] === 'normal') continue;
+            if ($result['result'] === 'approval_required') {
+                $approvalRequired = true;
+                continue;
+            }
+            $name = self::displayItemName($result);
+            if ($result['result'] === 'stock') {
+                $maximum = (int) ($result['available_stock'] ?? 0);
+                $message = 'موجودی آزاد قابل رزرو برای «'.$name.'» کافی نیست. حداکثر تعداد قابل ثبت در حال حاضر '.$maximum.' عدد است؛ لطفاً تعداد را کاهش دهید.';
+            } else {
+                $maximum = (int) ($result['absolute_available'] ?? $result['absolute_remaining'] ?? 0);
+                $message = 'حداکثر تعداد مجاز این هفته برای «'.$name.'» '.$maximum.' عدد است. تعداد انتخاب‌شده '.$result['requested'].' عدد است؛ لطفاً تعداد را به '.$maximum.' یا کمتر کاهش دهید.';
+            }
+            throw ValidationException::withMessages([
+                'preinvoice' => strtr($message, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']),
+                'sales_quota' => 'SALES_QUOTA_'.strtoupper($result['result']),
+            ]);
+        }
+
+        if ($approvalRequired) {
+            $access = app(SalesQuotaAccess::class);
+            $approver = $access->assignedApprover($rule->settings);
+            if (empty($rule->settings['override_enabled']) || !$approver
+                || !$access->covers($approver, (int) $order->created_by, (int) $order->seller_id)) {
+                throw ValidationException::withMessages([
+                    'preinvoice' => 'درخواست افزایش سهمیه برای این سند در دسترس نیست. تعداد را کاهش دهید یا از مسئول فروش بخواهید دسترسی مدیر و چارت تیم را بررسی کند.',
+                    'sales_quota' => 'SALES_QUOTA_APPROVAL_DISABLED',
+                ]);
+            }
+        }
+
+        if ($approvalRequired && !$this->approvals->consumeForSubmission($order, $rule, $assessment)) {
+            $first = collect($results)->first(fn ($result) => $result['result'] === 'approval_required');
+            $name = self::displayItemName($first);
+            $message = 'تعداد انتخاب‌شده از سهمیه عادی هفتگی بیشتر است. برای ادامه، درخواست افزایش سهمیه را ارسال کنید تا مدیر فروش آن را بررسی کند.';
+            $message .= ' '.$name.'؛ مصرف قبلی: '.$first['used'].'، مانده عادی: '.$first['normal_available'].'، حداکثر قابل درخواست با تأیید: '.$first['absolute_available'].'، تعداد انتخاب‌شده: '.$first['requested'];
+            throw ValidationException::withMessages([
+                'preinvoice' => strtr($message, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']),
+                'sales_quota' => 'SALES_QUOTA_APPROVAL_REQUIRED',
+            ]);
+        }
+
+        return $results !== [];
+    }
+
+    /**
+     * Shared authoritative weekly assessment for seller requests, manager decisions and final submission.
+     * Call inside a transaction after the active quota rules and order have been locked.
+     */
+    public function assessWeeklyOrder(
+        PreinvoiceOrder $order,
+        WarehouseSalesLimitRule $rule,
+        bool $includeOwnTemporaryHolds = false,
+        ?array $quantities = null,
+        bool $lock = true
+    ): array {
+        $quantities ??= $this->quantities($order);
+        $variantIds = array_values(array_filter(array_map(fn ($key) => (int) explode(':', $key)[1], array_keys($quantities))));
+        if (!$variantIds) return ['results' => [], 'period' => null, 'quantities' => $quantities];
+
+        $catalogue = $this->rules->weeklyRows($variantIds);
+        $rows = array_values(array_filter($catalogue['rows'], fn ($row) => isset($quantities[$row['key']])));
+        if (!$rows) return ['results' => [], 'period' => null, 'quantities' => $quantities];
+        if (!$catalogue['warehouse_id'] || !$order->customer_id) {
+            throw ValidationException::withMessages(['preinvoice' => 'انبار مرکزی فعال و مشتری معتبر برای سهمیه هفتگی لازم است.']);
+        }
+
+        $period = app(WeeklySalesQuotaPeriod::class)->current($rule, $lock);
+        if (!$period || $period->status !== 'ready') {
+            throw ValidationException::withMessages(['preinvoice' => 'مبنای سهمیه هفتگی آماده نیست؛ ارسال پیش‌فاکتور تا تشکیل مبنای معتبر متوقف شد.']);
+        }
+
+        // The stock projection performs the existing ordered locking read for central stock rows.
+        $rows = $this->rules->withCurrentStock($rule->settings, ['rows' => $rows], $lock)['rows'];
+        $officialQuery = PreinvoiceDraftReservation::query()->where('preinvoice_order_id', $order->id)
+            ->where('reservation_scope', PreinvoiceDraftReservation::SCOPE_OFFICIAL)
+            ->whereNull('released_at')->whereNull('release_reason')->whereNull('converted_at')
+            ->where(fn ($q) => $q->whereNull('source_warehouse_id')->orWhere('source_warehouse_id', 0)->orWhere('source_warehouse_id', $catalogue['warehouse_id']))
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->where('quantity', '>', 0)->orderBy('id');
+        if ($lock) $officialQuery->lockForUpdate();
+        $official = $officialQuery->get()->groupBy(fn ($reservation) => $reservation->product_id.':'.$reservation->variant_id);
+
+        $temporary = $includeOwnTemporaryHolds ? $this->ownTemporaryHolds($order, $lock) : [];
+
+        foreach ($rows as &$row) {
+            $free = (int) $row['stock'];
+            $ownTemporary = $temporary[$row['key']] ?? 0;
+            $row['free_stock'] = $free + $ownTemporary;
+            $row['stock'] = $free
+                + (int) $official->get($row['key'], collect())->sum('quantity')
+                + $ownTemporary;
+        }
+        unset($row);
+
+        $results = app(WeeklySalesQuotaPeriod::class)->assess(
+            $rule, $rows, $quantities, (int) $order->customer_id, (int) $order->id, $this->usage, $lock
+        );
+
+        return ['results' => $results, 'period' => $period, 'quantities' => $quantities, 'warehouse_id' => $catalogue['warehouse_id']];
+    }
+
+    private function ownTemporaryHolds(PreinvoiceOrder $order, bool $lock): array
+    {
+        $central = DB::table('warehouses')->where('type', 'central')->value('id');
+        $temporaryQuery = PreinvoiceDraftReservation::query()
+            ->where('user_id', $order->created_by)
+            ->where(function ($query) use ($order) {
+                $query->where('preinvoice_order_id', $order->id);
+                if ($order->draft_token) $query->orWhere('token', $order->draft_token);
+            })
+            ->where(fn ($source) => $source->whereNull('source_warehouse_id')
+                ->orWhere('source_warehouse_id', 0)->orWhere('source_warehouse_id', $central))
+            ->whereIn('reservation_scope', [PreinvoiceDraftReservation::SCOPE_TEMPORARY_ONLINE, PreinvoiceDraftReservation::SCOPE_TEMPORARY_IN_PERSON])
+            ->whereNull('released_at')->whereNull('release_reason')->whereNull('converted_at')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->where('quantity', '>', 0)->orderBy('id');
+        if ($lock) $temporaryQuery->lockForUpdate();
+        return $temporaryQuery->get()->groupBy(fn ($reservation) => $reservation->product_id.':'.$reservation->variant_id)
+            ->map(fn ($items) => (int) $items->sum('quantity'))->all();
     }
 
     private function quantities(PreinvoiceOrder $order): array
@@ -97,24 +253,68 @@ final class SalesLimitGuard
         return $quantities;
     }
 
+    public static function displayItemName(array $row): string
+    {
+        $product = trim((string) ($row['product'] ?? ''));
+        $variant = trim((string) ($row['variant'] ?? ''));
+
+        if ($product !== '' && $variant !== '' && str_starts_with($variant, $product)) {
+            $suffix = substr($variant, strlen($product));
+            if ($suffix === '' || preg_match('/^[\s·–—-]/u', $suffix)) {
+                $variant = trim((string) preg_replace('/^[\s·–—-]+/u', '', $suffix));
+            }
+        }
+
+        if ($product !== '' && $variant !== '' && $variant !== 'بدون تنوع') {
+            return $product.' · '.$variant;
+        }
+
+        return $product !== '' ? $product : $variant;
+    }
+
     private function validateAmount(array $settings, string $name, int $requested, int $limit, array $usage): void
     {
-        $remaining = $usage['remaining'];
-        $minimum = $settings['minimum'];
+        $remaining = (int) $usage['remaining'];
+        $minimum = (int) $settings['minimum'];
         if ($requested >= $minimum && $requested <= $remaining) {
             return;
         }
+
         $scope = match ($settings['scope']) {
             'seller' => 'فروشنده',
             'customer' => 'مشتری',
             'company' => 'کل مجموعه',
             'document' => 'این پیش‌فاکتور',
         };
-        $period = $settings['scope'] === 'document' ? '' : ($settings['period'] === 'range' ? ' در کل بازه' : ' امروز');
-        $reason = $requested < $minimum ? "حداقل سفارش {$minimum} عدد است." : "از سقف {$limit} عدد، {$usage['spent']} عدد مصرف شده و {$remaining} عدد باقی مانده است.";
-        $message = "سهمیهٔ {$scope}{$period} برای «{$name}» رعایت نشده است. تعداد درخواستی {$requested} عدد است. {$reason}";
-        throw ValidationException::withMessages([
-            'preinvoice' => strtr($message, ['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹']),
-        ]);
+        $period = match ($settings['period'] ?? null) {
+            'day' => 'روزانه',
+            'range' => 'در بازه تعیین‌شده',
+            default => '',
+        };
+
+        $faNumber = static fn ($value): string => strtr((string) $value, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
+
+        if ($requested < $minimum) {
+            $minimumText = $faNumber($minimum);
+            $reason = "حداقل سفارش {$minimumText} عدد است. برای ادامه، تعداد را به حداقل {$minimumText} عدد برسانید.";
+        } else {
+            $limitText = $faNumber($limit);
+            $spentText = $faNumber($usage['spent']);
+            $remainingText = $faNumber($remaining);
+            $reason = "از سقف {$limitText} عدد، {$spentText} عدد مصرف شده و {$remainingText} عدد باقی مانده است. ";
+            $reason .= "برای ادامه، تعداد این تنوع را حداکثر به {$remainingText} عدد کاهش دهید. ";
+            $reason .= "اگر مشتری به تعداد بیشتری نیاز دارد، از مدیر فروش بخواهید محدودیت سهمیه روزانه را بررسی و در صورت صلاحدید اصلاح کند. ";
+            $reason .= "توجه: تأیید استثنای سهمیه هفتگی، این محدودیت جداگانه را تغییر نمی‌دهد.";
+        }
+
+        $periodLabel = $period !== '' ? $period.' ' : '';
+        $requestedText = $faNumber($requested);
+        $message = "سهمیه {$periodLabel}{$scope} برای «{$name}» رعایت نشده است. تعداد درخواستی {$requestedText} عدد است. {$reason}";
+        $errors = ['preinvoice' => $message];
+        if ($requested >= $minimum && $period !== '') {
+            $errors['sales_limit'] = 'SALES_LIMIT_DAILY_OR_RANGE';
+        }
+
+        throw ValidationException::withMessages($errors);
     }
 }

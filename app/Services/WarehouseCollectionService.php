@@ -18,6 +18,7 @@ class WarehouseCollectionService
         private readonly SalesHavalehHistoryService $historyService,
         private readonly CustomerLedgerService $customerLedgerService,
         private readonly WarehouseInboundService $warehouseInbound,
+        private readonly InvoiceSalesQuota $quota,
     ) {}
 
     public function receiveInvoice(Invoice $invoice, User $user): Invoice
@@ -87,6 +88,7 @@ class WarehouseCollectionService
         $webhookPayload = null;
 
         $updatedInvoice = DB::transaction(function () use ($invoice, $items, $user, $note, $canEditPrices, $reason, $openedAt, &$webhookPayload) {
+            $rule = $this->quota->lockRule();
             app(InventoryCountFreezeService::class)->assertInvoice($invoice);
             $invoice = Invoice::query()->with(['payments'])->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             $invoice->assertNotCancelled();
@@ -177,6 +179,7 @@ class WarehouseCollectionService
             );
 
             $newByVariant = collect($normalized)->groupBy('stockKey')->map(fn ($rows) => (int) collect($rows)->sum('qty'));
+            $this->quota->check($rule, $invoice, $oldByVariant, $newByVariant);
             $variantIds = $oldByVariant->keys()->merge($newByVariant->keys())->unique()->values();
 
             foreach ($variantIds as $variantId) {
@@ -327,9 +330,13 @@ class WarehouseCollectionService
         $webhookPayload = null;
 
         $updatedInvoice = DB::transaction(function () use ($invoice, $items, $user, $canEditPrices, $reason, $note, $deferLedgerSync, &$webhookPayload) {
+            $rule = $this->quota->lockRule();
             app(InventoryCountFreezeService::class)->assertInvoice($invoice);
             $invoice = Invoice::query()
-                ->with(['items.product', 'items.variant', 'payments', 'customer'])
+                ->with([
+                    'items' => fn ($q) => $q->orderBy('id')->lockForUpdate(),
+                    'items.product', 'items.variant', 'payments', 'customer',
+                ])
                 ->whereKey($invoice->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -423,6 +430,7 @@ class WarehouseCollectionService
             );
 
             $newByVariant = collect($normalized)->groupBy('stockKey')->map(fn ($rows) => (int) collect($rows)->sum('qty'));
+            $this->quota->check($rule, $invoice, $oldByVariant, $newByVariant);
             foreach ($oldByVariant->keys()->merge($newByVariant->keys())->unique() as $variantId) {
                 $delta = (int) ($newByVariant[$variantId] ?? 0) - (int) ($oldByVariant[$variantId] ?? 0);
                 if ($delta === 0) {

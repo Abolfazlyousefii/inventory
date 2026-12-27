@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\Correspondence\Eligibility;
 use App\Services\MessengerNotificationService;
+use App\Services\SalesQuotaAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -43,6 +44,7 @@ class SystemNotification extends Model
         });
 
         MessengerNotificationService::restrict($query, $user);
+        app(SalesQuotaAccess::class)->restrictNotifications($query, $user);
 
         // A private notification is never exposed merely because the viewer is an administrator.
         return $query->where(function (Builder $scope) use ($user, $roles) {

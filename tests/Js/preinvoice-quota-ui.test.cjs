@@ -1,0 +1,352 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const blade = fs.readFileSync(path.join(__dirname, '../../resources/views/preinvoice/create.blade.php'), 'utf8');
+const layout = fs.readFileSync(path.join(__dirname, '../../resources/views/layouts/app.blade.php'), 'utf8');
+const guard = fs.readFileSync(path.join(__dirname, '../../app/Services/SalesLimitGuard.php'), 'utf8');
+
+test('approval-required quota feedback is amber and machine codes are excluded from visible errors', () => {
+    assert.match(blade, /\$showQuotaGuidance\s*=\s*\$quotaNeedsApproval\s*\|\|\s*\$quotaSetupUnavailable\s*\|\|\s*\$dailyOrRangeLimit/);
+    assert.match(blade, /\$showQuotaGuidance\s*\?\s*'alert-warning sales-quota-validation-warning'/);
+    assert.match(blade, /except\(\['sales_quota', 'sales_limit'\]\)/);
+    assert.match(layout, /!request\(\)->routeIs\('preinvoice\.create', 'preinvoice\.draft\.edit'\)/);
+    assert.match(guard, /تعداد انتخاب‌شده از سهمیه عادی هفتگی بیشتر است/);
+});
+
+test('absolute weekly quota remains a hard block with a Persian maximum quantity message', () => {
+    assert.match(guard, /حداکثر تعداد مجاز این هفته برای/);
+    assert.match(guard, /SALES_QUOTA_'\.strtoupper\(\$result\['result'\]\)/);
+});
+
+test('stale draft version is shown inline and does not adopt the newer version automatically', () => {
+    assert.match(blade, /function showLocalDraftBanner\(message = ''\)/);
+    assert.match(blade, /نسخه جدیدتری از این پیش‌نویس در سرور ذخیره شده است/);
+    assert.match(blade, /if \(autosaveConflict\) \{[\s\S]*?showLocalDraftBanner\(/);
+    assert.match(blade, /target="_blank" rel="noopener"/);
+});
+
+const vm = require('node:vm');
+const quotaScript = fs.readFileSync(path.join(__dirname, '../../public/js/preinvoice-sales-quota.js'), 'utf8');
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const line = {id:1215, variety_id:24134, source_warehouse_id:null, quantity:98};
+const item = {
+    product:'PVD MAGSAFE', variant:'PVD MAGSAFE A17', code:'03115329600',
+    requested:98, used:0, base_quantity:196, normal_cap:58, normal_remaining:58,
+    absolute_cap:98, available_stock:196, excess:40, projected_usage:98, result:'approval_required',
+};
+const preview = {status:'approval_required', draft_uuid:'03100', document_version:'a'.repeat(64), items:[item]};
+const pending = {status:'pending', request_id:2, version:3, uuid:'request-two'};
+const approved = {...pending, status:'approved', server_time:'2026-12-26T14:00:00+03:30', approval_expires_at:'2026-12-26T14:00:20+03:30'};
+
+// A DOM boundary for executing the actual event handlers without external browser dependencies.
+class Control {
+    listeners = {};
+    dataset = {};
+    children = [];
+    value = '';
+    textContent = '';
+    addEventListener(name, fn) { this.listeners[name] = fn; }
+    emit(name) { return this.listeners[name]?.(); }
+    focus() { this.focused = true; }
+    scrollIntoView() {}
+    setAttribute() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; this.emit('close'); }
+    replaceChildren() { this.children = []; }
+    append(...children) { this.children.push(...children); }
+    get childElementCount() { return this.children.length; }
+}
+async function seller(initial = {status:'none'}) {
+    const controls = {};
+    const get = id => controls[id] ??= new Control();
+    const el = key => get('salesQuotaRequest' + key);
+    const panel = el('Panel');
+    panel.hidden = true;
+    panel.querySelector = get;
+    panel.dataset = {previewUrl:'/preview', statusUrl:'/status/__UUID__', requestUrl:'/create', cancelUrlTemplate:'/cancel/__UUID__'};
+    const state = {draft_uuid:'03100', customer_id:3159, products:[{...line}]};
+    const window = new Control();
+    const document = new Control();
+    document.getElementById = get;
+    document.createElement = () => new Control();
+    window.crypto = require('node:crypto').webcrypto;
+    window.confirm = () => true;
+    window.PreinvoiceQuotaBridge = {
+        snapshot:() => structuredClone(state), draftUuid:() => state.draft_uuid,
+        ensureSaved:async () => state.draft_uuid, csrf:() => 'csrf'
+    };
+    const calls = [], timers = new Map(), responses = [initial];
+    let last = 0;
+    async function fetch(url, options) {
+        const payload = options.body && JSON.parse(options.body);
+        calls.push({url, payload, options});
+        const data = await responses.shift();
+        if (!data || data instanceof Error) throw data || new Error('unexpected network request');
+        const status = data.http ?? 200;
+        return {ok:status === 200, status, json:async () => ({ok:true, ...data})};
+    }
+    const navigator = {onLine:true};
+    vm.runInNewContext(quotaScript, {
+        document, window, navigator, fetch, AbortController,
+        setTimeout(fn, delay) { timers.set(++last, {fn, delay}); return last; },
+        clearTimeout(id) { timers.delete(id); }
+    });
+    async function poll(delay, result) {
+        assert.equal(timers.size, 1);
+        const [{fn, delay:scheduled}] = timers.values();
+        assert.equal(scheduled, delay);
+        timers.clear();
+        responses.push(result);
+        await fn();
+    }
+    await flush();
+    return {get, el, panel, state, window, document, navigator, calls, responses, timers, poll,
+        submit: window.PreinvoiceQuota.beforeSubmit, changed: window.PreinvoiceQuota.changed};
+}
+
+test('expired request is rechecked against the new weekly basis, 98 over 49 cannot be requested', async () => {
+    const s = await seller({...pending, status:'expired'});
+    assert.equal(s.el('Open').hidden, false);
+    s.responses.push({...preview, status:'blocked', items:[{...item, result:'absolute_limit', absolute_available:49, base_quantity:98}]});
+    await s.el('Open').emit('click');
+    assert.equal(s.el('Dialog').open, true);
+    assert.equal(s.el('Submit').disabled, true);
+    assert.equal(s.el('Fields').hidden, true);
+    assert.equal(s.panel.dataset.tone, 'blocked');
+    assert.match(s.el('Items').children[0].children.at(-1).textContent, /۴۹/);
+    await s.el('Submit').emit('click');
+    assert.deepEqual(s.calls.map(c => c.url), ['/status/03100','/preview']);
+});
+
+test('one reviewed request for all exceptions carries exact customer, products, version and stable retry key', async () => {
+    const s = await seller();
+    s.state.products.push({...line, variety_id:25000, source_warehouse_id:8, quantity:35});
+    s.responses.push({...preview, items:[item, {...item, variant:'<img onerror=alert()>', requested:35}, {result:'normal'}]});
+    assert.equal(await s.submit(), false);
+    assert.equal(s.el('Items').childElementCount, 2);
+    assert.equal(s.el('Items').children[0].children[0].textContent, 'PVD MAGSAFE A17');
+    assert.equal(s.el('Items').children[0].children[2].childElementCount, 9);
+    assert.match(s.el('Items').children[1].children[0].textContent, /<img/);
+    assert.deepEqual(s.calls[1].payload, s.state);
+    s.el('Reason').value = '    ';
+    await s.el('Submit').emit('click');
+    assert.equal(s.calls.length, 2);
+    s.el('Reason').value = '  نیاز به تعداد بیشتر  ';
+    s.responses.push(new Error('Network failed'), pending);
+    await s.el('Submit').emit('click');
+    assert.equal(s.el('Dialog').open, true);
+    await s.el('Submit').emit('click');
+    assert.equal(s.el('Dialog').open, false);
+    assert.deepEqual(s.calls[2].payload, s.calls[3].payload);
+    assert.deepEqual(s.calls[2].payload, {...s.state, document_version:preview.document_version, request_key:s.calls[2].payload.request_key, reason:'نیاز به تعداد بیشتر'});
+    assert.match(s.calls[2].payload.request_key, /^[a-f0-9-]{36}$/);
+    assert.equal(s.calls[2].options.headers['X-CSRF-TOKEN'], 'csrf');
+    assert.equal(s.el('Cancel').hidden, false);
+    await s.poll(5000, approved);
+    assert.equal(s.panel.dataset.tone, 'approved');
+    assert.match(s.get('[data-sales-quota-status]').textContent, /به مالی ارسال کنید/);
+    await s.poll(20250, {...approved, status:'expired'});
+    assert.equal(s.panel.dataset.tone, 'warning');
+    assert.equal(s.timers.size, 0);
+    assert.deepEqual(s.calls.map(c => c.url), ['/status/03100','/preview','/create','/create','/status/03100','/status/03100']);
+});
+
+test('a late poll cannot restore old approval after a warehouse change, while ordering alone is harmless', async () => {
+    const s = await seller(pending);
+    let resolve;
+    s.responses.push(new Promise(done => { resolve = done; }));
+    const refresh = s.window.emit('focus');
+    await s.window.emit('focus');
+    assert.equal(s.calls.length, 2);
+    s.state.products = [{...line, quantity:48}, {...line, quantity:50}];
+    s.changed();
+    assert.equal(s.calls[1].options.signal.aborted, false);
+    s.state.products[0].source_warehouse_id = 4;
+    s.changed();
+    assert.equal(s.calls[1].options.signal.aborted, true);
+    resolve(approved);
+    await refresh;
+    assert.equal(s.panel.dataset.tone, 'warning');
+    assert.equal(s.el('Cancel').hidden, true);
+    assert.equal(s.timers.size, 0);
+});
+
+test('approval status uses bounded backoff, visibility/network pause and session recovery without clearing a draft', async () => {
+    const s = await seller(pending);
+    for (const delay of [5000,10000,20000,30000]) await s.poll(delay, new Error('offline'));
+    assert.equal(s.el('Cancel').hidden, false);
+    s.document.hidden = true;
+    await s.document.emit('visibilitychange');
+    assert.equal(s.timers.size, 0);
+    s.document.hidden = false;
+    s.responses.push(pending);
+    await s.document.emit('visibilitychange');
+    s.navigator.onLine = false;
+    await s.window.emit('offline');
+    assert.equal(s.timers.size, 0);
+    s.navigator.onLine = true;
+    s.responses.push({http:419});
+    await s.window.emit('online');
+    assert.equal(s.timers.size, 0);
+    assert.match(s.get('[data-sales-quota-connection]').textContent, /نشست شما/);
+    assert.deepEqual(s.state.products, [line]);
+    s.responses.push({...pending, status:'rejected', decision_reason:'موجودی محدود است'});
+    await s.el('Refresh').emit('click');
+    assert.match(s.get('[data-sales-quota-status]').textContent, /موجودی محدود است/);
+    assert.equal(s.el('Open').hidden, false);
+});
+
+test('manual review waits for autosave and prevents requests after a server conflict, preserving the typed reason', async () => {
+    const s = await seller({...pending, status:'expired'});
+    s.window.PreinvoiceQuotaBridge.ensureSaved = async () => { throw new Error('پیش‌نویس به‌روز نیست'); };
+    await s.el('Open').emit('click');
+    assert.equal(s.calls.length, 1);
+    assert.equal(s.el('Submit').disabled, true);
+    s.window.PreinvoiceQuotaBridge.ensureSaved = async () => '03100';
+    s.responses.push(preview, {http:409, message:'نسخه قدیمی است'});
+    await s.get('salesQuotaReviewRetry').emit('click');
+    s.el('Reason').value = 'نیاز به تعداد بیشتر';
+    await s.el('Submit').emit('click');
+    assert.equal(s.el('Reason').value, 'نیاز به تعداد بیشتر');
+    assert.equal(s.el('Submit').disabled, true);
+    assert.equal(s.get('salesQuotaReviewRetry').hidden, false);
+    await s.el('Submit').emit('click');
+    assert.equal(s.calls.length, 3);
+});
+
+test('returned proposal mismatch never modifies the seller lines or presents an unrelated approval as valid', async () => {
+    const s = await seller({...approved, proposed_only:true, proposed_lines:[{...line, quantity:49}]});
+    assert.equal(s.panel.dataset.tone, 'warning');
+    assert.equal(s.state.products[0].quantity, 98);
+    assert.equal(s.el('Open').hidden, false);
+    s.responses.push({...pending, status:'cancelled'});
+    await s.el('Cancel').emit('click');
+    assert.equal(s.calls[1].url, '/cancel/request-two');
+    assert.deepEqual(s.calls[1].payload, {version:3});
+    assert.equal(s.el('Cancel').hidden, true);
+});
+
+test('cached pending cannot block a fresh review after expiry, or duplicate an already pending request', async () => {
+    const s = await seller(pending);
+    s.responses.push(preview, pending, preview, {...pending, status:'expired'});
+    assert.equal(await s.submit(), false);
+    assert.equal(s.el('Dialog').open, undefined);
+    assert.equal(await s.submit(), false);
+    assert.equal(s.el('Dialog').open, true);
+    assert.equal(s.el('Submit').disabled, false);
+});
+
+test('disabled approval setup uses amber guidance, without enabling a request', async () => {
+    const s = await seller();
+    s.responses.push({...preview, status:'blocked', message:'برای بررسی تنظیمات با مدیر فروش هماهنگ کنید.'});
+    assert.equal(await s.submit(), false);
+    assert.equal(s.panel.dataset.tone, 'warning');
+    assert.match(s.el('Feedback').textContent, /مدیر فروش/);
+    assert.equal(s.el('Submit').disabled, true);
+    assert.equal(s.el('Open').hidden, true);
+});
+
+test('a change during preview cannot post a request for the previous customer', async () => {
+    const s = await seller();
+    let resolve;
+    s.responses.push(new Promise(done => { resolve = done; }));
+    const reviewing = s.submit();
+    s.state.customer_id = 3160;
+    s.changed();
+    resolve(preview);
+    assert.equal(await reviewing, false);
+    assert.equal(s.el('Submit').disabled, true);
+    assert.equal(s.get('salesQuotaReviewRetry').hidden, false);
+    await s.el('Submit').emit('click');
+    assert.equal(s.calls.length, 2);
+});
+
+test('only explicit submission can continue to the final guarded route for ordinary or approved sales', async () => {
+    const s = await seller();
+    s.responses.push({status:'normal', draft_uuid:'03100'}, {http:503}, {http:409});
+    assert.equal(await s.submit(), true);
+    assert.equal(await s.submit(), true);
+    assert.equal(await s.submit(), false);
+    const a = await seller(approved);
+    a.responses.push(new Error('timeout'));
+    assert.equal(await a.submit(), true);
+    assert.equal(a.calls.length, 2);
+    assert.doesNotMatch(quotaScript, /\.submit\(|requestSubmit\(|location\.|localStorage|submission_token/);
+});
+
+test('each closed request can start a new review on the same draft, with no automatic POST to create', async () => {
+    for (const status of ['stale','expired','rejected','cancelled']) {
+        const s = await seller({...pending, status, decision_reason:'دلیل مدیر'});
+        assert.equal(s.el('Open').textContent, 'بررسی و درخواست مجدد');
+        assert.equal(s.el('Open').hidden, false);
+        assert.equal(s.el('Cancel').hidden, true);
+        if (status === 'rejected') assert.match(s.get('[data-sales-quota-status]').textContent, /دلیل مدیر/);
+        s.responses.push(preview);
+        await s.el('Open').emit('click');
+        assert.equal(s.el('Submit').textContent, 'ارسال درخواست جدید برای مدیر فروش');
+        await s.el('Submit').emit('click'); // blank reason
+        assert.deepEqual(s.calls.map(c => c.url), ['/status/03100','/preview']);
+        s.el('Reason').value = 'درخواست مشتری برای خرید بیشتر';
+        s.responses.push({...pending, request_id:3, uuid:'request-three', version:1});
+        await s.el('Submit').emit('click');
+        assert.equal(s.calls[2].url, '/create');
+        assert.equal(s.calls[2].payload.draft_uuid, '03100');
+        assert.equal(s.calls[2].payload.document_version, preview.document_version);
+        assert.equal(s.el('Open').hidden, true);
+        assert.match(s.get('[data-sales-quota-title]').textContent, /درخواست ۳/);
+        assert.equal(s.timers.size, 1);
+    }
+});
+
+test('a pending request hidden by team scope explains the fix, stays cancellable and reuses a restored pending request', async () => {
+    const message = 'از مسئول فروش بخواهید مسیر گزارش‌دهی را در «مشخصات سازمانی» بررسی کند.';
+    const s = await seller({...pending, status:'stale', can_cancel:true, review_blocker:'team', message});
+    assert.match(s.get('[data-sales-quota-title]').textContent, /عضویت در تیم/);
+    assert.equal(s.get('[data-sales-quota-status]').textContent, message);
+    assert.equal(s.el('Cancel').hidden, false);
+    assert.equal(s.el('Open').textContent, 'بررسی دوباره سهمیه');
+    s.responses.push({...preview, status:'blocked', review_blocker:'team', message});
+    await s.el('Open').emit('click');
+    assert.equal(s.el('Submit').hidden, true);
+    assert.equal(s.el('Open').hidden, false);
+    assert.equal(s.get('salesQuotaReviewRetry').hidden, false);
+    assert.equal(s.panel.dataset.tone, 'warning');
+    s.responses.push({...preview, active_request_status:'pending'}, pending);
+    await s.get('salesQuotaReviewRetry').emit('click');
+    assert.equal(s.el('Dialog').open, false);
+    assert.match(s.get('[data-sales-quota-title]').textContent, /درخواست ۲/);
+    assert.equal(s.el('Open').hidden, true);
+    assert.deepEqual(s.calls.map(c => c.url), ['/status/03100','/preview','/preview','/status/03100']);
+});
+
+test('reviewing a restored approval shows its expiry and never submits the document', async () => {
+    const s = await seller({...pending, status:'stale'});
+    s.responses.push({status:'normal', active_request_status:'approved', draft_uuid:'03100'}, approved);
+    await s.el('Open').emit('click');
+    assert.equal(s.el('Dialog').open, false);
+    assert.match(s.get('[data-sales-quota-status]').textContent, /اعتبار تا/);
+    assert.equal(s.panel.dataset.tone, 'approved');
+    assert.deepEqual(s.calls.map(c => c.url), ['/status/03100','/preview','/status/03100']);
+});
+
+test('a dismissed first review can be opened again after focus without a request being created', async () => {
+    const s = await seller();
+    s.responses.push(preview, {status:'none'}, preview);
+    await s.submit();
+    await s.el('Close').emit('click');
+    await s.window.emit('focus');
+    assert.equal(s.panel.hidden, false);
+    assert.equal(s.el('Open').hidden, false);
+    await s.el('Open').emit('click');
+    assert.equal(s.el('Submit').hidden, false);
+    assert.deepEqual(s.calls.map(c => c.url), ['/status/03100','/preview','/status/03100','/preview']);
+});
+
+test('a consumed approval cannot be resubmitted even when the displayed proposal is different', async () => {
+    const s = await seller({...approved, status:'consumed', proposed_only:true, proposed_lines:[{...line, quantity:7}]});
+    assert.equal(s.el('Open').hidden, true);
+    assert.equal(s.el('Cancel').hidden, true);
+    assert.equal(s.timers.size, 0);
+});

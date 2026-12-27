@@ -3,5 +3,5 @@
 @endpush
 @push('scripts')
 <script defer src="{{ asset('js/customer-followups.js') }}?v={{ filemtime(public_path('js/customer-followups.js')) }}"></script>
-<script defer src="{{ asset('js/sales-activity.js') }}?v={{ filemtime(public_path('js/sales-activity.js')) }}"></script>
+<script defer src="{{ asset('js/sales-activity.js') }}?v={{ substr(hash_file('sha256', public_path('js/sales-activity.js')), 0, 16) }}"></script>
 @endpush

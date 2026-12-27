@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Customer, Invoice, PreinvoiceDraftReservation, PreinvoiceOrder, User, WarehouseSalesLimitRule, WarehouseStock};
+use App\Models\{Customer, Invoice, PreinvoiceDraftReservation, PreinvoiceOrder, Product, ProductVariant, User, WarehouseSalesLimitRule, WarehouseStock};
 use App\Services\WarehouseSalesLimits;
 use App\Services\WarehouseStockService;
 use App\Support\FinanceDocumentVersion;
@@ -130,6 +130,26 @@ class SalesLimitGuardTest extends TestCase
         $this->assertSame(1000, $this->freeStock(1));
         $this->post($url, $this->payload(2, 1))->assertSessionHasNoErrors();
         $this->assertSame(998, $this->freeStock(1));
+    }
+
+    public function test_daily_limit_error_explains_the_next_step_and_does_not_repeat_the_product_name(): void
+    {
+        $row = $this->rows[0];
+        Product::query()->whereKey($row['product_id'])->update(['name' => 'PVD MAGSAFE']);
+        ProductVariant::query()->whereKey($row['variant_id'])->update(['variant_name' => 'PVD MAGSAFE A17']);
+
+        $this->rule(['scope' => 'customer', 'period' => 'day', 'mode' => 'percent', 'percent_bps' => 1000, 'fixed' => null]);
+
+        $response = $this->post(route('preinvoice.draft.save'), $this->payload(101));
+        $response->assertSessionHasErrors(['preinvoice', 'sales_limit']);
+
+        $message = session('errors')->getBag('default')->first('preinvoice');
+        $this->assertStringContainsString('برای ادامه', $message);
+        $this->assertStringContainsString('مدیر فروش', $message);
+        $this->assertStringContainsString('حداکثر به ۱۰۰ عدد', $message);
+        $this->assertStringContainsString('PVD MAGSAFE · A17', $message);
+        $this->assertStringNotContainsString('PVD MAGSAFE · PVD MAGSAFE A17', $message);
+        $this->assertStringContainsString('این محدودیت جداگانه را تغییر نمی‌دهد', $message);
     }
 
     public function test_daily_percentage_uses_free_stock_and_resets_usage_at_midnight(): void

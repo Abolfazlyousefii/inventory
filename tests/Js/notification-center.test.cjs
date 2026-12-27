@@ -27,7 +27,7 @@ function element(dataset = {}) {
 
 function boot(fetch) {
     const panel = element({ filter: 'unread', page: '1', perPage: '6' });
-    const bell = element(), badge = element(), count = element(), close = element(), list = element();
+    const bell = element(), badge = element(), quotaBadge = element(), count = element(), close = element(), list = element();
     const pagination = element(), pageLabel = element(), previous = element({ notificationStep: '-1' }), next = element({ notificationStep: '1' });
     previous.tagName = next.tagName = 'BUTTON';
     pagination.querySelector = () => pageLabel;
@@ -39,14 +39,14 @@ function boot(fetch) {
         body: { dataset: { notificationsCountUrl: '/count', notificationsLatestUrl: '/latest' } },
         hidden: false, activeElement: null, listeners: {},
         querySelector: () => ({ content: 'token' }),
-        querySelectorAll: selector => ({ '[data-notification-surface]': [panel], '[data-notification-count]': [count], '[data-notification-read-all] button': [readAll] })[selector] || [],
+        querySelectorAll: selector => ({ '[data-notification-surface]': [panel], '[data-notification-count]': [count], '[data-notification-read-all] button': [readAll], '[data-sales-quota-badge]': [quotaBadge] })[selector] || [],
         getElementById: id => ({ notifPanel: panel, notifBell: bell, notifBadge: badge, notifCloseBtn: close })[id],
         addEventListener(name, fn) { this.listeners[name] = fn; },
     };
     const window = { location: { href: 'https://erp.example/', origin: 'https://erp.example', assign() {} }, history: { replaceState() {} }, setTimeout() {}, clearTimeout() {}, addEventListener() {} };
     vm.runInNewContext(initializer + '\ninitNotifications();', { document, window, fetch, URL, AbortController, Intl });
     const submit = () => panel.listeners.submit({ preventDefault() {}, target: { action: '/read-all', matches: () => true, hasAttribute: () => true, querySelector: () => readAll } });
-    return { panel, bell, badge, count, list, error, errorText, readAll, pagination, previous, next, document, window, submit };
+    return { panel, bell, badge, quotaBadge, count, list, error, errorText, readAll, pagination, previous, next, document, window, submit };
 }
 const row = id => ({ id, title: '<unsafe>', message: '<img onerror=alert(1)>', category: 'مالی', created_at_human: 'امروز', open_url: `/open/${id}`, read_url: `/read/${id}`, read_at: null });
 const listing = (count, items = [], page = 1, last_page = 1) => ({ count, items, page, last_page });
@@ -131,7 +131,7 @@ test('opening one notification removes it from the unread list and uses the retu
     await tick(); ui.bell.listeners.click(); await tick();
     let removed = false;
     let destination;
-    const form = { dataset: { notificationId: '7', readUrl: '/read/7' }, matches: () => true, hasAttribute: () => false, querySelector: () => element(), remove() { removed = true; } };
+    const form = { ...element({ notificationId: '7', readUrl: '/read/7' }), matches: () => true, hasAttribute: () => false, querySelector: () => element(), remove() { removed = true; } };
     ui.list.querySelectorAll = () => [form, { dataset: { notificationId: '8' }, remove() { assert.fail('Unselected row removed'); } }];
     ui.window.location.assign = url => { destination = url; };
     ui.panel.listeners.submit({ preventDefault() {}, target: form });
@@ -139,6 +139,43 @@ test('opening one notification removes it from the unread list and uses the retu
     assert.equal(removed, true);
     assert.equal(ui.badge.textContent, fa(1));
     assert.equal(destination, 'https://erp.example/details/7');
+});
+
+test('opening a quota notification follows the exact manager link without consuming the pending counter', async () => {
+    const requestId = '2706dee9-aa4b-4228-ae77-b3e6cf985a6d';
+    const destination = '/commercial/sales-activity?tab=quota_requests&quota_request=' + requestId;
+    const item = {id:34, title:'درخواست سهمیه فروش جدید', category:'فروش', read_at:null,
+        open_url:'/notifications/34/open', read_url:'/notifications/34/read'};
+    const ui = boot(async (url, options) => {
+        const path = new URL(url).pathname;
+        if (path === '/count') return response({count:1, sales_quota_pending_count:0});
+        if (path === '/latest') return response({...listing(1, [item]), sales_quota_pending_count:2});
+        assert.equal(path, item.read_url);
+        assert.equal(options.method, 'POST');
+        return response({ok:true, count:0, url:destination});
+    });
+    await tick();
+    assert.equal(ui.quotaBadge.hidden, true);
+    ui.bell.listeners.click();
+    await tick();
+    assert.equal(ui.quotaBadge.hidden, false);
+    assert.equal(ui.quotaBadge.textContent, fa(2));
+    const readUrl = ui.list.innerHTML.match(/data-read-url="([^"]+)"/)[1];
+    assert.equal(readUrl, 'https://erp.example' + item.read_url);
+    let redirected;
+    ui.window.location.assign = url => { redirected = url; };
+    const form = {
+        ...element({notificationId:'34', readUrl}), matches: () => true,
+        hasAttribute: () => false, querySelector: () => element(), remove() { this.removed = true; },
+    };
+    ui.list.querySelectorAll = selector => selector === '[data-notification-id]' ? [form] : [];
+    ui.panel.listeners.submit({preventDefault() {}, target:form});
+    await tick();
+    assert.equal(form.removed, true);
+    assert.equal(redirected, 'https://erp.example' + destination);
+    assert.equal(ui.badge.textContent, fa(0));
+    assert.equal(ui.quotaBadge.textContent, fa(2));
+    assert.equal(ui.quotaBadge.hidden, false);
 });
 
 

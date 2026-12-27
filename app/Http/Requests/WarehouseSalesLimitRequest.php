@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Support\JalaliDate;
+use App\Services\WeeklySalesQuotaPeriod;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -15,12 +16,18 @@ class WarehouseSalesLimitRequest extends FormRequest
     {
         $digits=array_combine(preg_split('//u','۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩',-1,PREG_SPLIT_NO_EMPTY),str_split('01234567890123456789'));
         $values=[];
-        foreach(['target_id','percent','fixed','minimum','version'] as $field) if($this->has($field) && is_scalar($this->input($field))){
+        foreach(['target_id','percent','fixed','minimum','version','approver_user_id','override_approver_user_id'] as $field) if($this->has($field) && is_scalar($this->input($field))){
             $values[$field]=str_replace(['٬',',',' '],'',strtr((string)$this->input($field),$digits+['٫'=>'.']));
         }
         $ids = $this->input('target_ids');
         if (is_array($ids) && count($ids) <= 10000) {
             $values['target_ids'] = array_map(fn ($id) => is_string($id) ? strtr(trim($id), $digits) : $id, $ids);
+        }
+        if (array_key_exists('approver_user_id', $values) && ! array_key_exists('override_approver_user_id', $values)) {
+            $values['override_approver_user_id'] = $values['approver_user_id'];
+        }
+        if ($this->has('override_enabled')) {
+            $values['override_enabled'] = filter_var($this->input('override_enabled'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
         }
         $this->merge($values);
     }
@@ -28,16 +35,19 @@ class WarehouseSalesLimitRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'level'=>['required',Rule::in(['main','sub','product','variant'])],
-            'target_id'=>[Rule::excludeIf(fn () => $this->has('target_ids')), 'required','integer','min:1'],
-            'target_ids'=>['sometimes','required','array','list','max:10000'],
+            'level'=>['required',Rule::in(['main','sub','product','variant',WeeklySalesQuotaPeriod::LEVEL])],
+            'target_id'=>[Rule::excludeIf(fn () => $this->has('target_ids') || $this->input('level') === WeeklySalesQuotaPeriod::LEVEL), 'required','integer','min:1'],
+            'target_ids'=>[Rule::excludeIf(fn () => $this->input('level') === WeeklySalesQuotaPeriod::LEVEL),'sometimes','required','array','list','max:10000'],
             'allocation'=>['required',Rule::in(['each','shared'])],
             'mode'=>['required',Rule::in(['percent','count','hybrid'])],
             'percent'=>['nullable',Rule::requiredIf(fn()=>$this->input('mode')!=='count'),'regex:/^\d{1,3}(?:\.\d{1,2})?$/','numeric','gt:0','lte:100'],
             'fixed'=>['nullable',Rule::requiredIf(fn()=>$this->input('mode')!=='percent'),'integer','min:1','max:100000000'],
             'minimum'=>['required','integer','min:0','max:100000000'],
             'scope'=>['required',Rule::in(['document','seller','customer','company'])],
-            'period'=>['sometimes','required',Rule::in(['day','range'])],
+            'period'=>['sometimes','required',Rule::in(['day','range','week'])],
+            'start_mode'=>['nullable', Rule::in(['next_week','now'])],
+            'override_enabled'=>[Rule::requiredIf(fn () => $this->input('level') === WeeklySalesQuotaPeriod::LEVEL), 'boolean'],
+            'override_approver_user_id'=>[Rule::requiredIf(fn () => $this->input('level') === WeeklySalesQuotaPeriod::LEVEL && filter_var($this->input('override_enabled', true), FILTER_VALIDATE_BOOLEAN)), 'nullable', 'integer', 'min:1', 'exists:users,id'],
             'date_from'=>['nullable','string','max:16'],'date_to'=>['nullable','string','max:16'],
             'request_key'=>['nullable','uuid'],'version'=>['nullable','integer','min:1'],
             'status'=>['prohibited'],'enforced'=>['prohibited'],'active'=>['prohibited'],'enabled'=>['prohibited'],'enabled_at'=>['prohibited'],
@@ -86,6 +96,38 @@ class WarehouseSalesLimitRequest extends FormRequest
     public function settings(): array
     {
         $d=$this->validated();
+        if (WeeklySalesQuotaPeriod::isWeekly($d)) {
+            if ($d['scope'] !== 'customer' || $d['allocation'] !== 'each' || $d['mode'] !== 'percent'
+                || ($d['period'] ?? null) !== 'week' || !preg_match('/^0*30(?:\.0{1,2})?$/', (string) $d['percent']) || (int) $d['minimum'] !== 0
+                || filled($d['date_from'] ?? null) || filled($d['date_to'] ?? null)
+                || $this->filled('target_id') || $this->filled('target_ids')) {
+                throw ValidationException::withMessages(['period' => 'قانون عمومی فقط با سهمیه هفتگی مستقل ۳۰٪ هر مشتری، بدون انتخاب تنوع یا تاریخ دستی معتبر است.']);
+            }
+            $overrideEnabled = (bool) ($d['override_enabled'] ?? true);
+            $approver = null;
+            $approverId = (int) ($d['override_approver_user_id'] ?? $d['approver_user_id'] ?? 0);
+            if ($overrideEnabled) {
+                if ($approverId <= 0) {
+                    throw ValidationException::withMessages(['override_approver_user_id' => 'برای فعال بودن درخواست استثنا، مدیر تأییدکننده را انتخاب کنید.']);
+                }
+                $approver = \App\Models\User::query()->activeErpUsers()->whereKey($approverId)->first();
+                if (!$approver || !app(\App\Services\SalesQuotaAccess::class)->canApprove($approver) || !app(\App\Services\SalesQuotaAccess::class)->normalizedPhone($approver)) {
+                    throw ValidationException::withMessages(['override_approver_user_id' => 'مدیر تأییدکننده باید حساب فعال، دسترسی مشاهده فعالیت فروش، مجوز مستقیم تأیید سهمیه و شماره همراه معتبر داشته باشد.']);
+                }
+            }
+            return [
+                'schema_version' => 2, 'level' => WeeklySalesQuotaPeriod::LEVEL, 'allocation' => 'each',
+                'scope' => 'customer', 'mode' => 'percent', 'period' => 'week', 'stock_basis' => 'weekly_snapshot',
+                'percent_bps' => WeeklySalesQuotaPeriod::NORMAL_BPS, 'fixed' => null, 'minimum' => 0,
+                'override_enabled' => $overrideEnabled, 'override_percent_bps' => WeeklySalesQuotaPeriod::ABSOLUTE_BPS,
+                'override_approver_user_id' => $approver?->id,
+                'start_mode' => $d['start_mode'] ?? 'next_week', 'timezone' => WeeklySalesQuotaPeriod::TIMEZONE,
+                'date_from' => null, 'date_to' => null,
+            ];
+        }
+        if (($d['period'] ?? null) === 'week') {
+            throw ValidationException::withMessages(['period' => 'دوره هفتگی فقط برای قانون عمومی تمام تنوع‌ها قابل انتخاب است.']);
+        }
         $targets = $this->uniqueIds($d['target_ids'] ?? [$d['target_id']]);
         $period = $d['period'] ?? 'day';
         $parts=explode('.',(string)($d['percent']??'0'));

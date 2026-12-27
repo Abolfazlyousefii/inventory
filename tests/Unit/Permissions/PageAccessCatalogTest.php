@@ -67,3 +67,17 @@ it('allows users with warehouse stocktake page access to open grouped batch arch
     expect(PageAccessCatalog::permissionsForRoute('stock-count-documents.batches'))
         ->toBe(['page.warehouse.stocktake']);
 });
+
+it('maps every sales quota manager route to the sales activity page', function () {
+    foreach ([
+        'commercial.sales-activity.quota-requests.show',
+        'commercial.sales-activity.quota-requests.otp',
+        'commercial.sales-activity.quota-requests.approve',
+        'commercial.sales-activity.quota-requests.reject',
+        'commercial.sales-activity.quota-requests.sms.retry',
+        'commercial.sales-activity.quota-requests.pending-count',
+    ] as $route) {
+        expect(PageAccessCatalog::permissionsForRoute($route))
+            ->toBe(['page.commercial.sales_activity']);
+    }
+});

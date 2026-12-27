@@ -230,7 +230,7 @@
                 </div>
             @endif
 
-            @if(isset($errors) && is_object($errors) && method_exists($errors, 'any') && $errors->any())
+            @if(!request()->routeIs('preinvoice.create', 'preinvoice.draft.edit') && isset($errors) && is_object($errors) && method_exists($errors, 'any') && $errors->any())
                 <div class="alert alert-danger">
                     <div class="fw-bold mb-2">خطاها:</div>
                     <ul class="mb-0">

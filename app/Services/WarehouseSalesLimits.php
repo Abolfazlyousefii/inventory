@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\SalesQuotaOtpConfigurationException;
 use App\Models\{Category, WarehouseSalesLimitRule};
 use App\Support\{ActivityLogger, JalaliDate, ProductFinderSearchNormalizer};
 use Illuminate\Database\Query\Builder;
@@ -115,8 +116,51 @@ class WarehouseSalesLimits
         return $item;
     }
 
+    private function catalogRow(object $r): array
+    {
+        return ['key'=>$r->product_id.':'.($r->variant_id??0),'product_id'=>(int)$r->product_id,'variant_id'=>$r->variant_id?(int)$r->variant_id:null,
+            'product'=>$r->product,'variant'=>$r->variant_name?:'بدون تنوع','code'=>(string)($r->variant_code?:$r->sku?:$r->code)];
+    }
+
+    /** Weekly membership is dynamic. Capture catalogue and central stock in a single read. */
+    public function weeklyRows(?array $variantIds = null): array
+    {
+        $central = DB::table('warehouses')->where('type', 'central')->get(['id', 'name', 'is_active']);
+        $warehouse = $central->count() === 1 && $central->first()->is_active ? $central->first() : null;
+        $stock = DB::table('warehouse_stocks')->where('warehouse_id', $warehouse?->id)
+            ->whereNotNull('product_variant_id');
+        if ($variantIds !== null) $stock->whereIntegerInRaw('product_variant_id', $variantIds);
+        $stock->groupBy('product_id', 'product_variant_id')->selectRaw('product_id, product_variant_id, SUM(quantity) as quantity');
+        $query = $this->catalog()->whereNotNull('v.id')->leftJoinSub($stock, 'ws', function ($join) {
+            $join->on('ws.product_id', '=', 'p.id')->on('ws.product_variant_id', '=', 'v.id');
+        });
+        if ($variantIds !== null) $query->whereIntegerInRaw('v.id', $variantIds);
+        $records = $query->orderBy('p.id')->orderBy('v.id')->get(['p.id as product_id','p.name as product','v.id as variant_id','v.variant_name','v.variant_code','p.code','p.sku','ws.quantity']);
+        return ['warehouse_id' => $warehouse ? (int) $warehouse->id : null, 'warehouse' => $warehouse?->name,
+            'rows' => $records->map(fn ($r) => $this->catalogRow($r) + ['stock' => max(0, (int) $r->quantity)])->all()];
+    }
+
     public function preview(array $s): array
     {
+        if (WeeklySalesQuotaPeriod::isWeekly($s)) {
+            $catalogue = $this->weeklyRows();
+            if (!$catalogue['warehouse_id']) {
+                throw ValidationException::withMessages(['stock' => 'یک انبار مرکزی فعال و یکتا برای محاسبه موجودی لازم است.']);
+            }
+            $rows = $catalogue['rows'];
+            foreach ($rows as &$row) {
+                $row['limit'] = WeeklySalesQuotaPeriod::cap($row['stock']);
+                $row['absolute_limit'] = WeeklySalesQuotaPeriod::cap($row['stock'], true);
+                $row['remaining'] = $row['limit'];
+            }
+            unset($row);
+            $captured = now();
+            $limit = array_sum(array_column($rows, 'limit'));
+            return ['enforced' => false, 'target_name' => 'تمام تنوع‌های قابل فروش انبار مرکزی', 'targets' => [],
+                'warehouse' => $catalogue['warehouse'], 'captured_at' => $captured->toIso8601String(), 'captured_label' => JalaliDate::dateTime($captured),
+                'rows' => $rows, 'count' => count($rows), 'zero_count' => count(array_filter($rows, fn ($row) => $row['stock'] === 0)),
+                'stock' => array_sum(array_column($rows, 'stock')), 'limit' => $limit, 'remaining' => $limit, 'conflicts' => 0, 'spent' => null];
+        }
         $query = $this->catalog();
         $targets = $this->selectTargets($query, $s);
         $name = $targets[0]['name'];
@@ -128,8 +172,7 @@ class WarehouseSalesLimits
             && $records->keyBy($s['level'].'_id')->count() !== count($targets)) {
             throw ValidationException::withMessages(['target_ids' => 'برخی کالاها یا تنوع‌های انتخاب‌شده دیگر قابل فروش نیستند. انتخاب را به‌روز کنید.']);
         }
-        $rows=$records->map(fn($r)=>['key'=>$r->product_id.':'.($r->variant_id??0),'product_id'=>(int)$r->product_id,'variant_id'=>$r->variant_id?(int)$r->variant_id:null,
-            'product'=>$r->product,'variant'=>$r->variant_name?:'بدون تنوع','code'=>(string)($r->variant_code?:$r->sku?:$r->code)])->all();
+        $rows=$records->map(fn($r)=>$this->catalogRow($r))->all();
         return $this->projectStock($s, [
             'enforced'=>false, 'target_name'=>$name, 'targets'=>$targets, 'rows'=>$rows,
         ], lock: false, preview: true);
@@ -137,14 +180,14 @@ class WarehouseSalesLimits
 
     /**
      * Recalculate only the saved selection, or the matching subset for independent limits.
-     * The caller owns the reservation transaction and releases the order's own hold first.
+     * Finance releases the draft hold first. A read-only check can add back this draft's current central holds.
      */
-    public function withCurrentStock(array $settings, array $snapshot, bool $lock = false): array
+    public function withCurrentStock(array $settings, array $snapshot, bool $lock = false, array $ownHolds = []): array
     {
-        return $this->projectStock($settings, $snapshot, $lock, preview: false);
+        return $this->projectStock($settings, $snapshot, $lock, preview: false, ownHolds: $ownHolds);
     }
 
-    private function projectStock(array $settings, array $snapshot, bool $lock, bool $preview): array
+    private function projectStock(array $settings, array $snapshot, bool $lock, bool $preview, array $ownHolds = []): array
     {
         // WarehouseStockService helpers can create a warehouse or release holds on a read.
         $central = DB::table('warehouses')->where('type', 'central')->get(['id', 'name', 'is_active']);
@@ -156,7 +199,7 @@ class WarehouseSalesLimits
         $quantities = $this->stockByKey((int) $warehouse->id, $rows, $lock);
         $stock = 0;
         foreach ($rows as &$row) {
-            $row['stock'] = max(0, $quantities[$row['key']] ?? 0);
+            $row['stock'] = max(0, ($quantities[$row['key']] ?? 0) + ($ownHolds[$row['key']] ?? 0));
             $stock += $row['stock'];
             unset($row['spent']);
         }
@@ -267,13 +310,30 @@ class WarehouseSalesLimits
     public function save(array $settings,string $key,int $actor,?WarehouseSalesLimitRule $rule=null,?int $version=null): WarehouseSalesLimitRule
     {
         return DB::transaction(function()use($settings,$key,$actor,$rule,$version){
+            if (!$rule) {
+                // Match the existing reservation lock order: actor before rules.
+                DB::table('users')->where('id',$actor)->lockForUpdate()->first();
+            }
+            $weekly = WeeklySalesQuotaPeriod::isWeekly($settings);
+            if ($weekly || ($rule && WeeklySalesQuotaPeriod::isWeekly($rule->settings))) {
+                $lockedRules = WarehouseSalesLimitRule::query()->orderBy('id')->lockForUpdate()->get();
+                if ($rule) {
+                    $current = $lockedRules->firstWhere('id', $rule->id);
+                    abort_unless($current && WeeklySalesQuotaPeriod::isWeekly($current->settings) === $weekly, 422, 'نوع قانون عمومی را تغییر ندهید؛ قانون مستقلی تنظیم کنید.');
+                    if (isset($current->settings['weekly_starts_at'])) {
+                        $settings['weekly_starts_at'] = $current->settings['weekly_starts_at'];
+                        $settings['start_mode'] = $current->settings['start_mode'];
+                    }
+                } else {
+                    $existingWeekly = $lockedRules->first(fn ($r) => WeeklySalesQuotaPeriod::isWeekly($r->settings) && $r->request_key !== $key);
+                    abort_if($existingWeekly, 409, 'یک قانون عمومی هفتگی وجود دارد؛ همان قانون را ویرایش یا از بایگانی بازگردانید.');
+                }
+            }
             if ($rule) {
                 $rule = $this->lockRule($rule, $version);
                 abort_if($rule->archived_at, 409, 'قانون بایگانی شده است. ابتدا آن را بازگردانید.');
                 abort_if(!empty($rule->enabled_at), 409, 'برای تغییر قانون ابتدا آن را غیرفعال کنید.');
             } else {
-                // Stable user lock serializes retries with the same request key.
-                DB::table('users')->where('id',$actor)->lockForUpdate()->first();
                 $existing=WarehouseSalesLimitRule::where('request_key',$key)->first();
                 // Native JSON columns may reorder object keys, but list order still matters.
                 if($existing){abort_unless((int)$existing->created_by===$actor&&$existing->settings==$settings&&!$existing->archived_at,409,'شناسه درخواست قبلاً استفاده شده است.');return $existing;}
@@ -313,16 +373,102 @@ class WarehouseSalesLimits
         return $locked;
     }
 
-    public function changeActivation(WarehouseSalesLimitRule $rule, int $actor, int $version, bool $enable): WarehouseSalesLimitRule
+    /** Validate the fixed approver setup and all three SMS templates locally. Never send on activation. */
+    private function checkProductionOverrides(): void
+    {
+        if (!app(SalesQuotaAccess::class)->usesAllSellersScope()) {
+            throw ValidationException::withMessages(['enabled' => 'شناسه و شماره همراه مدیر تأییدکننده همه فروشندگان را در تنظیمات ثبت کنید.']);
+        }
+        if (!Schema::hasColumns('warehouse_sales_limit_approvals', ['version', 'preinvoice_uuid', 'document_snapshot', 'otp_verified_at'])
+            || !Schema::hasColumn('warehouse_sales_quota_outbox', 'status')) {
+            throw ValidationException::withMessages(['enabled' => 'ابتدا ساختار درخواست‌های افزایش سقف فروش و صف پیامک را به‌روز کنید.']);
+        }
+        try {
+            app(SalesQuotaOtpMessenger::class)->assertConfigured();
+        } catch (SalesQuotaOtpConfigurationException $error) {
+            throw ValidationException::withMessages(['enabled' => $error->getMessage()]);
+        }
+
+        $seen = [];
+        foreach (['request_pattern' => 'درخواست', 'otp_pattern' => 'کد تأیید', 'result_pattern' => 'نتیجه'] as $key => $label) {
+            $id = trim((string) config('sales-quota.'.$key));
+            if (!ctype_digit($id) || (int) $id <= 0 || (string) (int) $id !== ltrim($id, '0')) {
+                throw ValidationException::withMessages(['enabled' => "شناسه عددی الگوی پیامک {$label} را بررسی کنید."]);
+            }
+            if (isset($seen[(int) $id])) {
+                throw ValidationException::withMessages(['enabled' => 'سه الگوی پیامک درخواست، کد تأیید و نتیجه باید شناسه‌های متفاوت داشته باشند.']);
+            }
+            $seen[(int) $id] = true;
+        }
+    }
+
+    private function assertWeeklyActivationAllowed(array $settings): void
+    {
+        if (app()->environment('production') && config('sales-quota.allow_production_activation') !== true) {
+            throw ValidationException::withMessages(['enabled' => 'فعال‌سازی سهمیه هفتگی در تولید هنوز مجاز نیست. پس از تأیید مدیریت، مجوز فعال‌سازی را در تنظیمات سرور روشن کنید.']);
+        }
+        $overrideEnabled = (bool) ($settings['override_enabled'] ?? false);
+        if ($overrideEnabled && !app(SalesQuotaAccess::class)->assignedApprover($settings)) {
+            throw ValidationException::withMessages(['enabled' => 'برای فعال‌سازی درخواست استثنا، مدیر دارای دسترسی مشاهده فعالیت فروش، مجوز مستقیم تأیید سهمیه و شماره همراه معتبر را انتخاب کنید؛ یا درخواست استثنا را غیرفعال کنید.']);
+        }
+        if (app()->environment('production') && $overrideEnabled) {
+            $this->checkProductionOverrides();
+        }
+    }
+
+    public function changeWeeklyExceptions(WarehouseSalesLimitRule $rule, int $actor, int $version,
+        bool $enable, ?int $approverId): WarehouseSalesLimitRule
+    {
+        return DB::transaction(function () use ($rule, $actor, $version, $enable, $approverId) {
+            $locked = $this->lockRule($rule, $version);
+            $settings = $locked->settings;
+            abort_unless(WeeklySalesQuotaPeriod::isWeekly($settings) && $locked->enabled_at && !$locked->archived_at,
+                409, 'تغییر وضعیت درخواست استثنا فقط برای قانون هفتگی فعال ممکن است.');
+            abort_if((bool) ($settings['override_enabled'] ?? false) === $enable, 409, 'وضعیت استثناها تغییری نکرده است.');
+
+            $settings['override_enabled'] = $enable;
+            if ($enable) {
+                if ($approverId !== null) $settings[SalesQuotaAccess::APPROVER_SETTING] = $approverId;
+                $this->assertWeeklyActivationAllowed($settings);
+            }
+
+            // Version and revoke open grants atomically, without restarting the weekly period.
+            $locked->fill(['settings' => $settings, 'updated_by' => $actor, 'version' => $version + 1])->save();
+            $this->revision($locked, $actor, $enable ? 'exceptions_enabled' : 'exceptions_disabled');
+            return $locked;
+        }, 3);
+    }
+
+    public function changeActivation(WarehouseSalesLimitRule $rule, int $actor, int $version, bool $enable,
+        ?string $recoveryWeek = null, string $recoveryReason = ''): WarehouseSalesLimitRule
     {
         if (!Schema::hasColumn($rule->getTable(), 'enabled_at')
             || ($enable && !Schema::hasColumn('preinvoice_orders', 'sales_limit_submitted_at'))) {
             throw ValidationException::withMessages(['enabled' => 'پیش از فعال‌سازی باید ساختار پایگاه داده به‌روز شود.']);
         }
-        return DB::transaction(function () use ($rule, $actor, $version, $enable) {
+        return DB::transaction(function () use ($rule, $actor, $version, $enable, $recoveryWeek, $recoveryReason) {
+            if (WeeklySalesQuotaPeriod::isWeekly($rule->settings)) {
+                WarehouseSalesLimitRule::query()->orderBy('id')->lockForUpdate()->get();
+            }
             $locked = $this->lockRule($rule, $version);
+            $weekly = WeeklySalesQuotaPeriod::isWeekly($locked->settings);
             abort_if($locked->archived_at, 409, 'قانون بایگانی شده است. ابتدا آن را بازگردانید.');
             abort_if((bool) $locked->enabled_at === $enable, 409, 'وضعیت این قانون تغییری نکرده است.');
+            if ($recoveryWeek !== null) {
+                abort_unless($weekly && $enable && WeeklySalesQuotaPeriod::hasStarted($locked->settings),
+                    409, 'فقط قانون هفتگی متوقف‌شده با زمان شروع قبلی قابل بازیابی و فعال‌سازی است.');
+            }
+            if ($weekly && $enable) {
+                $this->assertWeeklyActivationAllowed($locked->settings);
+                if (!WeeklySalesQuotaPeriod::available()) {
+                    throw ValidationException::withMessages(['enabled' => 'ابتدا ساختار سهمیه هفتگی را به‌روز کنید.']);
+                }
+                $other = WarehouseSalesLimitRule::query()->where('id', '!=', $locked->id)->whereNotNull('enabled_at')->whereNull('archived_at')->lockForUpdate()->get();
+                abort_if($other->contains(fn ($r) => WeeklySalesQuotaPeriod::isWeekly($r->settings)), 409, 'قانون عمومی هفتگی دیگری فعال است.');
+                $settings = $locked->settings;
+                $settings['weekly_starts_at'] ??= WeeklySalesQuotaPeriod::activationStart($settings);
+                $locked->settings = $settings;
+            }
             if ($enable) {
                 $settings = $locked->settings;
                 if (!isset($settings['period'])) {
@@ -335,6 +481,16 @@ class WarehouseSalesLimits
             // Preserve the saved selection and audit snapshot. Submission reads live stock.
             $locked->fill(['enabled_at'=>$enable ? now() : null, 'updated_by'=>$actor, 'version'=>$version + 1])->save();
             $this->revision($locked, $actor, $enable ? 'enabled' : 'disabled');
+            if ($weekly && $enable) {
+                $periods = app(WeeklySalesQuotaPeriod::class);
+                $period = $recoveryWeek === null
+                    ? $periods->prepare($locked, $this)
+                    : $periods->recover($locked, $actor, $locked->version, $recoveryReason, $recoveryWeek);
+                if (app()->environment('production') && WeeklySalesQuotaPeriod::hasStarted($locked->settings)
+                    && $period?->status !== 'ready') {
+                    throw ValidationException::withMessages(['enabled' => 'مبنای موجودی این هفته آماده نیست. قانون فعال نشد. انبار مرکزی و زمان ثبت مبنا را بررسی کنید.']);
+                }
+            }
             return $locked;
         }, 3);
     }
@@ -343,6 +499,7 @@ class WarehouseSalesLimits
     {
         if (empty($rule->enabled_at) || $rule->archived_at) return false;
         $settings = $rule->settings;
+        if (WeeklySalesQuotaPeriod::isWeekly($settings)) return WeeklySalesQuotaPeriod::hasStarted($settings);
         $today ??= now()->toDateString();
         return (!isset($settings['date_from']) || $settings['date_from'] <= $today)
             && (!isset($settings['date_to']) || $settings['date_to'] >= $today);
@@ -350,11 +507,17 @@ class WarehouseSalesLimits
 
     private function revision(WarehouseSalesLimitRule $rule,int $actor,string $action): void
     {
+        // The rule lock and the revision share this transaction with all dependent state changes.
+        if ($action !== 'created' && WeeklySalesQuotaPeriod::isWeekly($rule->settings)) {
+            app(SalesQuotaApprovalService::class)->invalidateForRuleRevision($rule);
+        }
         DB::table('warehouse_sales_limit_revisions')->insert(['rule_id'=>$rule->id,'version'=>$rule->version,'action'=>$action,
             'settings'=>json_encode($rule->settings,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'snapshot'=>json_encode($rule->snapshot,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'actor_id'=>$actor,'created_at'=>now()]);
         $description = match ($action) {
             'enabled' => 'قانون سهمیه برای دورهٔ اعتبار فعال شد.',
             'disabled' => 'اجرای قانون سهمیه متوقف شد.',
+            'exceptions_enabled' => 'درخواست استثنا برای قانون هفتگی فعال شد.',
+            'exceptions_disabled' => 'درخواست استثنا متوقف شد و سهمیه عادی برقرار ماند.',
             'archived' => 'قانون سهمیه بایگانی شد.',
             'restored' => 'قانون سهمیه به‌صورت غیرفعال از بایگانی بازگردانده شد.',
             default => 'پیش‌نویس قانون سهمیه ذخیره شد.',
@@ -368,12 +531,18 @@ class WarehouseSalesLimits
     public function payload(WarehouseSalesLimitRule $r,bool $detail=false): array
     {
         $settings = $r->settings;
-        $settings['target_ids'] ??= [(int) $settings['target_id']];
+        $weekly = WeeklySalesQuotaPeriod::isWeekly($settings);
+        if (!$weekly) $settings['target_ids'] ??= [(int) $settings['target_id']];
         $snapshot = $r->snapshot;
-        $snapshot['targets'] ??= [['id'=>(int) $settings['target_id'], 'name'=>$r->target_name]];
+        if ($weekly) {
+            $periods = app(WeeklySalesQuotaPeriod::class);
+            $current = $periods->current($r);
+        }
+        $snapshot['targets'] ??= $weekly ? [] : [['id'=>(int) $settings['target_id'], 'name'=>$r->target_name]];
         return ['id'=>$r->id,'version'=>$r->version,'target_name'=>$r->target_name,'settings'=>$settings,
             'archived'=>(bool)$r->archived_at, 'enabled'=>!empty($r->enabled_at), 'enforced'=>$this->enforced($r),
-            'created_at'=>JalaliDate::dateTime($r->created_at),'updated_at'=>JalaliDate::dateTime($r->updated_at),'basis'=>$snapshot['captured_label'],
-            'summary'=>array_intersect_key($snapshot,array_flip(['stock','limit','count','conflicts'])),...($detail?['snapshot'=>$snapshot]:[])];
+            'created_at'=>JalaliDate::dateTime($r->created_at),'updated_at'=>JalaliDate::dateTime($r->updated_at),'basis'=>$snapshot['captured_label'] ?? null,
+            'summary'=>array_intersect_key($snapshot,array_flip(['stock','limit','count','conflicts','zero_count'])),...($detail?['snapshot'=>$snapshot]:[]),
+            ...($weekly ? ['weekly_period' => $current, 'weekly_recovery_week' => $periods->recoverableWeek($r, $current)] : [])];
     }
 }

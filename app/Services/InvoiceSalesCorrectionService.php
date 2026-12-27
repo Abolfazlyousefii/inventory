@@ -18,6 +18,7 @@ class InvoiceSalesCorrectionService
         private readonly InvoiceReapprovalRevisionRecorder $revisions,
         private readonly SalesHavalehHistoryService $history,
         private readonly CustomerLedgerService $ledger,
+        private readonly InvoiceSalesQuota $quota,
     ) {}
 
     public function canEdit(Invoice $invoice, ?User $user): bool
@@ -47,7 +48,11 @@ class InvoiceSalesCorrectionService
     public function submit(Invoice $invoice, User $user, array $data): Invoice
     {
         return DB::transaction(function () use ($invoice, $user, $data) {
-            $invoice = Invoice::query()->with(['items.product', 'items.variant', 'payments', 'preinvoiceOrder'])
+            $this->quota->lockRule();
+            $invoice = Invoice::query()->with([
+                'items' => fn ($q) => $q->orderBy('id')->lockForUpdate(),
+                'items.product', 'items.variant', 'payments', 'preinvoiceOrder',
+            ])
                 ->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             abort_unless($this->canEdit($invoice, $user), 403);
             $invoice->assertStockDeducted();

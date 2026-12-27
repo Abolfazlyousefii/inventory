@@ -28,7 +28,8 @@ function editor(fetch, options = {}) {
     const nodes = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, {value}]));
     let pendingTimer;
     const context = vm.createContext({
-        fetch, Headers, Response, console, JSON, Number, Object, Error, Promise,
+        fetch, Headers, Response, console, JSON, Number, Object, Error, Promise, Event,
+        window: {dispatchEvent() {}},
         RialInput: {number: Number}, jsonErrorMessage: (_errors, fallback) => fallback,
         structuredClone, localStorage: {setItem: () => {}}, RESERVATION_TOKEN_KEY: "reservation", LOCAL_DRAFT_KEY: "draft",
         setTimeout: fn => { pendingTimer = fn; return 1; }, clearTimeout: () => {},
@@ -273,7 +274,7 @@ test('create totals and picker summary do not use discount math or discount cont
         variantPrice: () => 100, activeProduct: {}, scheduleLocalDraftSave: () => {},
         calcDiscount: () => { throw new Error('Create must not calculate discounts'); }});
     // Load the actual functions from the shared Blade template, with no discount DOM nodes.
-    loadEditorFunctions(context, ['groupRawSubtotal', 'groupDiscountTotal', 'groupFinalAmount', 'buildDiscountBreakdown', 'updateTotal', 'updateModalSummary']);
+    loadEditorFunctions(context, ['groupRawSubtotal', 'buildDiscountBreakdown', 'updateTotal', 'updateModalSummary']);
     context.groupedSelections[1].discount_value = 50;
     context.updateTotal();
     context.updateModalSummary();

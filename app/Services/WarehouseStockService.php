@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\WeeklyQuotaSnapshotConflict;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Warehouse;
@@ -32,10 +33,34 @@ class WarehouseStockService
         }
     }
 
+    private static function stockTransaction(\Closure $write): WarehouseStock
+    {
+        // Savepoints cannot refresh a parent's snapshot. Let the owner handle any failure.
+        if (DB::transactionLevel() > 0) {
+            return DB::transaction($write);
+        }
+
+        for ($attempt = 1; ; ++$attempt) {
+            $finished = false;
+            try {
+                return DB::transaction(static function () use ($write, &$finished) {
+                    $stock = $write();
+                    $finished = true;
+                    return $stock;
+                });
+            } catch (WeeklyQuotaSnapshotConflict $conflict) {
+                // Never repeat a completed write if a post-commit callback fails.
+                if ($finished || $attempt >= 3) {
+                    throw $conflict;
+                }
+            }
+        }
+    }
+
     public static function change(int $warehouseId, int $productId, int $delta, ?int $variantId = null): WarehouseStock
     {
         self::reclaimExpiredSiteHolds();
-        return DB::transaction(function () use ($warehouseId, $productId, $variantId, $delta) {
+        return self::stockTransaction(function () use ($warehouseId, $productId, $variantId, $delta) {
             app(InventoryCountFreezeService::class)->assertProduct($productId,$warehouseId);
             self::assertVariantBelongsToProduct($productId, $variantId);
 
@@ -68,7 +93,7 @@ class WarehouseStockService
     public static function set(int $warehouseId, int $productId, int $variantId, int $quantity): WarehouseStock
     {
         self::reclaimExpiredSiteHolds();
-        return DB::transaction(function () use ($warehouseId, $productId, $variantId, $quantity) {
+        return self::stockTransaction(function () use ($warehouseId, $productId, $variantId, $quantity) {
             app(InventoryCountFreezeService::class)->assertProduct($productId,$warehouseId);
             if ($quantity < 0) {
                 abort(422, 'موجودی نمی‌تواند منفی باشد.');

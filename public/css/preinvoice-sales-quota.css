@@ -1,0 +1,90 @@
+.sales-quota-request-panel[hidden],
+.sales-quota-request-panel [hidden],
+.sales-quota-request-dialog [hidden] {display:none!important}
+
+.sales-quota-request-panel,
+#salesQuotaRequestFeedback {
+    background:#fff8df;
+    border:1px solid #e8c76d;
+    border-radius:12px;
+    color:#654b16;
+    overflow-wrap:anywhere;
+}
+.sales-quota-request-panel {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:14px;
+    flex-wrap:wrap;
+    margin:0 0 16px;
+    padding:14px 16px;
+}
+.sales-quota-request-panel[data-tone="approved"],
+#salesQuotaRequestFeedback[data-tone="approved"] {background:#e8f6f0;color:#155844;border-color:#95d0bd}
+.sales-quota-request-panel[data-tone="blocked"],
+#salesQuotaRequestFeedback[data-tone="blocked"] {background:#fff0ef;color:#902c25;border-color:#f1b3ac}
+.sales-quota-request-panel > [role="status"] {flex:1 1 340px;min-width:0}
+.sales-quota-request-panel p {margin:4px 0 0;font-size:13px;line-height:1.9;color:inherit}
+.sales-quota-request-panel [data-sales-quota-connection] {font-weight:700}
+.sales-quota-request-actions,
+.sales-quota-request-dialog__actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sales-quota-request-actions .btn,
+.sales-quota-request-dialog__actions .btn {min-height:42px;font:inherit;font-size:13px;font-weight:700;white-space:normal}
+
+.sales-quota-request-dialog {
+    box-sizing:border-box;
+    width:min(660px,calc(100vw - 24px));
+    max-width:none;
+    max-height:calc(100vh - 28px);
+    max-height:calc(100dvh - 28px);
+    margin:auto;
+    padding:0;
+    border:1px solid #dce4ec;
+    border-radius:16px;
+    box-shadow:0 20px 70px #152b4438;
+    color:#183247;
+    background:#fff;
+    font:inherit;
+    overscroll-behavior:contain;
+}
+.sales-quota-request-dialog::backdrop {background:#10263d66;backdrop-filter:blur(2px)}
+.sales-quota-request-dialog__inner {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:20px;overflow-wrap:anywhere}
+.sales-quota-request-dialog__inner h3 {margin:0;font-size:17px;font-weight:800;line-height:1.65}
+.sales-quota-request-dialog__inner p {margin:0;color:#526677;font-size:12px;line-height:1.9}
+#salesQuotaRequestFeedback {padding:8px 12px;margin-top:8px;font-size:13px}
+#salesQuotaRequestItems {
+    max-height:42vh;
+    max-height:clamp(170px,calc(100dvh - 460px),48dvh);
+    overflow-y:auto;
+    border-radius:10px;
+}
+#salesQuotaRequestItems article {padding:12px;border:1px solid #dce4ec;border-radius:10px}
+#salesQuotaRequestItems article + article {margin-top:8px}
+#salesQuotaRequestItems h4 {margin:0;font-weight:800;font-size:15px;line-height:1.8}
+#salesQuotaRequestItems small {font-size:12px;color:#526677}
+#salesQuotaRequestItems dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0 0}
+#salesQuotaRequestItems dl div {background:#f3f6f9;padding:5px 8px;border-radius:6px}
+#salesQuotaRequestItems dt {font-size:12px;font-weight:400;color:#526677;line-height:1.7}
+#salesQuotaRequestItems dd {margin:0;font-weight:800;font-size:15px;line-height:1.55}
+#salesQuotaRequestItems strong {display:block;margin-top:8px;font-size:13px;color:#902c25}
+#salesQuotaRequestFields label {font-size:13px;font-weight:700}
+#salesQuotaRequestReason {box-sizing:border-box;width:100%;margin:4px 0;display:block;font:inherit;font-size:14px;min-height:75px;border:1px solid #aebfcc;border-radius:9px;padding:8px;resize:vertical;line-height:1.7}
+.sales-quota-request-dialog__actions {justify-content:flex-end}
+.sales-quota-request-dialog :focus-visible,
+.sales-quota-request-panel :focus-visible {outline:2px solid #246bb7;outline-offset:2px}
+@media (max-width:560px) {
+    .sales-quota-request-panel {align-items:stretch}
+    .sales-quota-request-actions {width:100%}
+    .sales-quota-request-actions .btn {flex:1 1 110px}
+    #salesQuotaRequestOpen {flex-basis:100%}
+    .sales-quota-request-dialog__inner {gap:10px;padding:14px}
+    .sales-quota-request-dialog__actions .btn {flex:1 1 125px}
+    #salesQuotaRequestItems article {padding:8px}
+    #salesQuotaRequestItems dl div {padding:4px 5px}
+    #salesQuotaRequestReason {font-size:16px}
+}
+@media (max-width:380px) {
+    #salesQuotaRequestItems dl {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.sales-quota-validation-warning {border:1px solid #e8c76d!important;background:#fff8df!important;color:#765716!important}
+.sales-quota-validation-warning li {color:#765716}

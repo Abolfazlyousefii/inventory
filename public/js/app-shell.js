@@ -264,6 +264,16 @@
                 if (number) number.textContent = faNumber(count);
             });
         };
+        const updateSalesQuotaCount = count => {
+            if (!Number.isSafeInteger(count) || count < 0) return;
+            document.querySelectorAll('[data-sales-quota-badge]').forEach(badge => {
+                const formatted = new Intl.NumberFormat('fa-IR').format(count);
+                badge.textContent = count > 99 ? `${new Intl.NumberFormat('fa-IR').format(99)}+` : formatted;
+                badge.hidden = count === 0;
+                badge.setAttribute('aria-label', `${formatted} درخواست سهمیه منتظر اقدام`);
+                badge.title = `${formatted} درخواست سهمیه منتظر اقدام`;
+            });
+        };
         const updateNotificationCount = count => {
             if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid unread count');
             state.count = count;
@@ -408,7 +418,7 @@
                 const visible = activeSurfaces();
                 if (!visible.length) {
                     const data = await request(countUrl, { signal: controller.signal });
-                    if (current()) { updateNotificationCount(data.count); updateCorrespondenceCount(data.correspondence_count); }
+                    if (current()) { updateNotificationCount(data.count); updateCorrespondenceCount(data.correspondence_count); updateSalesQuotaCount(data.sales_quota_pending_count); }
                     return;
                 }
                 for (const surface of visible) {
@@ -422,6 +432,7 @@
                     // Preserve the server-rendered full page when a legacy API cannot paginate it.
                     updateNotificationCount(data.count);
                     updateCorrespondenceCount(data.correspondence_count);
+                    updateSalesQuotaCount(data.sales_quota_pending_count);
                     if (!data.legacy || surface.element === panel) render(surface, data);
                     showError(surface);
                 }
@@ -696,4 +707,41 @@
             time: true,
         });
     }
+})();
+
+
+// Keep the assigned sales manager's quota-request counter independent from the notification bell.
+(() => {
+    const nodes = () => Array.from(document.querySelectorAll('[data-sales-quota-pending-count][data-endpoint]'));
+    if (!nodes().length || window.__salesQuotaPendingCounterStarted) return;
+    window.__salesQuotaPendingCounterStarted = true;
+    let inFlight = false;
+    const refresh = async () => {
+        if (inFlight || document.hidden || !navigator.onLine) return;
+        const targets = nodes();
+        if (!targets.length) return;
+        inFlight = true;
+        try {
+            const response = await fetch(targets[0].dataset.endpoint, { credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
+            if (!response.ok) return;
+            const payload = await response.json();
+            const count = Math.max(0, Number(payload.count || 0));
+            const formatted = new Intl.NumberFormat('fa-IR').format(count);
+            const display = count > 99 ? `${new Intl.NumberFormat('fa-IR').format(99)}+` : formatted;
+            targets.forEach((node) => {
+                node.textContent = display;
+                node.hidden = count === 0;
+                node.setAttribute('aria-label', `${formatted} درخواست سهمیه در انتظار اقدام`);
+                node.title = `${formatted} درخواست سهمیه در انتظار اقدام`;
+            });
+        } catch (_) {
+            // A failed counter refresh must not affect the sales activity or notification flows.
+        } finally {
+            inFlight = false;
+        }
+    };
+    refresh();
+    window.setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    window.addEventListener('online', refresh);
 })();

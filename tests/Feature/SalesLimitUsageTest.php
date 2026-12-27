@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\{Category, Customer, Invoice, PreinvoiceOrder, Product, ProductVariant, User, Warehouse};
 use App\Services\SalesLimitUsage;
+use App\Services\WeeklySalesQuotaPeriod;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -79,6 +80,85 @@ class SalesLimitUsageTest extends TestCase
     {
         return app(SalesLimitUsage::class)->calculate($settings + $this->settings,
             ['limit' => 15, 'rows' => $this->rows], $party, $except, $asOf, $lock);
+    }
+
+    private function weeklySettings(): array
+    {
+        return [
+            'level' => WeeklySalesQuotaPeriod::LEVEL, 'scope' => 'customer', 'period' => 'week',
+            'date_from' => null, 'date_to' => null,
+            'period_starts_at' => '2026-12-12 10:45:43', 'period_ends_at' => '2026-12-19 00:00:00',
+        ];
+    }
+
+    private function reserve(int $order, int $quantity, array $fields = [], int $index = 0): void
+    {
+        DB::table('preinvoice_draft_reservations')->insert($fields + [
+            'preinvoice_order_id' => $order, 'token' => (string) Str::uuid(), 'product_id' => $this->product,
+            'variant_id' => $this->rows[$index]['variant_id'], 'quantity' => $quantity,
+            'reservation_scope' => 'official', 'created_at' => now(), 'expires_at' => now()->addDay(),
+        ]);
+    }
+
+    public function test_weekly_usage_combines_sellers_by_customer_and_variant_before_evaluating_both_caps(): void
+    {
+        $weekly = $this->weeklySettings();
+        $this->reserve($this->order(20), 20);
+        $second = $this->order(10, ['created_by' => User::factory()->create()->id], 0, $this->central);
+        $this->reserve($second, 10, ['source_warehouse_id' => $this->central]);
+        $this->reserve($this->order(8, [], 1), 8, [], 1);
+        $this->reserve($this->order(11, ['customer_id' => Customer::factory()->create()->id]), 11);
+
+        foreach ([false, true] as $lock) {
+            $usage = $this->usage($weekly, $this->customer, lock: $lock);
+            $used = $usage['by_key'][$this->rows[0]['key']]['spent'];
+            $this->assertSame(30, $used);
+            $this->assertSame(8, $usage['by_key'][$this->rows[1]['key']]['spent']);
+            $this->assertSame('approval_required', WeeklySalesQuotaPeriod::evaluate(100, $used, 20, 70)['result']);
+            $this->assertSame('absolute_limit', WeeklySalesQuotaPeriod::evaluate(100, $used, 25, 70)['result']);
+            $except = $this->usage($weekly, $this->customer, $second, lock: $lock);
+            $this->assertSame(20, $except['by_key'][$this->rows[0]['key']]['spent']);
+        }
+    }
+
+    public function test_weekly_usage_uses_exact_shortened_start_and_exclusive_end_and_counts_converted_sales_once(): void
+    {
+        $weekly = $this->weeklySettings();
+        $this->reserve($this->order(40, ['sales_limit_submitted_at' => '2026-12-12 10:45:42']), 40);
+        $converted = $this->order(19, ['sales_limit_submitted_at' => $weekly['period_starts_at']]);
+        $this->reserve($converted, 19);
+        $this->invoice($converted, 7, ['created_at' => '2026-12-19 11:00:00']);
+        $this->reserve($this->order(4, ['sales_limit_submitted_at' => '2026-12-18 23:59:59']), 4);
+        $this->invoice($this->order(26, ['sales_limit_submitted_at' => $weekly['period_ends_at']]), 26);
+        $this->invoice($this->order(24), 24, ['cancelled_at' => now()]);
+        $this->assertSame(11, $this->usage($weekly, $this->customer)['spent']);
+        $this->assertSame(11, $this->usage($weekly, $this->customer, lock: true)['spent']);
+    }
+
+    public function test_weekly_pending_orders_require_a_live_official_reservation_for_the_matching_central_variant(): void
+    {
+        $weekly = $this->weeklySettings();
+        $showroom = Warehouse::create(['type' => 'showroom', 'name' => 'شوروم', 'is_active' => true])->id;
+        $this->order(12);
+        $this->reserve($this->order(9), 9, [], 1);
+        foreach ([
+            ['reservation_scope' => 'temporary_online'], ['released_at' => now()], ['expires_at' => now()],
+            ['converted_at' => now()], ['source_warehouse_id' => $showroom], ['quantity' => 0],
+        ] as $fields) {
+            $this->reserve($this->order(12), 12, $fields);
+        }
+        $this->reserve($this->order(14, ['external_order_id' => 123]), 14);
+        $this->reserve($this->order(4), 4, ['expires_at' => null]);
+        $this->assertSame(4, $this->usage($weekly, $this->customer)['spent']);
+        $this->assertSame(4, $this->usage($weekly, $this->customer, lock: true)['spent']);
+    }
+
+    public function test_missing_weekly_period_must_not_silently_report_zero_usage(): void
+    {
+        $weekly = $this->weeklySettings();
+        unset($weekly['period_starts_at']);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->usage($weekly, $this->customer);
     }
 
     public function test_scope_period_and_party_are_independent_and_the_end_date_is_inclusive(): void

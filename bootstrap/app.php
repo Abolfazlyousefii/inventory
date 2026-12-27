@@ -31,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withCommands([
         __DIR__.'/../app/Console/Commands',
+        \App\Console\Commands\RecoverWeeklySalesQuotaPeriod::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
         $trustedProxies = array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', '')))));
@@ -109,6 +110,28 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return null;
+        });
+
+        $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {
+            $status = $exception->getStatusCode();
+            if (!in_array($status, [403, 404], true)
+                || !$request->routeIs('commercial.sales-activity.quota-requests.*')
+                || $request->route('uuid') === null) {
+                return null;
+            }
+
+            // A drawer can outlive a team assignment. Never reveal whether a hidden UUID exists.
+            $message = 'این درخواست در کارتابل شما در دسترس نیست. فهرست «منتظر اقدام» را تازه کنید. اگر درخواست را نمی‌بینید، از مسئول فروش بخواهید مدیر تأییدکننده و عضویت فروشنده در تیم را بررسی کند.';
+            $headers = ['Cache-Control' => 'private, no-store'];
+            if ($request->expectsJson() || $request->ajax() || !$request->isMethod('GET')) {
+                return response()->json([
+                    'ok' => false,
+                    'code' => 'quota_request_unavailable',
+                    'message' => $message,
+                ], $status, $headers);
+            }
+
+            return response($message, $status, $headers + ['Content-Type' => 'text/plain; charset=UTF-8']);
         });
 
         $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {

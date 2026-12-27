@@ -2,9 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Category, Product, ProductVariant, User, Warehouse, WarehouseSalesLimitRule};
+use App\Models\{AccessPermission, Category, Product, ProductVariant, User, Warehouse, WarehouseSalesLimitRule};
 use App\Services\WarehouseSalesLimits;
 use App\Support\PageAccessCatalog;
+use App\Support\PermissionCatalog;
 use App\Support\JalaliDate;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -542,4 +543,48 @@ class WarehouseSalesLimitsTest extends TestCase
             $this->json($method,$this->base.str_replace('999',(string)$id,$path),$this->input())->assertForbidden();
         }
     }
+
+    public function test_weekly_rule_captures_fixed_basis_and_does_not_reset_on_reactivation(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-24 10:00:00', 'Asia/Tehran'));
+        PermissionCatalog::syncToDatabase();
+        $approver = User::factory()->create(['is_active'=>true,'can_access_erp'=>true,'phone'=>'09120000000']);
+        $approver->permissions()->attach(AccessPermission::whereIn('key', [
+            'commercial.sales_quota.approve', 'commercial.sales_activity.view',
+        ])->pluck('id')->all());
+        $body = [
+            'level'=>'all_variants', 'allocation'=>'each', 'scope'=>'customer',
+            'mode'=>'percent', 'percent'=>'30', 'minimum'=>0, 'period'=>'week', 'start_mode'=>'now',
+            'override_enabled'=>true, 'override_approver_user_id'=>$approver->id,
+        ];
+        $this->postJson($this->base.'/preview', $body)->assertOk()
+            ->assertJsonPath('stock', 118)->assertJsonPath('count', 4)
+            ->assertJsonPath('limit', 35)->assertJsonPath('zero_count', 1);
+        $this->postJson($this->base.'/preview', array_replace($body, ['percent'=>'31']))->assertUnprocessable();
+        $this->postJson($this->base.'/preview', $body + ['target_id'=>123])->assertUnprocessable();
+        $rule = $this->postJson($this->base.'/rules', $body + ['request_key'=>(string) Str::uuid()])
+            ->assertCreated()->assertJsonPath('enabled', false)->assertJsonMissingPath('settings.target_id')->json();
+        $this->postJson($this->base.'/rules', $body + ['request_key'=>(string) Str::uuid()])->assertConflict();
+        $url = $this->base.'/rules/'.$rule['id'].'/activation';
+        $period = $this->postJson($url, ['version'=>1,'enabled'=>true])->assertOk()
+            ->assertJsonPath('weekly_period.status', 'ready')->json('weekly_period');
+        $items = DB::table('warehouse_sales_limit_period_items')->where('period_id', $period['id']);
+        $this->assertSame(87, (int) (clone $items)->where('variant_id', $this->variants[0])->value('base_quantity'));
+        DB::table('warehouse_stocks')->where('warehouse_id', $this->central)
+            ->where('product_variant_id', $this->variants[0])->update(['quantity'=>1000]);
+        app(\App\Services\WeeklySalesQuotaPeriod::class)->prepareActive();
+        $this->postJson($url, ['version'=>2,'enabled'=>false])->assertOk();
+        $this->postJson($url, ['version'=>3,'enabled'=>true])->assertOk()->assertJsonPath('weekly_period.id', $period['id']);
+        $this->assertSame(87, (int) (clone $items)->where('variant_id', $this->variants[0])->value('base_quantity'));
+        $this->assertSame(4, $items->count());
+    }
+
+    public function test_weekly_period_uses_saturday_midnight_tehran(): void
+    {
+        $before = \Carbon\CarbonImmutable::parse('2026-12-25 23:59:59', 'Asia/Tehran');
+        $after = $before->addSecond();
+        $this->assertSame('2026-12-19 00:00:00', \App\Services\WeeklySalesQuotaPeriod::weekStart($before)->toDateTimeString());
+        $this->assertSame('2026-12-26 00:00:00', \App\Services\WeeklySalesQuotaPeriod::weekStart($after)->toDateTimeString());
+    }
+
 }
