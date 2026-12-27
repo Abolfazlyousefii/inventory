@@ -22,7 +22,9 @@ final class AccountStatementRow
         $description = $ledger->note ?: ($ledger->type === 'debit' ? 'ثبت بدهکار' : 'ثبت بستانکار');
         $details = [];
 
-        if ($invoice) {
+        if ($ledger->reference_type === CustomerLedger::ARCHIVED_SALE) {
+            $description = 'بایگانی فروش · '.SalesActivityFormat::fa($description);
+        } elseif ($invoice) {
             $reference = $invoice->uuid;
             $description = 'فاکتور فروش';
             $invoiceCustomerName = trim((string) ($invoice->customer_name ?? ''));
@@ -38,7 +40,23 @@ final class AccountStatementRow
             };
             $invoiceUuid = $payment->invoice?->uuid ?: ($references['invoices'][$payment->invoice_id]->uuid ?? null);
             if ($invoiceUuid) $description .= ' · فاکتور '.$invoiceUuid;
-            if ($payment->method === 'cheque' && $payment->cheque?->cheque_number) $description .= ' · چک '.$payment->cheque->cheque_number;
+            if ($payment->invoice_id === null) {
+                $invoicesForReceipt = $payment->allocatedInvoices;
+                if ($invoicesForReceipt->isNotEmpty()) {
+                    $description .= ' · فاکتور '.SalesActivityFormat::fa($invoicesForReceipt->take(3)->pluck('uuid')->implode('، '));
+                    if ($invoicesForReceipt->count() > 3) $description .= ' و '.SalesActivityFormat::number($invoicesForReceipt->count() - 3).' مورد دیگر';
+                }
+                if ($payment->unappliedAmount() > 0) $details[] = [
+                    'text' => 'تخصیص‌نیافته '.SalesActivityFormat::fa(Currency::formatRial($payment->unappliedAmount())),
+                ];
+            }
+            if ($payment->method === 'cheque') {
+                $numbers = $payment->relationLoaded('currentInstruments')
+                    ? $payment->currentInstruments->pluck('cheque_number')->filter()
+                    : collect([$payment->cheque?->cheque_number])->filter();
+                if ($numbers->isNotEmpty()) $description .= ' · چک '.$numbers->take(2)->implode('، ');
+                if ($numbers->count() > 2) $description .= ' و '.SalesActivityFormat::number($numbers->count() - 2).' مورد دیگر';
+            }
         } elseif ($salesReturn) {
             $reference = $salesReturn->document_number;
             $description = 'برگشت از فروش';

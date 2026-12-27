@@ -63,6 +63,12 @@ class WarehouseInboundReceipt extends Model
         return $this->status === self::STATUS_PENDING;
     }
 
+    public function isSalesReviewAdjustment(): bool
+    {
+        return $this->source_type === self::SOURCE_INVOICE_ADJUSTMENT
+            && str_starts_with((string) $this->operation_key, 'review-');
+    }
+
     public function isFinalized(): bool
     {
         return in_array($this->status, [self::STATUS_RECEIVED, self::STATUS_DISCREPANCY], true);

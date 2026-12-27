@@ -97,9 +97,35 @@ class ArchivedInvoicePresentationTest extends TestCase
         $this->assertStandardPage($page);
         $page->assertDontSee('علت لغو')->assertSee(route('invoices.edit', $this->invoice->uuid), false);
         $this->get(route('invoices.print', $this->invoice->uuid))->assertOk()->assertDontSeeText('لغوشده')
-            ->assertSee('class="collection-checkbox"', false);
+            ->assertSeeText('مشخصات واریز')->assertDontSee('class="collection-checkbox"', false);
         $this->get(route('invoices.print', ['uuid' => $this->invoice->uuid, 'mode' => 'customer']))
             ->assertOk()->assertSeeText('مشخصات واریز')->assertSeeText('Archive Test Payee');
+    }
+
+    public function test_warehouse_print_contains_only_operational_details_and_persian_numbers(): void
+    {
+        $this->invoice->items->first()->variant->update(['variant_code' => 'WH-0512', 'variant_name' => 'مشکی A15']);
+        foreach ([
+            route('vouchers.sales.print', $this->invoice->uuid),
+            route('invoices.print', ['uuid' => $this->invoice->uuid, 'mode' => 'warehouse']),
+        ] as $url) {
+            $this->get($url)->assertOk()->assertSeeText('برگه جمع‌آوری و تحویل')
+                ->assertSeeText('۰۳۷۱۲')->assertSeeText('کابل بایگانی')->assertSeeText('مشکی A۱۵')
+                ->assertSeeText('WH-۰۵۱۲')->assertSeeText('کنترل انبار')->assertSeeText('تحویل‌گیرنده')
+                ->assertDontSeeText('قیمت واحد')->assertDontSeeText('ریال')->assertDontSeeText('تخفیف')
+                ->assertDontSeeText('Archive Test Payee')->assertDontSeeText('مشخصات واریز')
+                ->assertDontSeeText('رسید پرداخت قبلی')->assertDontSeeText('۱۰۰٬۰۰۰');
+        }
+    }
+
+    public function test_collection_permission_alone_cannot_switch_the_warehouse_link_to_a_financial_copy(): void
+    {
+        $picker = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        $picker->assignRole(Role::findOrCreate('warehouse', 'web'));
+        $picker->permissions()->attach(AccessPermission::where('key', 'page.warehouse.collection')->sole()->id);
+        $this->actingAs($picker)->get(route('vouchers.sales.print', ['uuid' => $this->invoice->uuid, 'mode' => 'customer']))
+            ->assertOk()->assertSeeText('برگه جمع‌آوری و تحویل')->assertDontSeeText('ریال')->assertDontSeeText('Archive Test Payee');
+        $this->get(route('invoices.print', $this->invoice->uuid))->assertForbidden();
     }
 
     public function test_cancelled_detail_preserves_history_and_payment_but_offers_no_document_mutations(): void

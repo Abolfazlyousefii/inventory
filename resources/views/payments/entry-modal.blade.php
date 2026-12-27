@@ -1,8 +1,14 @@
 @php
     $restorePayment = old('_payment_form') === $paymentModalId;
-    $paymentOld = fn ($key, $default = '') => $restorePayment ? old($key, $default) : $default;
+    $paymentOld = function ($key, $default = '') use ($restorePayment) {
+        $value = $restorePayment ? old($key, $default) : $default;
+        return is_scalar($value) || $key === 'allocations' ? $value : $default;
+    };
+    $allowDistribution = isset($paymentInvoiceOptions) && ($canSplitPayment ?? false);
+    $openInvoiceCount = $allowDistribution ? collect($paymentInvoiceOptions)->where('remaining', '>', 0)->count() : 0;
+    $splitSelected = $allowDistribution && (!count($paymentInvoiceOptions) || in_array($paymentOld('allocation_mode'), ['oldest', 'manual'], true));
 @endphp
-<link rel="stylesheet" href="{{ asset('css/payment-entry.css') }}?v=20261007">
+<link rel="stylesheet" href="{{ asset('css/payment-entry.css') }}?v={{ filemtime(public_path('css/payment-entry.css')) }}">
 <div class="modal fade unified-payment-modal" id="{{ $paymentModalId }}" tabindex="-1" aria-labelledby="{{ $paymentModalId }}-title" aria-hidden="true" dir="rtl" data-payment-modal @if($restorePayment && $errors->any()) data-payment-reopen @endif>
     <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
         <div class="modal-header"><h5 class="modal-title" id="{{ $paymentModalId }}-title">افزودن پرداخت</h5><button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="بستن"></button></div>
@@ -13,20 +19,52 @@
             <form method="POST" action="{{ $paymentAction }}" class="row g-3 payment-fields" data-payment-entry>
                 @csrf
                 <input type="hidden" name="_payment_form" value="{{ $paymentModalId }}">
+                <input type="hidden" name="receipt_token" value="{{ $paymentOld('receipt_token', (string) \Illuminate\Support\Str::uuid()) }}">
                 @isset($paymentInvoiceOptions)
-                    <div class="col-12"><label class="form-label" for="{{ $paymentModalId }}-invoice">فاکتور مرتبط</label>
-                        <select name="invoice_id" id="{{ $paymentModalId }}-invoice" class="form-select" required data-payment-invoice>
-                            <option value="">انتخاب فاکتور</option>
+                    <div class="col-12">
+                        <div class="payment-entry-choice">
+                            <label class="form-label mb-0" for="{{ $paymentModalId }}-invoice" data-payment-single>فاکتور مرتبط</label>
+                            @if($allowDistribution)
+                                <span class="form-label mb-0" data-payment-multiple hidden>فاکتورهای باز <bdi>({{ \App\Support\SalesActivityFormat::number($openInvoiceCount) }})</bdi></span>
+                                <label class="payment-split-toggle">
+                                    <input type="checkbox" class="form-check-input m-0" role="switch" data-payment-split
+                                           aria-controls="{{ $paymentModalId }}-allocation" @checked($splitSelected)>
+                                    {{ $openInvoiceCount ? 'تقسیم بین فاکتورها' : 'ثبت بستانکاری بدون فاکتور' }}
+                                </label>
+                            @endif
+                        </div>
+                        <select name="invoice_id" id="{{ $paymentModalId }}-invoice" class="form-select" required data-payment-invoice data-payment-single>
+                            <option value="">{{ $allowDistribution && !count($paymentInvoiceOptions) ? 'برای این مشتری فاکتوری ثبت نشده است' : 'انتخاب فاکتور' }}</option>
                             @foreach($paymentInvoiceOptions as $option)
-                                <option value="{{ $option['id'] }}" data-remaining="{{ $option['remaining'] }}" @selected((string) $paymentOld('invoice_id') === (string) $option['id'])>{{ $option['uuid'] }} | مانده: {{ \App\Support\Currency::formatRial($option['remaining']) }}</option>
+                                @if(isset($reviewTargets[$option['id']]))
+                                    @php($target = $reviewTargets[$option['id']])
+                                    <option value="{{ $target['key'] }}" data-review-target data-remaining="{{ $target['remaining'] }}" @selected($paymentOld('invoice_id') === $target['key'])>{{ \App\Support\SalesActivityFormat::fa($option['uuid'].' | مابه‌التفاوت در انتظار تأیید مالی · '.\App\Support\Currency::formatRial($target['remaining'])) }}</option>
+                                @endif
+                                <option value="{{ $option['id'] }}" data-remaining="{{ $option['remaining'] }}" @selected((string) $paymentOld('invoice_id') === (string) $option['id'])>{{ \App\Support\SalesActivityFormat::fa($option['uuid'].' | مانده: '.\App\Support\Currency::formatRial($option['remaining'])) }}</option>
                             @endforeach
                         </select>
                     </div>
                 @endisset
-                <div class="col-12"><div class="payment-entry-balance"><span>مانده قابل پرداخت:</span><strong data-payment-remaining>@isset($paymentRemaining){{ \App\Support\Currency::formatRial($paymentRemaining) }}@else ابتدا فاکتور را انتخاب کنید @endisset</strong></div></div>
-                <div class="col-12"><p class="small text-muted mb-0">پرداخت بیش از مانده هم قابل ثبت است؛ مبلغ مازاد در گردش حساب مشتری بستانکار منظور می‌شود.</p></div>
+                <div class="col-12" data-payment-single><div class="payment-entry-balance"><span>مانده قابل پرداخت:</span><strong data-payment-remaining>@isset($paymentRemaining){{ \App\Support\SalesActivityFormat::fa(\App\Support\Currency::formatRial($paymentRemaining)) }}@else ابتدا فاکتور را انتخاب کنید @endisset</strong></div></div>
+                <div class="col-12" data-payment-single>
+                    <p class="small text-muted mb-0" data-excess-note>مازاد پرداخت به‌عنوان بستانکاری در حساب مشتری باقی می‌ماند.</p>
+                    @if(!empty($reviewTargets))
+                        <p class="small text-primary mb-0" data-review-note hidden>فقط مبلغ اختلاف را با نقد یا چک ثبت‌شده دریافت کنید. مبلغ فاکتور پس از تأیید مجدد مالی تغییر می‌کند.</p>
+                    @endif
+                </div>
                 <div class="col-md-6"><label class="form-label" for="{{ $paymentModalId }}-method">روش پرداخت</label><select name="method" id="{{ $paymentModalId }}-method" class="form-select" data-payment-method required><option value="cash" @selected($paymentOld('method', 'cash') === 'cash')>نقدی</option><option value="cheque" @selected($paymentOld('method') === 'cheque')>چکی</option></select></div>
-                <div class="col-md-6"><label class="form-label" for="{{ $paymentModalId }}-amount">مبلغ پرداخت (ریال)</label><input data-rial name="amount" id="{{ $paymentModalId }}-amount" type="text" inputmode="numeric" autocomplete="off" class="form-control" value="{{ $paymentOld('amount') }}" required></div>
+                <div class="col-md-6"><label class="form-label" for="{{ $paymentModalId }}-amount">مبلغ پرداخت (ریال)</label><input data-rial data-rial-display="fa" name="amount" id="{{ $paymentModalId }}-amount" type="text" inputmode="numeric" autocomplete="off" class="form-control" value="{{ $paymentOld('amount') }}" min="1" required></div>
+                @if($allowDistribution || (isset($paymentRemaining) && $invoice->customer_id && \App\Models\InvoicePayment::supportsAllocations()))
+                    <div class="col-12 payment-distribution" data-cheque-credit @isset($paymentRemaining) data-remaining="{{ $paymentRemaining }}" @endisset hidden>
+                        <label class="distribution-confirm rounded">
+                            <input class="form-check-input m-0" name="confirmed_cheque_credit" type="checkbox" disabled autocomplete="off">
+                            <span>تأیید می‌کنم <b data-cheque-excess></b> از این چک برای ارجاع بعدی به فاکتور در حساب مشتری بماند.</span>
+                        </label>
+                    </div>
+                @endif
+                @if($allowDistribution)
+                    @include('payments.allocation-fields')
+                @endif
                 <div class="col-md-6" data-payment-cash><label class="form-label">تاریخ پرداخت شمسی</label><input name="payment_date" type="text" class="form-control" required data-jdp data-jdp-only-date value="{{ $paymentOld('payment_date', \Morilog\Jalali\Jalalian::fromCarbon(now())->format('Y/m/d')) }}"></div>
                 <div class="col-md-6"><label class="form-label">نام بانک</label><input name="bank_name" class="form-control" maxlength="255" value="{{ $paymentOld('bank_name') }}"></div>
                 <div class="col-md-6" data-payment-cash><label class="form-label">شماره پیگیری / رسید</label><input name="tracking_number" class="form-control" maxlength="190" value="{{ $paymentOld('tracking_number') }}"></div>
@@ -45,4 +83,4 @@
         </div>
     </div></div>
 </div>
-<script src="{{ asset('js/payment-entry.js') }}?v=20261027a" defer></script>
+<script src="{{ asset('js/payment-entry.js') }}?v={{ filemtime(public_path('js/payment-entry.js')) }}" defer></script>

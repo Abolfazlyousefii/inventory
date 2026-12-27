@@ -1,0 +1,132 @@
+{{-- Amounts and due dates are read from the signed agreement. Only receipt details are posted. --}}
+@php
+    $prior = app(\App\Services\SalesWorkflow\PriorReceipts::class)->options(auth()->user(), (int) $order->customer_id, $plan);
+@endphp
+@if($prior['cash'] || $prior['cheques'])
+    @push('scripts')
+        <script defer src="{{ asset('js/sales-prior-receipts.js') }}?v={{ filemtime(public_path('js/sales-prior-receipts.js')) }}"></script>
+    @endpush
+@endif
+@if($open)
+    <section class="sw-sheet sw-open-notice" aria-label="فروش حساب‌باز">
+        <strong>حساب‌باز <bdi>{{ $num($plan['open_amount']) }}</bdi> ریال</strong>
+        <span>{{ $noReceipts ? 'فاکتور بدون دریافت نقد یا چک صادر و تمام مبلغ به حساب مشتری منظور می‌شود.' : 'فقط دریافت‌های زیر را ثبت کنید. باقی مبلغ روی حساب مشتری می‌ماند.' }}</span>
+    </section>
+@endif
+@if($plan['cheques'])
+    <section class="sw-sheet sf-inquiry" aria-label="بررسی استعلام">
+        <label class="sw-tick">
+            <input type="checkbox" name="inquiry" value="1" required @checked($field('inquiry'))>
+            <span>نتیجهٔ استعلام مشتری را برای این سفارش بررسی و تأیید کردم.</span>
+        </label>
+        <a href="#finance-decision" class="sw-link" data-referral>ارجاع به مدیر فروش</a>
+    </section>
+@endif
+
+@if($plan['cash'] > 0)
+    <section class="sw-sheet sw-receipt" data-cash-row aria-labelledby="sf-cash-heading">
+        <div class="sw-check-title">
+            <h3 id="sf-cash-heading">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M5 12h1m12 0h1"/></svg>
+                دریافت نقدی
+            </h3>
+            <strong><bdi>{{ $num($plan['cash']) }}</bdi> ریال</strong>
+        </div>
+        <div class="sf-entry">
+            @if($prior['cash'])
+                <label class="d-block mb-2">منبع وجه نقد
+                    <select class="form-control mt-1" style="appearance:auto" name="cash_receipt" data-prior-receipt="cash">
+                        <option value="">ثبت دریافت جدید</option>
+                        @foreach($prior['cash'] as $entry)
+                            <option value="{{ $entry['token'] }}" @selected($field('cash_receipt') === $entry['token'])>
+                                دریافت {{ $fa($entry['id']) }} · {{ $fa($entry['date']) }} · مانده {{ $num($entry['available']) }} ریال@if(filled($entry['reference'])) · {{ $fa($entry['reference']) }}@endif
+                            </option>
+                        @endforeach
+                    </select>
+                </label>
+                <small class="sw-muted" data-prior-hint hidden>فقط مبلغ مصوب از این رسید به فاکتور ارجاع می‌شود. دریافتی دوباره ثبت نمی‌شود.</small>
+            @endif
+            <div class="sw-fields">
+                <div>
+                    <label for="sf-cash">مبلغ دریافتی (ریال)</label>
+                    <div class="sw-receive">
+                        <input id="sf-cash" name="cash_received" class="form-control" type="text" dir="ltr" inputmode="numeric" required data-rial data-rial-display="fa" min="0" maxlength="23"
+                               data-expected="{{ $plan['cash'] }}" value="{{ $field('cash_receipt') ? '' : $field('cash_received') }}" aria-describedby="sf-cash-hint">
+                        <button type="button" class="btn btn-outline-primary" id="sw-received">دریافت کامل</button>
+                    </div>
+                </div>
+                <label>شناسهٔ رسید <small>اختیاری</small>
+                    <input type="text" dir="ltr" name="cash_reference" class="form-control" maxlength="190" value="{{ $fa($field('cash_reference')) }}">
+                </label>
+            </div>
+            <p class="sf-feedback" role="status" id="sf-cash-hint" hidden></p>
+        </div>
+    </section>
+@else
+    <input type="hidden" name="cash_received" value="0">
+@endif
+
+@foreach($plan['cheques'] as $i=>$cheque)
+    @php
+        $prefix = 'cheques.'.$i.'.';
+        $hasDetails = filled($field($prefix.'account_holder')) || filled($field($prefix.'branch')) || filled($field($prefix.'account_number'));
+        $chequeError = $restore ? $errors->first($prefix.'*') : '';
+    @endphp
+    <section id="sf-cheque-{{ $i }}" class="sw-sheet sw-receipt" data-cheque-row data-value="{{ $cheque['amount'] }}" aria-labelledby="sf-cheque-title-{{ $i }}">
+        <div class="sw-check-title">
+            <h3 id="sf-cheque-title-{{ $i }}">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h6m-6 4h3m5 1 1.5 1.5L19 12"/></svg>
+                چک {{ $num($i+1) }}
+                <span>سررسید <bdi dir="ltr">{{ $fa($cheque['due_date']) }}</bdi></span>
+            </h3>
+            <strong><bdi>{{ $num($cheque['amount']) }}</bdi> ریال</strong>
+        </div>
+        <div class="sf-entry">
+            @if(!empty($prior['cheques'][$i]))
+                <label class="d-block mb-2">منبع چک
+                    <select class="form-control mt-1" style="appearance:auto" name="cheques[{{ $i }}][receipt]" data-prior-receipt="cheque">
+                        <option value="">ثبت چک جدید</option>
+                        @foreach($prior['cheques'][$i] as $entry)
+                            <option value="{{ $entry['token'] }}" data-bank-name="{{ $fa($entry['bank']) }}" data-serial="{{ $fa($entry['number']) }}"
+                                @selected($field($prefix.'receipt') === $entry['token'])>
+                                دریافت {{ $fa($entry['id']) }} · {{ $fa($entry['bank']) }} · چک {{ $fa($entry['number']) }} · {{ $fa($entry['date']) }}
+                            </option>
+                        @endforeach
+                    </select>
+                </label>
+            @endif
+            <div class="sw-fields">
+                <div>
+                    <div class="sf-bank-label">
+                        <label for="sf-bank-{{ $i }}">نام بانک</label>
+                        @if($i > 0)<button type="button" class="sw-link" data-copy-bank hidden>بانک چک قبلی</button>@endif
+                    </div>
+                    <input class="form-control" id="sf-bank-{{ $i }}" name="cheques[{{ $i }}][bank]" required maxlength="120" data-bank value="{{ $fa($field($prefix.'bank')) }}">
+                </div>
+                <label>شمارهٔ چک
+                    <input class="form-control" name="cheques[{{ $i }}][number]" required dir="ltr" maxlength="64" data-number
+                           aria-describedby="sf-error-{{ $i }}" value="{{ $fa($field($prefix.'number')) }}">
+                </label>
+            </div>
+            <p id="sf-error-{{ $i }}" class="sf-feedback" data-cheque-error role="alert" @if(!$chequeError) hidden @endif>{{ $fa($chequeError) }}</p>
+            <details class="sf-extra" @if($hasDetails) open @endif>
+                <summary>شعبه و مشخصات حساب <small>اختیاری</small></summary>
+                <div class="sw-fields">
+                    <label>شعبه<input class="form-control" name="cheques[{{ $i }}][branch]" maxlength="255" value="{{ $fa($field($prefix.'branch')) }}"></label>
+                    <label>نام صاحب حساب<input class="form-control" name="cheques[{{ $i }}][account_holder]" maxlength="255" value="{{ $fa($field($prefix.'account_holder')) }}"></label>
+                    <label>شماره حساب<input class="form-control" name="cheques[{{ $i }}][account_number]" dir="ltr" maxlength="255" value="{{ $fa($field($prefix.'account_number')) }}"></label>
+                </div>
+            </details>
+            <label class="sw-tick">
+                <input type="checkbox" name="cheques[{{ $i }}][registered]" value="1" required @checked(!$chequeError && $field($prefix.'registered'))>
+                <span data-new-label>اصل چک را تحویل گرفتم و مشخصات و ثبت صیادی آن را تأیید می‌کنم.</span>
+                @if(!empty($prior['cheques'][$i]))
+                    <span data-prior-label hidden>مشخصات و ارجاع چک قبلی به این فاکتور را تأیید می‌کنم.</span>
+                @endif
+            </label>
+        </div>
+    </section>
+@endforeach
+@if($plan['cheques'])
+    <p class="sw-muted sf-caption">ثبت چک به معنی وصول آن نیست. برای تغییر مبلغ یا سررسید، پیش‌فاکتور را به مدیر فروش ارجاع دهید.</p>
+@endif

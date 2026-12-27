@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\RoutePermissionMiddleware;
 use App\Models\Category;
+use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\PreinvoiceDraftReservation;
 use App\Models\PreinvoiceOrder;
@@ -277,6 +278,9 @@ it('returns suggested_items lowered to max_allowed and flags zero lines for remo
 
 it('returns every shortfall with suggested_items on final submit before writing anything', function () {
     $seller = multiShortfallUser(['page.sales.preinvoices']);
+    $seller->forceFill(['is_active' => true, 'can_access_erp' => true])->save();
+    $customer = Customer::factory()->create();
+    $customer->assignment()->create(['seller_id' => $seller->id]);
     $ok = multiShortfallItem('OK', 10);
     $b = multiShortfallItem('B', 1);
     $c = multiShortfallItem('C', 0);
@@ -298,8 +302,9 @@ it('returns every shortfall with suggested_items on final submit before writing 
     $response = $this->actingAs($seller)->postJson(route('preinvoice.draft.save'), [
         'intent' => 'submit',
         'reservation_token' => (string) Str::uuid(),
+        'customer_id' => $customer->id,
         'customer_name' => 'Multi shortfall customer',
-        'customer_mobile' => '09120000000',
+        'customer_mobile' => $customer->mobile,
         'is_in_person' => 0,
         'discount_amount' => 0,
         'products_payload' => json_encode($payloadRows, JSON_THROW_ON_ERROR),

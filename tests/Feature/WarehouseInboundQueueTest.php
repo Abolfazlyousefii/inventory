@@ -101,7 +101,7 @@ class WarehouseInboundQueueTest extends TestCase
             } catch (ValidationException $e) { $this->assertArrayHasKey('invoice',$e->errors()); }
         }
     }
-    use RefreshDatabase;
+    use RefreshDatabase, VerifiesWarehouseDispatch;
 
     private User $user;
 
@@ -201,14 +201,14 @@ class WarehouseInboundQueueTest extends TestCase
         ]);
 
         $url = route('warehouse.shipping.ship', $invoice->uuid);
-        $payload = ['shipping_method_id' => $method->id, 'shipping_cost' => 0];
+        $payload = $this->dispatchDetails($invoice) + ['shipping_method_id' => $method->id, 'shipping_cost' => 0];
         $this->actingAs($operator)->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('stocktake');
         $this->assertSame(Invoice::STATUS_READY_TO_SHIP, $invoice->fresh()->status);
         $this->assertNull($invoice->fresh()->shipped_at);
         $this->assertDatabaseMissing('activity_logs', ['action' => 'invoice_shipped', 'subject_id' => $invoice->id]);
 
         DB::table('inventory_count_freezes')->where('id', 1)->update(['enabled' => false]);
-        $this->post($url, $payload)->assertRedirect(route('warehouse.shipping.index'))->assertSessionHasNoErrors();
+        $this->post($url, $payload)->assertRedirect(route('warehouse.shipping.receipt', $invoice->uuid))->assertSessionHasNoErrors();
         $this->assertSame(Invoice::STATUS_SHIPPED, $invoice->fresh()->status);
         $this->assertSame(0, StockMovement::count());
     }
@@ -221,6 +221,45 @@ class WarehouseInboundQueueTest extends TestCase
 
         $this->assertSame($first->id, $second->id);
         $this->assertSame(1, WarehouseInboundReceipt::query()->count());
+    }
+
+    public function test_new_shortage_receipt_requires_counting_instead_of_one_click_stock_credit(): void
+    {
+        [$invoice, $item, $central] = $this->invoiceFixture(5);
+        $receipt = $this->queueAdjustment($invoice, $item, 2, 'physical_shortage', 'review-'.Str::uuid());
+        $operator = User::factory()->create(['is_active'=>true, 'can_access_erp'=>true]);
+        $operator->assignRole(Role::findOrCreate('admin', 'web'));
+        $this->actingAs($operator)->get(route('warehouse.inbound.show', $receipt))->assertOk()
+            ->assertDontSee('data-wiq-fill-all', false)->assertSee('data-wiq-count', false)
+            ->assertSee('value="" data-expected="2" required', false)->assertSee('max="2"', false);
+        $row = ['id'=>$receipt->items->sole()->id, 'received_warehouse_id'=>$central->id, 'note'=>'شمارش دستی'];
+        $url = route('warehouse.inbound.receive', $receipt);
+        $input = ['receipt_version'=>\App\Support\InboundReviewVersion::token($receipt)];
+        $this->postJson($url, $input + ['items'=>[$row]])->assertJsonValidationErrors('items.0.accepted_quantity');
+        $this->postJson($url, $input + ['items_payload_count'=>1, 'items_payload'=>json_encode([$row + ['accepted_quantity'=>'3']])])
+            ->assertJsonValidationErrors('items');
+        $this->assertStock($central, $item, 0);
+        $this->assertTrue($receipt->fresh()->isPending());
+        $this->postJson($url, $input + ['items'=>[$row + ['accepted_quantity'=>'0']]])->assertOk();
+        $this->assertSame(WarehouseInboundReceipt::STATUS_DISCREPANCY, $receipt->fresh()->status);
+        $this->assertStock($central, $item, 0);
+        $this->assertSame(0, StockMovement::count());
+    }
+
+    public function test_new_review_cannot_accept_more_than_the_approved_reduction_even_with_a_note(): void
+    {
+        [$invoice, $item, $central] = $this->invoiceFixture(5);
+        $receipt = $this->queueAdjustment($invoice, $item, 2, 'quantity_decreased', 'review-'.Str::uuid());
+        try {
+            $this->receive($receipt, 3, $central, 'یک عدد اضافه');
+            $this->fail('A new approved reduction must cap returned stock even with a note.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('items', $exception->errors());
+        }
+        $this->assertTrue($receipt->fresh()->isPending());
+        $this->assertStock($central, $item, 0);
+        $this->receive($receipt, 2, $central);
+        $this->assertStock($central, $item, 2);
     }
 
     public function test_zero_and_over_expected_receipts_finalize_with_audited_discrepancy(): void

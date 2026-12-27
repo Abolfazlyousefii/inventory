@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\PreinvoiceOrder;
 use App\Models\User;
 use App\Services\Correspondence\Eligibility;
 use App\Support\PageAccessCatalog;
+use App\Support\SalesWorkflow;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\DB;
 
@@ -67,6 +69,7 @@ class DashboardWorkspaceService
     {
         $definitions = [
             ['preinvoice.create', 'سفارش جدید', 'فروش', 'blue', 'sales', true],
+            ...(SalesWorkflow::enabled() ? [['sales-workflow.index', 'صف مدیر فروش', 'فروش', 'mint', 'document', true]] : []),
             ['preinvoice.my.index', 'سفارش‌های من', 'فروش', 'mint', 'document', true],
             ['commercial.sales-activity.index', 'مدیریت فعالیت فروش', 'فروش', 'blue', 'chart', true],
             ['products.index', 'نمایش کالاها', 'کالاها', 'violet', 'products', true],
@@ -133,17 +136,33 @@ class DashboardWorkspaceService
 
     public function attention(User $user): array
     {
+        $attention = [];
+        foreach ([
+            ['manager', 'پیش‌فاکتور در انتظار مدیر فروش', 'sales-workflow.index'],
+            ['finance', 'پیش‌فاکتور برای تطبیق اسناد مالی', 'preinvoice.draft.index'],
+        ] as [$stage, $title, $route]) {
+            if (SalesWorkflow::canReview($user, $stage)) {
+                $count = PreinvoiceOrder::awaitingSalesReview($stage)->count();
+                if ($count) {
+                    $attention[] = ['title' => $title, 'count' => $count, 'url' => route($route)];
+                }
+            }
+        }
         if (! Route::has('preinvoice.my.index') || ! PageAccessCatalog::userCanRoute($user, 'preinvoice.my.index')) {
-            return [];
+            return $attention;
         }
         $documents = app(MySalesDocumentsService::class);
         $count = $documents->applyBucket($documents->baseQuery((int) $user->id), MySalesDocumentsService::BUCKET_NEEDS_CORRECTION)
             ->toBase()->getCountForPagination();
 
-        return $count > 0 ? [[
-            'title' => 'سفارش نیازمند بررسی',
-            'count' => $count,
-            'url' => route('preinvoice.my.index', ['tab' => MySalesDocumentsService::TAB_NEEDS_CORRECTION]),
-        ]] : [];
+        if ($count > 0) {
+            $attention[] = [
+                'title' => 'سفارش نیازمند بررسی',
+                'count' => $count,
+                'url' => route('preinvoice.my.index', ['tab' => MySalesDocumentsService::TAB_NEEDS_CORRECTION]),
+            ];
+        }
+
+        return $attention;
     }
 }

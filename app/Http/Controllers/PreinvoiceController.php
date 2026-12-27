@@ -20,6 +20,7 @@ use App\Support\IranLocations;
 use App\Support\DocumentCodeGenerator;
 use App\Support\ActivityLogger;
 use App\Support\ReservationSideEffects;
+use App\Support\SalesWorkflow;
 use App\Services\WarehouseReviewAuditService;
 use App\Services\WarehousePendingRefreshService;
 use App\Services\WarehouseStockService;
@@ -31,6 +32,7 @@ use App\Services\NotificationService;
 use App\Services\PreinvoiceDraftReservationService;
 use App\Services\PreinvoiceReservationService;
 use App\Services\MySalesDocumentsService;
+use App\Services\SalesWorkflow\SalesCredit;
 use App\Services\FinancePreinvoiceEditorService;
 use App\Services\FinanceReapprovalChangesService;
 use App\Services\PreinvoiceReservationExpiryService;
@@ -75,6 +77,7 @@ class PreinvoiceController extends Controller
 
     public function create()
     {
+        $this->reservationExpiryService->releaseOverdueSalesOrders();
         return view('preinvoice.create');
     }
 
@@ -316,6 +319,7 @@ class PreinvoiceController extends Controller
 
     public function draftIndex(Request $request)
     {
+        $this->reservationExpiryService->releaseOverdueSalesOrders();
         $activeTab = (string) $request->query('tab', 'preinvoices');
         if (! in_array($activeTab, ['preinvoices', 'expired', 'reapprovals'], true)) {
             $activeTab = 'preinvoices';
@@ -324,6 +328,8 @@ class PreinvoiceController extends Controller
         $basePreinvoiceQuery = PreinvoiceOrder::query()
             ->with(['creator:id,name', 'customer:id,reservation_tier', 'items'])
             ->where('status', PreinvoiceOrder::STATUS_PENDING_FINANCE)
+            ->when(SalesWorkflow::enabled() || Schema::hasColumn('preinvoice_orders', 'sales_stage'), fn ($q) => $q->where(fn ($stage) =>
+                $stage->whereNull('sales_stage')->orWhere('sales_stage', 'finance')))
             ->where(function ($query) {
                 $query->whereNull('stock_frozen_until')
                     ->orWhere('stock_frozen_until', '>', now());
@@ -348,6 +354,9 @@ class PreinvoiceController extends Controller
             ->withQueryString();
 
         $orders = $pendingQuery->paginate(20, ['*'], 'preinvoices_page')->withQueryString();
+        $creditExcesses = $activeTab === 'preinvoices' && SalesWorkflow::enabled()
+            ? app(SalesCredit::class)->financeExcesses($orders->getCollection())
+            : [];
 
         $financeReapprovalInvoices = Invoice::query()
             ->where('status', Invoice::STATUS_PENDING_FINANCE_REAPPROVAL)
@@ -367,8 +376,7 @@ class PreinvoiceController extends Controller
             'pending_finance' => $pendingCount,
             'reservation_expired' => $expiredCount,
             'pending_reapproval' => $reapprovalCount,
-            'expiring_soon' => PreinvoiceOrder::query()
-                ->where('status', PreinvoiceOrder::STATUS_PENDING_FINANCE)
+            'expiring_soon' => (clone $basePreinvoiceQuery)
                 ->whereNotNull('stock_frozen_until')
                 ->whereBetween('stock_frozen_until', [now(), now()->addHour()])
                 ->count(),
@@ -385,6 +393,7 @@ class PreinvoiceController extends Controller
 
         return view('preinvoice.drafts-index', compact(
             'orders',
+            'creditExcesses',
             'expiredOrders',
             'financeReapprovalInvoices',
             'financeReapprovalChanges',
@@ -414,11 +423,17 @@ class PreinvoiceController extends Controller
     {
         $status = (string) $request->query('status', '');
         $query = PreinvoiceOrder::query()->with(['creator:id,name'])->withCount('items');
-        if ($status !== '') {
+        $stages = SalesWorkflow::enabled() ? MySalesDocumentsService::REVIEW_STAGES : [];
+        $statusLabels = PreinvoiceOrder::statusLabels() + array_intersect_key($this->myPreinvoiceStatusLabels(), $stages);
+        if (isset($stages[$status])) {
+            $query->where('status', PreinvoiceOrder::STATUS_PENDING_FINANCE)->where('sales_stage', $stages[$status]);
+        } elseif ($status !== '') {
             $query->where('status', $status);
+            if ($stages && $status === PreinvoiceOrder::STATUS_PENDING_FINANCE) {
+                $query->where(fn ($stage) => $stage->whereNull('sales_stage')->orWhere('sales_stage', 'finance'));
+            }
         }
         $orders = $query->orderByDesc('id')->paginate(30)->withQueryString();
-        $statusLabels = PreinvoiceOrder::statusLabels();
 
         return view('preinvoice.all-index', compact('orders', 'status', 'statusLabels'));
     }
@@ -498,6 +513,7 @@ class PreinvoiceController extends Controller
             : $this->accessService->canSellerEditPreinvoiceItems($order, auth()->user());
         $primaryActionLabel = match (true) {
             $canEdit && $hasInvoice => 'اصلاح فاکتور و ارسال مجدد',
+            $canEdit && $statusKey === PreinvoiceOrder::STATUS_PENDING_FINANCE && $order->sales_stage === 'returned' => 'اصلاح و ارسال مجدد',
             $canEdit && $statusKey === PreinvoiceOrder::STATUS_DRAFT => 'ادامه ویرایش',
             $canEdit && $statusKey === PreinvoiceOrder::STATUS_RETURNED_TO_SALES => 'اصلاح و ارسال مجدد',
             $canEdit && $statusKey === PreinvoiceOrder::STATUS_RESERVATION_EXPIRED => 'بررسی و ثبت مجدد',
@@ -511,6 +527,7 @@ class PreinvoiceController extends Controller
                 : route('preinvoice.draft.edit', $order->uuid))
             : null;
         $disabledReason = match (true) {
+            $canEdit => null,
             $hasInvoice => 'فاکتور در وضعیت فعلی قابل اصلاح توسط فروشنده نیست.',
             ! in_array((string) $order->status, [PreinvoiceOrder::STATUS_DRAFT, PreinvoiceOrder::STATUS_RETURNED_TO_SALES, PreinvoiceOrder::STATUS_RESERVATION_EXPIRED], true) => 'وضعیت فعلی سند امکان ویرایش توسط فروشنده را نمی‌دهد.',
             ! $canEdit => 'شما مالک این پیش‌فاکتور نیستید یا مجوز ویرایش آن را ندارید.',
@@ -528,7 +545,7 @@ class PreinvoiceController extends Controller
             'status_key' => $statusKey,
             'status_label' => $hasInvoice
                 ? ($this->myInvoiceStatusLabels()[$statusKey] ?? Invoice::statusLabels()[$statusKey] ?? $statusKey)
-                : ($this->myPreinvoiceStatusLabels()[$statusKey] ?? $order->status_label),
+                : ($order->sales_stage ? $order->status_label : ($this->myPreinvoiceStatusLabels()[$statusKey] ?? $order->status_label)),
             'status_group' => $hasInvoice ? 'invoice' : 'preinvoice',
             'customer_name' => $invoice?->customer_name ?: $order->customer?->display_name ?: $order->customer_name,
             'customer_mobile' => $invoice?->customer_mobile ?: $order->customer?->mobile ?: $order->customer_mobile,
@@ -564,10 +581,13 @@ class PreinvoiceController extends Controller
             'secondary_action_label' => $canEdit ? 'مشاهده' : null,
             'secondary_action_url' => $canEdit ? $viewUrl : null,
             'disabled_reason' => $disabledReason,
-            'next_action_label' => $this->myPreinvoiceNextActionLabel($hasInvoice, $statusKey),
+            'next_action_label' => $canEdit && !$hasInvoice && $order->sales_stage === 'returned'
+                ? 'اصلاح و ارسال مجدد' : $this->myPreinvoiceNextActionLabel($hasInvoice, $statusKey),
             'view_url' => $viewUrl,
             'edit_url' => $editUrl,
-            'print_url' => $hasInvoice ? route('vouchers.sales.print', $invoice->uuid) : route('preinvoice.my.show', $order->uuid) . '?print=1',
+            'print_url' => $hasInvoice
+                ? route('invoices.print', $invoice->uuid)
+                : route('preinvoice.my.show', ['uuid' => $order->uuid, 'mode' => 'customer']),
         ];
     }
 
@@ -612,6 +632,16 @@ class PreinvoiceController extends Controller
     private function myNeedsActionMeta(PreinvoiceOrder $order, ?Invoice $invoice, bool $hasInvoice, string $statusKey): array
     {
         $empty = ['label' => null, 'reason' => null, 'message' => null, 'by' => null, 'at' => null, 'return_reason' => null, 'note' => null, 'unit' => null];
+
+        if (!$hasInvoice && $statusKey === PreinvoiceOrder::STATUS_PENDING_FINANCE && $order->sales_stage === 'returned') {
+            $last = collect($order->sales_history)->last();
+            return [
+                'label' => 'نیاز به اصلاح', 'reason' => 'ارجاع مدیر فروش',
+                'message' => 'سند را تا پایان مهلت رزرو اولیه اصلاح و دوباره ارسال کنید.',
+                'by' => $last['actor'] ?? null, 'at' => $order->updated_at,
+                'return_reason' => $last['note'] ?? null, 'note' => null, 'unit' => 'مدیر فروش',
+            ];
+        }
 
         if (! $hasInvoice && $statusKey === PreinvoiceOrder::STATUS_RETURNED_TO_SALES) {
             return [
@@ -671,6 +701,8 @@ class PreinvoiceController extends Controller
     private function myPreinvoiceStatusLabels(): array
     {
         return array_merge(PreinvoiceOrder::statusLabels(), [
+            MySalesDocumentsService::MANAGER_REVIEW => 'در انتظار مدیر فروش',
+            MySalesDocumentsService::MANAGER_RETURN => 'برگشت از مدیر فروش',
             PreinvoiceOrder::STATUS_DRAFT => 'پیش‌نویس',
             PreinvoiceOrder::STATUS_PENDING_FINANCE => 'در انتظار تایید مالی',
             PreinvoiceOrder::STATUS_RETURNED_TO_SALES => 'برگشت‌خورده از مالی',
@@ -745,7 +777,8 @@ class PreinvoiceController extends Controller
         }
 
         if ($request->has('print') || $request->has('mode')) {
-            $printData = $printService->preinvoiceData($order, (string) $request->query('mode', $request->query('print', 'warehouse')));
+            $mode = $request->query('mode', $request->query('print'));
+            $printData = $printService->preinvoiceData($order, $mode === 'warehouse' ? 'warehouse' : 'customer');
 
             return view('prints.invoice', compact('printData'));
         }
@@ -770,6 +803,9 @@ class PreinvoiceController extends Controller
     public function autosave(PreinvoiceAutosaveRequest $request)
     {
         $validated = $request->validated();
+        if (SalesWorkflow::enabled()) {
+            $this->assertSellerDiscountsDisabled($validated);
+        }
         $editingExistingDraft = (bool) ($validated['edit_existing_draft'] ?? false);
         if ($editingExistingDraft && empty($validated['draft_uuid'])) {
             throw ValidationException::withMessages([
@@ -1204,7 +1240,7 @@ class PreinvoiceController extends Controller
                     $existingOrder->loadMissing('items');
                     $existingRows = $existingOrder->items->map(fn ($item) => ['id' => (int) $item->product_id])->all();
                     $message = $this->blockedCountSubmissionMessage($existingRows)
-                        ?? 'این پیش‌فاکتور در وضعیت پیش‌نویس است؛ همان سند را باز کنید، اقلام را بررسی و دوباره به مالی ارسال کنید.';
+                        ?? 'این پیش‌فاکتور در وضعیت پیش‌نویس است. همان سند را باز کنید، اقلام را بررسی و دوباره ارسال کنید.';
                     return ['stocktake_draft_response' => redirect()->route('preinvoice.draft.edit', $existingOrder->uuid)
                         ->with('preinvoice_submit_succeeded', true)->with('warning', $message)];
                 }
@@ -1267,21 +1303,25 @@ class PreinvoiceController extends Controller
             $this->syncItems($order, $validated['products']);
             $this->preinvoiceDiscountService->applyToOrder($order->fresh('items'), $validated);
 
-            // Convert any draft-held stock into the existing official finance reservation
-            // inside the same transaction so submission keeps the established finance flow.
+            // Replace any temporary hold with one official reservation atomically.
             $this->releaseTemporaryDraftTokens(
                 [$validated['reservation_token'] ?? null, $order->draft_token],
-                'submitted_to_finance',
+                SalesWorkflow::enabled() ? 'submitted_to_manager' : 'submitted_to_finance',
                 'رزرو موقت قدیمی پیش از ایجاد رزرو رسمی آزاد شد.'
             );
             $quota->check($order, $lockedRules);
             app(\App\Services\SalesQuotaApprovalService::class)->invalidateForChangedOrder($order);
             $this->syncPreinvoiceReservations($order->fresh('items'), false, $reservationMeta);
             $order->update([
-                'total_price' => $this->calculateOrderTotal($order),
+                'total_price' => $this->calculateOrderTotal($order->fresh('items')),
                 'stock_frozen_until' => $reservationMeta['expires_at'],
                 'stock_released_at' => null,
             ]);
+
+            if (SalesWorkflow::enabled()) {
+                $this->sendToSalesManager($order, $validated['sales_note']);
+                return $reservationMeta;
+            }
 
             $this->notificationService->notifyRoleAfterCommit(
                 'finance',
@@ -1305,6 +1345,9 @@ class PreinvoiceController extends Controller
     private function saveTrueDraftFromRequest(Request $request, ?string $stocktakeWarning = null)
     {
         $validated = $this->validateDraftPayload($request, false);
+        if (SalesWorkflow::enabled() && isset($validated['sales_note'])) {
+            $validated['payment_terms_note'] = $validated['sales_note'];
+        }
 
         $order = DB::transaction(function () use ($validated, &$stocktakeWarning) {
             app(\App\Services\InventoryCountFreezeService::class)->fence();
@@ -1467,11 +1510,17 @@ class PreinvoiceController extends Controller
         // Do not make a non-locking stock decision before the transaction. The final
         // official reservation below is the authoritative, concurrent-safe stock check.
         $validated = $this->validateDraftPayload($request, false, $order);
+        $referralVersion = SalesWorkflow::enabled() ? $request->input('sales_referral_version') : null;
 
-        $reservationMeta = ReservationSideEffects::transaction(function () use ($order, $validated, $isSubmit, $submission) {
+        $reservationMeta = ReservationSideEffects::transaction(function () use ($order, $validated, $isSubmit, $submission, $referralVersion) {
             app(\App\Services\InventoryCountFreezeService::class)->fence();
             $stocktakeWarning = $this->blockedCountSubmissionMessage($validated['products']);
-            if ($stocktakeWarning !== null) $isSubmit = false;
+            if ($stocktakeWarning !== null) {
+                $isSubmit = false;
+                if (SalesWorkflow::enabled() && isset($validated['sales_note'])) {
+                    $validated['payment_terms_note'] = $validated['sales_note'];
+                }
+            }
             auth()->user()->newQuery()->whereKey(auth()->id())->lockForUpdate()->firstOrFail();
             $quota = app(SalesLimitGuard::class);
             $lockedRules = $isSubmit ? $quota->lockRules() : null;
@@ -1489,7 +1538,27 @@ class PreinvoiceController extends Controller
                 ]);
             }
 
-            if ($isSubmit && ! in_array($order->status, [
+            $returned = SalesWorkflow::enabled() && $order->sales_stage === 'returned'
+                && $order->status === PreinvoiceOrder::STATUS_PENDING_FINANCE;
+            // A second referral can reach the same stage, and an expired order can be
+            // editable again. Neither is the correction that the seller opened.
+            if (($returned || $referralVersion !== null)
+                && (!$returned || !is_string($referralVersion) || !hash_equals(SalesWorkflow::version($order), $referralVersion))) {
+                throw ValidationException::withMessages([
+                    'preinvoice' => 'وضعیت یا توضیح ارجاع تغییر کرده است. پیش‌فاکتور را دوباره از فهرست باز کنید. تغییری ثبت نشد.',
+                ])->redirectTo(route('preinvoice.my.index', $returned ? ['tab' => MySalesDocumentsService::TAB_NEEDS_CORRECTION] : []));
+            }
+            if ($returned) {
+                if (!$isSubmit || !$order->stock_frozen_until?->isFuture() || $order->stock_released_at) {
+                    throw ValidationException::withMessages([
+                        'preinvoice' => $stocktakeWarning !== null
+                            ? 'در زمان انبارگردانی امکان ارسال مجدد این اقلام وجود ندارد. سند و رزرو قبلی تغییری نکردند.'
+                            : 'سند ارجاعی فقط تا پایان رزرو اولیه قابل اصلاح و ارسال مجدد است. فهرست را دوباره باز کنید.',
+                    ]);
+                }
+                app(PreinvoiceReservationService::class)->assertFinanceApprovable($order, auth()->user());
+            }
+            if ($isSubmit && !$returned && ! in_array($order->status, [
                     PreinvoiceOrder::STATUS_DRAFT,
                     PreinvoiceOrder::STATUS_RETURNED_TO_SALES,
                     PreinvoiceOrder::STATUS_RESERVATION_EXPIRED,
@@ -1518,10 +1587,12 @@ class PreinvoiceController extends Controller
             ])->all();
 
             $stockLocked = $this->hasActiveFreeze($order);
-            if ($isSubmit && $stockLocked) {
+            if ($isSubmit && $stockLocked && !$returned) {
                 $this->assertCentralStockForPositiveDeltas($oldItems, $newItems);
             }
-            $reservationMeta = $this->reservationExpirationForCustomer($customer);
+            $reservationMeta = $returned
+                ? ['expires_at' => $order->stock_frozen_until, 'resubmitted' => true]
+                : $this->reservationExpirationForCustomer($customer);
 
             $order->update([
                 'customer_id' => $customer?->id,
@@ -1547,7 +1618,7 @@ class PreinvoiceController extends Controller
             if ($isSubmit) {
                 $this->releaseTemporaryDraftTokens(
                     [$validated['reservation_token'] ?? null, $order->draft_token],
-                    'submitted_to_finance',
+                    SalesWorkflow::enabled() ? 'submitted_to_manager' : 'submitted_to_finance',
                     'رزرو موقت قدیمی پیش از ایجاد/همگام‌سازی رزرو رسمی آزاد شد.'
                 );
                 $weeklyAssessed = $quota->check($order, $lockedRules);
@@ -1568,7 +1639,7 @@ class PreinvoiceController extends Controller
                 }
             }
 
-            if ($isSubmit && ! $stockLocked) {
+            if ($isSubmit && (!$stockLocked || $returned)) {
                 $this->syncPreinvoiceReservations($order->fresh('items'), false, $reservationMeta);
             } elseif ($stockLocked) {
                 $this->syncPreinvoiceReservations($order->fresh('items'));
@@ -1578,6 +1649,13 @@ class PreinvoiceController extends Controller
 
             $order->refresh()->load(['items.product', 'items.variant', 'invoice.items']);
             $oldStatus = (string) $order->status;
+            if ($order->sales_stage && SalesWorkflow::enabled()) {
+                // A former cheque schedule is no longer agreed after seller edits.
+                $order->sales_terms = null;
+                if (!$isSubmit) {
+                    $order->sales_stage = null;
+                }
+            }
             $draftToken = trim((string) ($order->draft_token ?? ''));
             if (! $isSubmit && $draftToken === '') {
                 $draftToken = trim((string) ($validated['reservation_token'] ?? ''));
@@ -1617,7 +1695,10 @@ class PreinvoiceController extends Controller
                 }}
 
             app(\App\Services\CustomerSaleAuthorization::class)->bind($order, auth()->user(), $validated['sale_authorization_context'] ?? null);
-            if ($isSubmit) {
+            $managerReview = $isSubmit && SalesWorkflow::enabled();
+            if ($managerReview) {
+                $this->sendToSalesManager($order, $validated['sales_note']);
+            } elseif ($isSubmit) {
                 $this->notificationService->notifyRoleAfterCommit(
                     'finance',
                     'preinvoice_submitted',
@@ -1630,15 +1711,16 @@ class PreinvoiceController extends Controller
 
             $this->syncExistingInvoiceFromOrderForReapproval($order->fresh(['items', 'invoice.items']));
 
+            $submitMessage = $managerReview ? 'پیش‌فاکتور برای بررسی به مدیر فروش ارسال شد.' : 'پیش‌فاکتور ثبت نهایی شد و به صف تایید مالی رفت.';
             $order->reviews()->create([
                 'user_id' => auth()->id(),
-                'action' => $isSubmit ? 'seller_submitted_to_finance' : 'preinvoice_draft_updated',
-                'reason' => $stocktakeWarning ?? ($isSubmit ? 'پیش‌فاکتور ثبت نهایی شد و به صف تایید مالی رفت.' : 'پیش‌فاکتور به صورت پیش‌نویس ذخیره شد.'),
+                'action' => $managerReview ? 'seller_submitted_to_manager' : ($isSubmit ? 'seller_submitted_to_finance' : 'preinvoice_draft_updated'),
+                'reason' => $stocktakeWarning ?? ($isSubmit ? $submitMessage : 'پیش‌فاکتور به صورت پیش‌نویس ذخیره شد.'),
                 'before_items' => $before,
                 'after_items' => $this->snapshotItems($order->fresh('items.product', 'items.variant')),
             ]);
 
-            ActivityLogger::log($isSubmit ? 'preinvoice_submitted' : 'preinvoice_draft_updated', $order->fresh(), $isSubmit ? 'پیش‌فاکتور ثبت نهایی شد و به صف تایید مالی ارسال شد.' : 'پیش‌فاکتور به صورت پیش‌نویس بروزرسانی شد.', [
+            ActivityLogger::log($isSubmit ? 'preinvoice_submitted' : 'preinvoice_draft_updated', $order->fresh(), $isSubmit ? $submitMessage : 'پیش‌فاکتور به صورت پیش‌نویس بروزرسانی شد.', [
                 'old_status' => $oldStatus,
                 'new_status' => $isSubmit ? PreinvoiceOrder::STATUS_PENDING_FINANCE : PreinvoiceOrder::STATUS_DRAFT,
                 'user_id' => auth()->id(),
@@ -1657,6 +1739,10 @@ class PreinvoiceController extends Controller
     {
         if (! empty($reservationMeta['stocktake_warning'])) {
             return back()->with('preinvoice_submit_succeeded', true)->with('warning', $reservationMeta['stocktake_warning']);
+        }
+        if ($isSubmit && SalesWorkflow::enabled()) {
+            return redirect()->route('preinvoice.my.index')->with('preinvoice_submit_succeeded', true)
+                ->with('success', $this->finalSubmitSuccessMessage($reservationMeta));
         }
         // Once submitted, a pending-finance document cannot be reopened in the draft editor.
         $response = $isSubmit
@@ -1772,11 +1858,14 @@ class PreinvoiceController extends Controller
     {
         $this->prepareProductsPayload($request);
 
+        $workflow = SalesWorkflow::enabled();
+        $sendToManager = $workflow && $request->input('intent') !== 'draft';
         $validated = $request->validate([
+            'sales_note' => $workflow ? (($sendToManager ? 'required' : 'nullable').'|string|max:2000') : 'exclude',
             'reservation_token' => 'nullable|uuid',
             'sale_authorization_context' => 'nullable|uuid',
             'autosave_uuid' => 'nullable|string',
-            'customer_id' => 'nullable|integer|exists:customers,id',
+            'customer_id' => ($sendToManager ? 'required' : 'nullable').'|integer|exists:customers,id',
             'customer_name' => 'required|string|max:255',
             'customer_mobile' => 'required|string|max:20',
             'customer_address' => 'nullable|string|max:1000',
@@ -1816,7 +1905,20 @@ class PreinvoiceController extends Controller
             'products.*.quantity.required' => 'تعداد یکی از ردیف‌ها ارسال نشده است.',
             'products.*.quantity.min' => 'تعداد هر ردیف باید حداقل یک باشد.',
             'products_payload.required' => 'اطلاعات اقلام پیش‌فاکتور ارسال نشده است.',
+            'sales_note.required' => 'برای ارسال به مدیر فروش، توضیح خود را بنویسید.',
+            'customer_id.required' => 'برای صدور سند مالی، مشتری را از فهرست پرونده‌ها انتخاب کنید.',
+            'sales_note.max' => 'توضیح ارسال حداکثر ۲۰۰۰ نویسه باشد.',
         ]);
+
+        if ($workflow) {
+            if (!$sendToManager && array_key_exists('sales_note', $validated)) {
+                $validated['payment_terms_note'] = $validated['sales_note'];
+            }
+            $this->assertSellerDiscountsDisabled($validated);
+            // Stale draft data and arbitrary nested discount keys cannot reach the allocator.
+            $validated['discount_breakdown'] = '{"groups":[],"order_discount_value":0}';
+            $validated['discount_amount'] = 0;
+        }
 
         $provinceId = !empty($validated['province_id']) ? (int) $validated['province_id'] : null;
         $cityId = !empty($validated['city_id']) ? (int) $validated['city_id'] : null;
@@ -1873,6 +1975,26 @@ class PreinvoiceController extends Controller
         return $validated;
     }
 
+    private function assertSellerDiscountsDisabled(array $payload): void
+    {
+        $breakdown = $this->decodeDiscountBreakdown($payload['discount_breakdown'] ?? null) ?? [];
+        if ((int) ($payload['discount_amount'] ?? 0) || (float) ($payload['invoice_discount_value'] ?? 0)
+            || (float) ($breakdown['order_discount_value'] ?? 0) || !empty($breakdown['groups'])
+            || collect($payload['products'] ?? [])->contains(fn ($row) => (int) ($row['line_discount_amount'] ?? 0) !== 0)) {
+            throw ValidationException::withMessages(['discount_amount' => 'تخفیف ردیفی مجاز نیست. تخفیف کل را مدیر فروش تعیین می‌کند.']);
+        }
+    }
+
+    private function sendToSalesManager(PreinvoiceOrder $order, string $note): void
+    {
+        $action = $order->sales_stage === 'returned' ? 'اصلاح و ارسال مجدد به مدیر فروش' : 'ارسال به مدیر فروش';
+        $order->sales_stage = 'manager';
+        $order->sales_terms = null;
+        SalesWorkflow::record($order, auth()->user(), $action, $note,
+            $order->items()->sum('quantity').' عدد، مبلغ '.Currency::formatRialNumber($order->total_price).' ریال');
+        $order->save();
+    }
+
     /** Validate the requested snapshot and current catalog prices under the submission locks. */
     private function assertDraftPricesForSubmission(array $rows, $variants): void
     {
@@ -1881,7 +2003,11 @@ class PreinvoiceController extends Controller
             $variant = $variants->get((int) $row['variety_id']);
             if ((int) ($row['price'] ?? $variant?->sell_price ?? 0) <= 0
                 || (int) ($variant?->sell_price ?? 0) <= 0) {
-                $errors["products.{$index}.price"] = 'قیمت فروش جاری این تنوع معتبر نیست؛ قبل از ارسال به مالی، قیمت فروش را مشخص کنید. پیش‌نویس قابل نگهداری است.';
+                $errors["products.{$index}.price"] = SalesWorkflow::enabled()
+                    ? 'قیمت فروش جاری این تنوع معتبر نیست. قبل از ارسال به مدیر فروش، قیمت کالا را مشخص کنید.'
+                    : 'قیمت فروش جاری این تنوع معتبر نیست؛ قبل از ارسال به مالی، قیمت فروش را مشخص کنید. پیش‌نویس قابل نگهداری است.';
+            } elseif (SalesWorkflow::enabled() && isset($row['price']) && (int) $row['price'] !== (int) $variant->sell_price) {
+                $errors["products.{$index}.price"] = 'قیمت ردیف با نرخ فروش فعلی یکسان نیست. کالا را دوباره انتخاب کنید.';
             }
         }
         if ($errors !== []) throw ValidationException::withMessages($errors);
@@ -2513,6 +2639,11 @@ class PreinvoiceController extends Controller
 
     private function resolveShippingPrice(int $shippingId): int
     {
+        if (SalesWorkflow::enabled()) {
+            // The chosen method is only a preference until dispatch.
+            return 0;
+        }
+
         return (int) ShippingMethod::query()->whereKey($shippingId)->value('price');
     }
 
@@ -2828,6 +2959,11 @@ class PreinvoiceController extends Controller
 
     private function finalSubmitSuccessMessage(array $reservationMeta): string
     {
+        if (SalesWorkflow::enabled()) {
+            return !empty($reservationMeta['resubmitted'])
+                ? 'پیش‌فاکتور با حفظ مهلت رزرو اولیه دوباره به مدیر فروش ارسال شد.'
+                : 'پیش‌فاکتور به مدیر فروش ارسال شد. مهلت رزرو کالا از اولین ارسال ۲۴ ساعت است.';
+        }
         return '✅ پیش‌فاکتور ثبت نهایی شد، موجودی به مدت ۲۴ ساعت رزرو شد و به صف تایید مالی ارسال شد.';
     }
 
@@ -3020,6 +3156,9 @@ class PreinvoiceController extends Controller
 
     public function canFinanceEditPreinvoice(PreinvoiceOrder $order, $user): bool
     {
+        if ($order->sales_stage !== null) {
+            return false;
+        }
         if (! $user || ! PageAccessCatalog::userCan($user, 'page.sales.preinvoice_finance_review')) {
             return false;
         }
@@ -3041,6 +3180,10 @@ class PreinvoiceController extends Controller
             ->where('uuid', $uuid)
             ->firstOrFail();
 
+        if ($order->sales_stage !== null) {
+            abort_unless($order->sales_stage === 'finance', 403);
+            return redirect()->route('sales-workflow.show', $order);
+        }
         abort_unless($this->canFinanceEditPreinvoice($order, auth()->user()), $order->invoice ? 409 : 403);
 
         $zeroPriceItems = $order->items->filter(fn ($item) => (int) $item->price <= 0)->pluck('id')->all();
@@ -3081,6 +3224,7 @@ class PreinvoiceController extends Controller
         try {
             return ReservationSideEffects::transaction(function () use ($uuid, $validated, $request) {
                 $order = PreinvoiceOrder::query()->where('uuid', $uuid)->lockForUpdate()->with('invoice')->firstOrFail();
+                abort_if($order->sales_stage !== null, 409, 'برای تطبیق اسناد از صف تأیید مالی استفاده کنید.');
                 // Retried approvals and expired reservations retain the existing finalizer behavior.
                 if ($order->invoice || $order->status === PreinvoiceOrder::STATUS_CONVERTED_TO_INVOICE
                     || $order->status === PreinvoiceOrder::STATUS_RESERVATION_EXPIRED
@@ -3183,6 +3327,7 @@ class PreinvoiceController extends Controller
         abort_unless($this->canHandleFinanceActions(), 403);
 
         $order = PreinvoiceOrder::with(['items', 'invoice'])->where('uuid', $uuid)->firstOrFail();
+        abort_if($order->sales_stage !== null, 409, 'صدور فاکتور فقط از مسیر تطبیق اسناد مجاز است.');
         if ($order->invoice || $order->status === PreinvoiceOrder::STATUS_CONVERTED_TO_INVOICE) {
             if ($order->invoice) {
                 return $this->financeResultRedirect($order->invoice)->with('success', 'این پیش‌فاکتور قبلاً به فاکتور تبدیل شده است.');
@@ -3206,18 +3351,22 @@ class PreinvoiceController extends Controller
             'payments.*.amount' => 'required_with:payments|integer|min:1',
             'payments.*.paid_at' => 'required_with:payments|date',
             'payments.*.note' => 'nullable|string|max:2000',
+            'payments.*.tracking_number' => 'nullable|string|max:190',
+            'payments.*.payment_identifier' => 'nullable|string|max:190',
             'payments.*.bank_name' => 'nullable|string|max:255',
             'payments.*.cheque_bank_name' => 'nullable|string|max:255',
             'payments.*.cheque_branch_name' => 'nullable|string|max:255',
-            'payments.*.cheque_number' => 'nullable|string|max:255',
+            'payments.*.cheque_number' => 'required_if:payments.*.method,cheque|nullable|string|max:255',
             'payments.*.cheque_amount' => 'nullable|integer|min:1',
+            'payments.*.due_date' => 'nullable|date',
+            'payments.*.received_at' => 'nullable|date',
             'payments.*.cheque_due_date' => 'nullable|date',
             'payments.*.cheque_received_at' => 'nullable|date',
             'payments.*.cheque_customer_name' => 'nullable|string|max:255',
             'payments.*.cheque_customer_code' => 'nullable|string|max:255',
             'payments.*.cheque_account_number' => 'nullable|string|max:255',
             'payments.*.cheque_account_holder' => 'nullable|string|max:255',
-            'payments.*.cheque_status' => 'nullable|in:pending,cleared,bounced,registered,unregistered',
+            'payments.*.cheque_status' => 'nullable|in:pending,registered,unregistered',
         ]);
 
         try {
@@ -3228,6 +3377,7 @@ class PreinvoiceController extends Controller
                     ->with('items')
                     ->firstOrFail();
                 $order = $lockedOrder;
+                abort_if($order->sales_stage !== null, 409, 'صدور فاکتور فقط از مسیر تطبیق اسناد مجاز است.');
                 if ($order->status === PreinvoiceOrder::STATUS_RESERVATION_EXPIRED || ($order->stock_frozen_until && $order->stock_frozen_until->lte(now()))) {
                     $this->reservationExpiryService->expireIfNeeded($order, auth()->user(), 'finance_finalize');
                     throw ValidationException::withMessages(['preinvoice' => 'زمان رزرو این پیش‌فاکتور به پایان رسیده است. سند برای بررسی مجدد به فروشنده بازگردانده شد.']);
@@ -3255,6 +3405,37 @@ class PreinvoiceController extends Controller
                     PreinvoiceOrder::STATUS_WAREHOUSE_APPROVED_WAITING_FINANCE,
                 ], true)) {
                     abort(403);
+                }
+
+                // The old modal and finance editor post different names for cheque dates.
+                // Check existing receipts before issuing an invoice or consuming its hold.
+                $rows = $validated['payments'] ?? [];
+                if ($rows && $order->customer_id) {
+                    Customer::withTrashed()->whereKey($order->customer_id)->lockForUpdate()->firstOrFail(['id']);
+                    $cheques = $serials = $cashReferences = [];
+                    foreach ($rows as $i => $row) {
+                        if ($row['method'] === 'cheque') {
+                            if (blank($row['due_date'] ?? $row['cheque_due_date'] ?? null)) {
+                                throw ValidationException::withMessages(["payments.$i.cheque_due_date" => 'سررسید چک را وارد کنید.']);
+                            }
+                            $this->paymentService->checkBatchSerial(
+                                $serials, $row['cheque_bank_name'] ?? $row['bank_name'] ?? '', $row['cheque_number'],
+                                $row['cheque_account_number'] ?? null, "payments.$i.cheque_number"
+                            );
+                            $cheques[$i] = $row;
+                        } elseif (filled($reference = $row['payment_identifier'] ?? $row['tracking_number'] ?? null)) {
+                            $key = $this->paymentService->comparisonKey($reference);
+                            if ($key === '') continue;
+                            if (isset($cashReferences[$row['amount']][$key])) {
+                                throw ValidationException::withMessages(["payments.$i.payment_identifier" => 'این شناسه و مبلغ نقدی قبلاً در همین فرم وارد شده است.']);
+                            }
+                            $cashReferences[$row['amount']][$key] = true;
+                            $this->paymentService->assertNewCash(
+                                $order->customer_id, (int) $row['amount'], $reference, field: "payments.$i.payment_identifier"
+                            );
+                        }
+                    }
+                    if ($cheques) $this->paymentService->assertNewCheques($order->customer_id, $cheques);
                 }
 
                 $officialInvoiceUuid = $existingInvoice?->uuid;
@@ -3476,6 +3657,7 @@ class PreinvoiceController extends Controller
 
         DB::transaction(function () use ($uuid, $data) {
             $order = PreinvoiceOrder::query()->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+            abort_if($order->sales_stage !== null, 409, 'از گزینهٔ برگشت به مدیر فروش استفاده کنید.');
             abort_if(! in_array($order->status, [
                 PreinvoiceOrder::STATUS_PENDING_FINANCE,
                 PreinvoiceOrder::STATUS_WAREHOUSE_APPROVED_WAITING_FINANCE,
@@ -3524,6 +3706,7 @@ class PreinvoiceController extends Controller
 
         DB::transaction(function () use ($uuid, $data) {
             $order = PreinvoiceOrder::query()->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+            abort_if($order->sales_stage !== null, 409, 'این سفارش را برای اصلاح به مدیر فروش بازگردانید.');
             abort_if(! in_array($order->status, [
                 PreinvoiceOrder::STATUS_PENDING_FINANCE,
                 PreinvoiceOrder::STATUS_WAREHOUSE_APPROVED_WAITING_FINANCE,

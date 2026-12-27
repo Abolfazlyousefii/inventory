@@ -30,6 +30,7 @@
         <env name="DB_DATABASE" value=":memory:" force="true"/>
         <env name="MAIL_MAILER" value="array" force="true"/>
         <env name="SMS_DRIVER" value="log" force="true"/>
+        <env name="SALES_WORKFLOW_ENABLED" value="false" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array" force="true"/>
         <env name="PULSE_ENABLED" value="false"/>

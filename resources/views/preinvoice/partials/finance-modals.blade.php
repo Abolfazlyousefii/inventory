@@ -5,6 +5,7 @@
   @endforeach
 @elseif(($activeTab ?? '') === 'reapprovals')
   @foreach($financeReapprovalInvoices as $invoice)
+    @continue($invoice->hasApprovedSalesTerms())
     @include('preinvoice.partials.finance-reapproval-changes', ['invoice' => $invoice, 'changes' => $financeReapprovalChanges[$invoice->id]])
   @endforeach
 @endif

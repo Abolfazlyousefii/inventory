@@ -8,10 +8,11 @@
 	$toJalali = fn($date) => $date ? Jalalian::fromDateTime($date)->format('Y/m/d H:i') : '—';
 	$money = fn($amount) => Currency::formatRial((int) $amount);
 	$itemsCount = (int) $invoice->items->sum('quantity');
-	$shippingMethod = $invoice->dispatchShippingMethod?->name
+	$dispatch = $invoice->shipped_at ? $invoice->dispatchReceipt : null;
+	$shippingMethod = $dispatch?->method_name ?? $invoice->dispatchShippingMethod?->name
 		?? $invoice->shippingMethod?->name
 		?? ($invoice->shipping_method_id || $invoice->shipping_id ? 'روش ارسال #' . ($invoice->shipping_method_id ?: $invoice->shipping_id) : null);
-	$shippingCost = (int) ($invoice->shipping_cost ?? $invoice->shipping_price ?? 0);
+	$shippingCost = (int) ($dispatch?->freight ?? $invoice->shipping_cost ?? $invoice->shipping_price ?? 0);
 	$hasShippingInfo = filled($shippingMethod) || $shippingCost > 0 || filled($invoice->shipping_note) || filled($invoice->shipped_at) || filled($invoice->shipped_by);
 	$statusClass = match ((string) $invoice->status) {
 		Invoice::STATUS_SHIPPED => 'is-success',
@@ -87,8 +88,8 @@
 				<div class="invoice-view-subtitle">فاکتور شماره {{ $invoice->uuid }} — اطلاعات کامل فاکتور و اقلام آن به صورت فقط‌خواندنی</div>
 			</div>
 			<div class="invoice-view-actions">
-				<a href="{{ url()->previous() === url()->current() ? route('vouchers.sales.queue') : url()->previous() }}" class="btn btn-outline-secondary">بازگشت</a>
-				<a href="{{ route('vouchers.sales.print', $invoice->uuid) }}" target="_blank" class="btn btn-primary">چاپ</a>
+				<a href="{{ $previous ?? route('vouchers.sales.queue') }}" class="btn btn-outline-secondary">بازگشت</a>
+				<a href="{{ route('vouchers.sales.print', $invoice->uuid) }}" target="_blank" class="btn btn-primary" rel="noopener">چاپ انبار</a>
 			</div>
 		</div>
 
@@ -121,10 +122,10 @@
 				<div class="invoice-summary-item"><div class="invoice-summary-label">تعداد اقلام</div><div class="invoice-summary-value">{{ number_format($itemsCount) }} قلم</div></div>
 				<div class="invoice-summary-item"><div class="invoice-summary-label">فروشنده / اپراتور</div><div class="invoice-summary-value">        {{ $invoice->effectiveSeller()?->name ?: '—' }} </div></div>
 				<div class="invoice-summary-item"><div class="invoice-summary-label">تاریخ ایجاد</div><div class="invoice-summary-value">{{ $toJalali($invoice->created_at) }}</div></div>
-				<div class="invoice-summary-item"><div class="invoice-summary-label">تاریخ تایید/تغییر مالی</div><div class="invoice-summary-value">{{ $toJalali($invoice->status_changed_at) }}</div></div>
+				<div class="invoice-summary-item"><div class="invoice-summary-label">آخرین تغییر وضعیت</div><div class="invoice-summary-value">{{ $toJalali($invoice->status_changed_at) }}</div></div>
 				<div class="invoice-summary-item"><div class="invoice-summary-label">تاریخ آماده ارسال</div><div class="invoice-summary-value">{{ $invoice->status === Invoice::STATUS_READY_TO_SHIP ? $toJalali($invoice->status_changed_at) : $toJalali($invoice->collected_at) }}</div></div>
 				<div class="invoice-summary-item"><div class="invoice-summary-label">تاریخ ارسال</div><div class="invoice-summary-value">{{ $toJalali($invoice->shipped_at) }}</div></div>
-				<div class="invoice-summary-item"><div class="invoice-summary-label">آدرس</div><div class="invoice-summary-value">{{ $invoice->display_customer_address ?: '—' }}</div></div>
+				<div class="invoice-summary-item"><div class="invoice-summary-label">آدرس</div><div class="invoice-summary-value">{{ $dispatch ? ($dispatch->address ?: 'تحویل حضوری') : ($invoice->display_customer_address ?: '—') }}</div></div>
 			</div>
 		</div>
 
@@ -133,7 +134,13 @@
 			@if($hasShippingInfo)
 				<div class="invoice-meta-list">
 					<div class="invoice-meta-row"><span>روش ارسال</span><span>{{ $shippingMethod ?: '—' }}</span></div>
-					<div class="invoice-meta-row"><span>هزینه ارسال</span><span>{{ $money($shippingCost) }}</span></div>
+					<div class="invoice-meta-row"><span>{{ $dispatch?->method_type === 'collect' ? 'پس‌کرایه با گیرنده' : 'هزینه ارسال' }}</span><span>{{ $money($shippingCost) }}</span></div>
+					@if($dispatch)
+						<div class="invoice-meta-row"><span>تعداد بسته</span><span>{{ \App\Support\SalesActivityFormat::number($dispatch->packages) }}</span></div>
+						@if($dispatch->tracking_code !== null)
+							<div class="invoice-meta-row"><span>کد رهگیری</span><bdi>{{ \App\Support\SalesActivityFormat::fa($dispatch->tracking_code) }}</bdi></div>
+						@endif
+					@endif
 					<div class="invoice-meta-row"><span>توضیحات ارسال</span><span>{{ $invoice->shipping_note ?: '—' }}</span></div>
 					<div class="invoice-meta-row"><span>زمان ارسال</span><span>{{ $toJalali($invoice->shipped_at) }}</span></div>
 					<div class="invoice-meta-row"><span>ارسال‌کننده</span><span>{{ $invoice->shippedBy?->name ?: '—' }}</span></div>

@@ -3,6 +3,7 @@
 namespace App\Services\Finance;
 
 use App\Models\Invoice;
+use App\Models\InvoicePayment;
 use App\Models\SellerSalesDocument;
 use App\Models\SellerSalesDocumentAdjustment;
 use App\Models\SellerSalesDocumentItem;
@@ -541,7 +542,8 @@ class SellerCommissionDocumentService
             ->pluck('invoice_id')
             ->unique();
 
-        $cashTotal = \App\Models\InvoicePayment::whereIn('invoice_id', $invoiceIds)
+        $cashTotal = DB::query()->fromSub(InvoicePayment::appliedRows(), 'applied')
+            ->whereIn('invoice_id', $invoiceIds)
             ->where('method', 'cash')
             ->sum('amount');
 

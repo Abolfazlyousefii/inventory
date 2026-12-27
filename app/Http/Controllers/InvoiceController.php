@@ -23,6 +23,7 @@ use App\Services\WarehouseCollectionService;
 use App\Services\WarehousePendingRefreshService;
 use App\Services\WarehouseStockService;
 use App\Support\Currency;
+use App\Support\CollectionQueue;
 use App\Support\PageAccessCatalog;
 use App\Support\PermissionCatalog;
 use App\Support\SalesDocumentTotals;
@@ -278,6 +279,7 @@ class InvoiceController extends Controller
 
         $invoices = ( clone $baseQuery )->with([
             'payments.cheque',
+                ...(\App\Models\InvoicePayment::supportsAllocations() ? ['sharedPayments.cheque'] : []),
             'customer:id,crm_customer_id,first_name,last_name,mobile',
             'preinvoiceOrder:id,uuid,created_by',
             'preinvoiceOrder.creator:id,name',
@@ -291,7 +293,7 @@ class InvoiceController extends Controller
             'count'     => $pageRows->count(),
             'total'     => (int) $pageRows->sum('total'),
             'paid'      => (int) $pageRows->sum(fn( $invoice ) => (int) ( $invoice->paid_total ?? 0 )),
-            'remaining' => (int) $pageRows->sum(fn( $invoice ) => max((int) $invoice->total - (int) ( $invoice->paid_total ?? 0 ), 0)),
+            'remaining' => (int) $pageRows->sum(fn( $invoice ) => max((int) $invoice->total - $invoice->applied_return_amount - (int) ( $invoice->paid_total ?? 0 ), 0)),
         ];
 
         $statusLabels        = $this->statusService->labels();
@@ -369,7 +371,7 @@ class InvoiceController extends Controller
         $query = $this->liveInvoiceQuery($filters, $from, $to);
         $summary = $this->liveInvoiceSummary(clone $query);
         // List exports need the same filters, without the screen's diagnostic subqueries.
-        $query->select('invoices.*');
+        $query->select('invoices.*')->selectRaw('COALESCE(returns_by_sale.return_credit, 0) AS applied_return_amount');
         $query = $this->prepareLiveInvoiceRows($query, $filters)->orderByDesc('invoices.created_at')->orderByDesc('invoices.id');
         $description = [
             'از: '.($from ? Jalalian::fromCarbon($from)->format('Y/m/d') : 'ابتدا'),
@@ -425,7 +427,7 @@ class InvoiceController extends Controller
         $allowedStatuses = $this->statusService->all();
 
         $invoices = Invoice::query()
-            ->with([ 'items.product', 'items.variant', 'preinvoiceOrder:id,created_by' ])
+            ->with([ 'items.product', 'items.variant', 'preinvoiceOrder:id,created_by,sales_stage' ])
             ->when($q !== '', function ( $query ) use ( $q ) {
                 $query->where(function ( $qq ) use ( $q ) {
                     $qq->where('uuid', 'like', "%{$q}%")
@@ -446,21 +448,47 @@ class InvoiceController extends Controller
         return view('vouchers.sales.index', compact('invoices', 'q', 'status', 'statusLabels', 'allowedStatuses'));
     }
 
-    public function salesQueue( Request $request ) {
-        $invoices = $this->salesQueueQuery(false)
-            ->orderByDesc('invoices.created_at')
-            ->orderByDesc('invoices.id')
-            ->paginate(20)
-            ->withQueryString();
+    public function salesQueue(Request $request, CollectionQueue $filter) {
+        $counts = $filter->counts();
+        $total = $counts[$filter->bucket] ?? ($counts['waiting'] + $counts['collecting']);
+        // A receipt or referral can empty the last page while the operator is working.
+        $page = min($filter->page, max(1, (int) ceil($total / 20)));
+        $context = $filter->context();
+        unset($context['page']);
+        if ($page > 1) $context['page'] = $page;
+        $invoices = $filter->rows()->paginate(20, ['*'], 'page', $page, $total)->appends($context);
 
-        return view('vouchers.sales.queue', [
-            'invoices'      => $invoices,
-            'statusLabels'  => $this->statusService->labels(),
-            'queueStatuses' => $this->queueStatuses(),
-            'title'         => 'صف جمع‌آوری فاکتورها',
-            'subtitle'      => 'فاکتورهای تاییدشده مالی که باید توسط انبار جمع‌آوری شوند.',
-            'isShippedPage' => false,
-        ]);
+        return response()->view('vouchers.sales.collection-queue', [
+            'invoices' => $invoices, 'context' => $context, 'counts' => $counts,
+            'bucket' => $filter->bucket, 'q' => $filter->q,
+            'canReceive' => PageAccessCatalog::userCanRoute($request->user(), 'vouchers.sales.queue.receive'),
+            'canStart' => PageAccessCatalog::userCanRoute($request->user(), 'vouchers.sales.queue.start-collection'),
+            'canPrint' => PageAccessCatalog::userCanRoute($request->user(), 'vouchers.sales.queue.pick-sheet'),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function collectionWorkspace(string $uuid, Request $request, CollectionQueue $filter) {
+        $invoice = CollectionQueue::visible()->where('uuid', $uuid)
+            ->with(['items.product', 'items.variant', 'warehouseReceivedBy:id,name', 'collectionStartedBy:id,name', 'preinvoiceOrder'])
+            ->first();
+        if (!$invoice) {
+            return redirect()->route('vouchers.sales.queue', $filter->context())
+                ->withErrors(['status' => 'این فاکتور دیگر در صف انبار نیست.']);
+        }
+        $user = $request->user();
+        $collecting = $invoice->status === Invoice::STATUS_COLLECTING
+            && PageAccessCatalog::userCanRoute($user, 'vouchers.sales.queue.complete-collection');
+        return response()->view('vouchers.sales.collect', [
+            'invoice' => $invoice, 'context' => $filter->context(), 'active' => $collecting,
+            'statusLabel' => $this->statusService->labels()[$invoice->status],
+            'version' => $collecting ? $this->warehouseCollectionService->collectionVersion($invoice) : '',
+            'canPrint' => PageAccessCatalog::userCanRoute($user, 'vouchers.sales.queue.pick-sheet'),
+            'canReport' => $collecting && $invoice->canProposeCollectionChange() && \App\Support\SalesWorkflow::enabled()
+                && PageAccessCatalog::userCanRoute($user, 'vouchers.sales.queue.report'),
+            'legacyEditUrl' => $collecting && !$invoice->hasApprovedSalesTerms()
+                && PageAccessCatalog::userCanRoute($user, 'vouchers.sales.collection.edit')
+                ? route('vouchers.sales.collection.edit', $uuid) : null,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function salesShipped( Request $request ) {
@@ -473,20 +501,18 @@ class InvoiceController extends Controller
         return view('vouchers.sales.queue', [
             'invoices'      => $invoices,
             'statusLabels'  => $this->statusService->labels(),
-            'queueStatuses' => [ SalesHavalehStatusService::SHIPPED ],
             'title'         => 'حواله‌های ارسال‌شده',
             'subtitle'      => 'فقط حواله‌های ارسال‌شده نمایش داده می‌شود.',
-            'isShippedPage' => true,
         ]);
     }
 
-    public function salesQueueData( Request $request ) {
-        $perPage  = max(1, min($request->integer('per_page', 20), 50));
-        $page     = max(1, $request->integer('page', 1));
-        $invoices = $this->salesQueueQuery(false)
+    public function salesQueueData(Request $request, CollectionQueue $filter) {
+        $perPage = max(1, min($request->integer('per_page', 20), 50));
+        $page = $filter->page;
+        $invoices = $filter->search($this->salesQueueQuery(false))
             ->orderByDesc('invoices.created_at')
             ->orderByDesc('invoices.id')
-            ->paginate($perPage, [ '*' ], 'page', $page);
+            ->paginate($perPage, ['*'], 'page', $page);
 
         return response()->json([
             'rows'         => $invoices->getCollection()
@@ -513,14 +539,15 @@ class InvoiceController extends Controller
                     'seller'                  => $invoice->effectiveSeller()?->name,
                     'show_url'                => route('vouchers.sales.show', $invoice->uuid),
                     'print_url'               => route('vouchers.sales.print', $invoice->uuid),
-                    'edit_items_url'          => $invoice->status === Invoice::STATUS_COLLECTING ? route('vouchers.sales.collection.edit', $invoice->uuid) : null,
+                    'edit_items_url'          => $invoice->status === Invoice::STATUS_COLLECTING && ! $invoice->hasApprovedSalesTerms() ? route('vouchers.sales.collection.edit', $invoice->uuid) : null,
+                    'discrepancy_url'         => $invoice->status === Invoice::STATUS_COLLECTING && $invoice->canProposeCollectionChange() && \App\Support\SalesWorkflow::enabled() ? route('vouchers.sales.queue.discrepancy', $invoice->uuid) : null,
+                    'review_note'             => $invoice->hasApprovedSalesTerms() ? $invoice->collection_note : null,
                     'history_url'             => route('vouchers.sales.history', $invoice->uuid),
                     'receive_url'             => $invoice->status === Invoice::STATUS_PENDING_COLLECTION ? route('vouchers.sales.queue.receive', $invoice->uuid) : null,
                     'start_collection_url'    => $invoice->status === Invoice::STATUS_WAREHOUSE_RECEIVED ? route('vouchers.sales.queue.start-collection', $invoice->uuid) : null,
-                    'complete_collection_url' => in_array((string) $invoice->status, [
-                        Invoice::STATUS_WAREHOUSE_RECEIVED,
-                        Invoice::STATUS_COLLECTING,
-                    ], true) ? route('vouchers.sales.queue.complete-collection', $invoice->uuid) : null,
+                    'collect_url'             => route('vouchers.sales.queue.collect', $invoice->uuid),
+                    'complete_collection_url' => $invoice->status === Invoice::STATUS_COLLECTING
+                        ? route('vouchers.sales.queue.complete-collection', $invoice->uuid) : null,
                 ])
                 ->values(),
             'total'        => $invoices->total(),
@@ -539,15 +566,8 @@ class InvoiceController extends Controller
                 'preinvoiceOrder.seller:id,name',
                 'preinvoiceOrder.creator:id,name',
             ])
-            ->when($shipped, fn( $query ) => $query->where('status', SalesHavalehStatusService::SHIPPED), fn( $query ) => $query->whereIn('status', $this->queueStatuses()));
-    }
-
-    private function queueStatuses(): array {
-        return [
-            Invoice::STATUS_PENDING_COLLECTION,
-            Invoice::STATUS_WAREHOUSE_RECEIVED,
-            Invoice::STATUS_COLLECTING,
-        ];
+            ->when($shipped, fn( $query ) => $query->where('status', SalesHavalehStatusService::SHIPPED),
+                fn ($query) => $query->whereIn('status', CollectionQueue::activeStatuses())->whereNull('cancelled_at')->whereNull('shipped_at'));
     }
 
     public function salesVoucherShow( string $uuid ) {
@@ -570,7 +590,13 @@ class InvoiceController extends Controller
 
         $statusLabels = $this->statusService->labels();
 
-        return view('vouchers.sales.show', compact('invoice', 'statusLabels'));
+        $previous = url()->previous();
+        if (!str_starts_with($previous, rtrim(url('/'), '/').'/')
+            || in_array(strtok($previous, '?'), [url()->current(), route('vouchers.sales.queue.data')], true)) {
+            $previous = PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.sales.queue')
+                ? route('vouchers.sales.queue') : route('dashboard');
+        }
+        return view('vouchers.sales.show', compact('invoice', 'statusLabels', 'previous'));
     }
 
     public function salesVoucherEdit( string $uuid ) {
@@ -585,7 +611,7 @@ class InvoiceController extends Controller
         // Warehouse corrections remain available after finance reapproval (READY_TO_SHIP).
         // Saving any real item change will move the invoice back to
         // PENDING_FINANCE_REAPPROVAL inside WarehouseCollectionService.
-        $canEditItems = in_array((string) $invoice->status, [
+        $canEditItems = ! $invoice->hasApprovedSalesTerms() && in_array((string) $invoice->status, [
             Invoice::STATUS_WAREHOUSE_RECEIVED,
             Invoice::STATUS_COLLECTING,
             Invoice::STATUS_READY_TO_SHIP,
@@ -802,37 +828,39 @@ class InvoiceController extends Controller
             ->with('success', 'تغییرات اقلام ثبت شد و فاکتور برای تایید مجدد به مالی ارجاع شد.');
     }
 
-    public function receiveSalesQueueInvoice( string $uuid ) {
+    public function receiveSalesQueueInvoice(string $uuid, CollectionQueue $filter) {
         $invoice = Invoice::query()
             ->where('uuid', $uuid)
             ->firstOrFail();
         $this->warehouseCollectionService->receiveInvoice($invoice, auth()->user());
 
         return redirect()
-            ->route('vouchers.sales.queue')
+            ->route('vouchers.sales.queue', $filter->context())
             ->with('success', 'فاکتور توسط انبار دریافت شد.');
     }
 
-    public function startSalesQueueCollection( string $uuid ) {
+    public function startSalesQueueCollection(string $uuid, CollectionQueue $filter) {
         $invoice = Invoice::query()
             ->where('uuid', $uuid)
             ->firstOrFail();
         $this->warehouseCollectionService->startCollection($invoice, auth()->user());
 
         return redirect()
-            ->route('vouchers.sales.queue')
+            ->route('vouchers.sales.queue.collect', ['uuid' => $uuid] + $filter->context())
             ->with('success', 'جمع‌آوری فاکتور شروع شد.');
     }
 
-    public function completeSalesQueueCollection( string $uuid, Request $request ) {
-        $data    = $request->validate([ 'collection_note' => 'nullable|string|max:2000' ]);
+    public function completeSalesQueueCollection(string $uuid, Request $request, CollectionQueue $filter) {
+        [$version, $quantities] = CollectionQueue::readCounts($request);
+        $data = $request->validate(['collection_note' => 'nullable|string|max:2000']);
         $invoice = Invoice::query()
             ->where('uuid', $uuid)
             ->firstOrFail();
-        $this->warehouseCollectionService->completeWithoutChanges($invoice, auth()->user(), $data['collection_note'] ?? null);
+        $this->warehouseCollectionService->finishVerified($invoice, $request->user(), $version, $quantities, $data['collection_note'] ?? null);
 
         return redirect()
-            ->route('vouchers.sales.queue')
+            ->route('vouchers.sales.queue', $filter->context())
+            ->with('finished_collection', $invoice->id)
             ->with('success', 'جمع‌آوری فاکتور نهایی شد و به صف ارسال بار منتقل شد.');
     }
 
@@ -867,6 +895,7 @@ class InvoiceController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
             abort_unless($invoice->status === Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, 422, 'وضعیت فاکتور برای تایید مجدد مالی مجاز نیست.');
+            abort_if($invoice->hasApprovedSalesTerms(), 409, 'برای بررسی مغایرت از بخش تأیید مجدد مالی استفاده کنید.');
             abort_if($invoice->items->sum('quantity') <= 0, 422, 'فاکتور باید حداقل یک قلم کالا داشته باشد.');
             abort_if($invoice->items->contains(fn( $item ) => (int) $item->quantity <= 0), 422, 'تعداد همه ردیف‌ها باید بیشتر از صفر باشد.');
             abort_if($invoice->items->contains(fn( $item ) => (int) $item->price <= 0), 422, 'قیمت snapshot همه ردیف‌ها باید بیشتر از صفر باشد.');
@@ -1024,6 +1053,7 @@ class InvoiceController extends Controller
             ->with([
                 'histories.actor',
                 'payments.creator',
+                ...(\App\Models\InvoicePayment::supportsAllocations() ? ['sharedPayments.creator'] : []),
                 'notes.user',
                 'seller:id,name',
                 'preinvoiceOrder.seller:id,name',
@@ -1039,11 +1069,12 @@ class InvoiceController extends Controller
     }
 
     public function edit( string $uuid ) {
-        $invoice = Invoice::query()
+        $invoice = Invoice::query()->withAppliedReturns()
             ->with([
                 'items.product',
                 'items.variant',
                 'payments.cheque',
+                ...(\App\Models\InvoicePayment::supportsAllocations() ? ['sharedPayments.cheque'] : []),
                 'notes.user',
                 'preinvoiceOrder.seller:id,name',
                 'preinvoiceOrder.creator:id,name',
@@ -1055,10 +1086,10 @@ class InvoiceController extends Controller
         abort_unless($this->canManageInvoice($invoice), 403);
 
         $paidTotal                      = $invoice->allocatedPaymentTotal();
-        $remainingAmount                = max((int) $invoice->total - $paidTotal, 0);
+        $remainingAmount                = max((int) ($invoice->net_receivable ?? $invoice->total) - $paidTotal, 0);
         $canRegisterPayments            = $this->canHandleFinanceActions();
         $canEditPrices                  = $this->canHandleFinanceActions();
-        $canEditItemsWithCollectionFlow = (string) $invoice->status !== Invoice::STATUS_SHIPPED;
+        $canEditItemsWithCollectionFlow = $invoice->status !== Invoice::STATUS_SHIPPED && ! $invoice->hasApprovedSalesTerms();
         $statusLabels                   = $this->statusService->labels();
 
         $canReassignSeller = $this->canReassignSeller(auth()->user());
@@ -1222,7 +1253,8 @@ class InvoiceController extends Controller
     }
 
     public function print( string $uuid, Request $request, SalesPrintDocumentService $printService ) {
-        $invoice = Invoice::query()
+        $pickSheet = $request->routeIs('vouchers.sales.queue.pick-sheet');
+        $invoice = ($pickSheet ? CollectionQueue::visible() : Invoice::query())
             ->with([
                 'items.product',
                 'items.variant',
@@ -1234,20 +1266,44 @@ class InvoiceController extends Controller
             ->where('uuid', $uuid)
             ->firstOrFail();
 
+        if ($pickSheet) {
+            abort_unless(PageAccessCatalog::userCanRoute($request->user(), 'vouchers.sales.queue.pick-sheet'), 403);
+            $printData = $printService->invoiceData($invoice, 'warehouse');
+            $printData['warehouseSlip'] = true;
+            $printData['shipping']['method'] = $invoice->dispatchShippingMethod?->name ?? $printData['shipping']['method'];
+            $printData['backUrl'] = route('vouchers.sales.queue', (new CollectionQueue($request))->context());
+            return response()->view('prints.warehouse-sheet', compact('printData'))->header('Cache-Control', 'private, no-store');
+        }
         abort_unless($this->accessService->canViewInvoiceReadonly($invoice, auth()->user()), 403);
 
-        $printData = $printService->invoiceData($invoice, (string) $request->query('mode', $request->query('print', 'warehouse')));
+        $fromWarehouse = $request->routeIs('vouchers.sales.print');
+        $defaultMode = $fromWarehouse || $invoice->isCancelled() ? 'warehouse' : 'customer';
+        $mode = $request->query('mode', $request->query('print', $defaultMode));
+        // A warehouse shortcut must never expose the sales copy to a warehouse-only account.
+        if ($fromWarehouse && $mode === 'customer' && ! PageAccessCatalog::userCanRoute($request->user(), 'invoices.print')) {
+            $mode = 'warehouse';
+        }
+        $printData = $printService->invoiceData($invoice, $mode === 'customer' ? 'customer' : 'warehouse');
+        if ($printData['mode'] === 'warehouse' && ! $invoice->isCancelled()) {
+            $printData['warehouseSlip'] = true;
+            $printData['shipping']['method'] = $invoice->dispatchReceipt?->method_name ?? $invoice->dispatchShippingMethod?->name ?? $printData['shipping']['method'];
+            if ($fromWarehouse) {
+                $printData['backUrl'] = route('vouchers.sales.show', $invoice->uuid);
+            }
+        }
 
         return view('prints.invoice', compact('printData'));
     }
 
     public function show( string $uuid ) {
-        $invoice = Invoice::query()
+        $invoice = Invoice::query()->withAppliedReturns()
             ->with([
                 'items.product',
                 'items.variant',
                 'payments.cheque',
+                ...(\App\Models\InvoicePayment::supportsAllocations() ? ['sharedPayments.cheque'] : []),
                 'payments.creator',
+                ...(\App\Models\InvoicePayment::supportsAllocations() ? ['sharedPayments.creator'] : []),
                 'notes.user:id,name',
                 'seller:id,name',
                 'preinvoiceOrder.seller:id,name',
@@ -1259,7 +1315,7 @@ class InvoiceController extends Controller
         abort_unless($this->accessService->canViewInvoiceReadonly($invoice, auth()->user()), 403);
 
         $paidTotal               = $invoice->allocatedPaymentTotal();
-        $remainingAmount         = max((int) $invoice->total - $paidTotal, 0);
+        $remainingAmount         = max((int) ($invoice->net_receivable ?? $invoice->total) - $paidTotal, 0);
         $user                    = auth()->user();
         $isCancelled             = $invoice->isCancelled();
         $canHandleFinanceActions = !$isCancelled && $this->canHandleFinanceActions();
@@ -1370,6 +1426,7 @@ class InvoiceController extends Controller
             ->selectRaw(Invoice::allocatedPaymentSql().' AS paid_total')
             ->with([
                 'payments.cheque',
+                ...(\App\Models\InvoicePayment::supportsAllocations() ? ['sharedPayments.cheque'] : []),
                 'customer:id,crm_customer_id,first_name,last_name,mobile',
                 'seller:id,name',
                 'preinvoiceOrder.seller:id,name',
@@ -1409,9 +1466,10 @@ class InvoiceController extends Controller
         $data    = $request->validate([
             'note' => 'nullable|string|max:1000',
         ]);
-        $this->salesHavalehService->undoCancelAndReserve($invoice, $data['note'] ?? null, auth()->id());
+        $restored = $this->salesHavalehService->undoCancelAndReserve($invoice, $data['note'] ?? null, auth()->id());
+        $label = Invoice::statusLabels()[$restored->status] ?? $restored->status;
 
-        return back()->with('success', '✅ کنسلی فاکتور لغو شد و سند دوباره به صف تایید انبار برگشت.');
+        return back()->with('success', "کنسلی لغو شد. فاکتور در وضعیت «{$label}» است.");
     }
 
     private function prepareLiveInvoiceRows($query, array $filters) {
@@ -1441,7 +1499,7 @@ class InvoiceController extends Controller
     private function liveInvoiceQuery( array $filters, ?Carbon $dateFrom, ?Carbon $dateTo ) {
         $query = Invoice::query()
             ->active()
-            ->select('invoices.*')
+            ->select('invoices.*')->withAppliedReturns()
             ->selectSub('select count(*) from invoice_items where invoice_items.invoice_id = invoices.id and invoice_items.quantity > 0 and invoice_items.price <= 0', 'zero_price_items_count')
             ->selectSub('select coalesce(sum(case when (quantity * price) - coalesce(line_discount_amount, 0) > 0 then (quantity * price) - coalesce(line_discount_amount, 0) else 0 end), 0) from invoice_items where invoice_items.invoice_id = invoices.id', 'snapshot_items_total')
             ->selectSub("select count(*) from customer_ledgers where customer_ledgers.reference_type = 'App\\Models\\Invoice' and customer_ledgers.reference_id = invoices.id and customer_ledgers.type = 'debit'", 'ledger_debit_count');
@@ -1504,10 +1562,11 @@ class InvoiceController extends Controller
 
     private function liveInvoiceSummary( $query ): array {
         $paidExpression                    = Invoice::allocatedPaymentSql();
+        $receivable                        = Invoice::NET_AFTER_RETURNS_SQL;
         $summaryQuery                      = clone $query;
         $summaryQuery->getQuery()->columns = null;
         $row                               = $summaryQuery->reorder()
-            ->selectRaw("count(*) as invoice_count, coalesce(sum(invoices.total), 0) as total_sales, coalesce(sum({$paidExpression}), 0) as paid_amount, coalesce(sum(case when invoices.total - {$paidExpression} > 0 then invoices.total - {$paidExpression} else 0 end), 0) as remaining_amount")
+            ->selectRaw("count(*) as invoice_count, coalesce(sum(invoices.total), 0) as total_sales, coalesce(sum({$paidExpression}), 0) as paid_amount, coalesce(sum(case when {$receivable} > {$paidExpression} then {$receivable} - {$paidExpression} else 0 end), 0) as remaining_amount")
             ->toBase()
             ->first();
 
@@ -1530,14 +1589,15 @@ class InvoiceController extends Controller
     private function invoiceLiveMeta( Invoice $invoice, array $permissions ): array {
         $paid         = (int) ( $invoice->paid_total ?? 0 );
         $total        = (int) $invoice->total;
-        $remaining    = max($total - $paid, 0);
+        $receivable   = max($total - $invoice->applied_return_amount, 0);
+        $remaining    = max($receivable - $paid, 0);
         $customerName = $invoice->customer_name ? : $invoice->customer?->display_name ? : '—';
-        $payment      = $paid <= 0
+        $payment      = $paid <= 0 && $receivable > 0
             ? [ 'پرداخت‌نشده', 'danger' ]
-            : ( $paid < $total ? [
+            : ( $paid < $receivable ? [
                 'پرداخت ناقص',
                 'warning',
-            ] : ( $paid > $total ? [ 'پرداخت اضافه', 'danger' ] : [ 'تسویه‌شده', 'success' ] ) );
+            ] : ( $paid > $receivable ? [ 'پرداخت اضافه', 'danger' ] : [ 'تسویه‌شده', 'success' ] ) );
         $status       = (string) $invoice->status;
         $statusTone   = match ( $status ) {
             Invoice::STATUS_SHIPPED                                                                        => 'success',
@@ -1593,7 +1653,8 @@ class InvoiceController extends Controller
 
     private function invoiceReportQuery( array $filters, ?Carbon $dateFrom, ?Carbon $dateTo ) {
         $query = Invoice::query()
-            ->select('invoices.*')
+            ->select('invoices.*')->withAppliedReturns()
+            ->selectRaw(Invoice::NET_AFTER_RETURNS_SQL.' AS net_after_returns')
             ->selectRaw(Invoice::allocatedPaymentSql().' AS paid_total')
             ->selectSub('select count(*) from invoice_items where invoice_items.invoice_id = invoices.id and invoice_items.quantity > 0 and invoice_items.price <= 0', 'zero_price_items_count')
             ->selectSub('select coalesce(sum(greatest((quantity * price) - coalesce(line_discount_amount, 0), 0)), 0) from invoice_items where invoice_items.invoice_id = invoices.id', 'snapshot_items_total')
@@ -1629,7 +1690,10 @@ class InvoiceController extends Controller
             })
             ->when($filters['status'] !== '', fn( $q ) => $q->where('status', $filters['status']))
             ->when($filters['seller'] !== '', fn( $q ) => $q->whereHas('preinvoiceOrder.creator', fn( $userQ ) => $userQ->where('name', 'like', '%' . $filters['seller'] . '%')))
-            ->when($filters['has_cheque'] === '1', fn( $q ) => $q->whereHas('payments.cheque'))
+            ->when($filters['has_cheque'] === '1', fn ($q) => $q->where(function ($matches) {
+                $matches->whereHas('payments.cheque');
+                if (\App\Models\InvoicePayment::supportsAllocations()) $matches->orWhereHas('sharedPayments.cheque');
+            }))
             ->when($filters['shipping_method'] !== '', fn( $q ) => $q->where(function ( $qq ) use ( $filters ) {
                 $qq->where('shipping_id', $filters['shipping_method'])
                     ->orWhere('shipping_method_id', $filters['shipping_method']);
@@ -1647,26 +1711,27 @@ class InvoiceController extends Controller
                 ->endOfDay());
         }
 
-        $paidExpr = '(select coalesce(sum(amount), 0) from invoice_payments where invoice_payments.invoice_id = invoices.id)';
+        $paidExpr = Invoice::allocatedPaymentSql();
+        $netExpr = Invoice::NET_AFTER_RETURNS_SQL;
         if ( $filters['only_remaining'] === '1' ) {
-            $query->whereRaw("(invoices.total - {$paidExpr}) > 0");
+            $query->whereRaw("{$netExpr} > {$paidExpr}");
         }
         if ( $filters['only_paid'] === '1' ) {
-            $query->whereRaw("(invoices.total - {$paidExpr}) <= 0");
+            $query->whereRaw("{$netExpr} <= {$paidExpr}");
         }
         if ( $filters['overpaid_only'] === '1' ) {
-            $query->whereRaw("{$paidExpr} > invoices.total");
+            $query->whereRaw("{$paidExpr} > {$netExpr}");
         }
         if ( $filters['has_warnings'] === '1' ) {
             $legacyList = implode(',', array_fill(0, count($this->invoiceLegacyStatuses()), '?'));
-            $query->where(function ( $warningQuery ) use ( $paidExpr, $legacyList ) {
+            $query->where(function ( $warningQuery ) use ( $paidExpr, $legacyList, $netExpr ) {
                 $warningQuery->whereExists(fn( $itemQ ) => $itemQ->selectRaw('1')
                     ->from('invoice_items')
                     ->whereColumn('invoice_items.invoice_id', 'invoices.id')
                     ->where('quantity', '>', 0)
                     ->where('price', '<=', 0))
                     ->orWhereRaw("abs(invoices.total - (select coalesce(sum(greatest((quantity * price) - coalesce(line_discount_amount, 0), 0)), 0) from invoice_items where invoice_items.invoice_id = invoices.id)) > 1")
-                    ->orWhereRaw("{$paidExpr} > invoices.total")
+                    ->orWhereRaw("{$paidExpr} > {$netExpr}")
                     ->orWhereNull('uuid')
                     ->orWhere('uuid', '')
                     ->orWhereIn('status', $this->invoiceLegacyStatuses())
@@ -1674,10 +1739,10 @@ class InvoiceController extends Controller
             });
         }
         match ( $filters['payment_status'] ) {
-            'paid'     => $query->whereRaw("{$paidExpr} = invoices.total"),
-            'overpaid' => $query->whereRaw("{$paidExpr} > invoices.total"),
-            'partial'  => $query->whereRaw("{$paidExpr} > 0 and (invoices.total - {$paidExpr}) > 0"),
-            'unpaid'   => $query->whereRaw("{$paidExpr} = 0 and invoices.total > 0"),
+            'paid'     => $query->whereRaw("{$paidExpr} = {$netExpr}"),
+            'overpaid' => $query->whereRaw("{$paidExpr} > {$netExpr}"),
+            'partial'  => $query->whereRaw("{$paidExpr} > 0 and {$netExpr} > {$paidExpr}"),
+            'unpaid'   => $query->whereRaw("{$paidExpr} = 0 and {$netExpr} > 0"),
             default    => null,
         };
 
@@ -1691,11 +1756,11 @@ class InvoiceController extends Controller
                             count(*) as invoice_count,
                             coalesce(sum(total), 0) as total_sales,
                             coalesce(sum(paid_total), 0) as paid_amount,
-                            coalesce(sum(greatest(total - paid_total, 0)), 0) as remaining_amount,
-                            coalesce(sum(case when paid_total = total then 1 else 0 end), 0) as paid_count,
-                            coalesce(sum(case when paid_total > 0 and paid_total < total then 1 else 0 end), 0) as partial_count,
-                            coalesce(sum(case when paid_total <= 0 then 1 else 0 end), 0) as unpaid_count,
-                            coalesce(sum(case when paid_total > total then 1 else 0 end), 0) as overpaid_count,
+                            coalesce(sum(case when net_after_returns > paid_total then net_after_returns - paid_total else 0 end), 0) as remaining_amount,
+                            coalesce(sum(case when paid_total = net_after_returns then 1 else 0 end), 0) as paid_count,
+                            coalesce(sum(case when paid_total > 0 and paid_total < net_after_returns then 1 else 0 end), 0) as partial_count,
+                            coalesce(sum(case when paid_total <= 0 and net_after_returns > 0 then 1 else 0 end), 0) as unpaid_count,
+                            coalesce(sum(case when paid_total > net_after_returns then 1 else 0 end), 0) as overpaid_count,
                             coalesce(sum(case when status = 'ready_to_ship' then 1 else 0 end), 0) as ready_to_ship_count,
                             coalesce(sum(case when status = 'shipped' then 1 else 0 end), 0) as shipped_count,
                             coalesce(sum(case when status = 'pending_finance_reapproval' then 1 else 0 end), 0) as pending_finance_reapproval_count
@@ -1838,7 +1903,7 @@ class InvoiceController extends Controller
 
             foreach ( $invoices as $invoice ) {
                 $paid      = (int) ( $invoice->paid_total ?? 0 );
-                $remaining = max((int) $invoice->total - $paid, 0);
+                $remaining = max((int) $invoice->net_after_returns - $paid, 0);
                 fputcsv($handle, [
                     $invoice->uuid,
                     optional($invoice->display_document_date)->format('Y-m-d'),
@@ -1848,7 +1913,7 @@ class InvoiceController extends Controller
                     (int) $invoice->total,
                     $paid,
                     $remaining,
-                    $this->paymentStatusLabel($paid, (int) $invoice->total),
+                    $this->paymentStatusLabel($paid, (int) $invoice->net_after_returns),
                     $this->statusService->labels()[$invoice->status] ?? ( $invoice->status ? : '' ),
                     $invoice->effectiveSeller()?->name ?? '',
                     implode(' | ', $this->invoiceWarningLabels($invoice)),
@@ -1862,7 +1927,7 @@ class InvoiceController extends Controller
     }
 
     private function paymentStatusLabel( int $paid, int $total ): string {
-        if ( $paid <= 0 ) {
+        if ( $paid <= 0 && $total > 0 ) {
             return 'پرداخت‌نشده';
         }
         if ( $paid < $total ) {
@@ -1909,7 +1974,7 @@ class InvoiceController extends Controller
         if ( abs($total - $snapshotTotal) > 1 ) {
             $warnings[] = 'مغایرت مبلغ';
         }
-        if ( $paid > $total ) {
+        if ( $paid > max(0, $total - $invoice->applied_return_amount) ) {
             $warnings[] = 'پرداخت اضافه';
         }
         if ( blank($invoice->uuid) ) {
@@ -1982,7 +2047,7 @@ class InvoiceController extends Controller
                     '',
                 ]);
 
-                foreach ( $invoice->payments as $payment ) {
+                foreach ( $invoice->appliedPayments() as $payment ) {
                     $cheque = $payment->cheque;
                     fputcsv($handle, [
                         $reportDate->toDateString(),
@@ -1991,7 +2056,7 @@ class InvoiceController extends Controller
                         $invoice->uuid,
                         optional($invoice->created_at)->format('Y-m-d'),
                         'payment',
-                        (int) $payment->amount,
+                        $payment->invoiceShare(),
                         $payment->method,
                         $payment->paid_at,
                         $payment->bank_name ?? '',

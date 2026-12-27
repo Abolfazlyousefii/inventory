@@ -12,7 +12,8 @@ final class AccountStatementAccess
     private const WRITE_ROUTES = [
         'account-statements.payments.store', 'account-statements.payments.edit',
         'account-statements.payments.update', 'account-statements.payments.destroy',
-        'account-statements.adjustments.store', 'invoices.payments.store', 'cheques.store',
+        'account-statements.adjustments.store', 'invoices.payments.store', 'cheques.store', 'invoices.cheques.collection',
+        'finance.cheques.collection', 'finance.cheques.details', 'finance.cheques.resolution',
         'account-statements.adjustments.edit', 'account-statements.adjustments.update', 'account-statements.adjustments.destroy',
         'persons.supplier-transactions.store',
         'account-statements.financial-documents.store', 'persons.financial-documents.store',

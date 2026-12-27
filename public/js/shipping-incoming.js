@@ -12,7 +12,8 @@
     function node(tag, className, text) {
         const el = document.createElement(tag);
         el.className = className;
-        if (text !== undefined) el.textContent = text;
+        if (text !== undefined) el.textContent = String(text).replace(/[0-9٠-٩]/g,
+            digit => '۰۱۲۳۴۵۶۷۸۹'['0123456789٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10]);
         return el;
     }
     function invoiceRow(invoice) {

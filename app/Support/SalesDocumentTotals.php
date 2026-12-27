@@ -34,6 +34,9 @@ class SalesDocumentTotals
 
         $subtotalAfterDiscount = max($subtotalBeforeDiscount - $totalDiscount, 0);
         $shipping = max((int) $shipping, 0);
+        // A signed, already-rounded amount from the approved payment schedule.
+        // Keep it separate from freight, product prices and commercial discounts.
+        $increase = (int) ($options['sales_increase'] ?? 0);
 
         return [
             'subtotal_before_discount' => $subtotalBeforeDiscount,
@@ -45,7 +48,8 @@ class SalesDocumentTotals
             'total_tax' => 0,
             'shipping' => $shipping,
             'extra_costs' => $shipping,
-            'grand_total' => $subtotalAfterDiscount + $shipping,
+            ...($increase !== 0 ? ['sales_increase' => $increase] : []),
+            'grand_total' => $subtotalAfterDiscount + $shipping + $increase,
         ];
     }
 
@@ -74,6 +78,7 @@ class SalesDocumentTotals
 
         return self::calculate($items, $documentDiscount, (int) ($document->shipping_price ?? 0), [
             'discount_allocation_mode' => $mode,
+            'sales_increase' => $document->sales_increase ?? data_get($document->sales_terms ?? [], 'plan.increase', 0),
         ]);
     }
 
@@ -142,6 +147,7 @@ class SalesDocumentTotals
             'invoice_discount_amount' => (int) $totals['invoice_discount'],
             'total_discount_amount' => (int) $totals['total_discount'],
             'shipping' => (int) $totals['shipping'],
+            ...(isset($totals['sales_increase']) ? ['sales_increase' => $totals['sales_increase']] : []),
             'grand_total' => (int) $totals['grand_total'],
             'lines' => $items->map(fn ($item) => [
                 'item_id' => isset($item->id) ? (int) $item->id : null,

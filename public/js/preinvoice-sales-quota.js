@@ -3,6 +3,7 @@
     const byId = id => document.getElementById(id);
     const panel = byId('salesQuotaRequestPanel');
     if (!panel) return;
+    const destination = panel.dataset.review === 'manager' ? 'مدیر فروش' : 'مالی';
 
     const dialog = byId('salesQuotaRequestDialog');
     const open = byId('salesQuotaRequestOpen');
@@ -28,7 +29,7 @@
         expired: 'مهلت درخواست یا مجوز پایان یافت',
         cancelled: 'درخواست لغو شد',
         stale: 'سهمیه باید دوباره بررسی شود',
-        consumed: 'مجوز هنگام ارسال به مالی مصرف شد',
+        consumed: 'مجوز هنگام ثبت نهایی پیش‌فاکتور مصرف شد',
     };
     let active = null;
     let signature = '';
@@ -164,7 +165,7 @@
         let message = text(data.message, labels[data.status]);
         if (pending) message = 'درخواست در کارتابل مدیر فروش است. نیازی به ارسال مجدد نیست. پس از تصمیم مدیر، وضعیت همین‌جا به‌روز می‌شود.';
         if (approved) {
-            message = 'همین پیش‌فاکتور را بدون تغییر اقلام به مالی ارسال کنید.';
+            message = 'همین پیش‌فاکتور را بدون تغییر اقلام به ' + destination + ' ارسال کنید.';
             const until = Date.parse(data.approval_expires_at);
             if (Number.isFinite(until)) {
                 message += ' اعتبار تا ' + new Date(until).toLocaleString('fa-IR', {timeZone:'Asia/Tehran', dateStyle:'short', timeStyle:'short', hourCycle:'h23'}) + ' به وقت تهران.';
@@ -324,7 +325,7 @@
             const title = required ? (hasRequestHistory ? 'درخواست مجدد افزایش سهمیه' : 'درخواست افزایش سهمیه')
                 : hardLimit ? 'اصلاح تعداد اقلام' : 'بررسی سهمیه';
             const message = text(result.message, required ? 'برای تعداد بیشتر، تأیید مدیر فروش لازم است.' :
-                blocked ? 'شرایط ثبت این اقلام فراهم نیست. تعدادها را بررسی کنید.' : 'می‌توانید پیش‌فاکتور را به مالی ارسال کنید.');
+                blocked ? 'شرایط ثبت این اقلام فراهم نیست. تعدادها را بررسی کنید.' : 'می‌توانید پیش‌فاکتور را به ' + destination + ' ارسال کنید.');
             panelMessage(title, message, hardLimit ? 'blocked' : required || blocked ? 'warning' : 'approved');
             if (required) {
                 offerKey = key;

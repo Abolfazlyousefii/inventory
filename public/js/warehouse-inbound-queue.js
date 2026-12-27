@@ -7,7 +7,7 @@
     const bind=()=>{
         content.querySelectorAll('[data-wiq-close]').forEach(btn=>btn.addEventListener('click',close));
         const all=drawer.querySelector('[data-wiq-fill-all]');
-        all?.addEventListener('click',()=>{drawer.querySelectorAll('.wiq-qty').forEach(input=>{input.value=input.dataset.expected;updateQty(input);});syncReviewNoteRequirement();});
+        all?.addEventListener('click',()=>{drawer.querySelectorAll('.wiq-qty:not([data-wiq-count])').forEach(input=>{input.value=input.dataset.expected;updateQty(input);});syncReviewNoteRequirement();});
         drawer.querySelectorAll('.wiq-qty').forEach(input=>{updateQty(input);input.addEventListener('input',()=>{updateQty(input);syncReviewNoteRequirement();});});
         drawer.querySelectorAll('select[name*="received_warehouse_id"]').forEach(select=>select.addEventListener('change',syncReviewNoteRequirement));
         drawer.querySelectorAll('input[name*="[note]"]').forEach(input=>input.addEventListener('input',syncReviewNoteRequirement));
@@ -41,10 +41,12 @@
             }catch(error){event.preventDefault();window.alert('اطلاعات اقلام رسید کامل نیست؛ صفحه را تازه کنید و دوباره بررسی کنید.');}
         });
     };
+    const uncounted=input=>input.hasAttribute('data-wiq-count')&&input.value==='';
+    const countDiffers=input=>!uncounted(input)&&Number(input.value||0)!==Number(input.dataset.expected||0);
     const syncReviewNoteRequirement=()=>{
         const note=content.querySelector('[data-wiq-review-note]');
         if(!note)return;
-        const qtyMismatch=[...content.querySelectorAll('.wiq-qty')].some(input=>Number(input.value||0)!==Number(input.dataset.expected||0));
+        const qtyMismatch=[...content.querySelectorAll('.wiq-qty')].some(countDiffers);
         const warehouseMismatch=[...content.querySelectorAll('[data-wiq-item] select[name*="received_warehouse_id"]')].some(select=>{
             const row=select.closest('[data-wiq-item]');
             const suggested=row?.dataset.suggestedWarehouseId;
@@ -54,7 +56,7 @@
             const qty=row.querySelector('.wiq-qty');
             const destination=row.querySelector('select[name*="received_warehouse_id"]');
             const itemNote=row.querySelector('input[name*="[note]"]');
-            const mismatch=(qty&&Number(qty.value||0)!==Number(qty.dataset.expected||0))||(destination&&row.dataset.suggestedWarehouseId&&String(destination.value)!==String(row.dataset.suggestedWarehouseId));
+            const mismatch=(qty&&countDiffers(qty))||(destination&&row.dataset.suggestedWarehouseId&&String(destination.value)!==String(row.dataset.suggestedWarehouseId));
             return mismatch&&!String(itemNote?.value||'').trim();
         });
         note.required=unexplained;
@@ -62,12 +64,22 @@
     };
     const updateQty=input=>{
         const expected=Number(input.dataset.expected||0);let value=Number(input.value||0);
-        if(value<0){value=0;input.value='0'}
+        if(value<0&&!input.hasAttribute('data-wiq-count')){value=0;input.value='0'}
         const diff=input.parentElement.querySelector('.wiq-qty-diff');
+        const badge=input.closest('[data-wiq-item]')?.querySelector('[data-wiq-difference]');
+        if(uncounted(input)){
+            input.classList.remove('is-diff');
+            if(diff)diff.textContent='';
+            if(badge){
+                badge.textContent='شمارش نشده';
+                badge.classList.remove('wiq-badge-discrepancy','wiq-badge-received');
+                badge.classList.add('wiq-badge-pending');
+            }
+            return;
+        }
         const difference=value-expected;
         input.classList.toggle('is-diff',difference!==0);
         if(diff)diff.textContent=difference===0?'بدون مغایرت':difference<0?`${Math.abs(difference).toLocaleString('fa-IR')} عدد کسری`:`${difference.toLocaleString('fa-IR')} عدد اضافه`;
-        const badge=input.closest('[data-wiq-item]')?.querySelector('[data-wiq-difference]');
         if(badge){
             badge.textContent=difference===0?'بدون مغایرت':difference<0?`کسری ${Math.abs(difference).toLocaleString('fa-IR')}`:`اضافه ${difference.toLocaleString('fa-IR')}`;
             badge.classList.remove('wiq-badge-discrepancy','wiq-badge-pending','wiq-badge-received');

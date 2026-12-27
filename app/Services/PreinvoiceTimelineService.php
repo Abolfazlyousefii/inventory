@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\{ActivityLog, PreinvoiceOrder, PreinvoiceOrderItem};
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class PreinvoiceTimelineService
@@ -30,6 +31,7 @@ class PreinvoiceTimelineService
         'warehouse_approved'=>'تأیید انبار', 'finance_approved'=>'تأیید مالی', 'quantity_changed'=>'اصلاح تعداد',
         'warehouse_saved'=>'ذخیرهٔ بررسی انبار', 'warehouse_rejected'=>'رد توسط انبار',
         'seller_submitted_to_finance'=>'ارسال فروشنده به مالی', 'before_items'=>'اقلام قبل از تغییر', 'after_items'=>'اقلام بعد از تغییر',
+        'seller_submitted_to_manager'=>'ارسال به مدیر فروش',
         'price_changed'=>'اصلاح قیمت', 'removed'=>'حذف ردیف', 'added'=>'افزودن ردیف', 'cancelled'=>'لغو',
         'returned'=>'ارجاع برای اصلاح', 'stock_released'=>'آزادسازی رزرو', 'reservation_expired'=>'انقضای رزرو',
     ];
@@ -37,6 +39,27 @@ class PreinvoiceTimelineService
     public function entries(PreinvoiceOrder $order): Collection
     {
         $entries = collect();
+        foreach (array_reverse($order->sales_history ?? []) as $event) {
+            if (!is_array($event)) {
+                continue;
+            }
+            $time = $order->updated_at;
+            if (is_string($event['time'] ?? null) && trim($event['time']) !== '') {
+                try {
+                    $time = Carbon::parse($event['time'])->setTimezone('Asia/Tehran');
+                } catch (\Carbon\Exceptions\InvalidFormatException) {
+                    // Legacy entries may have a display timestamp only.
+                }
+            }
+            $entries->push([
+                'time' => $time,
+                'actor' => $event['actor'] ?? 'سیستم',
+                'source' => 'روند فروش',
+                'title' => $event['action'] ?? 'بررسی پیش‌فاکتور',
+                'note' => $event['note'] ?? '',
+                'details' => array_filter([$event['changes'] ?? null]),
+            ]);
+        }
         $logs = $order->activityLogs;
         if ($order->exists && $order->getKey()) {
             // Also retain audit records for item rows already deleted from the order.
@@ -60,7 +83,8 @@ class PreinvoiceTimelineService
                 if (is_array($review->$field)) $details = array_merge($details, $this->flatten($review->$field, $label));
             }
             $entries->push(['time'=>$review->created_at, 'actor'=>$review->user?->name ?? 'سیستم',
-                'source'=>'بازبینی انبار / مالی', 'title'=>$this->action($review->action), 'details'=>$details]);
+                'source'=>$review->action === 'seller_submitted_to_manager' ? 'اصلاح اقلام' : 'بازبینی انبار / مالی',
+                'title'=>$this->action($review->action), 'details'=>$details]);
         }
         foreach ($order->warehouseReviewItemLogs as $log) {
             $details = array_filter([$log->product_name_snapshot, $log->variant_name_snapshot, $log->reason, $log->note]);
@@ -84,6 +108,10 @@ class PreinvoiceTimelineService
     {
         $lines = [];
         foreach ($values as $key=>$value) {
+            // Dedicated workflow events above already contain the readable decision.
+            if (in_array($key, ['sales_history', 'sales_terms'], true)) {
+                continue;
+            }
             $label = is_int($key) ? 'ردیف '.($key + 1) : (self::LABELS[$key] ?? str_replace(['_', '.'], ' ', $key));
             $path = $prefix ? $prefix.' / '.$label : $label;
             if (is_array($value)) {

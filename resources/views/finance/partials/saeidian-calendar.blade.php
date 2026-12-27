@@ -60,7 +60,7 @@ $compact=fn($v)=>$fa(number_format($v));
   </div>
   <p class="scq-note" id="dayCoverage">مانده برنامه‌ریزی‌شده ابتدای ماه: {{ $money($opening['balance']) }}؛ شامل موجودی واقعی بانک نیست.</p>
   @forelse($monthly as $e)
-   <article class="scq-entry scq-entry-{{ $e->kind }} {{ $e->status==='cancelled'?'scq-entry-cancelled':'' }}" data-entry-day="{{ $e->calendarDate() }}">
+   <article class="scq-entry scq-entry-{{ $e->kind }} {{ $e->status==='cancelled'?'scq-entry-cancelled':'' }}" data-entry-day="{{ $e->calendarDate() }}" data-entry-id="{{ $e->id }}">
     <div class="scq-head"><strong>{{ $e->party }}</strong><strong>{{ $money($e->amount) }}</strong></div>
     <div class="scq-entry-meta"><span class="scq-pill {{ $e->isBounced()?'scq-bounced':($e->kind==='issued'?'scq-out':($e->kind==='promise'?'scq-promise':'scq-in')) }}">{{ $e->isBounced()?'برگشتی • ':'' }}{{ $e->kind==='issued'?'چک صادره':($e->kind==='promise'?'تعهد • '.$e->categoryLabel():'چک مشتری خوابانده‌شده') }}</span>
     <span>سررسید / موعد: {{ $fa(\Morilog\Jalali\Jalalian::fromDateTime($e->calendarDate())->format('Y/m/d')) }}</span>
@@ -70,7 +70,7 @@ $compact=fn($v)=>$fa(number_format($v));
     @if($e->notes)<p class="scq-note">{{ $e->notes }}</p>@endif
     @if($e->status_reason)<p class="scq-note">توضیح وضعیت: {{ $e->status_reason }}</p>@endif
     <span class="scq-state scq-state-{{ $e->isBounced()?'bounced':$e->status }}">{{ $e->statusLabel() }}</span>
-    @php($manageData=['id'=>$e->id,'kind'=>$e->kind,'party'=>$e->party,'amount'=>$e->amount,'cheque_number'=>$e->cheque_number,'date'=>\Morilog\Jalali\Jalalian::fromDateTime($e->calendarDate())->format('Y/m/d'),'category'=>$e->category,'notes'=>$e->notes,'status'=>$e->status,'version'=>$e->version,'settlement_label'=>$e->settlementLabel(),'source_bounced'=>$e->kind==='deposit'&&in_array($e->cheque?->status,['bounced','returned'],true)])
+    @php($manageData=['id'=>$e->id,'kind'=>$e->kind,'party'=>$e->party,'amount'=>$e->amount,'cheque_number'=>$e->cheque_number,'date'=>\Morilog\Jalali\Jalalian::fromDateTime($e->calendarDate())->format('Y/m/d'),'category'=>$e->category,'notes'=>$e->notes,'status'=>$e->status,'version'=>$e->version,'settlement_label'=>$e->settlementLabel(),'source_bounced'=>$e->kind==='deposit' && $e->cheque?->isReturned()])
     <div class="scq-manage-actions" data-manage-entry="{{ json_encode($manageData,JSON_UNESCAPED_UNICODE) }}">
       @unless($e->isClosed())<button type="button" class="btn btn-outline-primary" data-entry-action="edit">ویرایش</button><button type="button" class="btn btn-outline-success" data-entry-action="status">تعیین وضعیت / لغو</button>@endunless
       <button type="button" class="btn btn-outline-secondary" data-entry-action="history">سابقه</button>

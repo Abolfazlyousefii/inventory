@@ -11,7 +11,11 @@ use App\Models\PersonnelAccountLink;
 use App\Models\SalesReturnDocument;
 use App\Models\WarehouseTransfer;
 use App\Services\SalesDocumentAccessService;
+use App\Services\ReceiptAllocationService;
+use App\Services\ChequeFollowUpSummary;
 use App\Support\AccountStatementAccess;
+use App\Support\DiamondCustomers;
+use App\Support\OpenAccountAccess;
 use App\Support\PageAccessCatalog;
 use App\Exports\PersonAccountDirectoryExport;
 use App\Models\User;
@@ -228,8 +232,10 @@ class AccountStatementController extends Controller
         $transferIds = $ledgers->getCollection()->where('reference_type', WarehouseTransfer::class)->pluck('reference_id')->filter()->unique()->values();
         $salesReturnIds = $ledgers->getCollection()->where('reference_type', SalesReturnDocument::class)->pluck('reference_id')->filter()->unique()->values();
 
+        $canSplitPayment = InvoicePayment::supportsAllocations();
         $payments = InvoicePayment::query()
-            ->with(['cheque', 'creator:id,name', 'invoice:id,uuid,total,customer_name'])
+            ->when($canSplitPayment, fn ($q) => $q->with('allocatedInvoices:id,uuid'))
+            ->with(['currentInstruments', 'creator:id,name', 'invoice:id,uuid,total,customer_name'])
             ->whereIn('id', $paymentIds)
             ->get([
                 'id',
@@ -351,7 +357,7 @@ class AccountStatementController extends Controller
         $customerInvoices = Invoice::query()
             ->where('customer_id', $customer->id)
             ->orderByDesc('id')
-            ->get([
+            ->select([
                 'id',
                 'customer_id',
                 'uuid',
@@ -367,28 +373,20 @@ class AccountStatementController extends Controller
                 'total',
                 'status',
                 'items_updated_at',
-            ]);
+                'cancelled_at',
+            ])->withAppliedReturns()->get();
 
         $customerInvoiceIds = $customerInvoices->pluck('id');
 
         $allInvoicePayments = InvoicePayment::query()
             ->with(['cheque', 'creator:id,name'])
-            ->whereIn('invoice_id', $customerInvoiceIds)
-            ->orderBy('paid_at')
-            ->orderBy('id')
-            ->get([
-                'id',
-                'invoice_id',
-                'customer_id',
-                'created_by',
-                'method',
-                'amount',
-                'paid_at',
-                'bank_name',
-                'payment_identifier',
-                'note',
-                'created_at',
-            ])
+            ->joinSub(InvoicePayment::appliedRows(), 'applied', 'applied.id', '=', 'invoice_payments.id')
+            ->whereIntegerInRaw('applied.invoice_id', $customerInvoiceIds)
+            ->orderBy('invoice_payments.paid_at')->orderBy('invoice_payments.id')
+            ->get(['invoice_payments.id', 'applied.invoice_id', 'applied.amount', 'invoice_payments.customer_id',
+                'invoice_payments.created_by', 'invoice_payments.method', 'invoice_payments.paid_at',
+                'invoice_payments.bank_name', 'invoice_payments.payment_identifier', 'invoice_payments.note',
+                'invoice_payments.created_at'])
             ->groupBy('invoice_id');
 
         $revisionsByInvoice = collect();
@@ -436,8 +434,9 @@ class AccountStatementController extends Controller
                 $finalTotal = (int) $invoice->total;
                 $allocation = $invoice->site_account_allocation;
                 $approved = $invoice->approved_ledger_amount;
-                $remaining = max(($approved ?? $finalTotal) - $paidTotal - $allocation, 0);
-                $overpayment = max($paidTotal + $allocation - ($approved ?? $finalTotal), 0);
+                $receivable = $invoice->net_receivable ?? $finalTotal;
+                $remaining = max($receivable - $paidTotal - $allocation, 0);
+                $overpayment = max($paidTotal + $allocation - $receivable, 0);
 
                 $subtotal = (int) $invoice->subtotal;
                 $shipping = (int) $invoice->shipping_price;
@@ -462,6 +461,7 @@ class AccountStatementController extends Controller
                     'paid_total' => $paidTotal,
                     'account_allocation' => $allocation,
                     'approved_total' => $approved,
+                    'applied_return' => $invoice->applied_return_amount,
                     'remaining' => $remaining,
                     'overpayment' => $overpayment,
                     'payments' => $invoicePayments,
@@ -476,17 +476,32 @@ class AccountStatementController extends Controller
                 ];
             });
 
+        $allocator = app(ReceiptAllocationService::class);
+        $reviewTargets = $canSplitPayment && !$printStatement
+            ? $allocator->reviewTargets($request->user(), $customerInvoices, $allInvoicePayments) : [];
         $paymentInvoiceOptions = $customerInvoices
-            ->reject(fn (Invoice $invoice) => in_array($invoice->status, Invoice::cancelledStatuses(), true))
-            ->map(fn (Invoice $invoice) => [
-                'id' => $invoice->id,
-                'uuid' => $invoice->uuid,
-                'remaining' => max((int) ($invoice->approved_ledger_amount ?? $invoice->total) - (int) $allInvoicePayments->get($invoice->id, collect())->sum('amount') - $invoice->site_account_allocation, 0),
-            ]);
+            ->reject(fn (Invoice $invoice) => $invoice->isCancelled() || $invoice->cancelled_at)
+            ->map(fn (Invoice $invoice) => $allocator->option($invoice,
+                (int) $allInvoicePayments->get($invoice->id, collect())->sum('amount') + $invoice->site_account_allocation));
+        $chequeActivity = $printStatement ? null : app(ChequeFollowUpSummary::class)->forCustomer($request->user(), $customer);
+        $chequeSummary = $chequeActivity['groups'] ?? null;
+        $openReceipts = $canSplitPayment && !$printStatement
+            ? InvoicePayment::where('customer_id', $customer->id)->whereNull('invoice_id')
+                ->where(function ($query) use ($chequeActivity) {
+                    $query->where('method', '<>', 'cheque')->orWhereNull('method');
+                    if (!empty($chequeActivity['pending_cheque_ids'])) {
+                        $query->orWhereHas('cheque', fn ($q) => $q->whereIn('cheques.id', $chequeActivity['pending_cheque_ids']));
+                    }
+                })
+                ->with('allocatedInvoices:id,uuid')->latest('id')->get()->filter(fn ($row) => $row->unappliedAmount() > 0)
+            : collect();
 
         $canAdjustBalance = \App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'account_statements.adjust');
         $canManagePersonnelLinks = ! $printStatement
             && AccountStatementAccess::canManagePersonnelLinks($request->user());
+        $openAccountHistory = ! $printStatement && OpenAccountAccess::canManage($request->user())
+            && ! DiamondCustomers::ready()
+            ? OpenAccountAccess::history($customer) : null;
         $personnelLink = null;
         $availableEmployees = collect();
         if ($canManagePersonnelLinks) {
@@ -532,10 +547,11 @@ class AccountStatementController extends Controller
             'adjustments',
             'canAdjustBalance',
             'canManagePersonnelLinks',
+            'openAccountHistory',
             'personnelLink',
             'availableEmployees',
             'customerInvoices',
-            'paymentInvoiceOptions',
+            'paymentInvoiceOptions', 'reviewTargets', 'canSplitPayment', 'openReceipts', 'chequeSummary',
             'invoiceSummaries',
             'statementTotals',
             'dateRange',
@@ -659,10 +675,13 @@ class AccountStatementController extends Controller
     public function showPayment(InvoicePayment $payment)
     {
         $payment->load([
-            'cheque',
+            'currentInstruments.depositEntry',
             'invoice:id,uuid,customer_name,customer_mobile,total',
         ]);
 
-        return view('account-statements.documents.payment-view', compact('payment'));
+        if (!$payment->invoice_id) $payment->load('allocatedInvoices:id,uuid');
+        $payment->setRelation('cheque', $payment->currentInstruments->first());
+        $pieces = \App\Services\ChequeReceiptParts::active([$payment->id])->get($payment->id, collect());
+        return view('account-statements.documents.payment-view', compact('payment', 'pieces'));
     }
 }

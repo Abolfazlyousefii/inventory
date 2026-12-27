@@ -353,7 +353,12 @@ class InventoryCountFreezeService
                     if (! in_array($classification['state'], self::RELEASABLE_RESERVATION_STATES, true)) {
                         throw ValidationException::withMessages(['stocktake' => 'رزرو شماره '.$row->id.' سابقهٔ مبهم یا نامعتبر دارد؛ ابتدا بررسی شود. هیچ موجودی آزاد نشد.']);
                     }
-                    app(PreinvoiceBundleStockService::class)->release((int) $row->product_id, (int) $row->variant_id, (int) $row->quantity);
+                    app(PreinvoiceBundleStockService::class)->release(
+                        (int) $row->product_id,
+                        (int) $row->variant_id,
+                        (int) $row->quantity,
+                        $row->source_warehouse_id,
+                    );
                     $row->forceFill(['released_at' => now(), 'released_by' => $actor->id, 'release_reason' => 'stocktake_freeze', 'release_note' => 'آزادسازی برای شروع انبارگردانی؛ سند و اقلام حفظ شدند.'])->save();
                     ReservationSideEffects::touchProduct((int) $row->product_id);
                     $released += (int) $row->quantity;

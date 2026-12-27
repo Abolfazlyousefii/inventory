@@ -27,8 +27,10 @@ class PreinvoiceCustomerPdfService
             'fontDir' => $dirs, 'fontdata' => $data, 'default_font' => $font['family'],
             'margin_left' => 8, 'margin_right' => 8, 'margin_top' => 8, 'margin_bottom' => 12]);
         $pdf->SetDirectionality('rtl');
-        $pdf->SetTitle($printData['title'].' '.$printData['number']);
-        $pdf->SetHTMLFooter('<div style="text-align:center;font-size:8pt">{PAGENO} / {nbpg}</div>');
+        $pdf->defaultPageNumStyle = 'persian';
+        $title = $printData['title'].' '.\Morilog\Jalali\CalendarUtils::convertNumbers((string) $printData['number']);
+        $pdf->SetTitle($title);
+        $pdf->SetHTMLFooter('<div style="text-align:center;font-size:8pt;color:#465b71">'.e($title).' · صفحه {PAGENO} از {nbpg}</div>');
         $html = view('prints.preinvoice-customer-pdf', ['printData' => $printData, 'fontFamily' => $font['family']])->render();
         // mPDF does not reliably apply descendant image sizing from the browser template.
         $html = str_replace('<img src=', '<img width="40" height="40" src=', $html);

@@ -331,6 +331,19 @@ class HallManagementDashboardTest extends TestCase
         $this->assertSame(1, $kpi['cheque_count']);
     }
 
+    public function test_replacing_a_past_cheque_does_not_create_a_receipt_today(): void
+    {
+        Schema::table('cheques', fn (Blueprint $table) => $table->string('collection_state')->nullable());
+        DB::table('invoice_payments')->insert(['id'=>3, 'method'=>'cheque', 'amount'=>500, 'paid_at'=>now()->subDay()]);
+        DB::table('cheques')->insert([
+            ['invoice_payment_id'=>3, 'collection_state'=>'replaced', 'received_at'=>now()->subDay()->toDateString()],
+            ['invoice_payment_id'=>3, 'collection_state'=>'in_hand', 'received_at'=>now()->toDateString()],
+        ]);
+        $kpi = app(HallManagementDashboard::class)->snapshot()['metrics'];
+        $this->assertSame(0, $kpi['cheque_count']);
+        $this->assertSame(0, $kpi['cheque_rial']);
+    }
+
     public function test_guest_and_old_customer_display_cookie_cannot_read_management_money(): void
     {
         $this->getJson('/hall/data')->assertForbidden();

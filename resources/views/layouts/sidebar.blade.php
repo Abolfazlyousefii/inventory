@@ -16,13 +16,19 @@
         || $isPath('vouchers', 'vouchers/*', 'sales-returns', 'sales-returns/*', 'warehouse/shipping', 'warehouse/shipping/*', 'warehouse/inbound-queue', 'warehouse/inbound-queue/*', 'warehouse-reservations', 'warehouse-reservations/*', 'warehouse/asset-trustee', 'warehouse/asset-trustee/*', 'stocktake', 'stocktake/*')
     );
 
-    $salesActive = $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'customers.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.sales-activity.*', 'commercial.satisfaction.*');
+    $reviewingReceipts = $isRoute('sales-workflow.show') && request()->route('order')?->sales_stage === 'finance';
+    $reviewingTerms = $isRoute('sales-workflow.*') && ! $reviewingReceipts;
+    $salesActive = $reviewingTerms || $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.sales-activity.*', 'commercial.satisfaction.*');
     $financeOperationsActive = $isRoute('finance.operations.*', 'finance.reports.payment-calculator.*', 'finance.saeidian-cheques.*');
     $financeReportsActive = $isRoute('finance.reports.*') && ! $financeOperationsActive;
-    $financeActive = $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
+    $financeActive = $reviewingReceipts || $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
     $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*', 'correspondence.*');
-    $configActive = $isRoute('categories.*', 'model-lists.*', 'shipping-methods.*', 'activity-logs.*', 'inventory-webhooks.*', 'admin.invoice-payment-settings.*', 'admin.cny-pricing.*');
+    $diamondActive = $isRoute('sales-credit.index', 'sales-credit.edit', 'sales-credit.update');
+    $showDiamond = auth()->check() && \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'sales-credit.index')
+        && \App\Support\DiamondCustomers::ready();
+    $configActive = $diamondActive || $isRoute('categories.*', 'model-lists.*', 'shipping-methods.*', 'activity-logs.*', 'inventory-webhooks.*', 'admin.invoice-payment-settings.*', 'admin.cny-pricing.*');
     $correspondenceUser = auth()->user();
+    $salesQueueCounts = app(\App\Services\SalesQueueCounts::class)->forUser(auth()->user());
     $correspondenceVisible = $correspondenceUser instanceof \App\Models\User
         && \App\Services\Correspondence\Eligibility::allows($correspondenceUser);
     $correspondenceCount = $correspondenceVisible
@@ -215,13 +221,21 @@
                             <a class="sidebar-sublink {{ $isRoute('vouchers.sales.queue', 'vouchers.sales.queue.*') || $isPath('vouchers/sales/queue', 'vouchers/sales/queue/*') ? '' : ($is('vouchers.*') ?: $pathActive('vouchers', 'vouchers/*')) }}" href="{{ route('vouchers.index') }}">حواله‌های انبار</a>
                         @endcanPermission
                         @canPermission('warehouse.collection.queue.view')
-                            <a class="sidebar-sublink {{ $is('vouchers.sales.queue', 'vouchers.sales.queue.*') ?: $pathActive('vouchers/sales/queue', 'vouchers/sales/queue/*') }}" href="{{ route('vouchers.sales.queue') }}">صف جمع‌آوری فاکتور</a>
+                            <a class="sidebar-sublink {{ $is('vouchers.sales.queue', 'vouchers.sales.queue.*') ?: $pathActive('vouchers/sales/queue', 'vouchers/sales/queue/*') }}" href="{{ route('vouchers.sales.queue') }}">صف جمع‌آوری فاکتور
+                                @isset($salesQueueCounts['collection'])
+                                    <span class="badge rounded-pill bg-primary ms-auto" data-sales-queue="collection">{{ \App\Support\SalesActivityFormat::number($salesQueueCounts['collection']) }}</span>
+                                @endisset
+                            </a>
                         @endcanPermission
                         @canPermission('page.warehouse.inbound_queue')
                             <a class="sidebar-sublink {{ $is('warehouse.inbound.*') ?: $pathActive('warehouse/inbound-queue', 'warehouse/inbound-queue/*') }}" href="{{ route('warehouse.inbound.index') }}">صف ورودی موجودی</a>
                         @endcanPermission
                         @canPermission('warehouse.shipping.queue.view')
-                            <a class="sidebar-sublink {{ $is('warehouse.shipping.*') ?: $pathActive('warehouse/shipping', 'warehouse/shipping/*') }}" href="{{ route('warehouse.shipping.index') }}">صف ارسال فاکتور</a>
+                            <a class="sidebar-sublink {{ $is('warehouse.shipping.*') ?: $pathActive('warehouse/shipping', 'warehouse/shipping/*') }}" href="{{ route('warehouse.shipping.index') }}">صف ارسال فاکتور
+                                @isset($salesQueueCounts['shipping'])
+                                    <span class="badge rounded-pill bg-primary ms-auto" data-sales-queue="shipping">{{ \App\Support\SalesActivityFormat::number($salesQueueCounts['shipping']) }}</span>
+                                @endisset
+                            </a>
                         @endcanPermission
                         @canPermission('warehouse_reservations.view')
                             <a class="sidebar-sublink {{ $is('warehouse-reservations.*') ?: $pathActive('warehouse-reservations', 'warehouse-reservations/*') }}" href="{{ route('warehouse-reservations.index') }}">مدیریت رزرو موجودی</a>
@@ -243,7 +257,7 @@
             </div>
         @endcanAnyPermission
 
-        @canAnyPermission(['preinvoices.create','preinvoices.own.view','customers.view','page.sales.returns','page.commercial.invoice_reassignments','commercial.customers.transfer','commercial.satisfaction.manage','commercial.sales_activity.view'])
+        @canAnyPermission(['preinvoices.create','preinvoices.own.view','page.sales.manager_review','customers.view','page.sales.returns','page.commercial.invoice_reassignments','commercial.customers.transfer','commercial.satisfaction.manage','commercial.sales_activity.view'])
             <div class="sidebar-accordion-item {{ $salesActive ? 'is-open' : '' }}" data-accordion-section="sales">
                 <button type="button"
                         class="sidebar-section-title sidebar-accordion-trigger {{ $salesActive ? 'is-active' : '' }}"
@@ -263,6 +277,15 @@
                         @canPermission('preinvoices.create')
                             <a class="sidebar-sublink {{ $is('preinvoice.create') }}" href="{{ route('preinvoice.create') }}">ثبت پیش‌فاکتور</a>
                         @endcanPermission
+                        @if(\App\Support\SalesWorkflow::enabled())
+                            @canPermission('page.sales.manager_review')
+                                <a class="sidebar-sublink {{ $reviewingTerms ? 'active' : '' }}" href="{{ route('sales-workflow.index') }}">صف مدیر فروش
+                                    @isset($salesQueueCounts['manager'])
+                                        <span class="badge rounded-pill bg-primary ms-auto" data-sales-queue="manager">{{ \App\Support\SalesActivityFormat::number($salesQueueCounts['manager']) }}</span>
+                                    @endisset
+                                </a>
+                            @endcanPermission
+                        @endif
                         @canPermission('preinvoices.own.view')
                             <a class="sidebar-sublink {{ $is('preinvoice.my.*') }}" href="{{ route('preinvoice.my.index') }}">فاکتورها و پیش‌فاکتورهای من</a>
                         @endcanPermission
@@ -279,7 +302,7 @@
                             <a class="sidebar-sublink {{ $is('commercial.satisfaction.*') }}" href="{{ route('commercial.satisfaction.index') }}">ثبت رضایت مشتریان</a>
                         @endcanPermission
                         @canPermission('customers.view')
-                            <a class="sidebar-sublink {{ $is('customers.*', 'persons.*') }}" href="{{ route('persons.index') }}">اشخاص و طرف‌حساب‌ها</a>
+                            <a class="sidebar-sublink {{ $is('persons.*') }}" href="{{ route('persons.index') }}">اشخاص و طرف‌حساب‌ها</a>
                         @endcanPermission
                         @canAnyPermission(['page.commercial.invoice_reassignments','commercial.customers.transfer'])
                             <a class="sidebar-sublink {{ $is('commercial.transfers.*', 'commercial.invoice-reassignments.*', 'commercial.customers.transfers') }}" href="{{ route('commercial.transfers.index') }}">اسناد انتقال مشتری و فاکتور</a>
@@ -290,6 +313,9 @@
         @endcanAnyPermission
 
         @canAnyPermission(['preinvoices.finance.view','account_statements.view','invoices.view','cheques.view','finance.reports.view'])
+            @php
+                $chequeReminders = app(\App\Services\ChequeFollowUpSummary::class)->sidebar(auth()->user());
+            @endphp
             <div class="sidebar-accordion-item {{ $financeActive ? 'is-open' : '' }}" data-accordion-section="finance">
                 <button type="button"
                         class="sidebar-section-title sidebar-accordion-trigger {{ $financeActive ? 'is-active' : '' }}"
@@ -297,7 +323,13 @@
                         aria-expanded="{{ $financeActive ? 'true' : 'false' }}"
                         title="مالی">
                     <span class="sidebar-section-main">
-                        <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-finance"/></svg>
+                        <span class="sidebar-finance-icon">
+                            <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-finance"/></svg>
+                            @if($chequeReminders)
+                                <span class="sidebar-cheque-badge" title="{{ \App\Support\SalesActivityFormat::number($chequeReminders['count']) }} چک نیازمند پیگیری"
+                                      aria-label="{{ \App\Support\SalesActivityFormat::number($chequeReminders['count']) }} چک نیازمند پیگیری">{{ $chequeReminders['count'] > 99 ? '۹۹+' : \App\Support\SalesActivityFormat::number($chequeReminders['count']) }}</span>
+                            @endif
+                        </span>
                         <span class="sidebar-label">مالی</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -307,13 +339,35 @@
                 <div class="sidebar-accordion-panel" data-accordion-panel>
                     <div class="sidebar-submenu">
                         @canPermission('preinvoices.finance.view')
-                            <a class="sidebar-sublink {{ $is('preinvoice.draft.*') }}" href="{{ route('preinvoice.draft.index') }}">در انتظار تایید مالی</a>
+                            <a class="sidebar-sublink {{ $reviewingReceipts ? 'active' : $is('preinvoice.draft.*') }}" href="{{ route('preinvoice.draft.index') }}">در انتظار تایید مالی
+                                @isset($salesQueueCounts['finance'])
+                                    <span class="badge rounded-pill bg-primary ms-auto" data-sales-queue="finance">{{ \App\Support\SalesActivityFormat::number($salesQueueCounts['finance']) }}</span>
+                                @endisset
+                            </a>
                         @endcanPermission
                         @canPermission('account_statements.view')
                             <a class="sidebar-sublink {{ $is('account-statements.*') }}" href="{{ route('account-statements.index') }}">گردش حساب اشخاص</a>
                         @endcanPermission
                         @canPermission('invoices.view')
                             <a class="sidebar-sublink {{ $is('invoices.*') }}" href="{{ route('invoices.index') }}">فاکتورها</a>
+                        @endcanPermission
+                        @canPermission('cheques.view')
+                            <a class="sidebar-sublink {{ $is('finance.cheques.*') }}" href="{{ route('finance.cheques.index') }}">چک‌های دریافتی</a>
+                            @if($chequeReminders)
+                                <div class="sidebar-cheque-reminders" data-cheque-reminders role="group" aria-label="چک‌های نیازمند پیگیری">
+                                    @foreach($chequeReminders['groups'] as $group => $bucket)
+                                        @continue(!$bucket['count'])
+                                        @php
+                                            $target = $group === 'unallocated' ? ['link' => $group] : ['due' => $group];
+                                            $caption = $group === 'unallocated' ? 'بدون ارجاع' : \App\Services\ReceivedChequeRegister::DUE[$group];
+                                            $hint = $caption.' · '.\App\Support\SalesActivityFormat::number($bucket['count']).' چک · '.\App\Support\SalesActivityFormat::number($bucket['amount']).' ریال';
+                                        @endphp
+                                        <a href="{{ route('finance.cheques.index', $target) }}" data-group="{{ $group }}" title="{{ $hint }}" aria-label="{{ $hint }}">
+                                            <span>{{ $caption }}</span><b>{{ \App\Support\SalesActivityFormat::number($bucket['count']) }}</b>
+                                        </a>
+                                    @endforeach
+                                </div>
+                            @endif
                         @endcanPermission
                         @canPermission('finance.reports.view')
                             <a class="sidebar-sublink {{ $financeReportsActive ? 'active' : '' }}" href="{{ route('finance.reports.index') }}">گزارش مالی</a>
@@ -354,7 +408,7 @@
             </div>
         @endif
 
-        @canAnyPermission(['categories.view','model_lists.view','shipping_methods.view','logs.view','inventory_webhooks.view','settings.edit','page.settings.cny_pricing'])
+        @if($showDiamond || \Illuminate\Support\Facades\Blade::check('canAnyPermission', ['categories.view','model_lists.view','shipping_methods.view','logs.view','inventory_webhooks.view','settings.edit','page.settings.cny_pricing']))
             <div class="sidebar-accordion-item {{ $configActive ? 'is-open' : '' }}" data-accordion-section="config">
                 <button type="button"
                         class="sidebar-section-title sidebar-accordion-trigger {{ $configActive ? 'is-active' : '' }}"
@@ -371,6 +425,9 @@
                 </button>
                 <div class="sidebar-accordion-panel" data-accordion-panel>
                     <div class="sidebar-submenu">
+                        @if($showDiamond)
+                            <a class="sidebar-sublink {{ $diamondActive ? 'active' : '' }}" href="{{ route('sales-credit.index') }}">مشتریان دایموند</a>
+                        @endif
                         @canPermission('categories.view')
                             <a class="sidebar-sublink {{ $is('categories.*') }}" href="{{ route('categories.index') }}">دسته‌بندی کالاها</a>
                         @endcanPermission
@@ -397,6 +454,6 @@
                     </div>
                 </div>
             </div>
-        @endcanAnyPermission
+        @endif
     </div>
 </aside>

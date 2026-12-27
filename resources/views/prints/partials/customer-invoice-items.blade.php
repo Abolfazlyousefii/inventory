@@ -2,10 +2,10 @@
 <table class="items-table customer-items">
     <caption>
         {{ $isWarehouseMode && !$isCancelled ? ($isWarehouseInvoice ? 'نسخه انبار — کنترل جمع‌آوری · مبالغ به ریال' : 'نسخه انبار — کنترل جمع‌آوری') : 'تمام مبالغ به ریال' }}
-        @if($showProductPrices)<span class="print-pricing-formula">{{ $showNetUnitPrice ? 'قیمت تمام‌شده واحد = قیمت واحد − تخفیف واحد' : 'مبلغ نهایی ردیف = تعداد × قیمت واحد − تخفیف کل' }}</span>@endif
+        @if($showProductPrices && !$isWorkflow)<span class="print-pricing-formula">{{ $showNetUnitPrice ? 'قیمت تمام‌شده واحد = قیمت واحد − تخفیف واحد' : 'مبلغ نهایی ردیف = تعداد × قیمت واحد − تخفیف کل' }}</span>@endif
     </caption>
     @php($showCheck = $isWarehouseMode && !$isCancelled)
-    @php($columnCount = ($showProductPrices ? 7 : 3) + (int) $isWarehouseMode + (int) $showCheck)
+    @php($columnCount = ($showProductPrices ? ($isWorkflow ? 5 : 7) : 3) + (int) $isWarehouseMode + (int) $showCheck)
     @php($variantRowNumber = 0)
     <thead>
         <tr>
@@ -15,9 +15,11 @@
             <th class="col-qty">تعداد</th>
             @if($showProductPrices)
                 <th class="col-price">قیمت واحد</th>
+                @unless($isWorkflow)
                 <th class="col-discount-unit">تخفیف واحد</th>
                 <th class="col-discount-total">{{ $showNetUnitPrice ? 'قیمت تمام‌شده واحد' : 'تخفیف کل' }}</th>
-                <th class="col-total">مبلغ نهایی</th>
+                @endunless
+                <th class="col-total">{{ $isWorkflow ? 'مبلغ کل' : 'مبلغ نهایی' }}</th>
             @endif
             @if($showCheck)<th class="col-check">کنترل انبار</th>@endif
         </tr>
@@ -54,6 +56,7 @@
                     <td class="col-qty">{{ $num($item['quantity']) }}</td>
                     @if($showProductPrices)
                         <td class="col-price">{{ $num($item['unitPrice']) }}</td>
+                        @unless($isWorkflow)
                         <td class="col-discount-unit">
                             @if($item['lineDiscount'] > 0)
                                 @if($item['unitDiscountApproximate'])
@@ -66,6 +69,7 @@
                             @endif
                         </td>
                         <td class="col-discount-total">@if($showNetUnitPrice)@if($item['unitDiscountApproximate'])≈@endif{{ $num($item['unitPrice'] - $item['unitDiscount']) }}@elseif($item['lineDiscount'] > 0){{ $num($item['lineDiscount']) }}@else — @endif</td>
+                        @endunless
                         <td class="col-total">{{ $num($item['lineTotal']) }}</td>
                     @endif
                     @if($showCheck)
@@ -80,13 +84,15 @@
     <tfoot>
         <tr>
             <td></td>
-            <td>{{ $showProductPrices ? 'جمع کالاها پس از تخفیف کالا' : 'جمع تعداد اقلام' }}</td>
+            <td>{{ $showProductPrices ? ($isWorkflow ? 'جمع کالاها' : 'جمع کالاها پس از تخفیف کالا') : 'جمع تعداد اقلام' }}</td>
             @if($isWarehouseMode)<td></td>@endif
             <td class="col-qty">{{ $num($totalQuantity) }}</td>
             @if($showProductPrices)
                 <td></td>
+                @unless($isWorkflow)
                 <td></td>
                 <td class="col-discount-total">@unless($showNetUnitPrice){{ $num($printData['totals']['itemsDiscount']) }}@endunless</td>
+                @endunless
                 <td class="col-total">{{ $num($totalLineAmount) }}</td>
             @endif
             @if($showCheck)<td></td>@endif

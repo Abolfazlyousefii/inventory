@@ -40,9 +40,11 @@
 							<td class="text-end">
 								<a class="btn btn-sm btn-outline-secondary" href="{{ route('vouchers.sales.show', $inv->uuid) }}">مشاهده</a>
 								@canPermission('warehouse.collection.edit')
-								<a class="btn btn-sm btn-outline-primary" href="{{ route('vouchers.sales.edit', $inv->uuid) }}">تغییر وضعیت</a>
+								@unless($inv->hasApprovedSalesTerms())
+								  <a class="btn btn-sm btn-outline-primary" href="{{ route('vouchers.sales.edit', $inv->uuid) }}">تغییر وضعیت</a>
+								@endunless
 								@endcanPermission
-								<a class="btn btn-sm btn-outline-success" target="_blank" href="{{ route('vouchers.sales.print', $inv->uuid) }}">چاپ</a>
+								<a class="btn btn-sm btn-outline-success" target="_blank" href="{{ route('vouchers.sales.print', $inv->uuid) }}" rel="noopener">چاپ انبار</a>
 								<a class="btn btn-sm btn-outline-dark" href="{{ route('vouchers.sales.history', $inv->uuid) }}">تاریخچه</a>
 							</td>
 						</tr>

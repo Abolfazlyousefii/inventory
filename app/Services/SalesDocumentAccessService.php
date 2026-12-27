@@ -61,6 +61,11 @@ class SalesDocumentAccessService {
             return false;
         }
 
+        if ($order->status === PreinvoiceOrder::STATUS_PENDING_FINANCE && $order->sales_stage === 'returned') {
+            return \App\Support\SalesWorkflow::enabled() && $this->isPreinvoiceOwner($order, $user)
+                && !$order->stock_released_at && $order->stock_frozen_until?->isFuture();
+        }
+
         if ( !in_array((string) $order->status, [
             PreinvoiceOrder::STATUS_DRAFT,
             PreinvoiceOrder::STATUS_RETURNED_TO_SALES,

@@ -147,7 +147,7 @@ class TelegramDailyReport {
         $dueEnd = $dueStart->addDays($dueDays - 1)
             ->endOfDay();
 
-        $dueCheques = Cheque::query()
+        $dueCheques = Cheque::query()->awaitingCollection()
             ->where('status', 'pending')
             ->whereBetween('due_date', [
                 $dueStart->toDateString(),
@@ -158,7 +158,7 @@ class TelegramDailyReport {
          * Because the report runs near the end of today,
          * pending cheques due today or earlier are overdue.
          */
-        $overdueCheques = Cheque::query()
+        $overdueCheques = Cheque::query()->awaitingCollection()
             ->where('status', 'pending')
             ->whereNotNull('due_date')
             ->whereDate('due_date', '<', $dueStart->toDateString());

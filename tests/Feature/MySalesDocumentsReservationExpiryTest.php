@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Category;
+use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\PreinvoiceDraftReservation;
 use App\Models\PreinvoiceOrder;
@@ -56,7 +57,11 @@ function mySalesExpiryProduct(int $stock = 10): array
 function mySalesExpiryOrder(User $seller, string $status, ?\Carbon\CarbonInterface $frozenUntil = null, ?\Carbon\CarbonInterface $releasedAt = null): array
 {
     ['product' => $product, 'variant' => $variant] = mySalesExpiryProduct();
+    $seller->forceFill(['is_active'=>true, 'can_access_erp'=>true, 'is_seller'=>true])->save();
+    $customer = Customer::factory()->create(['mobile'=>'09120000000']);
+    $customer->assignment()->create(['seller_id'=>$seller->id]);
     $order = PreinvoiceOrder::query()->create([
+        'customer_id' => $customer->id,
         'uuid' => 'EXP-'.uniqid(),
         'created_by' => $seller->id,
         'seller_id' => $seller->id,
@@ -87,7 +92,8 @@ it('renders a returned preinvoice for manual resubmission without invalid decima
     $this->actingAs($seller)->get(route('preinvoice.draft.edit', $order->uuid))
         ->assertOk()
         ->assertSee('orderStatus: "returned_to_sales"', false)
-        ->assertSee('value="0" placeholder="مقدار"', false)
+        ->assertSee('invoice_discount_value: 0,', false)
+        ->assertDontSee('name="invoice_discount_value"', false)
         ->assertDontSee('value="0.00" placeholder="مقدار"', false);
 
     expect($order->fresh()->status)->toBe(PreinvoiceOrder::STATUS_RETURNED_TO_SALES);
@@ -107,6 +113,7 @@ it('seller_can_resubmit_a_returned_preinvoice_to_finance_using_the_existing_upda
     $this->actingAs($seller)->from(route('preinvoice.draft.edit', $order->uuid))
         ->put(route('preinvoice.draft.update', $order->uuid), [
             'intent' => 'submit',
+            'customer_id' => $order->customer_id,
             'customer_name' => 'مشتری تست',
             'customer_mobile' => '09120000000',
             'products_payload' => json_encode([$row], JSON_THROW_ON_ERROR),
@@ -229,6 +236,7 @@ it('seller_can_recheck_and_resubmit_expired_preinvoice', function () {
 
     $response = $this->actingAs($seller)->put(route('preinvoice.draft.update', $order->uuid), [
         'intent' => 'submit',
+        'customer_id' => $order->customer_id,
         'customer_name' => 'مشتری تست',
         'customer_mobile' => '09120000000',
         'products_payload' => json_encode([$row], JSON_THROW_ON_ERROR),
@@ -273,6 +281,7 @@ it('expired_preinvoice_resubmit_fails_atomically_when_stock_is_insufficient', fu
     $this->actingAs($seller)->from(route('preinvoice.draft.edit', $order->uuid))
         ->put(route('preinvoice.draft.update', $order->uuid), [
             'intent' => 'submit',
+            'customer_id' => $order->customer_id,
             'customer_name' => 'مشتری تست',
             'customer_mobile' => '09120000000',
             'products_payload' => json_encode([$row], JSON_THROW_ON_ERROR),

@@ -58,14 +58,14 @@ class Control {
     append(...children) { this.children.push(...children); }
     get childElementCount() { return this.children.length; }
 }
-async function seller(initial = {status:'none'}) {
+async function seller(initial = {status:'none'}, review = 'finance') {
     const controls = {};
     const get = id => controls[id] ??= new Control();
     const el = key => get('salesQuotaRequest' + key);
     const panel = el('Panel');
     panel.hidden = true;
     panel.querySelector = get;
-    panel.dataset = {previewUrl:'/preview', statusUrl:'/status/__UUID__', requestUrl:'/create', cancelUrlTemplate:'/cancel/__UUID__'};
+    panel.dataset = {review, previewUrl:'/preview', statusUrl:'/status/__UUID__', requestUrl:'/create', cancelUrlTemplate:'/cancel/__UUID__'};
     const state = {draft_uuid:'03100', customer_id:3159, products:[{...line}]};
     const window = new Control();
     const document = new Control();
@@ -105,6 +105,11 @@ async function seller(initial = {status:'none'}) {
     return {get, el, panel, state, window, document, navigator, calls, responses, timers, poll,
         submit: window.PreinvoiceQuota.beforeSubmit, changed: window.PreinvoiceQuota.changed};
 }
+
+test('weekly approval sends the seller to manager review when the workflow is enabled', async () => {
+    const s = await seller(approved, 'manager');
+    assert.match(s.get('[data-sales-quota-status]').textContent, /به مدیر فروش ارسال کنید/);
+});
 
 test('expired request is rechecked against the new weekly basis, 98 over 49 cannot be requested', async () => {
     const s = await seller({...pending, status:'expired'});

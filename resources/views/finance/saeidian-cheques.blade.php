@@ -185,6 +185,7 @@ html:has(dialog[open]) {overflow:hidden}
  .scq .scq-day.selected{box-shadow:none;background:inherit;outline:0}
  body #erp-messenger,body>[class*="chat"],body>[id*="chat"],body>[class*="support"],body>[id*="support"]{display:none!important}
 }
+.scq-entry[data-entry-focus]{outline:2px solid #408ab1;outline-offset:-2px;border-radius:8px;padding-inline:12px}
 </style>
 <div class="scq" dir="rtl">
 <div class="scq-head"><div><h3>تقویم مالی آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button type="button" class="btn btn-outline-primary" onclick="window.print()">چاپ تقویم / PDF</button><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
@@ -204,10 +205,10 @@ html:has(dialog[open]) {overflow:hidden}
                 <div class="scq-filter-actions"><button class="btn btn-outline-primary">جستجو</button><a class="btn btn-outline-secondary" href="{{ route('finance.saeidian-cheques.index',['month'=>$month,'dialog'=>'deposit']) }}">پاک کردن</a></div>
                 <label class="scq-wide"><input class="scq-radio" type="checkbox" name="include_deposited" value="1" @checked(request()->boolean('include_deposited'))> نمایش چک‌های قبلاً خوابانده‌شده</label>
             </form>
-            <p class="scq-note" role="status">{{ $fa($cheques->total()) }} نتیجه · صفحه {{ $fa($cheques->currentPage()) }} از {{ $fa($cheques->lastPage()) }}. چک‌های برگشتی و بدون مبلغ یا سررسید معتبر قابل انتخاب نیستند.</p>
+            <p class="scq-note" role="status">{{ $fa($cheques->total()) }} نتیجه · صفحه {{ $fa($cheques->currentPage()) }} از {{ $fa($cheques->lastPage()) }}. چک وصول‌شده، برگشتی یا بدون مبلغ و سررسید معتبر قابل انتخاب نیست.</p>
             @forelse($cheques as $c)
-                <label class="scq-choice"><input class="scq-radio" type="radio" name="selected_cheque" value="{{ $c->id }}" @disabled($c->calendar_entry_id) data-due-date="{{ $chequeDate($c->due_date) }}" data-caption="{{ $c->customer_name ?: 'مشتری' }} · {{ $money($c->amount) }} · شماره {{ $fa($c->cheque_number ?: '—') }}"><span class="scq-choice-top"><span>{{ $c->customer_name ?: 'مشتری' }}</span><strong>{{ $money($c->amount) }}</strong></span><small>شماره {{ $fa($c->cheque_number ?: '—') }} · سررسید {{ $chequeDate($c->due_date) }} · {{ $c->bank_name }} @if($c->calendar_entry_id) · قبلاً در تقویم ثبت شده؛ انتخاب مجدد ممکن نیست @endif</small></label>
-            @empty<p class="scq-note">چکی یافت نشد؛ نام یا شماره دیگری جستجو کنید.</p>@endforelse
+                <label class="scq-choice"><input class="scq-radio" type="radio" name="selected_cheque" value="{{ $c->id }}" @disabled($c->calendar_entry_id) data-due-date="{{ $chequeDate($c->due_date) }}" data-caption="{{ $c->customer_name ?: 'مشتری' }} · {{ $money($c->amount) }} · شماره {{ $fa($c->cheque_number ?: '—') }}"><span class="scq-choice-top"><span>{{ $c->customer_name ?: 'مشتری' }}</span><strong>{{ $money($c->amount) }}</strong></span><small>شماره {{ $fa($c->cheque_number ?: '—') }} · سررسید {{ $chequeDate($c->due_date) }} · {{ $c->bank_name }} @if($c->calendar_entry_id) · قبلاً در تقویم ثبت شده و قابل انتخاب نیست @elseif(!$c->collection_state) · وضعیت وصول نیازمند بررسی @endif</small></label>
+            @empty<p class="scq-note">{{ request()->filled('cheque_id') ? 'این چک برای واگذاری در دسترس نیست. برای مشاهدهٔ سایر چک‌ها فیلتر را پاک کنید.' : 'چکی یافت نشد. نام یا شمارهٔ دیگری جست‌وجو کنید.' }}</p>@endforelse
             <div class="scq-cheque-pagination">{{ $cheques->links() }}</div>
         </div>
         <footer class="scq-modal-foot"><span class="scq-note">یک چک انتخاب کنید.</span><button type="button" class="btn btn-primary" id="depositNext" disabled>ادامه</button></footer>
@@ -334,15 +335,31 @@ depositNext.addEventListener('click',()=>{depositStage(true);depositConfirm.quer
 document.getElementById('depositBack').addEventListener('click',()=>depositStage(false));
 @if(old('kind')==='deposit' && old('cheque_id'))
 const oldSelection=Array.from(document.querySelectorAll('[name="selected_cheque"]')).find(r=>r.value===document.getElementById('depositChequeId').value);
-if(oldSelection){oldSelection.checked=true;depositNext.disabled=false;document.getElementById('selectedChequeCaption').textContent=oldSelection.dataset.caption;depositConfirm.querySelector('[name="effective_date"]').value=normalizeChequeDigits(oldSelection.dataset.dueDate||'');depositStage(true);}
+if(oldSelection && !oldSelection.disabled){oldSelection.checked=true;oldSelection.dispatchEvent(new Event('change'));depositStage(true);}
+@elseif(request()->filled('cheque_id') && !old('kind'))
+const preselected = document.querySelector('#depositSelect [name="selected_cheque"]:not(:disabled)');
+if(preselected){preselected.checked=true;preselected.dispatchEvent(new Event('change'));}
 @endif
 
-@if(request('dialog')==='deposit' || old('kind')==='deposit')
+@if(old('kind')==='deposit' || (!old('kind') && (request('dialog')==='deposit' || request()->filled('cheque_id'))))
 document.getElementById('depositDialog').showModal();
 @elseif(old('kind')==='promise')
 document.getElementById('promiseDialog').showModal();
 @elseif(old('kind')==='issued')
 document.getElementById('issuedDialog').showModal();
+@elseif(request()->filled('entry_id'))
+const linkedEntry = document.querySelector('#dayDetails [data-entry-id="{{ request()->integer('entry_id') }}"], #archiveDetails [data-archived-entry="{{ request()->integer('entry_id') }}"]');
+if (linkedEntry) {
+    if (linkedEntry.hasAttribute('data-archived-entry')) {
+        document.getElementById('archiveDetails').showModal();
+    } else {
+        document.querySelector('[data-day="' + linkedEntry.dataset.entryDay + '"]')?.click();
+    }
+    linkedEntry.setAttribute('data-entry-focus', '');
+    linkedEntry.scrollIntoView({block: 'center'});
+} else {
+    document.getElementById('calendarFeedback').textContent = 'این واگذاری در ماه انتخابی پیدا نشد. تاریخ سررسید یا بایگانی را بررسی کنید.';
+}
 @endif
 </script>
 <script src="{{ asset('js/saeidian-management.js') }}?v={{ filemtime(public_path('js/saeidian-management.js')) }}" defer></script>

@@ -79,7 +79,7 @@ class AuditSalesDiscountIntegrity extends Command
                 }
                 $locked->refresh()->load('items');
                 $totals = SalesDocumentTotals::fromDocument($locked);
-                if ((int) $locked->payments->sum('amount') > (int) $totals['grand_total']) throw new \DomainException('Payments exceed the repaired invoice total.');
+                if ((int) $locked->paid_amount > (int) $totals['grand_total']) throw new \DomainException('Payments exceed the repaired invoice total.');
                 $old = $this->safeTotals($locked);
                 $locked->forceFill([
                     'subtotal' => $totals['subtotal_before_discount'],

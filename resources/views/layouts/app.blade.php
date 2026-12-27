@@ -66,6 +66,7 @@
 
     <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261129-notif8">
     <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261225-sidebar-icons-v2">
+    <link rel="stylesheet" href="{{ asset('css/cheque-follow-up.css') }}?v=20261227">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v={{ filemtime(public_path('css/personnel-leave-actions.css')) }}">
 

@@ -946,7 +946,7 @@ class SalesQuotaApprovalService
         $title = $decision === 'approved' ? 'درخواست سهمیه تأیید شد' : 'درخواست سهمیه رد شد';
         $number = (string) ($approval->preinvoice_uuid ?: $approval->order?->uuid ?: '—');
         $message = $decision === 'approved'
-            ? 'درخواست سهمیه پیش‌فاکتور '.$number.' تأیید شد؛ برای ارسال به مالی، همان پیش‌فاکتور را دستی ثبت نهایی کنید.'
+            ? 'درخواست سهمیه پیش‌فاکتور '.$number.' تأیید شد. همان پیش‌فاکتور را ثبت نهایی کنید.'
             : 'درخواست سهمیه پیش‌فاکتور '.$number.' رد شد؛ دلیل رد را در صفحه پیش‌فاکتور ببینید.';
         $this->notifications->notifyUserAfterCommit(
             (int) $approval->requester_id, 'sales_quota_'.$decision, $title, $message,

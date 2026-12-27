@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Events\InvoiceChangeAuditRequested;
 use App\Models\CustomerLedger;
 use App\Models\Invoice;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class CustomerLedgerService
@@ -99,12 +100,18 @@ class CustomerLedgerService
         return $row;
     }
 
-    public function voidInvoiceDebit(Invoice $invoice, ?string $note = null): void
+    /** Includes the retained, inactive debit of a cancelled invoice. */
+    public function invoiceDebits(Invoice $invoice): Builder
     {
-        $rows = CustomerLedger::query()
+        return CustomerLedger::query()
             ->where('reference_type', Invoice::class)
             ->where('reference_id', (int) $invoice->id)
-            ->where('type', 'debit')
+            ->where('type', 'debit');
+    }
+
+    public function voidInvoiceDebit(Invoice $invoice, ?string $note = null): void
+    {
+        $rows = $this->invoiceDebits($invoice)->lockForUpdate()
             ->get(['id', 'customer_id', 'type', 'amount', 'reference_type', 'reference_id', 'note']);
 
         // Do not delete the approved debit. The cancelled invoice status makes it

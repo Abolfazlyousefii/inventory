@@ -4,6 +4,8 @@
     $sourceLabel = WarehouseInboundReceipt::sourceLabels()[$receipt->source_type] ?? $receipt->source_type;
     $statusLabel = WarehouseInboundReceipt::statusLabels()[$receipt->status] ?? $receipt->status;
     $isPending = $receipt->isPending();
+    $reviewAdjustment = $receipt->isSalesReviewAdjustment();
+    $requiresCount = $isPending && $reviewAdjustment && $receipt->reviewItems()->contains('reason', 'physical_shortage');
     $reasonLabels = \App\Models\WarehouseInboundReceiptItem::reasonLabels();
 @endphp
 <div class="wiq-drawer-head">
@@ -28,7 +30,7 @@
             <div><span>ثبت‌کننده</span><b>{{ $receipt->requester?->name ?: '—' }}</b></div>
             <div><span>مورد انتظار</span><b>{{ number_format($receipt->reviewItems()->sum('expected_quantity')) }} عدد</b></div>
             <div><span>وضعیت</span><b>{{ $statusLabel }}</b></div>
-            <div><span>مغایرت کل</span><b dir="ltr">{{ sprintf('%+d', $receipt->reviewItems()->sum(fn($item) => $item->accepted_quantity - $item->expected_quantity)) }}</b></div>
+            <div><span>مغایرت کل</span><b dir="ltr">{{ $requiresCount ? '—' : sprintf('%+d', $receipt->reviewItems()->sum(fn($item) => $item->accepted_quantity - $item->expected_quantity)) }}</b></div>
             <div><span>تاریخ ایجاد</span><b>{{ $receipt->created_at ? Jalalian::fromDateTime($receipt->created_at)->format('Y/m/d H:i') : '—' }}</b></div>
             @if($receipt->reviewed_at)<div><span>بررسی‌کننده</span><b>{{ $receipt->reviewer?->name ?: '—' }}</b></div>@endif
         </div>
@@ -45,12 +47,16 @@
 
         <div class="wiq-items-title">
             <b>اقلام رسید</b>
-            @if($isPending)<button class="btn btn-sm btn-outline-secondary" type="button" data-wiq-fill-all>دریافت کامل همه</button>@endif
+            @if($isPending && !$requiresCount)<button class="btn btn-sm btn-outline-secondary" type="button" data-wiq-fill-all>دریافت کامل همه</button>@endif
         </div>
 
+        @if($requiresCount)
+            <div class="alert alert-warning small">برای اقلام دارای کسری، تعداد واقعی تحویل‌گرفته‌شده را وارد کنید. اگر کالایی تحویل نگرفتید، صفر بنویسید.</div>
+        @endif
         <div class="wiq-items">
             @foreach($receipt->reviewItems() as $index => $item)
                 @php
+                    $manualCount = $requiresCount && $item->reason === 'physical_shortage';
                     $displayAccepted = $isPending ? $item->expected_quantity : $item->accepted_quantity;
                     $displayDifference = $displayAccepted - $item->expected_quantity;
                 @endphp
@@ -64,7 +70,10 @@
                         <span class="wiq-field-label">دریافت</span>
                         @if($isPending)
                             <input type="hidden" name="items[{{ $index }}][id]" value="{{ $item->id }}">
-                            <input class="form-control wiq-qty" type="number" min="0" step="1" name="items[{{ $index }}][accepted_quantity]" value="{{ $item->expected_quantity }}" data-expected="{{ $item->expected_quantity }}" required>
+                            <input class="form-control wiq-qty" type="number" min="0" step="1" name="items[{{ $index }}][accepted_quantity]"
+                                @if($reviewAdjustment) max="{{ $item->expected_quantity }}" @endif
+                                @if($manualCount) data-wiq-count autocomplete="off" placeholder="تعداد واقعی" @endif
+                                value="{{ $manualCount ? '' : $item->expected_quantity }}" data-expected="{{ $item->expected_quantity }}" required>
                             <div class="wiq-qty-diff"></div>
                         @else
                             <b>{{ number_format($item->accepted_quantity) }}</b>
@@ -72,8 +81,8 @@
                     </div>
                     <div>
                         <span class="wiq-field-label">مغایرت</span>
-                        <span class="wiq-badge {{ $displayDifference < 0 ? 'wiq-badge-discrepancy' : ($displayDifference > 0 ? 'wiq-badge-pending' : 'wiq-badge-received') }}" data-wiq-difference>
-                            {{ $displayDifference === 0 ? 'بدون مغایرت' : ($displayDifference < 0 ? 'کسری '.number_format(abs($displayDifference)) : 'اضافه '.number_format($displayDifference)) }}
+                        <span class="wiq-badge {{ $displayDifference < 0 ? 'wiq-badge-discrepancy' : ($manualCount || $displayDifference > 0 ? 'wiq-badge-pending' : 'wiq-badge-received') }}" data-wiq-difference>
+                            {{ $manualCount ? 'شمارش نشده' : ($displayDifference === 0 ? 'بدون مغایرت' : ($displayDifference < 0 ? 'کسری '.number_format(abs($displayDifference)) : 'اضافه '.number_format($displayDifference))) }}
                         </span>
                     </div>
                     <div>
@@ -105,7 +114,11 @@
         </div>
 
         @if($isPending)
-            <div class="wiq-info">موجودی فقط بعد از تأیید این رسید افزایش پیدا می‌کند. مقدار تأییدشده می‌تواند کمتر، صفر یا بیشتر از مقدار مورد انتظار باشد؛ برای مغایرت توضیح ثبت کنید.</div>
+            @if($reviewAdjustment)
+                <div class="wiq-info">فقط تعداد تأییدشده وارد موجودی می‌شود. سقف دریافت هر قلم برابر تعداد کسرشده از فاکتور است.</div>
+            @else
+                <div class="wiq-info">موجودی فقط بعد از تأیید این رسید افزایش پیدا می‌کند. مقدار تأییدشده می‌تواند کمتر، صفر یا بیشتر از مقدار مورد انتظار باشد؛ برای مغایرت توضیح ثبت کنید.</div>
+            @endif
             <div class="alert alert-warning d-none mt-3" data-wiq-warning>مقدار تأییدشده با مقدار مورد انتظار سیستم مغایرت دارد.</div>
             <label class="form-label fw-semibold mt-3">یادداشت مدیر انبار <span class="text-muted fw-normal small">در صورت مغایرت تعداد یا تغییر مقصد الزامی است</span></label>
             <textarea class="form-control" name="review_note" rows="3" placeholder="مثلاً: یک عدد تحویل نشد یا کالا به انبار مرجوعی منتقل شد..." data-wiq-review-note></textarea>

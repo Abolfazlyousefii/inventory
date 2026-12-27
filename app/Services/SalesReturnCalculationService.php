@@ -6,6 +6,7 @@ use App\Models\Invoice;
 use App\Models\SalesReturnDocument;
 use App\Models\WarehouseTransfer;
 use App\Support\SalesDocumentTotals;
+use Brick\Math\BigInteger;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -64,7 +65,7 @@ class SalesReturnCalculationService
         $allocations = [];
         $used = 0;
         foreach ($items as $item) {
-            $value = intdiv($extra * (int) ($gross[$item->id] ?? 0), $grossTotal);
+            $value = $this->proportion($extra, (int) ($gross[$item->id] ?? 0), $grossTotal);
             $allocations[$item->id] = $value;
             $used += $value;
         }
@@ -124,7 +125,17 @@ class SalesReturnCalculationService
             return $netAmount;
         }
 
-        return intdiv($netAmount * $returnedQuantity, $soldQuantity);
+        return $this->proportion($netAmount, $returnedQuantity, $soldQuantity);
+    }
+
+    /** Round down to whole rials even when the intermediate product exceeds 64 bits. */
+    private function proportion(int $amount, int $part, int $total): int
+    {
+        if ($part === 0 || $amount <= intdiv(PHP_INT_MAX, $part)) {
+            return intdiv($amount * $part, $total);
+        }
+
+        return BigInteger::of($amount)->multipliedBy($part)->quotient($total)->toInt();
     }
 
     public function previouslyReturnedQuantities(array $invoiceItemIds, ?int $excludeDocumentId = null): array

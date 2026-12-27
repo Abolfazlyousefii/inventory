@@ -211,7 +211,7 @@ final class HallManagementDashboard
     private function metrics(CarbonImmutable $now): array
     {
         // Same receipt basis as PaymentReportService: one receipt per payment,
-        // latest cheque metadata, cheque received date rather than its due date.
+        // the date of the original receipt even when the instrument was replaced.
         $day = $now->setTimezone('Asia/Tehran')->toDateString();
         $end = CarbonImmutable::parse($day, 'Asia/Tehran')->addDay()->toDateString();
         $jalali = Jalalian::fromCarbon(Carbon::parse($now->setTimezone('Asia/Tehran')->toIso8601String()));
@@ -225,10 +225,10 @@ final class HallManagementDashboard
         $sales = DB::table('invoices')->where('status', '!=', 'not_shipped')
             ->whereRaw('COALESCE(document_date, created_at) >= ?', [$day])
             ->whereRaw('COALESCE(document_date, created_at) < ?', [$end]);
-        $latest = DB::table('cheques')->selectRaw('invoice_payment_id, MAX(id) AS latest_id')->groupBy('invoice_payment_id');
+        $latest = \App\Services\ChequeCollectionProjection::perReceipt();
         $receipts = DB::table('invoice_payments as p')
             ->leftJoinSub($latest, 'latest_cheque', 'latest_cheque.invoice_payment_id', '=', 'p.id')
-            ->leftJoin('cheques as c', 'c.id', '=', 'latest_cheque.latest_id')
+            ->leftJoin('cheques as c', 'c.id', '=', DB::raw('COALESCE(latest_cheque.first_replaced_id, latest_cheque.latest_id)'))
             ->whereIn('p.method', ['cash', 'online', 'cheque'])
             ->whereRaw("CASE WHEN p.method = 'cheque' THEN COALESCE(c.received_at, p.paid_at) ELSE p.paid_at END >= ?", [$day])
             ->whereRaw("CASE WHEN p.method = 'cheque' THEN COALESCE(c.received_at, p.paid_at) ELSE p.paid_at END < ?", [$end])

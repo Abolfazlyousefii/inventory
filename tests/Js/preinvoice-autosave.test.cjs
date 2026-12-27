@@ -24,11 +24,13 @@ function editor(fetch, options = {}) {
         payment_terms_note: '', orderDiscountType: 'amount', orderDiscountValue: '0',
         discount: '0', discount_breakdown: '{}', autosave_uuid: ''
     };
+    if (options.workflow) { values.sales_note = ''; delete values.payment_terms_note; }
     if (!options.isEdit) { delete values.orderDiscountType; delete values.orderDiscountValue; }
     const nodes = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, {value}]));
     let pendingTimer;
     const context = vm.createContext({
         fetch, Headers, Response, console, JSON, Number, Object, Error, Promise, Event,
+        SALES_WORKFLOW: !!options.workflow, ORDER_NOTE_ID: options.workflow ? 'sales_note' : 'payment_terms_note',
         window: {dispatchEvent() {}},
         RialInput: {number: Number}, jsonErrorMessage: (_errors, fallback) => fallback,
         structuredClone, localStorage: {setItem: () => {}}, RESERVATION_TOKEN_KEY: "reservation", LOCAL_DRAFT_KEY: "draft",
@@ -69,6 +71,14 @@ function editor(fetch, options = {}) {
 function reply(data, status = 200) {
     return new Response(JSON.stringify(data), {status, headers: {'Content-Type': 'application/json'}});
 }
+
+test('autosave preserves seller notes in both review flows', () => {
+    for (const workflow of [true, false]) {
+        const context = editor(null, {workflow});
+        context.nodes[workflow ? 'sales_note' : 'payment_terms_note'].value = 'یادداشت فروشنده';
+        assert.equal(context.collectAutosavePayload().payment_terms_note, 'یادداشت فروشنده');
+    }
+});
 
 test('serializes saves and uses the version acknowledged by the preceding request', async () => {
     const requests = [];

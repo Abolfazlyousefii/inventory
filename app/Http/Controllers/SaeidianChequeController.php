@@ -54,9 +54,14 @@ class SaeidianChequeController extends Controller
         $dateFrom=!empty($filters['cheque_from'])?\App\Services\Personnel\PersonnelDates::parse($filters['cheque_from'],'cheque_from'):null;
         $dateTo=!empty($filters['cheque_to'])?\App\Services\Personnel\PersonnelDates::parse($filters['cheque_to'],'cheque_to'):null;
         if($dateFrom&&$dateTo&&$dateFrom->gt($dateTo))throw ValidationException::withMessages(['cheque_to'=>'سررسید پایان باید بعد از سررسید شروع باشد.']);
-        $query=Cheque::query()->select('cheques.*')->where('amount','>',0)->whereNotNull('due_date')->where(fn($q)=>$q->whereNull('status')->orWhereNotIn('status',['bounced','returned']))
+        $r->validate(['cheque_id' => 'nullable|integer|min:1', 'entry_id' => 'nullable|integer|min:1']);
+        $query=Cheque::query()->awaitingCollection()->select('cheques.*')->where('amount','>',0)->whereNotNull('due_date')
             ->selectSub(SaeidianChequeEntry::select('id')->whereColumn('cheque_id','cheques.id')->orderBy('id')->limit(1),'calendar_entry_id');
         if(!$r->boolean('include_deposited'))$query->whereNotIn('id',SaeidianChequeEntry::whereNotNull('cheque_id')->select('cheque_id'));
+        if ($r->filled('cheque_id')) {
+            // Deep links only narrow the existing eligible list. They never confirm a deposit.
+            $query->whereKey($r->integer('cheque_id'))->whereDoesntHave('depositEntry');
+        }
         if($amount!=='')$query->where('amount',$amount);
         if($dateFrom||$dateTo)$query->where(function($q)use($dateFrom,$dateTo){
             $q->where(function($g)use($dateFrom,$dateTo){$g->where('due_date','>=','1700-01-01');if($dateFrom)$g->whereDate('due_date','>=',$dateFrom->toDateString());if($dateTo)$g->whereDate('due_date','<=',$dateTo->toDateString());})
@@ -84,10 +89,16 @@ class SaeidianChequeController extends Controller
             if(!empty($d['submission_token']) && SaeidianChequeEntry::where('submission_token',$d['submission_token'])->exists())throw ValidationException::withMessages(['submission_token'=>'این درخواست قبلاً ثبت شده است؛ صفحه را تازه کنید.']);
             if ($d['kind'] === 'deposit') {
                 $c = Cheque::lockForUpdate()->findOrFail($d['cheque_id']);
+                if ($c->id <= \App\Services\ChequeTrackingStart::lastChequeId()) {
+                    throw ValidationException::withMessages(['cheque_id' => 'این چک مربوط به سوابق قبلی است و در فهرست واگذاری جدید نیست.']);
+                }
                 if (SaeidianChequeEntry::where('cheque_id', $c->id)->exists()) {
                     throw ValidationException::withMessages(['cheque_id' => 'این چک قبلاً در حساب ثبت شده است.']);
                 }
-                if (! $c->due_date || in_array($c->status,['bounced','returned'],true)) {throw ValidationException::withMessages(['cheque_id'=>'چک بدون سررسید معتبر یا برگشتی قابل انتخاب نیست.']);}
+                if ($c->collection_state === 'cleared' || $c->status === 'cleared') {
+                    throw ValidationException::withMessages(['cheque_id' => 'وصول این چک ثبت شده و قابل واگذاری مجدد نیست.']);
+                }
+                if (! $c->due_date || $c->isReturned()) {throw ValidationException::withMessages(['cheque_id'=>'چک بدون سررسید معتبر یا برگشتی قابل انتخاب نیست.']);}
                 if ($c->amount <= 0) {
                     throw ValidationException::withMessages(['cheque_id' => 'مبلغ چک معتبر نیست.']);
                 }
@@ -124,7 +135,7 @@ class SaeidianChequeController extends Controller
         DB::transaction(function()use($entry,$r,$d){
             $locked=SaeidianChequeEntry::whereKey($entry->id)->lockForUpdate()->firstOrFail();
             if($locked->kind==='promise' && $d['status']==='bounced') throw ValidationException::withMessages(['status'=>'تعهد چک نیست و وضعیت برگشتی ندارد.']);
-            if(in_array($d['status'],['active','settled'],true) && $locked->kind==='deposit' && in_array($locked->cheque?->status,['bounced','returned'],true)) throw ValidationException::withMessages(['status'=>'چک اصلی برگشتی است؛ ابتدا وضعیت آن در بخش چک‌ها بررسی شود.']);
+            if(in_array($d['status'],['active','settled'],true) && $locked->kind==='deposit' && $locked->cheque?->isReturned()) throw ValidationException::withMessages(['status'=>'چک اصلی برگشتی است؛ ابتدا وضعیت آن در بخش چک‌ها بررسی شود.']);
             if($locked->isClosed())throw ValidationException::withMessages(['status'=>'این مورد تعیین تکلیف شده است و قابل تغییر مجدد نیست.']);
             if($locked->version!==(int)$d['expected_version'])throw ValidationException::withMessages(['status'=>'اطلاعات تغییر کرده است؛ صفحه را تازه کنید.']);
             if($locked->status!==$d['expected_status']) throw ValidationException::withMessages(['status'=>'وضعیت توسط کاربر دیگری تغییر کرده؛ صفحه را تازه کنید.']);

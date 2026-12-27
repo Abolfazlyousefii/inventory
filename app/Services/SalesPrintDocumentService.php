@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\PreinvoiceOrder;
 use App\Support\SalesDocumentTotals;
+use App\Support\SalesWorkflow;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 
@@ -14,29 +16,17 @@ class SalesPrintDocumentService
     {
         $invoice->loadMissing(['items.product', 'items.variant.modelList', 'items.variant.color', 'payments', 'seller', 'preinvoiceOrder.seller', 'preinvoiceOrder.creator', 'shippingMethod', 'customer']);
 
-        $paid = $invoice->relationLoaded('payments') ? (int) $invoice->payments->sum('amount') : (int) $invoice->paid_amount;
+        $paid = $invoice->appliedPayments()->sum(fn ($payment) => $payment->invoiceShare());
         $totals = SalesDocumentTotals::fromDocument($invoice);
         $printItems = $this->items($invoice->items);
         $isCustomerCopy = $mode === 'customer';
         $isCancelled = $invoice->isCancelled();
-        $customerPayment = null;
-        $paymentWarning = null;
-        if ($isCustomerCopy && !$isCancelled) {
-            try {
-                $customerPayment = app(CustomerInvoicePaymentSettingsService::class)->details();
-            } catch (\Illuminate\Contracts\Encryption\DecryptException $exception) {
-                // Imported encrypted settings may belong to a different app key.
-                // Never invent bank details or alter the stored encrypted values.
-                $paymentWarning = 'اطلاعات واریز قابل بازیابی نیست؛ مشخصات حساب را پیش از پرداخت از واحد مالی دریافت کنید.';
-            }
-        }
-        // This is the CURRENT whole-customer ledger balance, not the balance of this invoice.
-        // Customer::balance includes opening balance and only effective debit/credit rows.
-        $signedAccountBalance = $isCustomerCopy && !$isCancelled && $invoice->customer
-            ? (int) $invoice->customer->balance
-            : null;
+        $receipt = $invoice->shipped_at && $invoice->exists ? $invoice->dispatchReceipt : null;
+        $dispatchMethod = $receipt?->method_name ?? ($invoice->shipped_at && $invoice->shipping_method_id
+            ? $invoice->loadMissing('dispatchShippingMethod')->dispatchShippingMethod?->name
+            : null);
 
-        return [
+        return $this->applyWorkflow([
             'documentType' => 'invoice',
             'isCancelled' => $isCancelled,
             'title' => $isCancelled ? 'فاکتور فروش لغوشده' : 'فاکتور فروش',
@@ -50,11 +40,11 @@ class SalesPrintDocumentService
             'customer' => [
                 'name' => $invoice->customer_name ?: $invoice->customer?->display_name,
                 'mobile' => $invoice->customer_mobile ?: $invoice->customer?->mobile,
-                'address' => $invoice->display_customer_address,
+                'address' => $receipt ? $receipt->address : $invoice->display_customer_address,
                 'code' => $invoice->customer?->crm_customer_id ?: $invoice->customer_id,
             ],
             'shipping' => [
-                'method' => $invoice->shippingMethod?->name ?? ($invoice->shipping_id ? 'روش ارسال #' . $invoice->shipping_id : null),
+                'method' => $dispatchMethod ?? $invoice->shippingMethod?->name ?? ($invoice->shipping_id ? 'روش ارسال #' . $invoice->shipping_id : null),
                 'cost' => (int) $invoice->shipping_price,
                 'description' => null,
             ],
@@ -74,40 +64,41 @@ class SalesPrintDocumentService
                 'approvedTotal' => $invoice->approved_ledger_amount,
                 'remaining' => $isCancelled ? null : $invoice->remaining_amount,
             ],
-            'accountBalance' => $signedAccountBalance === null ? null : [
-                'amount' => abs($signedAccountBalance),
-                'status' => $signedAccountBalance > 0 ? 'بدهکار' : ($signedAccountBalance < 0 ? 'بستانکار' : 'تسویه'),
-                'asOf' => now(),
-            ],
-            'customerPayment' => $customerPayment,
-            'paymentWarning' => $paymentWarning,
+            ...$this->customerDetails($invoice->customer, $isCustomerCopy && !$isCancelled),
             'company' => config('company'),
             'logo' => asset('logo.png'),
             'mode' => $isCustomerCopy ? 'customer' : 'warehouse',
             'backUrl' => route('invoices.show', $invoice->uuid),
-        ];
+        ], $invoice->preinvoiceOrder, (int) $invoice->total, dispatchFreight: $invoice->dispatchFreightAmount());
     }
 
-    public function preinvoiceData(PreinvoiceOrder $order, string $mode = 'warehouse'): array
+    public function preinvoiceData(PreinvoiceOrder $order, string $mode = 'warehouse', bool $proposal = false): array
     {
         $order->loadMissing(['items.product', 'items.variant.modelList', 'items.variant.color', 'shippingMethod', 'customer', 'invoice']);
         $totals = SalesDocumentTotals::fromDocument($order);
         $printItems = $this->items($order->items);
+        $archived = in_array($order->status, [
+            PreinvoiceOrder::STATUS_CANCELLED_BY_WAREHOUSE,
+            PreinvoiceOrder::STATUS_CANCELLED_BY_FINANCE,
+            PreinvoiceOrder::STATUS_RESERVATION_EXPIRED,
+        ], true);
 
-        return [
+        return $this->applyWorkflow([
             'documentType' => 'preinvoice',
+            'isCancelled' => $archived,
+            ...$this->customerDetails($order->customer, $mode === 'customer' && !$archived),
             'title' => 'پیش‌فاکتور فروش',
             'numberLabel' => 'شماره پیش‌فاکتور',
             'number' => $order->uuid,
             'customerNumber' => $order->external_order_id ?: null,
             'registeredAt' => $order->display_document_date,
             'issuedAt' => null,
-            'status' => $this->statusLabel($order->status),
+            'status' => $order->sales_stage ? $order->status_label : $this->statusLabel($order->status),
             'seller' => $order->seller?->name ?? $order->creator?->name,
             'customer' => [
-                'name' => $order->customer_name,
-                'mobile' => $order->customer_mobile,
-                'address' => $order->customer_address,
+                'name' => $order->customer_name ?: $order->customer?->display_name,
+                'mobile' => $order->customer_mobile ?: $order->customer?->mobile,
+                'address' => $order->customer_address ?: $order->customer?->address,
                 'code' => $order->customer?->crm_customer_id ?: $order->customer_id,
             ],
             'shipping' => [
@@ -133,7 +124,92 @@ class SalesPrintDocumentService
             'logo' => asset('logo.png'),
             'mode' => $mode === 'customer' ? 'customer' : 'warehouse',
             'backUrl' => route('preinvoice.my.show', $order->uuid),
+        ], $order, (int) $order->total_price, $proposal && $order->sales_stage === 'manager');
+    }
+
+    /** Customer balance is the ledger at print time. Never add it to this document's total. */
+    private function customerDetails(?Customer $customer, bool $enabled): array
+    {
+        $details = ['accountBalance' => null, 'customerPayment' => null, 'paymentWarning' => null];
+        if (! $enabled) {
+            return $details;
+        }
+
+        $balance = (int) $customer?->balance;
+        if ($balance > 0) {
+            $details['accountBalance'] = ['amount' => $balance, 'status' => 'بدهکار', 'asOf' => now()];
+        }
+        try {
+            $details['customerPayment'] = app(CustomerInvoicePaymentSettingsService::class)->details();
+        } catch (\Illuminate\Contracts\Encryption\DecryptException $exception) {
+            $details['paymentWarning'] = 'اطلاعات واریز در دسترس نیست. پیش از پرداخت با واحد مالی هماهنگ کنید.';
+        }
+
+        return $details;
+    }
+
+    /** Apply only verified workflow terms. Earlier documents use their own stored totals. */
+    private function applyWorkflow(
+        array $data, ?PreinvoiceOrder $order, int $storedTotal, bool $proposal = false, int $dispatchFreight = 0,
+    ): array
+    {
+        if (! $order?->sales_stage) {
+            return $data;
+        }
+        $data['workflow'] = [];
+        if ($data['mode'] !== 'customer') {
+            return $data;
+        }
+        // The preinvoice description can contain internal instructions to sales or finance.
+        $data['shipping']['description'] = null;
+        if ($data['isCancelled'] ?? false) {
+            return $data;
+        }
+
+        $totals = $data['totals'];
+        $net = $totals['subtotalAfterDiscount'] + $totals['shipping'];
+        // Compare the signed instalments with their original base. The charge
+        // recorded on dispatch belongs to the final amount only.
+        $contractNet = $net - $dispatchFreight;
+        $contractTotal = $storedTotal - $dispatchFreight;
+        $plan = $order->sales_terms['plan'] ?? null;
+        $approved = in_array($order->sales_stage, ['finance', 'completed'], true);
+        if ($proposal) {
+            $data['title'] = 'پیش‌نویس شرایط فروش';
+            $data['status'] = 'پیشنهاد مدیر فروش، تأیید نشده';
+        }
+        // A returned proposal or a warehouse revision must not look like the agreed instalments.
+        $matches = ($approved || $proposal) && $totals['total'] === $storedTotal
+            && SalesWorkflow::hasMatchingSchedule($plan, $contractTotal)
+            && ($plan['net'] ?? null) === $contractNet
+            && ($plan['increase'] ?? null) === $contractTotal - $contractNet;
+        $fee = ($approved || $proposal) ? $totals['total'] - $net : 0;
+        // The signed cheque schedule stays historical after a confirmed warehouse reduction.
+        $revision = $order->sales_terms['dispatch_adjustment'] ?? null;
+        $reconciled = $order->sales_stage === 'completed' && $totals['total'] === $storedTotal
+            && ($revision['total'] ?? null) === $contractTotal && ($revision['net'] ?? null) === $contractNet
+            && ($revision['increase'] ?? null) === $fee;
+        $spread = ($matches || $reconciled) && ($order->sales_terms['spread_fee'] ?? false) === true;
+        if ($spread && $fee !== 0) {
+            $data['items'] = SalesPrintFeeAllocator::allocate($data['items'], $fee);
+            $data['customerGroups'] = $this->customerGroups($data['items']);
+            foreach (['subtotal', 'itemsNetSubtotal', 'subtotalAfterDiscount'] as $key) {
+                $data['totals'][$key] += $fee;
+            }
+        }
+        $data['totals']['total'] = $net + $fee;
+        $data['workflow'] = [
+            'net' => $net,
+            'approved' => $approved,
+            'proposal' => $proposal,
+            'fee' => $fee,
+            'dispatchFreight' => $dispatchFreight,
+            'spreadFee' => $spread,
+            'plan' => $matches ? $plan : null,
+            'legalText' => trim((string) config('sales_workflow.legal_text', '')),
         ];
+
+        return $data;
     }
 
     /** Same visible row order for collection and both printed copies; no persisted reorder. */
@@ -290,6 +366,7 @@ class SalesPrintDocumentService
             'cancelled_by_warehouse' => 'لغوشده توسط انبار',
             'cancelled_by_finance' => 'لغوشده توسط مالی',
             'returned_to_warehouse' => 'برگشت‌خورده از مالی به انبار',
+            'reservation_expired' => 'رزرو منقضی‌شده',
             'checking_discrepancy' => 'در حال مغایرت و بررسی',
             'final_check' => 'در حال چک نهایی',
             'packing' => 'در حال بسته‌بندی',

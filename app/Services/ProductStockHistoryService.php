@@ -37,7 +37,7 @@ class ProductStockHistoryService
             if ($r->released_at) {
                 $consumed = in_array($r->release_reason, ['consumed', 'converted_invoice_cleanup'], true);
                 $neutral = in_array($r->release_reason, ['legacy_cleanup', 'historical_reconciliation_stock_neutral'], true);
-                $knownReturn = in_array($r->release_reason, ['save_as_draft','manual_release','temporary_session_lost','submitted_to_finance','expired','reservation_expired','cancelled','returned_to_sales','cancelled_by_finance','cancelled_by_warehouse','draft_discarded','abandoned','token_release'], true);
+                $knownReturn = in_array($r->release_reason, ['save_as_draft','manual_release','temporary_session_lost','submitted_to_finance','submitted_to_manager','manager_quantity_decreased','expired','reservation_expired','cancelled','returned_to_sales','cancelled_by_finance','cancelled_by_warehouse','draft_discarded','abandoned','token_release'], true);
                 $type = !$consumed && !$neutral && $knownReturn ? 'document_in' : 'info';
                 $label = $consumed ? 'مصرف رزرو در فاکتور؛ بدون کسر مجدد' : ($neutral ? 'بستن رزرو؛ بدون برگشت موجودی' : ($knownReturn ? 'آزادسازی رزرو؛ برگشت موجودی آزاد' : 'پایان رزرو؛ اثر موجودی نامشخص'));
                 $rows->push($this->row('release-'.$r->id, $r->released_at, $r->variant_id, $source,

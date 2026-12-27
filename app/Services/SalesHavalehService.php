@@ -51,6 +51,7 @@ class SalesHavalehService
 
             $invoice = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             $invoice->assertFinanciallyMutable();
+            abort_if($invoice->hasApprovedSalesTerms(), 409, 'اصلاح این فاکتور فقط از صف جمع‌آوری و با تأیید مالی انجام می‌شود.');
             $invoice->assertStockDeducted();
             $lockedItems = $invoice->items()->with(['product', 'variant'])->lockForUpdate()->get();
             $beforeItems = $lockedItems->map(fn (InvoiceItem $item) => clone $item);
@@ -866,6 +867,7 @@ class SalesHavalehService
 
             $invoice = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             $invoice->assertNotCancelled();
+            abort_if($invoice->hasApprovedSalesTerms(), 409, 'وضعیت این فاکتور فقط از صف جمع‌آوری یا ارسال بار تغییر می‌کند.');
             $oldStatus = (string) $invoice->status;
             $this->statusService->assertValidTransition($invoice, $newStatus, $user);
 
@@ -923,6 +925,7 @@ class SalesHavalehService
             $queuedQuantity = $stockWasNotDeducted ? 0
                 : (int) $invoice->items->sum(fn ($item) => max((int) $item->quantity, 0));
 
+            $releasedShares = app(ReceiptAllocationService::class)->releaseOnCancellation($invoice, $userId);
             $this->ledgerService->voidInvoiceDebit($invoice, $reason ?: 'لغو فاکتور');
 
             $invoice->update([
@@ -936,7 +939,7 @@ class SalesHavalehService
             ]);
 
             if ($queuedQuantity > 0) {
-                $this->warehouseInbound->queueInvoiceCancellation($invoice->fresh(['items.product', 'items.variant']), $userId, $note ?: $reason);
+                $this->warehouseInbound->queueInvoiceCancellation($invoice, $userId, $note ?: $reason, $releasedShares);
             }
 
             $description = 'کنسلی فاکتور ' . $invoice->uuid
@@ -1012,23 +1015,40 @@ class SalesHavalehService
 
             $previousStatus = $invoice->histories()->where('action_type', 'cancelled')
                 ->reorder()->orderByDesc('id')->value('old_value');
+            $wasShipped = $previousStatus === Invoice::STATUS_SHIPPED;
+            $dispatch = $invoice->dispatchReceipt()->lockForUpdate()->first();
+            if (!isset(Invoice::statusLabels()[$previousStatus]) || $previousStatus === Invoice::STATUS_NOT_SHIPPED
+                || $wasShipped !== (bool) $invoice->shipped_at
+                || ($dispatch && (!$wasShipped || !$dispatch->dispatched_at?->equalTo($invoice->shipped_at)))
+                || ($wasShipped && $invoice->usesDispatchFreight()
+                    && (!$dispatch || (int) $invoice->shipping_price !== $dispatch->charged))) {
+                throw ValidationException::withMessages(['invoice' => 'وضعیت پیش از کنسلی با سابقهٔ ارسال تطابق ندارد. ابتدا سوابق فاکتور و ارسال را بررسی کنید.']);
+            }
             $debits = $this->ledgerService->invoiceDebits($invoice)->lockForUpdate()->get();
             if ($debits->count() > 1 || ($debits->isNotEmpty() && (int) $debits->first()->customer_id !== (int) $invoice->customer_id)) {
                 throw ValidationException::withMessages(['invoice' => 'سند بدهکاری فاکتور نیاز به بررسی مالی دارد.']);
             }
             $pending = in_array($previousStatus, [Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, Invoice::STATUS_RETURNED_TO_SALES_AFTER_COLLECTION], true)
                 || ($debits->isNotEmpty() && (int) $debits->first()->amount !== (int) $invoice->total);
-            if ($pending && $debits->isEmpty() && $invoice->customer_id) {
+            if (($debits->isEmpty() && $invoice->customer_id) || ($wasShipped && $pending)) {
                 throw ValidationException::withMessages(['invoice' => 'مبلغ مصوب پیش از لغو مشخص نیست؛ بررسی مالی لازم است.']);
             }
-            $restoredStatus = $pending ? Invoice::STATUS_PENDING_FINANCE_REAPPROVAL : SalesHavalehStatusService::COLLECTING;
+            $restoredStatus = $pending ? Invoice::STATUS_PENDING_FINANCE_REAPPROVAL : match ($previousStatus) {
+                Invoice::STATUS_PENDING_COLLECTION, Invoice::STATUS_WAREHOUSE_RECEIVED,
+                Invoice::STATUS_READY_TO_SHIP, Invoice::STATUS_SHIPPED => $previousStatus,
+                Invoice::STATUS_PENDING_WAREHOUSE_APPROVAL => Invoice::STATUS_PENDING_COLLECTION,
+                default => Invoice::STATUS_COLLECTING,
+            };
 
-            $queueState = $this->warehouseInbound->prepareInvoiceCancellationUndo($invoice, (int) $userId, $note);
-            if ($queueState === 'legacy' && $this->hasCancellationStockReturn($invoice)) {
-                foreach ($invoice->items as $item) {
-                    $this->adjustSaleItemStock($invoice, $item, -((int) $item->quantity), StockMovement::REASON_SALE, 'کسر مجدد موجودی بابت لغو کنسلی فاکتور', null, $note);
-                }
+            $receipt = $this->warehouseInbound->prepareInvoiceCancellationUndo($invoice, $userId, $note);
+            if (!$receipt) {
+                throw ValidationException::withMessages(['invoice' => $this->hasCancellationStockReturn($invoice)
+                    ? 'برای لغو قبلی، ورود کالا به انبار ثبت شده است. ابتدا اصلاح انباری رسمی انجام شود.'
+                    : 'رسید لغو فاکتور پیدا نشد. پیش از بازگردانی، سوابق انبار را بررسی کنید.']);
             }
+            app(ReceiptAllocationService::class)->restoreAfterCancellation(
+                $invoice, $receipt->source_meta['released_receipt_shares'] ?? null, $userId
+            );
 
             $invoice->update([
                 'status' => $restoredStatus,
@@ -1040,7 +1060,8 @@ class SalesHavalehService
                 'cancellation_note' => null,
             ]);
 
-            $this->ledgerService->syncInvoiceDebit($invoice);
+            // The original debit becomes effective with the invoice status. Keep
+            // its amount, notes and identity even if a discrepancy awaits finance.
             $this->historyService->log($invoice, 'cancel_reverted', 'status', SalesHavalehStatusService::NOT_SHIPPED, $restoredStatus, $note ?: 'لغو کنسلی فاکتور توسط مالی', $userId);
             $this->restoreLinkedPreinvoiceAfterCancelUndo($invoice, $note, $userId);
 

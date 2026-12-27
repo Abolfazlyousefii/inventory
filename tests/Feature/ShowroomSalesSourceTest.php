@@ -284,6 +284,7 @@ it('keeps mixed source reservations separate through quantity reduction and expi
     $item->update(['quantity' => 2]);
     expect(WarehouseStockService::available($this->showroom->id, $this->product->id, $this->variant->id))->toBe(3);
     expect(WarehouseStockService::available($this->central, $this->product->id, $centralVariant->id))->toBe(2);
+    $this->travelTo($order->stock_frozen_until);
     app(PreinvoiceReservationService::class)->expirePreinvoiceReservations($order, $this->seller);
     app(PreinvoiceReservationService::class)->expirePreinvoiceReservations($order, $this->seller);
     expect(WarehouseStockService::available($this->showroom->id, $this->product->id, $this->variant->id))->toBe(5)

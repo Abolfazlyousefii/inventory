@@ -22,7 +22,7 @@ class InvoiceFinancialChangeAuditObserver
 
         $beforeTotal = (int) $invoice->getOriginal('total');
         $afterTotal = (int) $invoice->total;
-        $paidAmount = (int) $invoice->payments()->sum('amount');
+        $paidAmount = (int) $invoice->paid_amount;
 
         $before = [];
         $after = [];

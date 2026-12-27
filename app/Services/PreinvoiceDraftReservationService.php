@@ -359,6 +359,7 @@ class PreinvoiceDraftReservationService
                         (int) $row->product_id,
                         (int) $row->variant_id,
                         $qty,
+                        $row->source_warehouse_id,
                     );
 
                     if (! $release['released']) {

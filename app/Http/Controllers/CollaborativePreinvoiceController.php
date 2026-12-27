@@ -24,6 +24,9 @@ class CollaborativePreinvoiceController extends Controller
 
     private function authorizeOrder(PreinvoiceOrder $order): bool
     {
+        // Once submitted, changes must pass through the workflow, including a
+        // returned order whose existing reservation must not be duplicated.
+        abort_if($order->sales_stage !== null && $order->status === PreinvoiceOrder::STATUS_PENDING_FINANCE, 403);
         $access = app(SalesDocumentAccessService::class);
         $finance = app(PreinvoiceController::class)->canFinanceEditPreinvoice($order, auth()->user());
         abort_unless($finance || $access->canSellerEditPreinvoiceItems($order, auth()->user()), 403);
@@ -98,6 +101,9 @@ class CollaborativePreinvoiceController extends Controller
                 return ['converted' => true, 'url' => route('preinvoice.my.invoice-correction.edit', $order->invoice->uuid)];
             }
             $finance = $this->authorizeOrder($order);
+            if (!$finance && \App\Support\SalesWorkflow::enabled() && ($data['field'] ?? '') === 'price') {
+                throw ValidationException::withMessages(['price' => 'قیمت هر ردیف از نرخ فروش کالا تعیین می‌شود.']);
+            }
             if ($finance) app(PreinvoiceReservationService::class)->assertFinanceApprovable($order, auth()->user(), true);
             if (!$finance && $order->customer_id) {
                 $customer = \App\Models\Customer::lockForUpdate()->findOrFail($order->customer_id);

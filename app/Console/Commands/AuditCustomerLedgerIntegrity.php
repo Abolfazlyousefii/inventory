@@ -55,6 +55,7 @@ class AuditCustomerLedgerIntegrity extends Command
             });
         InvoicePayment::query()->when($customerId, fn ($q) => $q->where(fn ($sub) => $sub->where('customer_id', $customerId)
             ->orWhereHas('invoice', fn ($invoice) => $invoice->where('customer_id', $customerId))))
+            ->when(InvoicePayment::supportsAllocations(), fn ($query) => $query->with('allocatedInvoices:id,customer_id'))
             ->with('invoice:id,customer_id,external_order_id')->chunkById(200, function ($payments): void {
                 $credits = CustomerLedger::where('reference_type', InvoicePayment::class)->whereIn('reference_id', $payments->modelKeys())->get()->groupBy('reference_id');
                 $references = $payments->where('method', 'online')->pluck('payment_identifier')->filter()->unique()->values();
@@ -66,8 +67,12 @@ class AuditCustomerLedgerIntegrity extends Command
                         'site_order_id' => $payment->invoice?->external_order_id, 'method' => $payment->method, 'paid_at' => $payment->paid_at,
                         'reference_hash' => $payment->payment_identifier ? hash('sha256', (string) $payment->payment_identifier) : null,
                         'ledger_ids' => $rows->pluck('id')->all(), 'actual_rial' => (int) $rows->where('type', 'credit')->sum('amount'), 'expected_rial' => (int) $payment->amount];
-                    if (! $payment->invoice || (int) $payment->customer_id !== (int) $payment->invoice->customer_id
-                        || $rows->count() !== 1 || $rows->contains(fn ($row) => $row->type !== 'credit' || (int) $row->customer_id !== (int) $payment->customer_id || (int) $row->amount !== (int) $payment->amount)) {
+                    $linked = $payment->invoice_id === null && InvoicePayment::supportsAllocations()
+                        ? $payment->customer_id && in_array($payment->method, ['cash', 'cheque'], true)
+                            && $payment->unappliedAmount() >= 0
+                            && $payment->allocatedInvoices->every(fn ($invoice) => (int) $invoice->customer_id === (int) $payment->customer_id && (int) $invoice->pivot->amount > 0)
+                        : $payment->invoice && (int) $payment->customer_id === (int) $payment->invoice->customer_id;
+                    if (!$linked || $rows->count() !== 1 || $rows->contains(fn ($row) => $row->type !== 'credit' || (int) $row->customer_id !== (int) $payment->customer_id || (int) $row->amount !== (int) $payment->amount)) {
                         $this->finding('payment_ledger_conflict', $context, 'confirmed_erp');
                     } elseif ($this->option('details')) {
                         $this->emit(['kind' => 'payment'] + $context);

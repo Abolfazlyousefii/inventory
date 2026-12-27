@@ -32,14 +32,11 @@ class WarehouseCollectionService
             if ($invoice->status === Invoice::STATUS_PENDING_WAREHOUSE_APPROVAL) {
                 throw ValidationException::withMessages(['status' => 'این فاکتور مربوط به روند قدیمی است و از صف جمع‌آوری جدید قابل دریافت نیست.']);
             }
+            if ($invoice->status === Invoice::STATUS_PENDING_FINANCE_REAPPROVAL && $invoice->hasApprovedSalesTerms()) {
+                throw ValidationException::withMessages(['status' => 'این فاکتور در انتظار تطبیق مجدد مالی است و امکان دریافت آن در انبار وجود ندارد.']);
+            }
 
-            $this->assertStatus($invoice, [
-                Invoice::STATUS_PENDING_COLLECTION,
-                Invoice::STATUS_WAREHOUSE_RECEIVED,
-                Invoice::STATUS_COLLECTING,
-                Invoice::STATUS_READY_TO_SHIP,
-                Invoice::STATUS_PENDING_FINANCE_REAPPROVAL,
-            ]);
+            $this->assertStatus($invoice, [Invoice::STATUS_PENDING_COLLECTION]);
             return $this->mark($invoice, Invoice::STATUS_WAREHOUSE_RECEIVED, [
                 'warehouse_received_at' => now(),
                 'warehouse_received_by' => $user->id,
@@ -62,20 +59,71 @@ class WarehouseCollectionService
         });
     }
 
-    public function completeWithoutChanges(Invoice $invoice, User $user, ?string $note = null): Invoice
+    public function collectionVersion(Invoice $invoice): string
     {
-        return DB::transaction(function () use ($invoice, $user, $note) {
+        // A finance round-trip can return to collecting in the same second with unchanged quantities.
+        $lastTransition = $invoice->histories()->where('field_name', 'status')->reorder()->max('id');
+
+        return hash('sha256', json_encode([
+            $lastTransition,
+            $invoice->only([
+                'id', 'status', 'customer_id', 'preinvoice_order_id', 'collection_started_at',
+                'collection_started_by', 'items_updated_at', 'total', 'invoice_discount_amount',
+                'sales_increase', 'shipping_price', 'shipping_cost',
+            ]),
+            $invoice->items->sortBy('id')->values()->map->only([
+                'id', 'product_id', 'variant_id', 'source_warehouse_id', 'quantity', 'price',
+                'line_discount_amount', 'line_total', 'bundle_components_snapshot',
+            ]),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    /** @param array<int, int> $quantities Actual counts keyed by invoice item id, including split warehouse rows. */
+    public function finishVerified(Invoice $invoice, User $user, string $version, array $quantities, ?string $note = null): Invoice
+    {
+        return DB::transaction(function () use ($invoice, $user, $version, $quantities, $note) {
             $invoice = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
-            app(InventoryCountFreezeService::class)->assertInvoice($invoice);
-            $invoice->assertNotCancelled();
+            if ($invoice->status !== Invoice::STATUS_COLLECTING || $invoice->shipped_at || $invoice->cancelled_at) {
+                throw ValidationException::withMessages([
+                    'status' => 'فقط فاکتور در حال جمع‌آوری قابل تأیید است. وضعیت فعلی را در صف بررسی کنید.',
+                ]);
+            }
             $invoice->assertStockDeducted();
-            $this->assertStatus($invoice, [Invoice::STATUS_WAREHOUSE_RECEIVED, Invoice::STATUS_COLLECTING]);
+            $invoice->setRelation('items', $invoice->items()->lockForUpdate()->get());
+            if (! hash_equals($this->collectionVersion($invoice), $version)) {
+                throw ValidationException::withMessages([
+                    'version' => 'فاکتور تغییر کرده است. صفحه را تازه کنید و اقلام را دوباره بررسی کنید.',
+                ]);
+            }
+            if ($invoice->items->isEmpty() || $invoice->items->count() !== count($quantities)) {
+                throw ValidationException::withMessages(['quantities_json' => 'همهٔ ردیف‌های فاکتور را بررسی کنید.']);
+            }
+            foreach ($invoice->items as $item) {
+                if ((int) $item->quantity < 1 || ($quantities[$item->id] ?? null) !== (int) $item->quantity) {
+                    throw ValidationException::withMessages([
+                        'quantities_json' => 'تعداد جمع‌آوری‌شده با فاکتور یکسان نیست. مغایرت را ثبت کنید.',
+                    ]);
+                }
+            }
+            app(InventoryCountFreezeService::class)->assertInvoice($invoice);
+
             return $this->mark($invoice, Invoice::STATUS_READY_TO_SHIP, [
                 'collected_at' => now(),
                 'collected_by' => $user->id,
                 'collection_note' => $note,
             ], 'collection_completed_without_changes', $user->id, $note ?: 'جمع‌آوری فاکتور نهایی شد و به صف ارسال بار منتقل شد.');
-        });
+        }, 3);
+    }
+
+    /** Trusted internal callers only. Web requests must submit the counts and version they reviewed. */
+    public function completeWithoutChanges(Invoice $invoice, User $user, ?string $note = null): Invoice
+    {
+        $current = Invoice::query()->with('items')->findOrFail($invoice->id);
+
+        return $this->finishVerified(
+            $current, $user, $this->collectionVersion($current),
+            $current->items->pluck('quantity', 'id')->map(fn ($quantity) => (int) $quantity)->all(), $note
+        );
     }
 
     public function completeCollection(Invoice $invoice, User $user, ?string $note = null): Invoice
@@ -93,6 +141,7 @@ class WarehouseCollectionService
             $invoice = Invoice::query()->with(['payments'])->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             $invoice->assertNotCancelled();
             $invoice->assertStockDeducted();
+            $this->assertLegacyItemChangesAllowed($invoice);
             $lockedItems = InvoiceItem::query()->with(['product', 'variant'])->where('invoice_id', $invoice->id)->orderBy('id')->lockForUpdate()->get();
             $invoice->setRelation('items', $lockedItems);
             $this->assertStatus($invoice, [
@@ -345,6 +394,7 @@ class WarehouseCollectionService
             if ((string) $invoice->status === Invoice::STATUS_SHIPPED) {
                 throw ValidationException::withMessages(['status' => 'فاکتور ارسال‌شده قابل تغییر اقلام نیست.']);
             }
+            $this->assertLegacyItemChangesAllowed($invoice);
 
             $oldTotal = (int) $invoice->total;
             $oldStatus = (string) $invoice->status;
@@ -723,6 +773,54 @@ class WarehouseCollectionService
         return max(0, (int) ($stock?->quantity ?? 0));
     }
 
+    /** Finance has locked and approved a proposal. No stock is added until physical receipt. */
+    public function applyApprovedReduction(Invoice $invoice, array $proposal, User $actor): void
+    {
+        if (DB::transactionLevel() < 1 || $invoice->status !== Invoice::STATUS_PENDING_FINANCE_REAPPROVAL
+            || ! $invoice->canProposeCollectionChange()
+            || ($invoice->preinvoiceOrder->sales_terms['review_request']['id'] ?? null) !== $proposal['id']) {
+            throw ValidationException::withMessages(['invoice' => 'اصلاح تأییدشدهٔ فاکتور پیدا نشد.']);
+        }
+        $rows = [];
+        $incoming = [];
+        foreach ($invoice->items as $item) {
+            $qty = $proposal['quantities'][$item->id];
+            $oldQty = (int) $item->quantity;
+            if ($qty === $oldQty) continue;
+            if (!is_int($qty) || $qty < 0 || $qty > $oldQty) {
+                throw ValidationException::withMessages(['invoice' => 'تعداد اصلاحی معتبر نیست.']);
+            }
+            $short = $proposal['kind'] === 'physical_shortage';
+            $incoming[] = $this->warehouseInbound->invoiceItemLine(
+                $item, $oldQty - $qty, null, $proposal['reason'],
+                $short ? 'physical_shortage' : ($qty ? 'quantity_decreased' : 'item_removed'),
+                ['old_quantity'=>$oldQty, 'new_quantity'=>$qty, 'change_reason'=>$proposal['kind']]
+            );
+            $old = ['quantity'=>$oldQty, 'price'=>(int) $item->price, 'discount'=>0, 'line_total'=>(int) $item->line_total];
+            if ($qty === 0) {
+                $rows[] = $this->revisionItemPayload($item, $old, 'removed', true);
+                $item->delete();
+            } else {
+                $item->forceFill(['quantity'=>$qty, 'line_total'=>$qty * $item->price])->save();
+                $rows[] = $this->revisionItemPayload($item, $old, 'quantity_changed');
+            }
+        }
+        $invoice->load('items');
+        $invoice->forceFill([
+            'invoice_discount_amount'=>$proposal['discount'], 'invoice_discount_value'=>$proposal['discount'],
+            'invoice_discount_type'=>$proposal['discount'] ? 'amount' : null,
+            'discount_amount'=>$proposal['discount'], 'items_updated_by'=>$actor->id, 'items_updated_at'=>now(),
+        ]);
+        $invoice->recalculateSnapshotTotals();
+        if ($invoice->items->isEmpty() || (int) $invoice->total !== $proposal['total'] || SalesDocumentTotals::integrityIssues($invoice)) {
+            throw ValidationException::withMessages(['invoice' => 'مبلغ اصلاحی با جمع اقلام تطبیق ندارد.']);
+        }
+        $this->storeCollectionRevision($invoice, $proposal['old_total'], $proposal['total'],
+            $proposal['kind'], $proposal['reason'], $actor->id, $rows);
+        $this->warehouseInbound->queueInvoiceAdjustment($invoice, $incoming, $actor->id,
+            $proposal['kind'], 'review-'.$proposal['id']);
+    }
+
     private function inboundLinesForReducedItems($existingItems, array $normalized, string $reason): array
     {
         $newQuantityByItem = collect($normalized)
@@ -753,8 +851,17 @@ class WarehouseCollectionService
 
     private function assertStatus(Invoice $invoice, array $allowed): void
     {
-        if (! in_array((string) $invoice->status, $allowed, true)) {
+        if ($invoice->shipped_at || $invoice->cancelled_at || ! in_array((string) $invoice->status, $allowed, true)) {
             throw ValidationException::withMessages(['status' => 'وضعیت فعلی فاکتور برای این عملیات مجاز نیست.']);
+        }
+    }
+
+    private function assertLegacyItemChangesAllowed(Invoice $invoice): void
+    {
+        if ($invoice->hasApprovedSalesTerms()) {
+            throw ValidationException::withMessages([
+                'items' => 'مبلغ و روش پرداخت این فاکتور تأیید شده است. برای تطبیق مجدد مالی از «اعلام مغایرت» در صف جمع‌آوری استفاده کنید.',
+            ]);
         }
     }
 

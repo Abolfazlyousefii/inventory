@@ -1,13 +1,14 @@
 @extends('layouts.app')
 
-@section('title', 'صف جمع‌آوری فاکتور')
+@section('title', $title)
 
 @php
   use App\Models\Invoice;
+  use App\Support\SalesActivityFormat as CollectionFormat;
   use Morilog\Jalali\Jalalian;
 
-  $toJalali = fn($date) => $date ? Jalalian::fromDateTime($date)->format('Y/m/d H:i') : '—';
-  $warehouseSummary = fn($invoice) => 'مرکزی: '.number_format((int)$invoice->items->whereNull('source_warehouse_id')->sum('quantity')).' | شوروم: '.number_format((int)$invoice->items->whereNotNull('source_warehouse_id')->sum('quantity'));
+  $toJalali = fn($date) => $date ? CollectionFormat::fa(Jalalian::fromDateTime($date)->format('Y/m/d H:i')) : '—';
+  $warehouseSummary = fn($invoice) => 'مرکزی: '.CollectionFormat::number((int)$invoice->items->whereNull('source_warehouse_id')->sum('quantity')).' | شوروم: '.CollectionFormat::number((int)$invoice->items->whereNotNull('source_warehouse_id')->sum('quantity'));
   $statusBadgeClass = function (?string $status): string {
     return match ($status) {
       Invoice::STATUS_PENDING_COLLECTION => 'collection-status-pending',
@@ -113,15 +114,22 @@
   <div class="collection-toolbar d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
     <div class="d-flex align-items-start gap-2 flex-wrap">
       <div>
-        <h4 class="collection-title">{{ $isShippedPage ? 'آماده ارسال' : 'صف جمع‌آوری فاکتورها' }}</h4>
-        <div class="collection-subtitle">{{ $subtitle ?? 'فاکتورهای تاییدشده مالی که باید توسط انبار جمع‌آوری شوند.' }}</div>
+        <h4 class="collection-title">ارسال‌شده‌ها</h4>
+        <div class="collection-subtitle">{{ $subtitle }}</div>
       </div>
-      <span class="collection-count-badge" id="collectionQueueCount">{{ number_format($invoices->total()) }} فاکتور در صف</span>
+      <span class="collection-count-badge" id="collectionQueueCount">{{ CollectionFormat::number($invoices->total()) }} فاکتور</span>
     </div>
     <div class="collection-nav">
-      <a class="btn btn-outline-primary {{ !$isShippedPage ? 'active' : '' }}" href="{{ route('vouchers.sales.queue') }}">صف جمع‌آوری</a>
-      <a class="btn btn-outline-primary {{ $isShippedPage ? 'active' : '' }}" href="{{ route('vouchers.sales.shipped') }}">آماده ارسال</a>
-      <a class="btn btn-outline-secondary" href="{{ route('vouchers.sales.index') }}">همه حواله‌ها</a>
+      @if(\App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.sales.queue'))
+        <a class="btn btn-outline-primary" href="{{ route('vouchers.sales.queue') }}">صف جمع‌آوری</a>
+      @endif
+      @if(\App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'warehouse.shipping.index'))
+        <a class="btn btn-outline-primary" href="{{ route('warehouse.shipping.index') }}">آماده ارسال</a>
+      @endif
+      <a class="btn btn-outline-primary active" href="{{ route('vouchers.sales.shipped') }}">ارسال‌شده‌ها</a>
+      @if(\App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.sales.index'))
+        <a class="btn btn-outline-secondary" href="{{ route('vouchers.sales.index') }}">همه حواله‌ها</a>
+      @endif
     </div>
   </div>
 
@@ -150,20 +158,21 @@
           @forelse($invoices as $inv)
             <tr data-invoice-uuid="{{ $inv->uuid }}">
               <td>
-                <div class="collection-main-text" title="{{ $inv->uuid }}">{{ $inv->uuid }}</div>
+                <div class="collection-main-text" title="{{ CollectionFormat::fa($inv->uuid) }}">{{ CollectionFormat::fa($inv->uuid) }}</div>
                 <div class="mt-1"><span class="collection-status-badge {{ $statusBadgeClass($inv->status) }}">{{ $statusLabels[$inv->status] ?? $inv->status }}</span></div>
                 <div class="collection-sub-text">ثبت: {{ $toJalali($inv->created_at) }}</div>
               </td>
               <td>
-                <div class="collection-main-text" title="{{ $inv->customer_name }}">{{ $inv->customer_name ?: '—' }}</div>
-                <div class="collection-sub-text">{{ $inv->customer_mobile ?: '—' }}</div>
-                <div class="collection-sub-text">فروشنده: {{ $inv->preinvoiceOrder?->creator?->name ?? '—' }}</div>
+                <div class="collection-main-text" title="{{ CollectionFormat::fa($inv->customer_name) }}">{{ CollectionFormat::fa($inv->customer_name ?: '—') }}</div>
+                @if($inv->hasApprovedSalesTerms() && $inv->collection_note)<div class="collection-sub-text text-break">{{ CollectionFormat::fa($inv->collection_note) }}</div>@endif
+                <div class="collection-sub-text">{{ CollectionFormat::fa($inv->customer_mobile ?: '—') }}</div>
+                <div class="collection-sub-text">فروشنده: {{ CollectionFormat::fa($inv->effectiveSeller()?->name ?? '—') }}</div>
                 @if($inv->items->contains(fn($item) => $item->source_warehouse_id !== null))<span class="badge bg-info-subtle text-info-emphasis">شامل کالای شوروم — {{ $warehouseSummary($inv) }}</span>@endif
               </td>
               <td>
                 <div class="collection-meta">
-                  <div><strong>{{ number_format((int) $inv->items->sum('quantity')) }}</strong> قلم</div>
-                  <div><strong>{{ number_format((int) $inv->total) }}</strong></div>
+                  <div><strong>{{ CollectionFormat::number((int) $inv->items->sum('quantity')) }}</strong> عدد</div>
+                  <div><strong>{{ CollectionFormat::number((int) $inv->total) }} ریال</strong></div>
                 </div>
               </td>
               <td>
@@ -177,24 +186,12 @@
               <td>
                 <div class="collection-actions">
                   <a class="btn btn-outline-secondary" href="{{ route('vouchers.sales.show', $inv->uuid) }}">مشاهده</a>
-                  @unless($isShippedPage)
-                    @if($inv->status === Invoice::STATUS_PENDING_COLLECTION)
-                      <form class="d-inline" method="POST" action="{{ route('vouchers.sales.queue.receive', $inv->uuid) }}">@csrf<button class="btn collection-action-primary">دریافت شد</button></form>
-                    @endif
-                    @if($inv->status === Invoice::STATUS_WAREHOUSE_RECEIVED)
-                      <form class="d-inline" method="POST" action="{{ route('vouchers.sales.queue.start-collection', $inv->uuid) }}">@csrf<button class="btn collection-action-primary">شروع جمع‌آوری</button></form>
-                    @endif
-                    @if($inv->status === Invoice::STATUS_COLLECTING)
-                      <form class="d-inline" method="POST" action="{{ route('vouchers.sales.queue.complete-collection', $inv->uuid) }}">@csrf<button class="btn collection-action-success">اتمام و ارسال</button></form>
-                      <a class="btn btn-outline-primary" href="{{ route('vouchers.sales.collection.edit', $inv->uuid) }}">حذف و اضافه</a>
-                    @endif
-                  @endunless
-                  <a class="btn btn-outline-secondary" target="_blank" href="{{ route('vouchers.sales.print', $inv->uuid) }}">چاپ</a>
+                  <a class="btn btn-outline-secondary" target="_blank" href="{{ route('vouchers.sales.print', $inv->uuid) }}" rel="noopener">چاپ انبار</a>
                 </div>
               </td>
             </tr>
           @empty
-            <tr><td colspan="6"><div class="collection-empty">فعلاً فاکتوری برای جمع‌آوری وجود ندارد.</div></td></tr>
+            <tr><td colspan="6"><div class="collection-empty">حوالهٔ ارسال‌شده‌ای وجود ندارد.</div></td></tr>
           @endforelse
         </tbody>
       </table>
@@ -204,15 +201,16 @@
       @forelse($invoices as $inv)
         <div class="collection-mobile-card" data-invoice-uuid="{{ $inv->uuid }}">
           <div class="d-flex justify-content-between align-items-start gap-2">
-            <div class="collection-main-text">{{ $inv->uuid }}</div>
+            <div class="collection-main-text">{{ CollectionFormat::fa($inv->uuid) }}</div>
             @if($inv->items->contains(fn($item) => $item->source_warehouse_id !== null))<span class="badge bg-info-subtle text-info-emphasis">شامل کالای شوروم — {{ $warehouseSummary($inv) }}</span>@endif
             <span class="collection-status-badge {{ $statusBadgeClass($inv->status) }}">{{ $statusLabels[$inv->status] ?? $inv->status }}</span>
           </div>
+          @if($inv->hasApprovedSalesTerms() && $inv->collection_note)<div class="collection-sub-text text-break">{{ CollectionFormat::fa($inv->collection_note) }}</div>@endif
           <div class="collection-mobile-grid">
-            <div class="collection-mobile-field"><div class="collection-mobile-label">مشتری</div><div class="collection-mobile-value">{{ $inv->customer_name ?: '—' }}</div></div>
-            <div class="collection-mobile-field"><div class="collection-mobile-label">موبایل</div><div class="collection-mobile-value">{{ $inv->customer_mobile ?: '—' }}</div></div>
-            <div class="collection-mobile-field"><div class="collection-mobile-label">فروشنده</div><div class="collection-mobile-value">{{ $inv->preinvoiceOrder?->creator?->name ?? '—' }}</div></div>
-            <div class="collection-mobile-field"><div class="collection-mobile-label">خلاصه</div><div class="collection-mobile-value">{{ number_format((int) $inv->items->sum('quantity')) }} قلم / {{ number_format((int) $inv->total) }}</div></div>
+            <div class="collection-mobile-field"><div class="collection-mobile-label">مشتری</div><div class="collection-mobile-value">{{ CollectionFormat::fa($inv->customer_name ?: '—') }}</div></div>
+            <div class="collection-mobile-field"><div class="collection-mobile-label">موبایل</div><div class="collection-mobile-value">{{ CollectionFormat::fa($inv->customer_mobile ?: '—') }}</div></div>
+            <div class="collection-mobile-field"><div class="collection-mobile-label">فروشنده</div><div class="collection-mobile-value">{{ CollectionFormat::fa($inv->effectiveSeller()?->name ?? '—') }}</div></div>
+            <div class="collection-mobile-field"><div class="collection-mobile-label">خلاصه</div><div class="collection-mobile-value">{{ CollectionFormat::number((int) $inv->items->sum('quantity')) }} عدد / {{ CollectionFormat::number((int) $inv->total) }} ریال</div></div>
             <div class="collection-mobile-field"><div class="collection-mobile-label">ثبت</div><div class="collection-mobile-value">{{ $toJalali($inv->created_at) }}</div></div>
             <div class="collection-mobile-field"><div class="collection-mobile-label">آخرین بروزرسانی</div><div class="collection-mobile-value">{{ $toJalali($inv->updated_at) }}</div></div>
           </div>
@@ -223,110 +221,15 @@
           </div>
           <div class="collection-mobile-actions">
             <a class="btn btn-outline-secondary" href="{{ route('vouchers.sales.show', $inv->uuid) }}">مشاهده</a>
-            @unless($isShippedPage)
-              @if($inv->status === Invoice::STATUS_PENDING_COLLECTION)
-                <form method="POST" action="{{ route('vouchers.sales.queue.receive', $inv->uuid) }}">@csrf<button class="btn collection-action-primary">دریافت شد</button></form>
-              @endif
-              @if($inv->status === Invoice::STATUS_WAREHOUSE_RECEIVED)
-                <form method="POST" action="{{ route('vouchers.sales.queue.start-collection', $inv->uuid) }}">@csrf<button class="btn collection-action-primary">شروع جمع‌آوری</button></form>
-              @endif
-              @if($inv->status === Invoice::STATUS_COLLECTING)
-                <form method="POST" action="{{ route('vouchers.sales.queue.complete-collection', $inv->uuid) }}">@csrf<button class="btn collection-action-success">اتمام و ارسال</button></form>
-                <a class="btn btn-outline-primary" href="{{ route('vouchers.sales.collection.edit', $inv->uuid) }}">حذف و اضافه</a>
-              @endif
-            @endunless
-            <a class="btn btn-outline-secondary" target="_blank" href="{{ route('vouchers.sales.print', $inv->uuid) }}">چاپ</a>
+            <a class="btn btn-outline-secondary" target="_blank" href="{{ route('vouchers.sales.print', $inv->uuid) }}" rel="noopener">چاپ انبار</a>
           </div>
         </div>
       @empty
-        <div class="collection-empty">فعلاً فاکتوری برای جمع‌آوری وجود ندارد.</div>
+        <div class="collection-empty">حوالهٔ ارسال‌شده‌ای وجود ندارد.</div>
       @endforelse
     </div>
   </div>
   <div class="mt-3">{{ $invoices->links() }}</div>
 </div>
 
-@unless($isShippedPage)
-<script>
-(() => {
-  const csrfToken = @json(csrf_token());
-  const queueDataUrl = @json(route('vouchers.sales.queue.data'));
-  const currentPage = @json($invoices->currentPage());
-  const perPage = @json($invoices->perPage());
-  const emptyDesktop = '<tr><td colspan="6"><div class="collection-empty">فعلاً فاکتوری برای جمع‌آوری وجود ندارد.</div></td></tr>';
-  const emptyMobile = '<div class="collection-empty">فعلاً فاکتوری برای جمع‌آوری وجود ندارد.</div>';
-  const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (char) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;'}[char]));
-  const statusClass = (status) => ({
-    pending_collection: 'collection-status-pending',
-    warehouse_received: 'collection-status-received',
-    collecting: 'collection-status-collecting',
-    ready_to_ship: 'collection-status-ready'
-  }[status] || 'collection-status-default');
-  const formButton = (url, label, className) => url ? `<form class="d-inline" method="POST" action="${escapeHtml(url)}"><input type="hidden" name="_token" value="${csrfToken}"><button class="btn ${className}">${label}</button></form>` : '';
-  const actionButtons = (row, mobile = false) => {
-    const formClass = mobile ? '' : 'd-inline';
-    const receive = row.receive_url ? `<form class="${formClass}" method="POST" action="${escapeHtml(row.receive_url)}"><input type="hidden" name="_token" value="${csrfToken}"><button class="btn collection-action-primary">دریافت شد</button></form>` : '';
-    const start = row.start_collection_url ? `<form class="${formClass}" method="POST" action="${escapeHtml(row.start_collection_url)}"><input type="hidden" name="_token" value="${csrfToken}"><button class="btn collection-action-primary">شروع جمع‌آوری</button></form>` : '';
-    const complete = row.status === 'collecting' && row.complete_collection_url ? `<form class="${formClass}" method="POST" action="${escapeHtml(row.complete_collection_url)}"><input type="hidden" name="_token" value="${csrfToken}"><button class="btn collection-action-success">اتمام و ارسال</button></form>` : '';
-    const edit = row.status === 'collecting' && row.edit_items_url ? `<a class="btn btn-outline-primary" href="${escapeHtml(row.edit_items_url)}">حذف و اضافه</a>` : '';
-    return `
-      <a class="btn btn-outline-secondary" href="${escapeHtml(row.show_url)}">مشاهده</a>
-      ${receive}${start}${complete}${edit}
-      <a class="btn btn-outline-secondary" target="_blank" href="${escapeHtml(row.print_url)}">چاپ</a>`;
-  };
-  const renderCollectionDesktopRow = (row) => `
-    <tr data-invoice-uuid="${escapeHtml(row.uuid)}">
-      <td>
-        <div class="collection-main-text" title="${escapeHtml(row.uuid)}">${escapeHtml(row.uuid)}</div>
-        ${row.has_showroom_items ? '<span class="badge bg-info-subtle text-info-emphasis">شامل کالای شوروم — '+escapeHtml(row.warehouse_summary || '')+'</span>' : ''}
-        <div class="mt-1"><span class="collection-status-badge ${statusClass(row.status)}">${escapeHtml(row.status_label)}</span></div>
-        <div class="collection-sub-text">ثبت: ${escapeHtml(row.created_at || '—')}</div>
-      </td>
-      <td>
-        <div class="collection-main-text" title="${escapeHtml(row.customer_name || '—')}">${escapeHtml(row.customer_name || '—')}</div>
-        <div class="collection-sub-text">${escapeHtml(row.customer_mobile || '—')}</div>
-        <div class="collection-sub-text">فروشنده: ${escapeHtml(row.seller || '—')}</div>
-      </td>
-      <td><div class="collection-meta"><div><strong>${Number(row.items_count || 0).toLocaleString()}</strong> قلم</div><div><strong>${Number(row.total || 0).toLocaleString()}</strong></div></div></td>
-      <td><div class="collection-meta"><div class="collection-time-line"><span>دریافت:</span><span>${escapeHtml(row.warehouse_received_at || '—')}</span></div><div class="collection-time-line"><span>شروع:</span><span>${escapeHtml(row.collection_started_at || '—')}</span></div><div class="collection-time-line"><span>اتمام:</span><span>${escapeHtml(row.collected_at || '—')}</span></div></div></td>
-      <td><div class="collection-sub-text">${escapeHtml(row.updated_at || '—')}</div></td>
-      <td><div class="collection-actions">${actionButtons(row, false)}</div></td>
-    </tr>`;
-  const renderCollectionMobileCard = (row) => `
-    <div class="collection-mobile-card" data-invoice-uuid="${escapeHtml(row.uuid)}">
-      <div class="d-flex justify-content-between align-items-start gap-2"><div class="collection-main-text">${escapeHtml(row.uuid)} ${row.has_showroom_items ? '<span class="badge bg-info-subtle text-info-emphasis">شامل کالای شوروم — '+escapeHtml(row.warehouse_summary || '')+'</span>' : ''}</div><span class="collection-status-badge ${statusClass(row.status)}">${escapeHtml(row.status_label)}</span></div>
-      <div class="collection-mobile-grid">
-        <div class="collection-mobile-field"><div class="collection-mobile-label">مشتری</div><div class="collection-mobile-value">${escapeHtml(row.customer_name || '—')}</div></div>
-        <div class="collection-mobile-field"><div class="collection-mobile-label">موبایل</div><div class="collection-mobile-value">${escapeHtml(row.customer_mobile || '—')}</div></div>
-        <div class="collection-mobile-field"><div class="collection-mobile-label">فروشنده</div><div class="collection-mobile-value">${escapeHtml(row.seller || '—')}</div></div>
-        <div class="collection-mobile-field"><div class="collection-mobile-label">خلاصه</div><div class="collection-mobile-value">${Number(row.items_count || 0).toLocaleString()} قلم / ${Number(row.total || 0).toLocaleString()}</div></div>
-        <div class="collection-mobile-field"><div class="collection-mobile-label">ثبت</div><div class="collection-mobile-value">${escapeHtml(row.created_at || '—')}</div></div>
-        <div class="collection-mobile-field"><div class="collection-mobile-label">آخرین بروزرسانی</div><div class="collection-mobile-value">${escapeHtml(row.updated_at || '—')}</div></div>
-      </div>
-      <div class="collection-meta mt-2"><div class="collection-time-line"><span>دریافت:</span><span>${escapeHtml(row.warehouse_received_at || '—')}</span></div><div class="collection-time-line"><span>شروع:</span><span>${escapeHtml(row.collection_started_at || '—')}</span></div><div class="collection-time-line"><span>اتمام:</span><span>${escapeHtml(row.collected_at || '—')}</span></div></div>
-      <div class="collection-mobile-actions">${actionButtons(row, true)}</div>
-    </div>`;
-
-  setInterval(async () => {
-    try {
-      const refreshUrl = new URL(queueDataUrl, window.location.origin);
-      refreshUrl.searchParams.set('page', currentPage);
-      refreshUrl.searchParams.set('per_page', perPage);
-      const res = await fetch(refreshUrl.toString(), {headers: {'Accept': 'application/json'}});
-      if (!res.ok) return;
-      const data = await res.json();
-      const rows = Array.isArray(data.rows) ? data.rows : [];
-      const desktop = document.getElementById('collectionDesktopRows');
-      const mobile = document.getElementById('collectionMobileRows');
-      const countBadge = document.getElementById('collectionQueueCount');
-      if (desktop) desktop.innerHTML = rows.length ? rows.map(renderCollectionDesktopRow).join('') : emptyDesktop;
-      if (mobile) mobile.innerHTML = rows.length ? rows.map(renderCollectionMobileCard).join('') : emptyMobile;
-      if (countBadge && Number.isFinite(Number(data.total))) {
-        countBadge.textContent = `${Number(data.total).toLocaleString()} فاکتور در صف`;
-      }
-    } catch (e) {}
-  }, 30000);
-})();
-</script>
-@endunless
 @endsection

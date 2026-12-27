@@ -185,7 +185,7 @@ class SalesQuotaApprovalController extends Controller
         return $this->json([
             'ok' => true, 'request_id' => (int) $approval->id, 'version' => (int) $approval->version,
             'status' => $approval->status, 'server_time' => now()->toIso8601String(),
-            'message' => 'درخواست سهمیه تأیید شد. فروشنده باید همان پیش‌فاکتور را دستی به مالی ارسال کند.',
+            'message' => 'درخواست سهمیه تأیید شد. فروشنده باید همان پیش‌فاکتور را ثبت نهایی کند.',
         ]);
     }
 
@@ -215,7 +215,7 @@ class SalesQuotaApprovalController extends Controller
     {
         return match ($status) {
             'pending' => 'درخواست شما در انتظار تصمیم مدیر فروش است.',
-            'approved' => 'درخواست تأیید شده است؛ پیش‌فاکتور را خودتان دستی به مالی ارسال کنید.',
+            'approved' => 'سهمیه تأیید شد. همین پیش‌فاکتور را ثبت نهایی کنید.',
             'rejected' => 'درخواست سهمیه رد شده است.',
             'expired' => 'مهلت درخواست یا مجوز پایان یافته است.',
             'cancelled' => 'درخواست سهمیه لغو شده است.',

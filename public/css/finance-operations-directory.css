@@ -1,4 +1,7 @@
 .finance-directory--operations .finance-reports-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.finance-directory--operations .is-cheques{--tile-color:#197565;--tile-bg:#ecf8f5;--tile-border:#cfeae4}
+.finance-directory--operations .fop-cheque-preview svg{display:block;width:100%;height:78px}
+@media screen{html[data-app-theme=dark] .finance-directory--operations .is-cheques{--tile-color:#95d8c6;--tile-bg:#193934;--tile-border:#37584f}}
 .finance-directory--operations .frd-icon{color:var(--tile-color)}
 .finance-directory--operations .frd-count>span{font-size:12px;padding:3px 8px;background:var(--app-surface-soft,#edf2f5);border-radius:6px;color:var(--frd-muted)}
 .finance-directory--operations .fop-reports-link{display:flex;align-items:center;gap:8px;color:var(--frd-muted);font-size:13px;text-decoration:none;min-height:44px;border-radius:8px;padding:5px}.finance-directory--operations .fop-reports-link:hover{color:var(--frd-ink)}.finance-directory--operations .fop-reports-link svg{width:18px;height:18px}

@@ -1,0 +1,40 @@
+.cw.dr, .app-content:has(> .dr) > .alert { max-width: 760px; margin-inline: auto; }
+.dr .dr-head, .dr .dr-fee { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:22px 26px; }
+.dr .dr-head { border-bottom:1px solid var(--app-border); background:var(--app-accent-soft); color:var(--cw-blue); }
+.dr .dr-head h1 { font-size:1.26rem; font-weight:800; margin-top:6px; }
+.dr .dr-brand, .dr .dr-id bdi:only-child:not(strong *) { font-size:.82rem; }
+.dr .dr-id { display:grid; justify-items:end; gap:5px; }
+.dr .dr-id strong { font-size:1.03rem; }
+.dr .dr-data { display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin:0; padding:0 26px; }
+.dr .dr-data div { padding:17px 0; border-top:1px solid var(--app-border); overflow-wrap:anywhere; }
+.dr .dr-data div:nth-child(-n+2) { border-top:0; }
+.dr .dr-wide { grid-column:1 / -1; }
+.dr .dr-data dt { color:var(--cw-muted); font-weight:500; font-size:.81rem; }
+.dr .dr-data dd { margin:5px 0 0; font-weight:700; font-size:.97rem; }
+.dr .dr-data .dr-code { color:var(--cw-blue); letter-spacing:.04em; }
+.dr .dr-fee { background:var(--app-success-soft,#e9f7f3); color:var(--cw-green); border-top:1px solid var(--app-border); }
+.dr .dr-fee p { font-size:.81rem; margin-top:4px; }
+.dr .dr-fee>strong { font-size:1.07rem; white-space:nowrap; }
+.dr .cw-links { margin-block-start:18px; }
+.dr .cw-back { margin-inline-start:auto; }
+@media (max-width:560px) {
+    .dr .dr-head, .dr .dr-fee { padding:15px; flex-wrap:wrap; gap:8px; }
+    .dr .dr-head h1 { font-size:1.05rem; }
+    .dr .dr-data { padding:0 15px; column-gap:12px; }
+    .dr .dr-data div { padding:13px 0; }
+    .dr .dr-data dd, .dr .dr-id strong { font-size:.88rem; }
+    .dr .cw-links { gap:8px; }
+    .dr .cw-btn { flex:auto; padding-inline:8px; }
+}
+@media print {
+    @page { size:auto; margin:12mm; }
+    body.app-body, .app-layout, .app-main-shell, .app-content, .cw.dr {
+        display:block!important; padding:0!important; margin:0!important; width:100%!important;
+        max-width:none!important; height:auto!important; min-height:0!important; overflow:visible!important;
+    }
+    body > :not(.app-layout), .app-layout > :not(.app-main-shell), .app-main-shell > :not(.app-content),
+    .app-content > :not(#dispatch-receipt), .dr .cw-links { display:none!important; }
+    body.app-body, .dr, .dr * { color:black!important; background:white!important; box-shadow:none!important; border-color:#777!important; }
+    .dr .cw-sheet { margin-inline:1mm; width:auto; border-radius:0; overflow:visible; }
+    .dr .dr-head, .dr .dr-fee, .dr .dr-data div { break-inside:avoid; }
+}

@@ -19,6 +19,22 @@ class SalesReturnCalculationServiceTest extends TestCase
         $this->calculator = new SalesReturnCalculationService;
     }
 
+    public function test_large_sales_distribute_the_whole_discount_without_float_rounding(): void
+    {
+        $invoice = $this->invoice([
+            $this->item(1, 1000, 10_000_000),
+            $this->item(2, 500, 10_000_000),
+        ], 'product_lines', 1_000_000_001);
+
+        $this->assertSame([1 => 666_666_668, 2 => 333_333_333], $this->calculator->allocateInvoiceDiscount($invoice));
+        $this->assertSame(13_999_999_999, array_sum(array_column($this->calculator->invoiceItemBreakdowns($invoice), 'net_refund_total')));
+    }
+
+    public function test_large_partial_return_is_rounded_down_to_the_rial(): void
+    {
+        $this->assertSame(900_000_000_999_999, $this->calculator->cumulativeRefundAmount(999_999_999_999_999, 1_000_000_000, 900_000_001));
+    }
+
     public function test_internal_refund_uses_invoice_snapshot_instead_of_current_variant_price(): void
     {
         $item = $this->item(1, 1, 20_000_000);

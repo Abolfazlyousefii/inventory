@@ -2,6 +2,7 @@
 
 use App\Models\ActivityLog;
 use App\Models\Category;
+use App\Models\Customer;
 use App\Models\PreinvoiceDraftReservation;
 use App\Models\PreinvoiceOrder;
 use App\Models\Invoice;
@@ -26,8 +27,7 @@ it('saves and approves finance discounts and cash plus cheque once without decre
     $inventory = fullLifecycleInventory();
     ['reservation' => $reservation, 'order' => $order] = fullLifecycleSubmitPreinvoice($this, $seller, $inventory);
     $item = $order->items()->sole();
-    $customer = \App\Models\Customer::create(['first_name'=>'تست','last_name'=>'مالی','mobile'=>'09129998877','is_active'=>true]);
-    $order->update(['customer_id'=>$customer->id]);
+    $customer = $order->customer;
     $payload = [
         'finance_version'=>\App\Support\FinanceDocumentVersion::token($order->fresh('items')),
         'items'=>[['id'=>$item->id,'quantity'=>$quantity,'price'=>100_000]],
@@ -106,7 +106,7 @@ function fullLifecycleUser(array $permissions): User
 function fullLifecycleSeller(): User
 {
     $seller = fullLifecycleUser(['page.sales.preinvoices']);
-    $seller->forceFill(['is_seller' => true])->save();
+    $seller->forceFill(['is_seller' => true, 'is_active' => true, 'can_access_erp' => true])->save();
 
     return $seller;
 }
@@ -187,8 +187,13 @@ function fullLifecycleSyncReservation($test, User $seller, array $inventory, int
     return compact('token', 'reservation');
 }
 
-function fullLifecyclePreinvoicePayload(array $inventory, string $token, int $quantity, ?int $itemId = null): array
+function fullLifecyclePreinvoicePayload(User $seller, array $inventory, string $token, int $quantity, ?int $itemId = null): array
 {
+    $customer = Customer::firstOrCreate(['mobile' => '09120000000'], [
+        'first_name' => 'Full lifecycle', 'last_name' => 'customer', 'is_active' => true,
+    ]);
+    $customer->assignment()->firstOrCreate(['seller_id' => $seller->id]);
+
     $row = [
         'item_id' => $itemId,
         'id' => $inventory['product']->id,
@@ -203,8 +208,9 @@ function fullLifecyclePreinvoicePayload(array $inventory, string $token, int $qu
     return [
         'intent' => 'submit',
         'reservation_token' => $token,
-        'customer_name' => 'Full lifecycle customer',
-        'customer_mobile' => '09120000000',
+        'customer_id' => $customer->id,
+        'customer_name' => $customer->display_name,
+        'customer_mobile' => $customer->mobile,
         'is_in_person' => 0,
         'discount_amount' => 0,
         'products_payload' => json_encode([$row], JSON_THROW_ON_ERROR),
@@ -226,7 +232,7 @@ function fullLifecycleSubmitPreinvoice($test, User $seller, array $inventory, in
     );
 
     $test->actingAs($seller)
-        ->post(route('preinvoice.draft.save'), fullLifecyclePreinvoicePayload($inventory, $token, $quantity))
+        ->post(route('preinvoice.draft.save'), fullLifecyclePreinvoicePayload($seller, $inventory, $token, $quantity))
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
@@ -344,7 +350,7 @@ it('accepts a repeated final submit idempotently without changing stock twice', 
     $inventory = fullLifecycleInventory();
     $token = (string) Str::uuid();
     fullLifecycleSyncReservation($this, $seller, $inventory, 4, $token);
-    $payload = fullLifecyclePreinvoicePayload($inventory, $token, 4);
+    $payload = fullLifecyclePreinvoicePayload($seller, $inventory, $token, 4);
 
     $this->actingAs($seller)
         ->post(route('preinvoice.draft.save'), $payload)
@@ -505,7 +511,7 @@ it('recalculates the official reservation after a real preinvoice quantity edit'
     $itemId = $order->fresh('items')->items->sole()->id;
     $newToken = (string) Str::uuid();
     $this->actingAs($seller)
-        ->put(route('preinvoice.draft.update', $order->uuid), fullLifecyclePreinvoicePayload($inventory, $newToken, 2, $itemId))
+        ->put(route('preinvoice.draft.update', $order->uuid), fullLifecyclePreinvoicePayload($seller, $inventory, $newToken, 2, $itemId))
         ->assertSessionHasNoErrors();
 
     $activeReservations = PreinvoiceDraftReservation::query()

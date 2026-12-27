@@ -10,8 +10,8 @@
     @foreach($invoice->histories as $h)
       <div class="timeline-item"><h6>{{ $h->description ?: ($h->action_type ?? 'تغییر') }}</h6><div class="small text-muted">{{ $h->field_name ?: '—' }}: {{ $h->old_value ?: '—' }} ← {{ $h->new_value ?: '—' }}</div><div class="small text-muted">{{ $h->actor?->name ?? '—' }} | {{ $h->done_at ? Jalalian::fromDateTime($h->done_at)->format('Y/m/d H:i') : '—' }}</div></div>
     @endforeach
-    @foreach($invoice->payments as $payment)
-      <div class="timeline-item"><h6>ثبت پرداخت</h6><div class="small text-muted">{{ number_format((int)$payment->amount) }} ریال | {{ $payment->creator?->name ?? '—' }} | {{ $payment->created_at ? Jalalian::fromDateTime($payment->created_at)->format('Y/m/d H:i') : '—' }}</div></div>
+    @foreach($invoice->appliedPayments() as $payment)
+      <div class="timeline-item"><h6>ثبت پرداخت</h6><div class="small text-muted">{{ number_format((int)$payment->invoiceShare()) }} ریال | {{ $payment->creator?->name ?? '—' }} | {{ $payment->created_at ? Jalalian::fromDateTime($payment->created_at)->format('Y/m/d H:i') : '—' }}</div></div>
     @endforeach
     @foreach($invoice->notes as $note)
       <div class="timeline-item"><h6>ثبت یادداشت</h6><div>{{ $note->body ?? $note->note }}</div><div class="small text-muted">{{ $note->user?->name ?? '—' }} | {{ $note->created_at ? Jalalian::fromDateTime($note->created_at)->format('Y/m/d H:i') : '—' }}</div></div>

@@ -245,6 +245,30 @@ class PreinvoiceApiController extends Controller
         $showroomId = \App\Services\SalesWarehouseSource::showroomId();
         $showroomStocks = $showroomId ? WarehouseStock::where('warehouse_id',$showroomId)->where('product_id',$product->id)->pluck('quantity','product_variant_id') : collect();
         $showroomReserved = $showroomId ? $this->activeReservationQuantities($reservationToken,$showroomId) : [];
+        if ($editOrderUuid !== '' && \App\Support\SalesWorkflow::enabled() && auth()->check()) {
+            // A manager return keeps its official hold. Count only the creator's
+            // unexpired stock for this document and never include another cart.
+            $returnedId = PreinvoiceOrder::query()->where('uuid', $editOrderUuid)
+                ->where('created_by', auth()->id())->where('sales_stage', 'returned')
+                ->where('status', PreinvoiceOrder::STATUS_PENDING_FINANCE)
+                ->whereNull('stock_released_at')->where('stock_frozen_until', '>', now())
+                ->whereDoesntHave('invoice')->value('id');
+            if ($returnedId) {
+                $reservedByVariant = $showroomReserved = [];
+                $holds = PreinvoiceDraftReservation::query()->where('preinvoice_order_id', $returnedId)
+                    ->where('product_id', $product->id)->where('reservation_scope', 'official')
+                    ->whereNull('released_at')->whereNull('release_reason')->whereNull('converted_at')
+                    ->where('expires_at', '>', now())->get(['variant_id', 'source_warehouse_id', 'quantity']);
+                foreach ($holds as $hold) {
+                    $id = (int) $hold->variant_id;
+                    if (!$hold->source_warehouse_id || (int) $hold->source_warehouse_id === $centralWarehouseId) {
+                        $reservedByVariant[$id] = ($reservedByVariant[$id] ?? 0) + $hold->quantity;
+                    } elseif ((int) $hold->source_warehouse_id === $showroomId) {
+                        $showroomReserved[$id] = ($showroomReserved[$id] ?? 0) + $hold->quantity;
+                    }
+                }
+            }
+        }
 
         $bundleStock = app(PreinvoiceBundleStockService::class);
         $payload = [

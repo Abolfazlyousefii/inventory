@@ -164,18 +164,20 @@ class WarehouseInboundService
         return $receipt->fresh('items');
     }
 
-    public function queueInvoiceCancellation(Invoice $invoice, ?int $actorId, ?string $note = null): WarehouseInboundReceipt
+    public function queueInvoiceCancellation(Invoice $invoice, ?int $actorId, ?string $note = null, ?array $releasedShares = null): WarehouseInboundReceipt
     {
         Invoice::findOrFail($invoice->id)->assertStockDeducted();
         $existing = WarehouseInboundReceipt::query()
             ->where('source_type', WarehouseInboundReceipt::SOURCE_INVOICE_CANCEL)
             ->where('source_id', $invoice->id)
-            ->where('operation_key', 'cancel')
             ->lockForUpdate()
             ->latest('id')
             ->first();
 
-        if ($existing) {
+        if ($existing && $existing->status !== WarehouseInboundReceipt::STATUS_CANCELLED) {
+            if (!$existing->isPending() || $releasedShares !== null) {
+                throw ValidationException::withMessages(['invoice' => 'رسید قبلی لغو فاکتور نیاز به بررسی انبار دارد.']);
+            }
             return $existing;
         }
 
@@ -188,7 +190,8 @@ class WarehouseInboundService
         return $this->createReceipt(
             WarehouseInboundReceipt::SOURCE_INVOICE_CANCEL,
             (int) $invoice->id,
-            'cancel',
+            // A reversal preserves the old, cancelled receipt for audit.
+            $existing ? 'cancel-'.$existing->id : 'cancel',
             (string) $invoice->uuid,
             $lines,
             $actorId,
@@ -197,6 +200,7 @@ class WarehouseInboundService
                 'customer_id' => $invoice->customer_id,
                 'customer_name' => $invoice->customer_name,
                 'cancellation_reason' => $invoice->cancellation_reason,
+                'released_receipt_shares' => $releasedShares,
             ]
         );
     }
@@ -363,8 +367,18 @@ class WarehouseInboundService
             $normalized = [];
             $hasDiscrepancy = false;
             $hasUnexplainedDiscrepancy = false;
+            $reviewAdjustment = $locked->isSalesReviewAdjustment();
             foreach ($items as $item) {
                 $row = $submitted->get((int) $item->id);
+                if ($reviewAdjustment) {
+                    $count = $row['accepted_quantity'] ?? null;
+                    if ((!is_int($count) && !is_string($count)) || filter_var($count, FILTER_VALIDATE_INT) === false) {
+                        throw ValidationException::withMessages(['items' => 'تعداد واقعی هر قلم را وارد کنید. اگر کالایی تحویل نگرفتید، صفر بنویسید.']);
+                    }
+                    if ((int) $count > $item->expected_quantity) {
+                        throw ValidationException::withMessages(['items' => 'تعداد دریافتی هر قلم نمی‌تواند از تعداد کسرشده در اصلاح فاکتور بیشتر باشد.']);
+                    }
+                }
                 $accepted = (int) ($row['accepted_quantity'] ?? 0);
                 if ($accepted < 0) {
                     throw ValidationException::withMessages([
@@ -478,7 +492,7 @@ class WarehouseInboundService
         });
     }
 
-    public function prepareInvoiceCancellationUndo(Invoice $invoice, int $actorId, ?string $note = null): string
+    public function prepareInvoiceCancellationUndo(Invoice $invoice, ?int $actorId, ?string $note = null): ?WarehouseInboundReceipt
     {
         $receipt = WarehouseInboundReceipt::query()
             ->where('source_type', WarehouseInboundReceipt::SOURCE_INVOICE_CANCEL)
@@ -488,7 +502,7 @@ class WarehouseInboundService
             ->first();
 
         if (! $receipt) {
-            return 'legacy';
+            return null;
         }
 
         if ($receipt->isFinalized()) {
@@ -497,16 +511,20 @@ class WarehouseInboundService
             ]);
         }
 
-        if ($receipt->isPending()) {
-            $receipt->update([
-                'status' => WarehouseInboundReceipt::STATUS_CANCELLED,
-                'cancelled_by' => $actorId,
-                'cancelled_at' => now(),
-                'review_note' => trim(($receipt->review_note ? $receipt->review_note . "\n" : '') . 'لغو صف به علت لغو کنسلی فاکتور. ' . ($note ?: '')),
-            ]);
+        if (!$receipt->isPending() || $receipt->accepted_quantity !== 0 || $receipt->reviewed_at
+            || (int) ($receipt->source_meta['customer_id'] ?? 0) !== (int) $invoice->customer_id
+            || (int) $receipt->expected_quantity !== (int) $invoice->items->sum('quantity')
+            || $receipt->items()->where('accepted_quantity', '>', 0)->exists()) {
+            throw ValidationException::withMessages(['invoice' => 'وضعیت دریافت کالای این فاکتور مشخص نیست. ابتدا رسید انبار بررسی شود.']);
         }
+        $receipt->update([
+            'status' => WarehouseInboundReceipt::STATUS_CANCELLED,
+            'cancelled_by' => $actorId,
+            'cancelled_at' => now(),
+            'review_note' => trim(($receipt->review_note ? $receipt->review_note . "\n" : '') . 'لغو صف به علت لغو کنسلی فاکتور. ' . ($note ?: '')),
+        ]);
 
-        return 'queued_without_stock';
+        return $receipt;
     }
 
     private function createReceipt(

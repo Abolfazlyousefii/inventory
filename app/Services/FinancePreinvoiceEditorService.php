@@ -42,6 +42,9 @@ class FinancePreinvoiceEditorService
         return ReservationSideEffects::transaction(function () use ($order, $data, $actor) {
             $lockedOrder = PreinvoiceOrder::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
             $oldStatus = $lockedOrder->status;
+            if ($lockedOrder->sales_stage !== null) {
+                throw ValidationException::withMessages(['preinvoice' => 'تغییر توافق فروش فقط از صف مدیر فروش امکان‌پذیر است.']);
+            }
 
             if ($lockedOrder->invoice()->exists() || $lockedOrder->status === PreinvoiceOrder::STATUS_CONVERTED_TO_INVOICE) {
                 throw ValidationException::withMessages(['preinvoice' => 'این پیش‌فاکتور قبلاً فاکتور دارد و از مسیر ویرایش اولیه مالی قابل تغییر نیست.']);

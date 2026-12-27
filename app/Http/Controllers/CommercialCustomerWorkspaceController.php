@@ -114,7 +114,7 @@ class CommercialCustomerWorkspaceController extends Controller
         $paidTotal = $invoice->allocatedPaymentTotal();
         return $this->view($request, 'invoices.show', [
             'invoice' => $invoice, 'timeline' => app(\App\Services\InvoiceTimelineService::class)->entries($invoice),
-            'paidTotal' => $paidTotal, 'remainingAmount' => max(0, (int) $invoice->total - $paidTotal),
+            'paidTotal' => $paidTotal, 'remainingAmount' => max(0, (int) ($invoice->net_receivable ?? $invoice->total) - $paidTotal),
             'canEditInvoice' => false, 'canRegisterPayments' => false, 'canHandleFinanceActions' => false,
             'canCancelInvoice' => false, 'canPrintInvoice' => true, 'customerReadOnly' => true,
             'statusLabels' => Invoice::statusLabels(), 'backUrl' => $backUrl, 'printUrl' => $printUrl,

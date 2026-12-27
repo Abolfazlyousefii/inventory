@@ -417,10 +417,24 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::get('/vouchers/sales', [InvoiceController::class, 'salesVouchers'])->name('vouchers.sales.index');
     Route::get('/vouchers/sales/queue', [InvoiceController::class, 'salesQueue'])->name('vouchers.sales.queue');
     Route::get('/vouchers/sales/queue/data', [InvoiceController::class, 'salesQueueData'])->name('vouchers.sales.queue.data');
+    Route::get('/vouchers/sales/queue/{uuid}/collect', [InvoiceController::class, 'collectionWorkspace'])->name('vouchers.sales.queue.collect');
+    Route::get('/vouchers/sales/queue/{uuid}/pick-sheet', [InvoiceController::class, 'print'])->name('vouchers.sales.queue.pick-sheet');
     Route::get('/vouchers/sales/shipped', [InvoiceController::class, 'salesShipped'])->name('vouchers.sales.shipped');
     Route::get('/warehouse/shipping', [WarehouseShippingController::class, 'index'])->name('warehouse.shipping.index');
     Route::get('/warehouse/shipping/incoming', [WarehouseShippingController::class, 'incoming'])->name('warehouse.shipping.incoming');
+    Route::get('/warehouse/shipping/{invoice:uuid}/inspect', [WarehouseShippingController::class, 'inspect'])->name('warehouse.shipping.inspect');
+    Route::get('/warehouse/shipping/{invoice:uuid}/receipt', [WarehouseShippingController::class, 'receipt'])->name('warehouse.shipping.receipt');
+    Route::get('/warehouse/shipping/{invoice:uuid}/sheet', [WarehouseShippingController::class, 'sheet'])->name('warehouse.shipping.sheet');
     Route::post('/warehouse/shipping/{invoice:uuid}/ship', [WarehouseShippingController::class, 'ship'])->name('warehouse.shipping.ship');
+    Route::post('/warehouse/shipping/{uuid}/return', [WarehouseShippingController::class, 'returnToCollection'])->name('warehouse.shipping.return');
+    Route::post('/warehouse/shipping/{uuid}/review', [WarehouseShippingController::class, 'referToFinance'])->name('warehouse.shipping.review');
+    Route::controller(\App\Http\Controllers\SaleDiscrepancyController::class)->group(function () {
+        Route::get('/vouchers/sales/queue/{uuid}/discrepancy', 'create')->name('vouchers.sales.queue.discrepancy');
+        Route::post('/vouchers/sales/queue/{uuid}/prepare', 'prepare')->name('vouchers.sales.queue.prepare');
+        Route::post('/vouchers/sales/queue/{uuid}/discrepancy', 'store')->name('vouchers.sales.queue.report');
+        Route::get('/finance/invoices/{uuid}/discrepancy', 'review')->name('finance.invoices.discrepancy');
+        Route::post('/finance/invoices/{uuid}/discrepancy', 'decide')->name('finance.invoices.decide');
+    });
     Route::prefix('warehouse/inbound-queue')->name('warehouse.inbound.')->group(function () {
         Route::get('/', [WarehouseInboundController::class, 'index'])->name('index');
         Route::get('/{receipt}', [WarehouseInboundController::class, 'show'])->whereNumber('receipt')->name('show');
@@ -709,6 +723,9 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::delete('/financial-documents/{document}', [\App\Http\Controllers\FinancialAccountDocumentController::class, 'destroy'])->name('financial-documents.destroy');
     Route::post('/persons', [PersonController::class, 'store'])->name('persons.store');
     Route::put('/persons/{personKey}', [PersonController::class, 'update'])->name('persons.update');
+    Route::patch('/persons/{personKey}/status', [PersonController::class, 'updateStatus'])
+        ->where('personKey', '[A-Za-z0-9_-]+')
+        ->name('persons.status.update');
 
     // Suppliers
     Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');
@@ -762,7 +779,29 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::post('/preinvoice/live/{uuid}/change', [\App\Http\Controllers\CollaborativePreinvoiceController::class, 'change'])->name('preinvoice.collaborative.change');
 
 
+    Route::prefix('settings/diamond-customers')->name('sales-credit.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\SalesCreditPolicyController::class, 'index'])->name('index');
+        Route::get('/search', [\App\Http\Controllers\SalesCreditPolicyController::class, 'search'])->name('search');
+        Route::get('/customers/{customer}', [\App\Http\Controllers\SalesCreditPolicyController::class, 'edit'])->name('edit');
+        Route::put('/customers/{customer}', [\App\Http\Controllers\SalesCreditPolicyController::class, 'update'])->name('update');
+    });
+    Route::prefix('finance/sales-credit')->name('sales-credit.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\SalesCreditPolicyController::class, 'legacy'])->name('legacy');
+        Route::get('/customers/{customer}', [\App\Http\Controllers\SalesCreditPolicyController::class, 'legacy'])->name('legacy-customer');
+    });
+    // Old bookmarks lead to the normal finance queue, under its own page permission.
+    Route::get('/finance/sales-credit/pending', fn () => redirect()->route('preinvoice.draft.index'))
+        ->name('preinvoice.draft.legacy-credit');
+
     // Preinvoice pages
+    Route::prefix('preinvoice/sales-review')->name('sales-workflow.')
+        ->controller(\App\Http\Controllers\SalesWorkflowController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/{order}', 'show')->whereNumber('order')->name('show');
+            Route::get('/{order}/print', 'print')->whereNumber('order')->name('print');
+            Route::post('/{order}/{action}', 'act')->whereNumber('order')
+                ->whereIn('action', ['preview', 'approve', 'return', 'finalize', 'cancel'])->name('act');
+        });
     Route::get('/preinvoice/create', [PreinvoiceController::class, 'create'])->name('preinvoice.create');
     Route::post('/preinvoice/draft', [PreinvoiceController::class, 'saveDraft'])->name('preinvoice.draft.save');
     Route::post('/preinvoice/autosave', [PreinvoiceController::class, 'autosave'])->name('preinvoice.autosave');
@@ -823,11 +862,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     }); // Scoped sales CSRF protection, independent of legacy module exceptions.
 
     // Customers
-    Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
-    Route::get('/customers/create', [CustomerController::class, 'create'])->name('customers.create');
     Route::post('/customers', [CustomerController::class, 'store'])->name('customers.store');
-    Route::get('/customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
-    Route::get('/customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
     Route::put('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
 
@@ -855,6 +890,8 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
         Route::post('/{uuid}/cancel/undo', [InvoiceController::class, 'undoCancel'])->name('invoices.cancel.undo');
         Route::post('/{uuid}/payments', [InvoicePaymentController::class, 'store'])->name('invoices.payments.store');
         Route::post('/{uuid}/notes', [InvoiceNoteController::class, 'store'])->name('invoices.notes.store');
+        Route::patch('/{uuid}/cheques/{cheque}/collection', \App\Http\Controllers\InvoiceChequeCollectionController::class)
+            ->whereNumber('cheque')->name('invoices.cheques.collection');
         Route::post('/payments/{payment}/cheque', [ChequeController::class, 'store'])->name('cheques.store');
     });
 
@@ -867,6 +904,8 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::post('/account-statements/{customer}/adjustments', [AccountStatementController::class, 'storeAdjustment'])->name('account-statements.adjustments.store');
     Route::post('/account-statements/{customer}/financial-documents', [\App\Http\Controllers\FinancialAccountDocumentController::class, 'storeCustomer'])->name('account-statements.financial-documents.store');
     Route::post('/account-statements/{customer}/personnel-link', [PersonnelAccountLinkController::class, 'store'])->name('account-statements.personnel-link.store');
+    Route::put('/account-statements/{customer}/open-account', [\App\Http\Controllers\OpenAccountPermissionController::class, 'update'])
+        ->name('account-statements.open-account.update');
     Route::delete('/account-statements/{customer}/personnel-link', [PersonnelAccountLinkController::class, 'destroy'])->name('account-statements.personnel-link.destroy');
     Route::get('/account-statements/{customer}/adjustments/{adjustment}/edit', [\App\Http\Controllers\CustomerBalanceAdjustmentController::class, 'edit'])->name('account-statements.adjustments.edit');
     Route::put('/account-statements/{customer}/adjustments/{adjustment}', [\App\Http\Controllers\CustomerBalanceAdjustmentController::class, 'update'])->name('account-statements.adjustments.update');
@@ -965,6 +1004,16 @@ Route::get('/vouchers/invoice/{uuid}/products', [VoucherController::class, 'invo
 Route::get('/finance/cheques', [ChequeController::class, 'index'])
     ->middleware(['auth', 'route.permission'])
     ->name('finance.cheques.index');
+Route::get('/finance/cheques/report', [\App\Http\Controllers\ReceivedChequeReportController::class, 'index'])
+    ->middleware(['auth', 'route.permission'])->name('finance.cheques.report');
+Route::middleware(['auth', 'route.permission'])->prefix('finance/cheques/{cheque}')
+    ->whereNumber('cheque')->name('finance.cheques.')->group(function () {
+        Route::get('/', [ChequeController::class, 'show'])->name('show');
+        Route::patch('/collection', [\App\Http\Controllers\ReceivedChequeCollectionController::class, '__invoke'])->name('collection');
+        Route::post('/resolution', [\App\Http\Controllers\ChequeResolutionController::class, 'store'])->name('resolution');
+        Route::post('/details', [\App\Http\Controllers\ReceivedChequeDetailsController::class, 'store'])->name('details');
+        Route::get('/image', [\App\Http\Controllers\ReceivedChequeDetailsController::class, 'image'])->name('image');
+    });
 
 require __DIR__ . '/auth.php';
 

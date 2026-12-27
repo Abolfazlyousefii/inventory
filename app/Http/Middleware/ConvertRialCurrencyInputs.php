@@ -23,6 +23,12 @@ class ConvertRialCurrencyInputs
 
     public function handle(Request $request, Closure $next): Response
     {
+        // Receipt forms validate the numeric text strictly. The legacy converter
+        // strips minus signs and decimals, which can turn an invalid sum into a receipt.
+        if ($request->routeIs('invoices.payments.store', 'account-statements.payments.store', 'account-statements.payments.update')) {
+            return $next($request);
+        }
+
         if (!$request->isMethod('GET') && !$request->expectsJson()) {
             $request->merge($this->convertArray($request->all()));
         }

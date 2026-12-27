@@ -1,0 +1,132 @@
+/* Only the four queue lists share these colours. Keep status colours independent
+   of the queue, so changing a filter never changes the meaning of an alert. */
+.sales-queue { --app-queue-accent: #285fa6; --app-queue-ink: #20558f; }
+.fq-with-sales { --app-queue-accent: #08736b; --app-queue-ink: #08685f; }
+.cq { --app-queue-accent: #61529c; --app-queue-ink: #57488e; }
+.cq.dq { --app-queue-accent: #176989; --app-queue-ink: #155e79; }
+
+html[data-app-theme="dark"] .sales-queue { --app-queue-ink: #a4cdff; }
+html[data-app-theme="dark"] .fq-with-sales { --app-queue-ink: #8de3d5; }
+html[data-app-theme="dark"] .cq { --app-queue-ink: #d3c5ff; }
+html[data-app-theme="dark"] .cq.dq { --app-queue-ink: #95def6; }
+
+:is(.sales-queue, .fq-with-sales, .cq) {
+    --app-queue-soft: color-mix(in srgb, var(--app-queue-ink) 9%, var(--app-surface));
+    --app-queue-hover: color-mix(in srgb, var(--app-queue-ink) 5%, var(--app-surface));
+    --app-queue-line: color-mix(in srgb, var(--app-queue-ink) 14%, var(--app-border));
+}
+.sales-queue .sw-header h2, .fq-with-sales .fq-desk-header h2, .cq .cq-header h1 {
+    border-inline-start: 4px solid var(--app-queue-ink);
+    padding-inline-start: .7rem;
+    line-height: 1.45;
+}
+.sales-queue .sw-sheet, .fq-with-sales :is(.fq-card,.fq-desk-tabs), .cq .cq-panel {
+    border-color: var(--app-queue-line);
+    border-radius: 12px;
+}
+
+/* Sales and finance filters use the same selected state and count. */
+.sales-queue .sq-tabs { gap: .3rem; padding-block: .5rem; }
+.sales-queue .sq-tabs a, .fq-with-sales .fq-desk-tabs a {
+    min-height: 40px;
+    padding: .35rem clamp(.45rem, 1vw, .9rem);
+    border: 0;
+    border-radius: 8px;
+}
+.sales-queue .sq-tabs a b, .fq-with-sales .fq-desk-tabs a bdi {
+    min-width: 1.6rem;
+    padding: .05rem .4rem;
+    text-align: center;
+    border-radius: 6px;
+    font-weight: 700;
+    background: var(--app-surface-muted);
+}
+:is(.sales-queue .sq-tabs, .fq-with-sales .fq-desk-tabs) a:hover {
+    background: var(--app-queue-hover);
+    color: var(--app-queue-ink);
+}
+:is(.sales-queue .sq-tabs, .fq-with-sales .fq-desk-tabs) a[aria-current] {
+    background: var(--app-queue-soft);
+    color: var(--app-queue-ink);
+    font-weight: 750;
+}
+:is(.sales-queue .sq-tabs, .fq-with-sales .fq-desk-tabs) a[aria-current] :is(b,bdi) {
+    background: var(--app-queue-accent);
+    color: #fff;
+}
+.sales-queue .sw-header .sw-link {
+    background: var(--app-surface);
+    border: 1px solid var(--app-queue-line);
+    border-radius: 8px;
+    padding: .45rem .8rem;
+}
+.sales-queue .sw-header .sw-link:hover { background: var(--app-queue-soft); }
+.sales-queue .sq-table .sq-amount, .fq-with-sales .fq-sale-amounts > div:first-child dd {
+    color: var(--app-queue-ink);
+}
+.sales-queue .sq-deadline:not(.is-urgent) strong { color: var(--green); }
+
+/* Keep account-open tags visually separate from returned or over-limit orders. */
+.fq-with-sales .fq-sale-open {
+    color: #604599;
+    background: #f2edfc;
+}
+html[data-app-theme="dark"] .fq-with-sales .fq-sale-open {
+    color: #dbcaff;
+    background: #352e51;
+}
+.fq-with-sales .fq-sale-deadline > div { color: var(--app-queue-ink); }
+.fq-with-sales .fq-sale-note {
+    background: var(--app-surface-soft);
+    border-inline-start: 2px solid var(--app-queue-line);
+}
+@container finance-list (min-width: 641px) {
+    .fq-sale-amounts:has(> div:nth-child(2):last-child) { grid-template-columns: 1.05fr 1fr; }
+}
+
+/* Show each warehouse stage in its existing status colour. */
+.cq .cq-stages a {
+    background: color-mix(in srgb, var(--tone) 5%, var(--app-surface));
+    border-color: color-mix(in srgb, var(--tone) 20%, var(--app-surface));
+}
+.cq .cq-stages svg, .cq .cq-status span {
+    background: color-mix(in srgb, var(--tone) 12%, var(--app-surface));
+}
+.cq .cq-stages a:is(:hover,[aria-current]) {
+    background: color-mix(in srgb, var(--tone) 10%, var(--app-surface));
+    border-color: var(--tone);
+}
+.cq .cq-stages a[aria-current] { box-shadow: inset 0 -3px var(--tone); }
+.cq .cq-heading span { color: var(--app-queue-ink); font-weight: 650; }
+.sales-queue .sq-table th, .cq .cq-table th {
+    background: var(--app-queue-soft);
+    color: var(--app-queue-ink);
+}
+.sales-queue .sq-number a, .fq-with-sales .fq-sale a.fq-sale-code,
+.cq .cq-order > a > bdi, .dq .dq-customer > bdi {
+    display: inline-flex;
+    color: var(--app-queue-ink);
+    background: var(--app-queue-soft);
+    padding: .1rem .5rem;
+    border-radius: 6px;
+    font-weight: 750;
+}
+.sales-queue .sq-table tr:is(:hover,:focus-within) td,
+.fq-with-sales .fq-sale:is(:hover,:focus-within),
+.cq .cq-table tbody tr:is(:hover,:focus-within) { background: var(--app-queue-hover); }
+
+/* Only the primary action gets a solid fill. */
+.sales-queue .sq-table .sq-open, .fq-with-sales .fq-sale .fq-actions .fq-sale-review,
+.cq .cq-actions .cq-primary:not(.cq-view) {
+    color: #fff;
+    border-color: var(--app-queue-accent);
+    background: var(--app-queue-accent);
+    border-radius: 8px;
+}
+.sales-queue .sq-table .sq-open:hover, .fq-with-sales .fq-sale .fq-actions .fq-sale-review:hover,
+.cq .cq-actions .cq-primary:not(.cq-view):hover {
+    background: color-mix(in srgb, var(--app-queue-accent) 87%, #000);
+}
+@media (max-width: 480px) {
+    .sales-queue .sq-tabs a { white-space: normal; gap: .25rem; line-height: 1.55; }
+}

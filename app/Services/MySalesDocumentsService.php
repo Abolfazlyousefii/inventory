@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Invoice;
 use App\Models\PreinvoiceOrder;
+use App\Support\SalesWorkflow;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -33,6 +34,15 @@ class MySalesDocumentsService
     public const BUCKET_NEEDS_ACTION = self::BUCKET_NEEDS_CORRECTION;
 
     public const BUCKET_DOCUMENT = self::BUCKET_ACTIVE;
+
+    public const MANAGER_REVIEW = 'awaiting_sales_manager';
+
+    public const MANAGER_RETURN = 'returned_by_sales_manager';
+
+    public const REVIEW_STAGES = [
+        self::MANAGER_REVIEW => 'manager',
+        self::MANAGER_RETURN => 'returned',
+    ];
 
     public function filters(Request $request): array
     {
@@ -67,6 +77,7 @@ class MySalesDocumentsService
         return match ($bucket) {
             self::BUCKET_NEEDS_CORRECTION => [
                 'preinvoice' => [
+                    ...(SalesWorkflow::enabled() ? [self::MANAGER_RETURN] : []),
                     PreinvoiceOrder::STATUS_RETURNED_TO_SALES,
                     PreinvoiceOrder::STATUS_RETURNED_TO_WAREHOUSE,
                     PreinvoiceOrder::STATUS_CANCELLED_BY_FINANCE,
@@ -83,6 +94,7 @@ class MySalesDocumentsService
             ],
             default => [
                 'preinvoice' => [
+                    ...(SalesWorkflow::enabled() ? [self::MANAGER_REVIEW] : []),
                     PreinvoiceOrder::STATUS_RESERVED_WAITING_WAREHOUSE,
                     PreinvoiceOrder::STATUS_WAREHOUSE_REVIEWING,
                     PreinvoiceOrder::STATUS_WAREHOUSE_APPROVED_WAITING_FINANCE,
@@ -187,6 +199,13 @@ class MySalesDocumentsService
 
         if ($filters['status'] !== '' && in_array($filters['status'], array_merge($allowedStatuses['preinvoice'], $allowedStatuses['invoice']), true)) {
             $status = $filters['status'];
+            if (isset(self::REVIEW_STAGES[$status])) {
+                return $query->doesntHave('invoice')->where('status', PreinvoiceOrder::STATUS_PENDING_FINANCE)
+                    ->where('sales_stage', self::REVIEW_STAGES[$status]);
+            }
+            if (SalesWorkflow::enabled() && $status === PreinvoiceOrder::STATUS_PENDING_FINANCE) {
+                $query->where(fn ($row) => $row->whereNull('sales_stage')->orWhere('sales_stage', 'finance'));
+            }
             $query->where(fn ($q) => $q->where(fn ($pq) => $pq->doesntHave('invoice')->where('status', $status))->orWhereHas('invoice', fn ($iq) => $iq->where('status', $status)));
         }
 
@@ -196,10 +215,24 @@ class MySalesDocumentsService
     public function applyBucket(Builder $query, string $bucket): Builder
     {
         $statuses = $this->bucketStatuses($bucket);
+        $statuses['preinvoice'] = array_diff($statuses['preinvoice'], array_keys(self::REVIEW_STAGES));
 
-        return $query->where(function ($q) use ($statuses) {
-            $q->where(fn ($pq) => $pq->doesntHave('invoice')->whereIn('status', $statuses['preinvoice']))
-                ->orWhereHas('invoice', fn ($iq) => $iq->whereIn('status', $statuses['invoice']));
+        return $query->where(function ($q) use ($statuses, $bucket) {
+            $q->where(function ($pq) use ($statuses, $bucket) {
+                $pq->doesntHave('invoice')->where(function ($status) use ($statuses, $bucket) {
+                    $status->whereIn('status', $statuses['preinvoice']);
+                    if (!SalesWorkflow::enabled()) {
+                        return;
+                    }
+                    if ($bucket === self::BUCKET_NEEDS_CORRECTION) {
+                        $status->orWhere(fn ($row) => $row->where('status', PreinvoiceOrder::STATUS_PENDING_FINANCE)
+                            ->where('sales_stage', 'returned'));
+                    } elseif ($bucket === self::BUCKET_ACTIVE) {
+                        $status->where(fn ($row) => $row->whereNull('sales_stage')->orWhere('sales_stage', '<>', 'returned')
+                            ->orWhere('status', '<>', PreinvoiceOrder::STATUS_PENDING_FINANCE));
+                    }
+                });
+            })->orWhereHas('invoice', fn ($iq) => $iq->whereIn('status', $statuses['invoice']));
         });
     }
 

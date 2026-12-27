@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PreinvoiceOrder;
+use App\Services\SalesDocumentAccessService;
 use App\Services\SalesPrintDocumentService;
 use Illuminate\Http\Request;
 
@@ -26,7 +27,12 @@ class ArchiveController extends Controller
             ->firstOrFail();
 
         if ($request->routeIs('preinvoice.print') || $request->has('print') || $request->has('mode')) {
-            $printData = $printService->preinvoiceData($order, (string) $request->query('mode', $request->query('print', 'warehouse')));
+            // This route is also linked from warehouse review. Its pick slip never carries ledger or banking data.
+            $access = app(SalesDocumentAccessService::class);
+            $user = $request->user();
+            $customerCopy = $request->query('mode', $request->query('print')) !== 'warehouse'
+                && ($access->isPreinvoiceOwner($order, $user) || $access->isManager($user) || $access->isFinance($user));
+            $printData = $printService->preinvoiceData($order, $customerCopy ? 'customer' : 'warehouse');
 
             return view('prints.invoice', compact('printData'));
         }

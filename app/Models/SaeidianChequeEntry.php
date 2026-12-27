@@ -25,7 +25,7 @@ class SaeidianChequeEntry extends Model
         }
         return $due->toDateString();
     }
-    public function isBounced(): bool { return $this->status === 'bounced' || ($this->kind === 'deposit' && in_array($this->cheque?->status,['bounced','returned'],true)); }
+    public function isBounced(): bool { return $this->status === 'bounced' || ($this->kind === 'deposit' && $this->cheque?->isReturned()); }
     public function isClosed(): bool { return in_array($this->status,['settled','cancelled'],true); }
     public function settlementLabel(): string { return ['issued'=>'پرداخت‌شده','deposit'=>'وصول‌شده','promise'=>'انجام‌شده'][$this->kind]; }
     public function statusLabel(): string

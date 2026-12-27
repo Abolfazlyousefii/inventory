@@ -112,7 +112,7 @@
         <div><dt>مدیر تأییدکننده</dt><dd>{{ $approval->approver?->name ?: '—' }}</dd></div>
         <div><dt>زمان ثبت درخواست</dt><dd>{{ \App\Support\JalaliDate::dateTime($approval->requested_at) }}</dd></div>
         <div><dt>پایان مهلت درخواست</dt><dd>{{ \App\Support\JalaliDate::dateTime($approval->expires_at) }}</dd></div>
-        <div><dt>{{ $displayStatus === 'approved' ? 'مهلت ارسال به مالی' : 'زمان باقی‌مانده' }}</dt><dd>{{ $requestRemainingMinutes > 0 ? $faNumber($requestRemainingMinutes).' دقیقه' : 'مهلت پایان یافته' }}</dd></div>
+        <div><dt>{{ $displayStatus === 'approved' ? 'مهلت ثبت نهایی' : 'زمان باقی‌مانده' }}</dt><dd>{{ $requestRemainingMinutes > 0 ? $faNumber($requestRemainingMinutes).' دقیقه' : 'مهلت پایان یافته' }}</dd></div>
         <div><dt>بازه سهمیه هفتگی</dt><dd>{{ $period ? \App\Support\JalaliDate::dateTime($period->starts_at).' تا '.\App\Support\JalaliDate::dateTime($period->ends_at) : 'اطلاعات دوره در دسترس نیست' }}</dd></div>
         <div><dt>زمان ثبت مبنای موجودی</dt><dd>{{ $period ? \App\Support\JalaliDate::dateTime($period->captured_at) : '—' }}</dd></div>
         <div><dt>نوع ثبت مبنا</dt><dd>{{ $captureReasons[$period->capture_reason ?? ''] ?? 'ثبت دوره' }}</dd></div>
@@ -171,7 +171,7 @@
     <section class="sf-quota-card">
         <h4>تصویر کامل اقلام پیش‌فاکتور <small>(فقط جهت بررسی)</small></h4>
         @if(!empty($approval->document_snapshot[0]['proposed']))
-            <p class="sf-quota-note">این اقلام تغییرات پیشنهادی فروشنده برای پیش‌فاکتور برگشتی هستند. پس از تأیید شما، فروشنده باید همین اقلام و تعدادها را به مالی ارسال کند.</p>
+            <p class="sf-quota-note">این اقلام تغییرات پیشنهادی فروشنده برای پیش‌فاکتور برگشتی هستند. پس از تأیید شما، فروشنده باید همین اقلام و تعدادها را ثبت نهایی کند.</p>
         @endif
         <div class="sf-table-wrap">
             <table class="sf-table sf-quota-document-table">

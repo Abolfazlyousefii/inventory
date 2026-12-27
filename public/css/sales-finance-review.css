@@ -1,0 +1,104 @@
+/* The finance desk shares the manager's palette. Each receipt keeps its approved terms in view. */
+.sw-finance {
+    --violet:#594890; --lilac:#f2effc; --cash-tint:#e7f6f0;
+    --total-bg:#dfecfc; --total-ink:#133f79; --rule:#e3eaf1;
+}
+html[data-app-theme=dark] .sw-finance {
+    --violet:#c3b9fa; --lilac:#2c2d4d; --cash-tint:#153b39;
+    --total-bg:#1a3b60; --total-ink:#e0efff;
+}
+.sw-finance .sw-header {margin-bottom:14px}
+.sw-finance .sw-open-notice {background:var(--lilac);border-inline-start-color:var(--violet)}
+.sw-finance .sw-open-notice strong {color:var(--violet)}
+.sw-finance .sw-open-share {--share:var(--violet)}
+.sw-finance .sw-agreement .sw-open-share {background:var(--lilac);color:var(--violet)}
+.sw-finance .sw-profile {padding-block:12px}
+.sw-finance .sw-notes {background:var(--mist);border-radius:0 0 10px 10px}
+.sw-finance .sw-context b {color:var(--blue)}
+.sw-finance .sw-deadline {background:var(--pale);color:var(--blue);padding:5px 12px;border-radius:8px}
+.sw-finance .sw-deadline.is-short {color:var(--red);background:var(--sand)}
+.sw-finance .sw-deadline strong {color:inherit}
+.sw-finance .sw-total {background:var(--total-bg);border-radius:10px 10px 0 0;color:var(--total-ink);padding-block:14px}
+.sw-finance .sw-total > div,.sw-finance #sw-total {color:inherit}
+.sw-finance #sw-total {overflow-wrap:anywhere;line-height:1.55;margin-top:6px}
+.sw-finance .sw-summary {gap:0;padding-block:6px 12px}
+.sw-finance .sw-summary > div:not(#sw-breakdown),.sw-finance #sw-breakdown > div {padding-block:6px}
+.sw-finance .sw-summary > div + div:not(#sw-breakdown),.sw-finance #sw-breakdown > div + div {border-top:1px dashed var(--rule)}
+.sw-finance .sw-agreement {margin-block:8px}
+.sw-finance .sw-agreement:not(:has(.sw-cheques-share:not([hidden]))) {grid-template-columns:1fr}
+.sw-finance .sw-cheques-share {background:var(--lilac);color:var(--violet)}
+.sw-finance .sw-cash-share {background:var(--cash-tint)}
+.sw-finance #sw-breakdown {gap:0;padding-top:0;border-top:none;max-height:210px;overflow:auto}
+.sw-finance #sw-breakdown div.is-matched :is(span,bdi) {color:var(--green)}
+.sw-finance #sw-breakdown div.is-matched span::before {content:"✓";margin-inline-end:5px}
+.sw-finance .sw-summary > small {margin-top:5px}
+.sw-finance .sf-inquiry,.sw-finance .sf-bank-label,.sw-finance .sf-progress-title {
+    display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap
+}
+.sw-finance .sf-inquiry {padding:12px 18px;background:var(--sand);border-color:color-mix(in srgb,var(--amber) 20%,var(--paper))}
+.sw-finance .sf-inquiry .sw-tick {color:var(--amber)}
+.sw-finance .sf-inquiry:has(:checked) {background:var(--mint);border-color:var(--edge)}
+.sw-finance .sf-inquiry:has(:checked) label {color:var(--green)}
+.sw-finance .sw-tick {gap:9px;min-height:26px;line-height:1.85;color:var(--ink)}
+.sw-finance .sw-tick input {accent-color:var(--green);width:17px;height:17px}
+html[data-app-theme=dark] .sw-finance .sw-tick input:not(:checked) {box-shadow:0 0 0 1px var(--quiet);border-radius:3px}
+.sw-finance .sw-receipt {gap:0;padding:0;border:1px solid var(--edge);scroll-margin-top:100px}
+.sw-finance .sw-receipt.is-matched {border-color:color-mix(in srgb,var(--green) 42%,var(--paper))}
+.sw-finance .sw-receipt .sw-check-title {
+    background:var(--lilac);color:var(--violet);border-radius:10px 10px 0 0;gap:6px 12px;padding:11px 18px
+}
+.sw-finance [data-cash-row] .sw-check-title {background:var(--cash-tint);color:var(--green)}
+.sw-finance .sw-receipt .sw-check-title h3 {display:flex;align-items:center;gap:9px;font-size:14px;flex-wrap:wrap}
+.sw-finance .sw-receipt h3 span {border-inline-start:1px solid currentColor;padding-inline-start:12px;margin-inline-start:3px;font-size:13px;font-weight:500}
+.sw-finance .sw-receipt .sw-check-title strong {font-size:15px;color:inherit;overflow-wrap:anywhere}
+.sw-finance .sw-receipt.is-matched .sw-check-title strong::before {content:"✓";color:var(--green);margin-inline-end:6px}
+.sw-finance .sw-receipt.is-matched .sw-tick {color:var(--green)}
+.sw-finance .sf-entry {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:13px 18px 15px}
+.sw-finance .sf-entry .sw-fields {align-items:end;column-gap:18px}
+.sw-finance .sf-bank-label .sw-link {padding:0;font-size:12px;color:var(--blue)}
+.sw-finance .sw-receive .form-control {margin-top:0}
+.sw-finance .sw-receive .btn {color:var(--green);background:var(--mint);border-color:var(--edge)}
+.sw-finance .sw-receive .btn:hover {background:var(--cash-tint);border-color:var(--green)}
+.sw-finance .sf-extra summary {color:var(--blue);cursor:pointer;list-style:none;font-size:12.5px;width:fit-content;padding:3px 0}
+.sw-finance .sf-extra summary::before {content:"+";display:inline-block;margin-inline-end:6px;font-weight:650;font-size:15px}
+.sw-finance .sf-extra[open] summary::before {content:"−"}
+.sw-finance .sf-extra .sw-fields {grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 0 4px}
+.sw-finance .sf-extra + .sw-tick {border-top:1px dashed var(--edge);padding-top:10px}
+.sw-finance .sf-feedback {color:var(--red);font-size:13px}
+.sw-finance .form-control[aria-invalid=true] {border-color:var(--red)}
+.sw-finance .sf-caption {padding-inline:6px}
+.sw-finance .sw-decision {scroll-margin-top:100px}
+.sw-finance .sw-decision:target {outline:2px solid var(--blue);outline-offset:2px}
+.sw-finance .sf-progress {display:grid;gap:9px;border-bottom:1px solid var(--rule);padding:14px 18px}
+.sw-finance .sf-progress h3 {font-size:14px}
+.sw-finance #sw-receipt-count {color:var(--quiet);font-size:12px}
+.sw-finance progress {border:0;height:6px;width:100%;border-radius:4px;overflow:hidden;background:var(--rule);accent-color:var(--green)}
+.sw-finance progress::-webkit-progress-bar {background:var(--rule)}
+.sw-finance progress::-webkit-progress-value {background:var(--green)}
+.sw-finance progress::-moz-progress-bar {background:var(--green)}
+.sw-finance .sw-matching {padding:7px 10px}
+.sw-finance #sf-next {justify-self:start;color:var(--blue);padding:0;font-size:12.5px}
+.sw-finance #sf-next::after {content:"←";margin-inline-start:5px}
+.sw-finance .sw-actions {gap:8px}
+.sw-finance #sw-return {background:var(--sand);color:var(--amber);min-height:39px}
+.sw-finance #sw-return:hover {box-shadow:inset 0 0 0 1px var(--amber)}
+.sw-finance .sw-decision .sw-body > small {margin-top:1px}
+@media (max-width:1250px) {
+    .sw-finance .sf-entry .sw-fields {column-gap:10px}
+    .sw-finance .sf-entry,.sw-finance .sw-receipt .sw-check-title {padding-inline:14px}
+    .sw-finance [data-cash-row] .sw-fields {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+}
+@media (max-width:700px) {
+    .sw-finance .sf-inquiry {padding:10px 14px}
+    .sw-finance .sf-inquiry .sw-link {margin-inline-start:auto}
+    .sw-finance .sw-receipt .sw-check-title {gap:3px 8px;padding-block:9px}
+    .sw-finance .sw-receipt .sw-check-title strong {margin-inline-start:auto;font-size:14px}
+    .sw-finance .sw-receipt .sw-check-title h3 {gap:6px;font-size:13px}
+    .sw-finance .sw-receipt h3 span {font-size:12.5px;padding-inline-start:9px}
+    .sw-finance .sf-entry .sw-fields {grid-template-columns:minmax(0,1fr);gap:10px}
+    .sw-finance .sf-entry .sw-fields:has([data-bank]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .sw-finance .sf-bank-label {row-gap:0}
+    .sw-finance .sw-tick {font-size:12px}
+    .sw-finance .sw-summary > div:not(#sw-breakdown),.sw-finance #sw-breakdown > div {padding-block:4px}
+    .sw-finance .sw-profile .sw-deadline {padding:3px 6px}
+}

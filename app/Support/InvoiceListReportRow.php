@@ -14,6 +14,6 @@ final class InvoiceListReportRow
             $invoice->customer_name ?: ($invoice->customer?->display_name ?: '—'),
             $invoice->effectiveSeller()?->name ?? '—',
             $statusLabels[$invoice->status] ?? ($invoice->status ?: '—'),
-            $total, $paid, max(0,$total-$paid)];
+            $total, $paid, max(0, $total - $invoice->applied_return_amount - $paid)];
     }
 }

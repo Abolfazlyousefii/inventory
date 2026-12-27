@@ -19,6 +19,15 @@
             <input data-rial type="text" inputmode="numeric" min="0" name="price" class="form-control" value="{{ old('price', 0) }}" required>
           </div>
 
+          <div class="col-12">
+            <label for="new-dispatch-type" class="form-label">نوع کرایه</label>
+            <select class="form-select" name="dispatch_type" id="new-dispatch-type">
+              <option value="">خودکار از نام روش (پیش‌فرض پیش‌کرایه)</option>
+              @foreach(\App\Models\ShippingMethod::DISPATCH_TYPES as $key => $type)
+                <option value="{{ $key }}" @selected(old('dispatch_type') === $key)>{{ $type }}</option>
+              @endforeach
+            </select>
+          </div>
           <div class="col-12 d-grid mt-2">
             <button class="btn btn-primary">ذخیره</button>
           </div>
@@ -66,6 +75,11 @@
 				                  value="{{ \App\Support\Currency::toRial($method->price) }}"
 				                  required
 		                  >
+                          <select name="dispatch_type" class="form-select w-auto" aria-label="نوع کرایه {{ $method->name }}">
+                            @foreach(\App\Models\ShippingMethod::DISPATCH_TYPES as $key => $type)
+                              <option value="{{ $key }}" @selected($method->dispatchType() === $key)>{{ $type }}</option>
+                            @endforeach
+                          </select>
 		                  <button class="btn btn-outline-primary btn-sm">ذخیره</button>
                     </form>
                   </td>

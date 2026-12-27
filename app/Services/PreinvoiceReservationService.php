@@ -28,6 +28,7 @@ class PreinvoiceReservationService
 
         $orderIds = PreinvoiceOrder::query()
             ->where('status', PreinvoiceOrder::STATUS_PENDING_FINANCE)
+            ->whereNull('stock_released_at')
             ->whereNotNull('stock_frozen_until')
             ->where('stock_frozen_until', '<=', now())
             ->whereDoesntHave('invoice')
@@ -115,11 +116,12 @@ class PreinvoiceReservationService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($lockedOrder->status === PreinvoiceOrder::STATUS_CONVERTED_TO_INVOICE || $lockedOrder->invoice()->exists()) {
-                return ['expired' => false, 'released_reservations' => 0, 'released_quantity' => 0];
-            }
-
-            if (! in_array($lockedOrder->status, [PreinvoiceOrder::STATUS_PENDING_FINANCE, PreinvoiceOrder::STATUS_RESERVATION_EXPIRED], true)) {
+            // A candidate may have been resubmitted or released while waiting for this lock.
+            if ($lockedOrder->status !== PreinvoiceOrder::STATUS_PENDING_FINANCE
+                || $lockedOrder->stock_released_at !== null
+                || $lockedOrder->stock_frozen_until === null
+                || $lockedOrder->stock_frozen_until->isFuture()
+                || $lockedOrder->invoice()->exists()) {
                 return ['expired' => false, 'released_reservations' => 0, 'released_quantity' => 0];
             }
 
@@ -306,6 +308,9 @@ class PreinvoiceReservationService
     public function adjustOfficialReservationDelta(PreinvoiceOrder $order, $item, int $delta, ?User $actor = null): void
     {
         ReservationSideEffects::run(function () use ($order, $item, $delta, $actor) {
+            $manager = $order->sales_stage === 'manager';
+            $releasedReason = $manager ? 'manager_quantity_decreased' : 'finance_quantity_decreased';
+            $releasedNote = $manager ? 'کاهش تعداد توسط مدیر فروش.' : 'کاهش تعداد توسط مالی.';
             if ($delta === 0) {
                 return;
             }
@@ -328,7 +333,7 @@ class PreinvoiceReservationService
                 app(PreinvoiceBundleStockService::class)->reserve($productId, $variantId, $delta, $source);
 
                 PreinvoiceDraftReservation::query()->create([
-                    'token' => 'finance-edit-' . $order->id . '-' . $item->id . '-' . now()->timestamp,
+                    'token' => $manager ? (string) \Illuminate\Support\Str::uuid() : 'finance-edit-' . $order->id . '-' . $item->id . '-' . now()->timestamp,
                     'user_id' => $actor?->id,
                     'preinvoice_order_id' => $order->id,
                     'product_id' => $productId,
@@ -364,11 +369,11 @@ class PreinvoiceReservationService
                 $take = min($remaining, (int) $reservation->quantity);
                 $this->releaseStockForReservation($productId, $variantId, $take, $reservation->source_warehouse_id);
                 if ($take === (int) $reservation->quantity) {
-                    $reservation->forceFill(['released_at' => now(), 'released_by' => $actor?->id, 'release_reason' => 'finance_quantity_decreased', 'release_note' => 'کاهش تعداد توسط مالی.'])->save();
+                    $reservation->forceFill(['released_at' => now(), 'released_by' => $actor?->id, 'release_reason' => $releasedReason, 'release_note' => $releasedNote])->save();
                 } else {
                     $reservation->forceFill(['quantity' => (int) $reservation->quantity - $take])->save();
                     PreinvoiceDraftReservation::query()->create([
-                        'token' => 'finance-release-' . $reservation->id . '-' . now()->timestamp,
+                        'token' => $manager ? (string) \Illuminate\Support\Str::uuid() : 'finance-release-' . $reservation->id . '-' . now()->timestamp,
                         'user_id' => $reservation->user_id,
                         'preinvoice_order_id' => $order->id,
                         'product_id' => $productId,
@@ -379,8 +384,8 @@ class PreinvoiceReservationService
                         'last_seen_at' => now(),
                         'released_at' => now(),
                         'released_by' => $actor?->id,
-                        'release_reason' => 'finance_quantity_decreased',
-                        'release_note' => 'کاهش تعداد توسط مالی.',
+                        'release_reason' => $releasedReason,
+                        'release_note' => $releasedNote,
                         'reservation_scope' => 'official',
                         'reservation_tier' => $reservation->reservation_tier,
                     ]);

@@ -1,0 +1,22 @@
+<?php
+
+$managers = env('SALES_OPEN_ACCOUNT_MANAGER_IDS', '');
+$managerIds = explode(',', is_string($managers) ? $managers : '');
+if (env('APP_ENV') === 'local') {
+    $localManager = env('SALES_LOCAL_CREDIT_USER_ID');
+    if (is_string($localManager)) {
+        $managerIds[] = $localManager;
+    }
+}
+
+return [
+    'enabled' => env('SALES_WORKFLOW_ENABLED', false),
+    // Local review assignments must never change a shared role or be imported into production.
+    'local_review_user_id' => env('APP_ENV') === 'local' ? env('SALES_LOCAL_REVIEW_USER_ID') : null,
+    'local_discount_user_id' => env('APP_ENV') === 'local' ? env('SALES_LOCAL_DISCOUNT_USER_ID') : null,
+    'open_account_manager_ids' => array_values(array_filter(array_map(
+        static fn (string $id) => filter_var(trim($id), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]),
+        $managerIds
+    ))),
+    'legal_text' => env('SALES_WORKFLOW_LEGAL_TEXT', 'چک‌های موضوع این فاکتور در شهر گرگان معامله شده‌اند.'),
+];

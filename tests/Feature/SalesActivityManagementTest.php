@@ -60,7 +60,7 @@ class SalesActivityManagementTest extends TestCase
         $this->assertNotContains('commercial.sales-activity.index', $withoutRoutes);
         $this->assertContains('commercial.sales-activity.index', $withRoutes);
 
-        $customerPermissions = PermissionCatalog::groups()['مشتریان'] ?? [];
+        $customerPermissions = PermissionCatalog::groups()['اشخاص و طرف‌حساب‌ها'] ?? [];
         $this->assertArrayHasKey(Access::VIEW, $customerPermissions);
         $this->assertArrayHasKey(Access::REVIEW, $customerPermissions);
         $this->assertArrayHasKey(Access::ALL, $customerPermissions);
@@ -134,6 +134,14 @@ class SalesActivityManagementTest extends TestCase
         $this->assertSame(1,(int)$docs['total']);$this->assertSame(1,$docs['buckets']->get('pre_finance')['total']);
         [$kind,$query]=$dashboard->detailQuery($ids,$range,['slice'=>'distribution','mode'=>'documents','bucket'=>'pre_finance']);
         $this->assertSame('documents',$kind);$this->assertSame(1,$query->count());
+        config(['sales_workflow.enabled' => true]);
+        $doc->forceFill(['sales_stage' => 'credit'])->save();
+        $creditDocs = $dashboard->overview($ids,collect([$seller]),$range,'documents','customers');
+        $this->assertSame(1, (int) $creditDocs['total']);
+        $this->assertFalse($creditDocs['buckets']->has('pre_credit'));
+        $this->assertSame(1, $creditDocs['buckets']->get('pre_finance')['total']);
+        [, $creditQuery] = $dashboard->detailQuery($ids,$range,['slice'=>'distribution','mode'=>'documents','bucket'=>'pre_finance']);
+        $this->assertSame(1, $creditQuery->count());
         $doc->update(['status'=>PreinvoiceOrder::STATUS_CANCELLED_BY_FINANCE]);
         $this->assertSame(0,$dashboard->overview($ids,collect([$seller]),$range,'outcomes','customers')['kpis']['orders']);
     }

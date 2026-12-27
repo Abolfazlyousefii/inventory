@@ -93,6 +93,8 @@ class PreinvoiceOrder extends Model
     ];
 
     protected $casts = [
+        'sales_history' => 'array',
+        'sales_terms' => 'array',
         'customer_id' => 'integer',
         'is_in_person' => 'boolean',
         'external_order_id' => 'integer',
@@ -158,6 +160,15 @@ class PreinvoiceOrder extends Model
     public function invoice()
     {
         return $this->hasOne(Invoice::class, 'preinvoice_order_id');
+    }
+
+    public function scopeAwaitingSalesReview(Builder $query, string $stage): Builder
+    {
+        return $query->where('status', self::STATUS_PENDING_FINANCE)
+            ->where('sales_stage', $stage)
+            ->whereNull('stock_released_at')
+            ->where('stock_frozen_until', '>', now())
+            ->whereDoesntHave('invoice');
     }
 
     public function scopeCreatedBySeller(Builder $query, int $sellerId): Builder
@@ -244,6 +255,16 @@ class PreinvoiceOrder extends Model
 
     public function getStatusLabelAttribute(): string
     {
+        if ($this->status === self::STATUS_CANCELLED_BY_FINANCE && $this->sales_stage === 'cancelled') {
+            return 'لغو به درخواست مشتری';
+        }
+        if ($this->status === self::STATUS_PENDING_FINANCE && $this->sales_stage) {
+            return match ($this->sales_stage) {
+                'manager' => 'در انتظار مدیر فروش',
+                'returned' => 'برگشت به ثبت‌کننده',
+                default => 'در انتظار تأیید مالی',
+            };
+        }
         return self::statusLabels()[$this->status] ?? $this->status;
     }
 }

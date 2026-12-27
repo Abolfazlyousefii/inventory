@@ -381,7 +381,7 @@ class DashboardController extends Controller
             if ($canViewManagement) {
                 $warnings->push([
                     'title' => 'چک‌های نزدیک سررسید',
-                    'count' => Cheque::query()
+                    'count' => Cheque::query()->awaitingCollection()
                         ->where('status', 'pending')
                         ->whereBetween('due_date', [now()->toDateString(), now()->addDays(7)->toDateString()])
                         ->count(),

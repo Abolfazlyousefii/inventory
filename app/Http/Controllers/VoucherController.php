@@ -1198,6 +1198,7 @@ class VoucherController extends Controller
             ->with(['items.product', 'items.variant'])
             ->where('uuid', $uuid)
             ->firstOrFail();
+        abort_if($invoice->hasApprovedSalesTerms(), 409, 'اصلاح این فاکتور فقط از صف جمع‌آوری و با تأیید مالی انجام می‌شود.');
 
         return view('vouchers.sale-delivery.edit', compact('invoice'));
     }
@@ -1224,6 +1225,7 @@ class VoucherController extends Controller
                 ->whereKey($invoice->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+            abort_if($invoice->hasApprovedSalesTerms(), 409, 'برای این فاکتور از صف جمع‌آوری یا ارسال بار استفاده کنید.');
             $centralWarehouseId = WarehouseStockService::centralWarehouseId();
             $map = collect($data['items'])->keyBy(fn($it) => (int) $it['id']);
 

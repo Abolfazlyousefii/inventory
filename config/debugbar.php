@@ -23,6 +23,8 @@ return [
         'login/*',
         'password/otp-setup',
         'messenger/*', // Private message bodies must not enter Debugbar storage.
+        'preinvoice/sales-review',
+        'preinvoice/sales-review/*',
         'card/*',
         'profile/business-card*',
         'profile',

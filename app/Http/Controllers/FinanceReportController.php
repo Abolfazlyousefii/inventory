@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\FinanceCommissionBatch;
 use App\Models\Invoice;
+use App\Models\InvoicePayment;
 use App\Models\User;
 use App\Support\JalaliDate;
 use App\Support\PageAccessCatalog;
@@ -279,7 +280,7 @@ class FinanceReportController extends Controller
 
     private function paymentTotalsQuery(): \Illuminate\Database\Query\Builder
     {
-        return DB::table('invoice_payments')
+        return DB::query()->fromSub(InvoicePayment::appliedRows(), 'applied')
             ->select('invoice_id')
             ->selectRaw('coalesce(sum(amount), 0) as paid_amount')
             ->groupBy('invoice_id');

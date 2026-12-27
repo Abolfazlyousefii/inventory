@@ -39,25 +39,112 @@ final class SalesLimitGuard
         }
 
         $instant = now();
-        $quantities = null;
+        $quantities = $ownHolds = null;
         $weeklyAssessed = false;
         foreach ($rules as $rule) {
             if (!$this->rules->enforced($rule, $instant->toDateString())) {
                 continue;
             }
             $quantities ??= $this->quantities($order);
-            $settings = $rule->settings;
-            if (WeeklySalesQuotaPeriod::isWeekly($settings)) {
+            if (WeeklySalesQuotaPeriod::isWeekly($rule->settings)) {
                 $weeklyAssessed = $this->checkWeekly($order, $rule, $quantities) || $weeklyAssessed;
                 continue;
             }
-            $this->checkIndependentRule($order, $rule, $quantities, $instant, true, []);
+            // Returned sales orders still own official holds. Temporary holds have already been released.
+            $ownHolds ??= $order->sales_stage ? $this->officialHolds($order, true) : [];
+            $this->checkIndependentRule($order, $rule, $quantities, $instant, true, $ownHolds);
         }
 
         // Resubmissions receive their new date. Failed reservations roll back this stamp too.
         $order->forceFill(['sales_limit_submitted_at' => $instant])->saveQuietly();
 
         return $weeklyAssessed;
+    }
+
+    /** Only the seller's personal ceiling is overridable. Never change the original issue date. */
+    public function checkManagerIncrease(PreinvoiceOrder $order, array $proposed, bool $lock): void
+    {
+        if ($order->external_order_id || !$order->items->contains(fn ($item) => (int) ($proposed[$item->id] ?? 0) > $item->quantity)) {
+            return;
+        }
+        $rules = $lock ? $this->lockRules() : WarehouseSalesLimitRule::query()
+            ->whereNotNull('enabled_at')->whereNull('archived_at')->get();
+        if (!$rules || $rules->isEmpty()) return;
+        // Match the official reservation guard even in a read-only manager preview.
+        if ($rules->contains(fn ($rule) => WeeklySalesQuotaPeriod::isWeekly($rule->settings) && $this->rules->enforced($rule))) {
+            foreach ($order->items as $item) {
+                if ((int) ($proposed[$item->id] ?? 0) > $item->quantity) {
+                    app(WeeklySalesQuotaPeriod::class)->assertOfficialIncreaseAllowed(
+                        (int) $item->variant_id, $item->source_warehouse_id, (bool) $order->external_order_id
+                    );
+                }
+            }
+        }
+        $rules = $rules->reject(fn ($rule) => $rule->settings['scope'] === 'seller'
+            || WeeklySalesQuotaPeriod::isWeekly($rule->settings));
+        if ($rules->isEmpty()) return;
+
+        $this->managerLimits($order, $rules, $lock, $proposed);
+    }
+
+    /** Maximum allowed per line for the seller, keeping other order lines unchanged. */
+    public function lineLimits(PreinvoiceOrder $order): array
+    {
+        $rules = WarehouseSalesLimitRule::query()->whereNotNull('enabled_at')->whereNull('archived_at')->get();
+        if ($order->external_order_id || $rules->isEmpty()) {
+            return [];
+        }
+        $remaining = $this->managerLimits($order, $rules, false);
+        $central = DB::table('warehouses')->where('type', 'central')->value('id');
+        $limits = [];
+        foreach ($order->items as $item) {
+            $key = $item->product_id.':'.($item->variant_id ?? 0);
+            if (isset($remaining[$key]) && (!$item->source_warehouse_id || (int) $item->source_warehouse_id === (int) $central)) {
+                $limits[$item->id] = max(0, $remaining[$key] + $item->quantity);
+            }
+        }
+
+        return $limits;
+    }
+
+    /** Read-only line hints when no quantities are proposed, otherwise validate only increases. */
+    private function managerLimits(PreinvoiceOrder $order, Collection $rules, bool $lock, ?array $proposed = null): array
+    {
+        $now = now();
+        $issued = $order->sales_limit_submitted_at ? \Illuminate\Support\Carbon::parse($order->sales_limit_submitted_at) : null;
+        $quantities = $this->quantities($order, $proposed);
+        $original = $proposed === null ? null : $this->quantities($order);
+        $remaining = [];
+        $ownHolds = null;
+
+        foreach ($rules as $rule) {
+            if (WeeklySalesQuotaPeriod::isWeekly($rule->settings)) {
+                // The manager may reduce these lines, but an increase requires a new submission.
+                if ($this->rules->enforced($rule) && WeeklySalesQuotaPeriod::available()) {
+                    $variants = $order->items->pluck('variant_id')->filter()->unique()->values()->all();
+                    if ($variants) {
+                        foreach ($this->rules->weeklyRows($variants)['rows'] as $row) {
+                            $key = $row['key'];
+                            if (isset($quantities[$key])) $remaining[$key] = min($remaining[$key] ?? 0, 0);
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // A reservation spanning midnight still consumes the original day's quota.
+            $instants = $issued && !$issued->isSameDay($now) ? [$now, $issued] : [$now];
+            foreach ($instants as $instant) {
+                if (!$this->rules->enforced($rule, $instant->toDateString())) continue;
+                $ownHolds ??= $this->officialHolds($order, $lock);
+                $slack = $this->checkIndependentRule($order, $rule, $quantities, $instant, $lock, $ownHolds, $original, $proposed === null);
+                foreach ($slack as $key => $value) {
+                    $remaining[$key] = min($remaining[$key] ?? PHP_INT_MAX, $value);
+                }
+            }
+        }
+
+        return $remaining;
     }
 
     /** A weekly exception must never be offered as a way around a separate active limit. */
@@ -67,19 +154,26 @@ final class SalesLimitGuard
         $ownHolds = null;
         foreach ($rules as $rule) {
             if (WeeklySalesQuotaPeriod::isWeekly($rule->settings) || !$this->rules->enforced($rule, $instant->toDateString())) continue;
-            $ownHolds ??= $this->ownTemporaryHolds($order, $lock);
+            if ($ownHolds === null) {
+                $ownHolds = $this->ownTemporaryHolds($order, $lock);
+                if ($order->sales_stage) {
+                    foreach ($this->officialHolds($order, $lock) as $key => $qty) {
+                        $ownHolds[$key] = ($ownHolds[$key] ?? 0) + $qty;
+                    }
+                }
+            }
             $this->checkIndependentRule($order, $rule, $quantities, $instant, $lock, $ownHolds);
         }
     }
 
     private function checkIndependentRule(PreinvoiceOrder $order, WarehouseSalesLimitRule $rule, array $quantities,
-        \Carbon\CarbonInterface $instant, bool $lock, array $ownHolds): void
+        \Carbon\CarbonInterface $instant, bool $lock, array $ownHolds, ?array $original = null, bool $preview = false): array
     {
         $settings = $rule->settings;
         $snapshot = $rule->snapshot;
         $matched = array_filter($snapshot['rows'], fn ($row) => isset($quantities[$row['key']]));
         if (!$matched) {
-            return;
+            return [];
         }
 
         $partyId = match ($settings['scope']) {
@@ -93,20 +187,41 @@ final class SalesLimitGuard
         }
 
         $shared = $settings['allocation'] === 'shared';
+        if ($original !== null) {
+            if ($shared) {
+                $keys = array_flip(array_column($matched, 'key'));
+                if (array_sum(array_intersect_key($quantities, $keys)) <= array_sum(array_intersect_key($original, $keys))) {
+                    return [];
+                }
+            } else {
+                $matched = array_filter($matched, fn ($row) => $quantities[$row['key']] > ($original[$row['key']] ?? 0));
+                if (!$matched) return [];
+            }
+        }
         if (!$shared) {
             $snapshot['rows'] = $matched;
         }
         $snapshot = $this->rules->withCurrentStock($settings, $snapshot, $lock, $ownHolds);
         $usage = $this->usage->calculate($settings, $snapshot, $partyId, $order->id, $instant->toDateTimeString(), $lock);
+        $requested = array_sum(array_map(fn ($row) => $quantities[$row['key']], $matched));
+        if ($preview) {
+            $slack = [];
+            foreach ($matched as $row) {
+                $key = $row['key'];
+                $slack[$key] = $shared ? $usage['remaining'] - $requested
+                    : $usage['by_key'][$key]['remaining'] - $quantities[$key];
+            }
+            return $slack;
+        }
         if ($shared) {
-            $requested = array_sum(array_map(fn ($row) => $quantities[$row['key']], $matched));
             $this->validateAmount($settings, $rule->target_name.' (مشترک)', $requested, $snapshot['limit'], $usage);
-            return;
+            return [];
         }
         foreach ($snapshot['rows'] as $row) {
             $name = self::displayItemName($row);
             $this->validateAmount($settings, $name, $quantities[$row['key']], $row['limit'], $usage['by_key'][$row['key']]);
         }
+        return [];
     }
 
     private function checkWeekly(PreinvoiceOrder $order, WarehouseSalesLimitRule $rule, array $quantities): bool
@@ -190,15 +305,7 @@ final class SalesLimitGuard
 
         // The stock projection performs the existing ordered locking read for central stock rows.
         $rows = $this->rules->withCurrentStock($rule->settings, ['rows' => $rows], $lock)['rows'];
-        $officialQuery = PreinvoiceDraftReservation::query()->where('preinvoice_order_id', $order->id)
-            ->where('reservation_scope', PreinvoiceDraftReservation::SCOPE_OFFICIAL)
-            ->whereNull('released_at')->whereNull('release_reason')->whereNull('converted_at')
-            ->where(fn ($q) => $q->whereNull('source_warehouse_id')->orWhere('source_warehouse_id', 0)->orWhere('source_warehouse_id', $catalogue['warehouse_id']))
-            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
-            ->where('quantity', '>', 0)->orderBy('id');
-        if ($lock) $officialQuery->lockForUpdate();
-        $official = $officialQuery->get()->groupBy(fn ($reservation) => $reservation->product_id.':'.$reservation->variant_id);
-
+        $official = $this->officialHolds($order, $lock, $catalogue['warehouse_id']);
         $temporary = $includeOwnTemporaryHolds ? $this->ownTemporaryHolds($order, $lock) : [];
 
         foreach ($rows as &$row) {
@@ -206,7 +313,7 @@ final class SalesLimitGuard
             $ownTemporary = $temporary[$row['key']] ?? 0;
             $row['free_stock'] = $free + $ownTemporary;
             $row['stock'] = $free
-                + (int) $official->get($row['key'], collect())->sum('quantity')
+                + ($official[$row['key']] ?? 0)
                 + $ownTemporary;
         }
         unset($row);
@@ -238,16 +345,30 @@ final class SalesLimitGuard
             ->map(fn ($items) => (int) $items->sum('quantity'))->all();
     }
 
-    private function quantities(PreinvoiceOrder $order): array
+    private function officialHolds(PreinvoiceOrder $order, bool $lock, ?int $central = null): array
+    {
+        $central ??= DB::table('warehouses')->where('type', 'central')->value('id');
+        $officialQuery = PreinvoiceDraftReservation::query()->where('preinvoice_order_id', $order->id)
+            ->where('reservation_scope', PreinvoiceDraftReservation::SCOPE_OFFICIAL)
+            ->whereNull('released_at')->whereNull('release_reason')->whereNull('converted_at')
+            ->where(fn ($q) => $q->whereNull('source_warehouse_id')->orWhere('source_warehouse_id', 0)->orWhere('source_warehouse_id', $central))
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->where('quantity', '>', 0)->orderBy('id');
+        if ($lock) $officialQuery->lockForUpdate();
+        return $officialQuery->get()->groupBy(fn ($reservation) => $reservation->product_id.':'.($reservation->variant_id ?? 0))
+            ->map(fn ($items) => (int) $items->sum('quantity'))->all();
+    }
+
+    private function quantities(PreinvoiceOrder $order, ?array $proposed = null): array
     {
         $central = DB::table('warehouses')->where('type', 'central')->value('id');
         $quantities = [];
-        foreach ($order->items()->get(['product_id', 'variant_id', 'quantity', 'source_warehouse_id']) as $line) {
+        foreach ($order->items()->get(['id', 'product_id', 'variant_id', 'quantity', 'source_warehouse_id']) as $line) {
             if ($line->source_warehouse_id && (int) $line->source_warehouse_id !== (int) $central) {
                 continue;
             }
             $key = $line->product_id.':'.($line->variant_id ?? 0);
-            $quantities[$key] = ($quantities[$key] ?? 0) + (int) $line->quantity;
+            $quantities[$key] = ($quantities[$key] ?? 0) + (int) ($proposed[$line->id] ?? $line->quantity);
         }
 
         return $quantities;

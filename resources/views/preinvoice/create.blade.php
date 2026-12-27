@@ -12,7 +12,10 @@
     </div>
 	@php
 		$order = $order ?? null;
-$customersPageUrl = $customersPageUrl ?? '/customers';
+        $salesWorkflow = \App\Support\SalesWorkflow::enabled();
+        $returnedByManager = $salesWorkflow && $order?->sales_stage === 'returned'
+            && $order->status === \App\Models\PreinvoiceOrder::STATUS_PENDING_FINANCE;
+        $customersPageUrl = $customersPageUrl ?? route('persons.index', ['role' => 'customer', 'create' => 'customer', 'source' => 'preinvoice']);
 
 $initRows = old('products');
 $oldProductsPayload = old('products_payload');
@@ -54,6 +57,9 @@ $isEdit = (bool) ($isEdit ?? false);
 $oldCustomerTitle = trim((string) old('customer_name', $order->customer_name ?? ''));
 $oldCustomerMobile = trim((string) old('customer_mobile', $order->customer_mobile ?? ''));
 $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '');
+if ($salesWorkflow) {
+    $oldPaymentTermsNote = old('sales_note', $order?->sales_stage ? '' : $oldPaymentTermsNote);
+}
 	@endphp
 
 	<style>
@@ -1349,6 +1355,31 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			}
 		}
 
+        .preinvoice-customer-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .preinvoice-customer-heading .section-title {
+            margin: 0;
+        }
+        .preinvoice-customer-add {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            min-height: 36px;
+            padding-inline: 12px;
+            white-space: nowrap;
+        }
+        @media (max-width: 575.98px) {
+            .preinvoice-customer-heading {
+                flex-wrap: wrap;
+            }
+        }
+
 	</style>
 
 	<div class="container page-shell py-3">
@@ -1356,14 +1387,19 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 		<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
 			<div>
 				<h1 class="page-title">{{ $isEdit ? 'ویرایش پیش‌فاکتور' : 'ثبت پیش‌فاکتور' }}</h1>
-				<div class="hint mt-1">{{ $isEdit ? 'کد سند: ' . $order->uuid . ' | وضعیت: ' . $order->status_label : 'ثبت سریع کالا با کد ۴ رقمی محصول مادر' }}</div>
+				@if($isEdit)
+					<div class="hint mt-1">کد سند: {{ $order->uuid }} | وضعیت: {{ $order->status_label }}</div>
+				@endif
 			</div>
 			<div class="d-flex align-items-center gap-2 flex-wrap">
 				@unless($isEdit)
 					<span class="autosave-pill" id="localDraftStatus">ذخیره خودکار فعال</span>
 					<a href="{{ route('preinvoice.my.index', ['tab' => 'drafts']) }}" class="btn btn-sm btn-outline-primary rounded-3">پیش‌نویس‌های من</a>
+                    @if(\App\Support\SalesWorkflow::canReview(auth()->user(), 'manager'))
+                        <a href="{{ route('sales-workflow.index') }}" class="btn btn-sm btn-outline-primary rounded-3">صف مدیر فروش</a>
+                    @endif
 				@else
-					<span class="autosave-pill is-saved" id="localDraftStatus">{{ $order->status_label }} · ذخیره خودکار فعال</span>
+					<span class="autosave-pill is-saved" id="localDraftStatus">{{ $order->status_label }} · {{ $returnedByManager ? 'با حفظ مهلت رزرو اولیه' : 'ذخیره خودکار فعال' }}</span>
 					@if($order->invoice)
 						<span class="autosave-pill">فاکتور: {{ $order->invoice->uuid }}</span>
 					@endif
@@ -1386,7 +1422,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			</div>
 		</div>
 
-		@if(session('success'))
+		@if(session('success') && !$salesWorkflow)
 			<div class="alert alert-success border-0 shadow-sm rounded-4 fw-bold py-2">✅ {{ session('success') }}</div>
 		@endif
 
@@ -1432,7 +1468,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
                 <div id="salesQuotaRequestFields" hidden>
                     <label for="salesQuotaRequestReason">دلیل درخواست افزایش سهمیه</label>
                     <textarea id="salesQuotaRequestReason" rows="3" minlength="5" maxlength="1500" required placeholder="نیاز مشتری را در حداقل ۵ نویسه توضیح دهید."></textarea>
-                    <p>پس از تأیید مدیر فروش، همین پیش‌فاکتور را به مالی ارسال کنید. تأیید مدیر موجودی را رزرو نمی‌کند.</p>
+                    <p>پس از تأیید سهمیه، همین پیش‌فاکتور را ثبت نهایی کنید. تأیید سهمیه به‌تنهایی موجودی را رزرو نمی‌کند.</p>
                 </div>
                 <div class="sales-quota-request-dialog__actions">
                     <button type="button" class="btn btn-light border" id="salesQuotaRequestClose">بازگشت و اصلاح تعداد</button>
@@ -1465,12 +1501,15 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			<div class="soft-card compact-card mb-3">
 				<div class="row g-2 align-items-end">
 					<div class="col-lg-5">
-						<div class="d-flex justify-content-between align-items-center mb-2">
-							<div>
-								<h2 class="section-title">مشتری</h2>
-								<div class="hint">جستجو با نام، موبایل یا کد مشتری؛ مشتری همکار نیازمند کد تأیید مسئول اوست.</div>
-							</div>
-							<a href="{{ $customersPageUrl }}" class="btn btn-sm btn-outline-success rounded-3">افزودن</a>
+						<div class="preinvoice-customer-heading">
+							<h2 class="section-title mb-0">مشتری</h2>
+							@if(\App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'persons.index'))
+								@canPermission('customers.create')
+									<a href="{{ $customersPageUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success rounded-3 preinvoice-customer-add text-nowrap flex-shrink-0">
+										<span aria-hidden="true">＋</span> ثبت مشتری
+									</a>
+								@endcanPermission
+							@endif
 						</div>
 						<select id="customer_search_select" class="form-select"></select>
 						@include('preinvoice.partials.customer-sale-approval')
@@ -1547,13 +1586,34 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				</div>
 			</div>
 
+            @unless($salesWorkflow)
 			<div class="soft-card compact-card mb-3">
 				<h2 class="section-title mb-1">یادداشت سفارش</h2>
 				<div class="hint mb-2">مثلاً: ۲۰٪ نقدی، ۸۰٪ چک سه‌ماهه در سه فقره</div>
 				<textarea id="payment_terms_note" name="payment_terms_note" class="form-control form-control-sm" rows="2" placeholder="مثلاً ۲۰٪ نقدی، ۸۰٪ چک سه‌ماهه در سه فقره...">{{ $oldPaymentTermsNote }}</textarea>
 			</div>
+            @endunless
+
+            @if($salesWorkflow)
+                <div class="soft-card compact-card mb-3">
+                    @if($returnedByManager)
+                        <input type="hidden" name="sales_referral_version" value="{{ old('sales_referral_version', \App\Support\SalesWorkflow::version($order)) }}">
+                        <div class="alert alert-warning mb-2">
+                            <strong>دلیل ارجاع مدیر فروش</strong>
+                            <p class="mb-1">{{ data_get(collect($order->sales_history)->last(), 'note') }}</p>
+                            @include('preinvoice.partials.reservation-countdown', ['order' => $order, 'compact' => true])
+                        </div>
+                    @endif
+                    <label class="section-title mb-1" for="sales_note">توضیح برای مدیر فروش</label>
+                    <div class="hint mb-2" id="salesNoteHint">هنگام ارسال الزامی است و در تاریخچهٔ سند ثبت می‌شود. تخفیف کل را مدیر فروش تعیین می‌کند.</div>
+                    <textarea id="sales_note" name="sales_note" class="form-control form-control-sm" rows="2" maxlength="2000"
+                        aria-describedby="salesNoteHint" placeholder="توافق با مشتری یا دلیل اصلاح سفارش">{{ $oldPaymentTermsNote }}</textarea>
+                    @error('sales_note')<div class="text-danger mt-1">{{ $message }}</div>@enderror
+                </div>
+            @endif
 
             <section id="salesQuotaRequestPanel" class="sales-quota-request-panel" hidden
+                     data-review="{{ $salesWorkflow ? 'manager' : 'finance' }}"
                 data-error-code="{{ $errors->first('sales_quota') }}"
                 data-preview-url="{{ route('preinvoice.quota-requests.preview', [], false) }}"
                 data-request-url="{{ route('preinvoice.quota-requests.store', [], false) }}"
@@ -1581,11 +1641,17 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 					</div>
 					<div>
 						<div class="d-flex flex-wrap gap-2">
-							<button class="btn btn-outline-primary px-4 py-2 rounded-3 fw-bold" id="saveDraftBtn" name="intent" value="draft" disabled>ذخیره پیش‌نویس</button>
-							<button class="btn btn-primary px-4 py-2 rounded-3 fw-bold" id="submitOrderBtn" name="intent" value="submit" disabled>ثبت نهایی و ارسال به مالی</button>
+                            @unless($returnedByManager)
+								<button class="btn btn-outline-primary px-4 py-2 rounded-3 fw-bold" id="saveDraftBtn" name="intent" value="draft" disabled>ذخیره پیش‌نویس</button>
+                            @endunless
+							<button class="btn btn-primary px-4 py-2 rounded-3 fw-bold" id="submitOrderBtn" name="intent" value="submit" disabled>{{ $salesWorkflow ? ($returnedByManager ? 'ارسال مجدد به مدیر فروش' : 'ارسال به مدیر فروش') : 'ثبت نهایی و ارسال به مالی' }}</button>
 						</div>
+                        @if($salesWorkflow)
+                            <div class="hint mt-2">{{ $returnedByManager ? 'ارسال مجدد مهلت رزرو را تمدید نمی‌کند.' : 'پس از ارسال، کالا برای ۲۴ ساعت رزرو می‌شود.' }}</div>
+                        @else
 						<div class="hint mt-2">با رزرو موجودی و بدون ارسال به مالی</div>
 						<div class="hint">بررسی موجودی، رزرو رسمی و ارسال به مالی</div>
+                        @endif
 						<div class="submit-disabled-hint" id="submitHint">برای ثبت، مشتری و حداقل یک کالا لازم است.</div>
 					</div>
 				</div>
@@ -1700,6 +1766,9 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 
 
 		const IS_EDIT = !!window.PREINVOICE_BOOT.isEdit;
+        const SALES_WORKFLOW = @json($salesWorkflow);
+        const ORDER_NOTE_ID = SALES_WORKFLOW ? 'sales_note' : 'payment_terms_note';
+        const WORKFLOW_RESERVATION_HINT = @json($returnedByManager ? 'مهلت رزرو همان ۲۴ ساعت از ارسال اول است.' : 'رزرو کالا از زمان ارسال به مدیر فروش به مدت ۲۴ ساعت است.');
 		const EDIT_ORDER_UUID = window.PREINVOICE_BOOT.orderUuid || null;
 		const EDIT_AUTOSAVE_VERSION = window.PREINVOICE_BOOT.editAutosaveVersion || null;
 		const ENABLE_SERVER_AUTOSAVE = !IS_EDIT || window.PREINVOICE_BOOT.orderStatus === 'draft';
@@ -2174,7 +2243,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				normalize(document.getElementById('customer_id')?.value) ||
 				normalize(document.getElementById('customer_name')?.value) ||
 				normalize(document.getElementById('customer_mobile')?.value) ||
-				normalize(document.getElementById('payment_terms_note')?.value) ||
+				normalize(document.getElementById(ORDER_NOTE_ID)?.value) ||
 				Object.keys(groupedSelections || {}).length
 			);
 		}
@@ -2249,7 +2318,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 					balance_hint: document.getElementById('customer_balance_hint')?.textContent || '',
 					reservation_hint: document.getElementById('customer_reservation_hint')?.textContent || ''
 				},
-				payment_terms_note: document.getElementById('payment_terms_note')?.value || '',
+				payment_terms_note: document.getElementById(ORDER_NOTE_ID)?.value || '',
 				discount: {
 					type: 'amount',
 					value: 0
@@ -2291,7 +2360,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				customer_id: document.getElementById('customer_id')?.value || null,
 				customer_name: document.getElementById('customer_name')?.value || '',
 				customer_mobile: document.getElementById('customer_mobile')?.value || '',
-				payment_terms_note: document.getElementById('payment_terms_note')?.value || '',
+				payment_terms_note: document.getElementById(ORDER_NOTE_ID)?.value || '',
 				discount_amount: toInt(document.getElementById('discount')?.value || 0),
 				invoice_discount_type: 'amount',
 				invoice_discount_value: 0,
@@ -2466,7 +2535,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			document.getElementById('customer_id').value = '';
 			document.getElementById('customer_name').value = '';
 			document.getElementById('customer_mobile').value = '';
-			const paymentTermsEl = document.getElementById('payment_terms_note');
+			const paymentTermsEl = document.getElementById(ORDER_NOTE_ID);
 			if (paymentTermsEl) paymentTermsEl.value = '';
 			document.getElementById('selectedCustomerTitle').textContent = 'هنوز مشتری انتخاب نشده است';
 			document.getElementById('customer_owner_hint').textContent = '';
@@ -2509,7 +2578,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				document.getElementById('customerSummaryBox').classList.add('is-selected');
 			}
 			document.getElementById('customer_balance_hint').textContent = draft.customer?.balance_hint || '';
-			document.getElementById('customer_reservation_hint').textContent = draft.customer?.reservation_hint || 'سطح رزرو پس از انتخاب مشتری نمایش داده می‌شود.';
+			document.getElementById('customer_reservation_hint').textContent = SALES_WORKFLOW ? WORKFLOW_RESERVATION_HINT : draft.customer?.reservation_hint || 'سطح رزرو پس از انتخاب مشتری نمایش داده می‌شود.';
 
 			if (draft.customer?.id && window.jQuery) {
 				const optionText = displayTitle || draft.customer.id;
@@ -2517,7 +2586,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				selectEl.add(new Option(optionText, draft.customer.id, true, true));
 				$('#customer_search_select').trigger('change');
 			}
-			const paymentTermsEl = document.getElementById('payment_terms_note');
+			const paymentTermsEl = document.getElementById(ORDER_NOTE_ID);
 			if (paymentTermsEl) paymentTermsEl.value = draft.payment_terms_note || '';
 			groupedSelections = draft.groupedSelections || {};
 
@@ -2572,7 +2641,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			document.getElementById('customer_id').value = draft.customer?.id || '';
 			document.getElementById('customer_name').value = draft.customer?.name || '';
 			document.getElementById('customer_mobile').value = draft.customer?.mobile || '';
-			document.getElementById('payment_terms_note').value = draft.payment_terms_note || '';
+			document.getElementById(ORDER_NOTE_ID).value = draft.payment_terms_note || '';
 			groupedSelections = {};
 			const clampedItems = [];
 			for (const row of (draft.items || [])) {
@@ -2788,7 +2857,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 		}
 
 		function bindLocalDraftEvents() {
-			['payment_terms_note'].forEach(id => {
+			[ORDER_NOTE_ID].forEach(id => {
 				const el = document.getElementById(id);
 				if (!el) return;
 				el.addEventListener('change', scheduleLocalDraftSave);
@@ -2930,7 +2999,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			document.getElementById('selectedCustomerTitle').textContent = name + (mobile ? ' - ' + mobile : '');
 			document.getElementById('customer_owner_hint').textContent = 'مسئول مشتری: ' + (normalize(c.owner_name) || 'تعیین نشده؛ نیازمند تخصیص مشتری');
 			document.getElementById('customer_balance_hint').textContent = 'مانده حساب: ' + formatMoney(c.balance || 0);
-			document.getElementById('customer_reservation_hint').textContent = 'سطح رزرو: ' + reservationTierLabel(c) + ' | مدت رزرو پس از ثبت نهایی: ' + reservationDurationShort(c);
+			document.getElementById('customer_reservation_hint').textContent = SALES_WORKFLOW ? WORKFLOW_RESERVATION_HINT : 'سطح رزرو: ' + reservationTierLabel(c) + ' | مدت رزرو پس از ثبت نهایی: ' + reservationDurationShort(c);
 			document.getElementById('customerSummaryBox').classList.add('is-selected');
 			updateSubmitState();
 			scheduleLocalDraftSave();
@@ -3666,6 +3735,14 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			submitGuardActive = true;
 			const submitter = e.submitter || document.activeElement;
 			const intent = submitter?.value === 'draft' ? 'draft' : 'submit';
+            const salesNote = document.getElementById('sales_note');
+            if (intent === 'submit' && salesNote && !salesNote.value.trim()) {
+                salesNote.setCustomValidity('توضیح ارسال به مدیر فروش را بنویسید.');
+                salesNote.reportValidity();
+                salesNote.setCustomValidity('');
+                submitGuardActive = false;
+                return false;
+            }
 			const customerName = normalize(document.getElementById('customer_name').value);
 			const customerMobile = normalize(document.getElementById('customer_mobile').value);
 			let rowsForSubmit = [];
@@ -3676,7 +3753,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				submitGuardActive = false;
 				return false;
 			}
-			if (!customerName || !customerMobile) {
+			if (!customerName || !customerMobile || (SALES_WORKFLOW && intent === 'submit' && !document.getElementById('customer_id').value)) {
 				alert('لطفا مشتری را انتخاب کنید.');
 				submitGuardActive = false;
 				return false;
@@ -3900,7 +3977,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 			if (!IS_EDIT && !OLD_CUSTOMER_ID && !INIT_ROWS.length && localDraftExists()) {
 				showLocalDraftBanner();
 			} else if (!ENABLE_SERVER_AUTOSAVE) {
-				updateLocalDraftStatus('ذخیره خودکار برای این سند فعال نیست؛ از «ذخیره پیش‌نویس» یا «ارسال به مالی» استفاده کنید.', false);
+				updateLocalDraftStatus(@json($salesWorkflow ? 'ذخیره خودکار فعال نیست. پس از بررسی، سند را به مدیر فروش ارسال کنید.' : 'ذخیره خودکار برای این سند فعال نیست؛ از «ذخیره پیش‌نویس» یا «ارسال به مالی» استفاده کنید.'), false);
 			} else {
 				scheduleLocalDraftSave();
 			}

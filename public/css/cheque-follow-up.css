@@ -1,0 +1,112 @@
+.sidebar-finance-icon {
+    display: inline-flex;
+    position: relative;
+    flex: none;
+}
+.sidebar-cheque-badge {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 19px;
+    padding: 0 4px;
+    border: 1px solid var(--app-surface);
+    border-radius: 12px;
+    background: #be123c;
+    color: #fff;
+    font-size: 10px;
+    line-height: 17px;
+    font-weight: 700;
+    text-align: center;
+    direction: ltr;
+}
+.sidebar-cheque-reminders {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(98px, 1fr));
+    gap: 5px;
+    margin: 0 8px 7px 0;
+}
+.sidebar-cheque-reminders a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 5px 7px;
+    min-height: 33px;
+    border: 1px solid var(--app-border);
+    border-radius: 7px;
+    color: var(--app-text-soft);
+    background: var(--app-surface-soft);
+    text-decoration: none;
+    font-size: 11px;
+}
+.sidebar-cheque-reminders a:hover,
+.statement-cheques-grid a[href]:is(:focus-visible, :hover) {
+    border-color: var(--app-accent);
+    color: var(--app-accent);
+    background: var(--app-accent-soft);
+}
+.sidebar-cheque-reminders [data-group="past"] b,
+.statement-cheques .is-bounced,
+.statement-cheques [data-group="bounced"][href] b {
+    color: var(--app-danger, #be123c);
+}
+.statement-cheques {
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    margin-bottom: 16px;
+    color: var(--app-text);
+    font-size: 13px;
+}
+.statement-cheques summary {
+    display: flex;
+    align-items: center;
+    gap: 8px 18px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    color: var(--app-text-soft);
+    cursor: pointer;
+    list-style: none;
+}
+.statement-cheques summary::-webkit-details-marker { display: none; }
+.statement-cheques summary strong, .statement-cheques-toggle { color: var(--app-accent); }
+.statement-cheques-toggle { margin-inline-start: auto; }
+.statement-cheques-toggle::after {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin: 0 9px 3px 1px;
+    border: solid currentColor;
+    border-width: 0 1px 1px 0;
+    transform: rotate(45deg);
+}
+.statement-cheques[open] .statement-cheques-toggle::after { transform: rotate(225deg); margin-bottom: 0; }
+.statement-cheques-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));
+    gap: 10px;
+    padding: 0 14px;
+}
+.statement-cheques-grid a {
+    display: grid;
+    gap: 9px;
+    padding: 12px;
+    background: var(--app-surface-soft);
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    color: var(--app-text);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+.statement-cheques-grid a span { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.statement-cheques-grid a[href] b { color: var(--app-accent); }
+.statement-cheques-grid a[aria-disabled], .statement-cheques p { color: var(--app-muted); }
+.statement-cheques p { margin: 10px 16px 14px; font-size: 12px; line-height: 1.9; }
+@media (max-width: 600px) {
+    .sidebar-cheque-reminders a { min-height: 42px; }
+    .statement-cheques summary { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 12px; font-size: 12px; }
+    .statement-cheques-toggle { grid-area: 1 / 2; }
+    .statement-cheques-grid { grid-template-columns: repeat(auto-fit, minmax(min(138px, 100%), 1fr)); gap: 7px; padding: 0 10px; }
+    .statement-cheques-grid a { padding: 9px; font-size: 12px; }
+}

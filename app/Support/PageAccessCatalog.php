@@ -200,10 +200,22 @@ class PageAccessCatalog
         'vouchers.sales.index' => ['warehouse.issues'],
         'vouchers.sales.queue' => ['warehouse.collection'],
         'vouchers.sales.queue.data' => ['warehouse.collection'],
+        'vouchers.sales.queue.collect' => ['warehouse.collection'],
+        'vouchers.sales.queue.pick-sheet' => ['warehouse.collection'],
+        'vouchers.sales.queue.prepare' => ['warehouse.collection'],
         'vouchers.sales.shipped' => ['warehouse.shipping'],
         'warehouse.shipping.index' => ['warehouse.shipping'],
         'warehouse.shipping.incoming' => ['warehouse.shipping'],
+        'warehouse.shipping.inspect' => ['warehouse.shipping'],
+        'warehouse.shipping.receipt' => ['warehouse.shipping'],
+        'warehouse.shipping.sheet' => ['warehouse.shipping'],
         'warehouse.shipping.ship' => ['warehouse.shipping'],
+        'warehouse.shipping.return' => ['warehouse.shipping'],
+        'warehouse.shipping.review' => ['warehouse.shipping'],
+        'vouchers.sales.queue.discrepancy' => ['warehouse.collection'],
+        'vouchers.sales.queue.report' => ['warehouse.collection'],
+        'finance.invoices.discrepancy' => ['sales.preinvoice_finance_review'],
+        'finance.invoices.decide' => ['sales.preinvoice_finance_review'],
         'warehouse.daily-sales.index' => ['warehouse.daily_sales'],
         'warehouse.daily-sales.data' => ['warehouse.daily_sales'],
         'warehouse.daily-sales.detail' => ['warehouse.daily_sales'],
@@ -417,6 +429,7 @@ class PageAccessCatalog
         'persons.index' => ['customers'],
         'persons.store' => ['customers'],
         'persons.update' => ['customers'],
+        'persons.status.update' => ['customers'],
         'suppliers.index' => ['suppliers'],
         'suppliers.store' => ['suppliers'],
         'warehouse.stock-flow.index' => ['warehouse.stocktake'],
@@ -478,7 +491,12 @@ class PageAccessCatalog
         'preinvoice.warehouse.save' => ['sales.preinvoice_warehouse_review'],
         'preinvoice.warehouse.approve' => ['sales.preinvoice_warehouse_review'],
         'preinvoice.warehouse.reject' => ['sales.preinvoice_warehouse_review'],
+        'sales-workflow.index' => ['sales.manager_review'],
+        'sales-workflow.show' => ['sales.manager_review', 'sales.preinvoice_finance_review'],
+        'sales-workflow.act' => ['sales.manager_review', 'sales.preinvoice_finance_review'],
+        'sales-workflow.print' => ['sales.manager_review', 'sales.preinvoice_finance_review'],
         'preinvoice.draft.index' => ['sales.preinvoice_finance_review'],
+        'preinvoice.draft.legacy-credit' => ['sales.preinvoice_finance_review'],
         'preinvoice.draft.edit' => ['sales.preinvoices'],
         'preinvoice.draft.update' => ['sales.preinvoices'],
         'preinvoice.draft.finance' => ['sales.preinvoice_finance_review'],
@@ -506,10 +524,6 @@ class PageAccessCatalog
         'api.customers.search' => ['customers', 'sales.preinvoices'],
         'api.customers.store' => ['customers', 'sales.preinvoices'],
         'api.customers.show' => ['customers', 'sales.preinvoices'],
-        'customers.index' => ['customers'],
-        'customers.create' => ['customers'],
-        'customers.show' => ['customers'],
-        'customers.edit' => ['customers'],
         'customers.store' => ['customers'],
         'customers.update' => ['customers'],
         'customers.destroy' => ['customers'],
@@ -536,12 +550,20 @@ class PageAccessCatalog
         'invoices.payments.store' => ['finance.payments'],
         'invoices.notes.store' => ['sales.invoices'],
         'cheques.store' => ['finance.payments'],
+        'invoices.cheques.collection' => ['finance.payments'],
         'persons.account' => ['finance.accounts'],
         'persons.supplier-transactions.store' => ['finance.accounts'],
         'account-statements.index' => ['finance.accounts'],
         'account-statements.adjustments.store' => ['finance.accounts'],
         'account-statements.financial-documents.store' => ['finance.accounts'],
         'account-statements.personnel-link.store' => ['finance.accounts'],
+        'account-statements.open-account.update' => ['finance.accounts'],
+        'sales-credit.index' => ['finance.accounts'],
+        'sales-credit.search' => ['finance.accounts'],
+        'sales-credit.legacy' => ['finance.accounts'],
+        'sales-credit.legacy-customer' => ['finance.accounts'],
+        'sales-credit.edit' => ['finance.accounts'],
+        'sales-credit.update' => ['finance.accounts'],
         'account-statements.personnel-link.destroy' => ['finance.accounts'],
         'persons.financial-documents.store' => ['finance.accounts'],
         'financial-documents.edit' => ['finance.accounts'],
@@ -589,7 +611,13 @@ class PageAccessCatalog
         'commercial.sales-activity.quota-requests.reject' => ['commercial.sales_activity'],
         'commercial.sales-activity.quota-requests.sms.retry' => ['commercial.sales_activity'],
         'commercial.sales-activity.quota-requests.pending-count' => ['commercial.sales_activity'],
-];
+        'finance.cheques.show' => ['finance.payments'],
+        'finance.cheques.image' => ['finance.payments'],
+        'finance.cheques.details' => ['finance.payments'],
+        'finance.cheques.collection' => ['finance.payments'],
+        'finance.cheques.resolution' => ['finance.payments'],
+        'finance.cheques.report' => ['finance.payments'],
+    ];
 
     /**
      * Cross-page routes that are part of another page's workflow.
@@ -702,6 +730,7 @@ class PageAccessCatalog
             'warehouse.transfers' => ['انبارداری', 'انتقال بین انبار', ['transfers']],
             'warehouse.receipts' => ['انبارداری', 'رسید انبار', ['receipts']],
             'assets' => ['انبارداری', 'امین اموال', ['assets']],
+            'sales.manager_review' => ['بازرگانی و فروش', 'صف مدیر فروش', []],
             'sales.preinvoices' => ['بازرگانی و فروش', 'ثبت و مدیریت پیش‌فاکتورها', ['preinvoices']],
             'commercial.commissions' => ['بازرگانی و فروش', 'پورسانت فروشندگان', []],
             'commercial.sales_activity' => ['بازرگانی و فروش', 'مدیریت فعالیت فروش', ['commercial.sales_activity']],
@@ -710,7 +739,7 @@ class PageAccessCatalog
             'sales.preinvoice_finance_review' => ['مالی', 'تأیید مالی پیش‌فاکتور', ['preinvoices.finance']],
             'sales.invoices' => ['بازرگانی و فروش', 'فاکتورهای فروش', ['invoices', 'notes']],
             'sales.returns' => ['بازرگانی و فروش', 'برگشت از فروش', ['sales_returns']],
-            'customers' => ['بازرگانی و فروش', 'مشتریان', ['customers']],
+            'customers' => ['بازرگانی و فروش', 'اشخاص و طرف‌حساب‌ها', ['customers']],
             'suppliers' => ['بازرگانی و فروش', 'تأمین‌کنندگان', ['suppliers']],
             'finance.payments' => ['مالی', 'پرداخت‌ها و چک‌ها', ['payments', 'cheques']],
             'finance.accounts' => ['مالی', 'گردش حساب و گزارش مالی', ['account_statements', 'finance.reports']],
@@ -751,7 +780,7 @@ class PageAccessCatalog
                 'legacy_permissions' => $legacy,
                 'action_permissions' => self::PAGE_ACTION_PERMISSIONS[$key] ?? [],
                 'order' => (array_search($key, array_keys($definitions), true) + 1) * 10,
-                'sensitive' => in_array($key, ['users', 'roles', 'settings', 'settings.cny_pricing', 'activity_logs', 'integrations.inventory', 'commercial.commissions', 'commercial.invoice_reassignments', 'sales.preinvoice_finance_review', 'sales.preinvoice_warehouse_review', 'finance.accounts', 'finance.seller_sales_documents', 'finance.payments', 'warehouse.stocktake', 'warehouse.inbound_queue'], true),
+                'sensitive' => in_array($key, ['users', 'roles', 'settings', 'settings.cny_pricing', 'activity_logs', 'integrations.inventory', 'commercial.commissions', 'commercial.invoice_reassignments', 'sales.manager_review', 'sales.preinvoice_finance_review', 'sales.preinvoice_warehouse_review', 'finance.accounts', 'finance.seller_sales_documents', 'finance.payments', 'warehouse.stocktake', 'warehouse.inbound_queue'], true),
                 // Migration is intentionally stricter than runtime route compatibility:
                 // action-only permissions never imply entry to a whole page.
                 'migration_grant_permissions' => self::migrationGrantPermissions($key, $legacy),
@@ -924,6 +953,10 @@ class PageAccessCatalog
 
     public static function userCan(User $user, string $pagePermission): bool
     {
+        if ($pagePermission === 'page.sales.manager_review'
+            && SalesWorkflow::localAssignment($user, config('sales_workflow.local_review_user_id'))) {
+            return true;
+        }
         if ($user->isAdministrator()) {
             return true;
         }
@@ -936,6 +969,10 @@ class PageAccessCatalog
 
     public static function userCanRoute(User $user, ?string $routeName): bool
     {
+        if (($routeName === 'account-statements.open-account.update' || str_starts_with($routeName ?? '', 'sales-credit.'))
+            && ! OpenAccountAccess::canManage($user)) {
+            return false;
+        }
         if (SellerReturnsAccess::deniesRoute($user, $routeName)) {
             return false;
         }
@@ -1021,8 +1058,8 @@ class PageAccessCatalog
                    'warehouse.purchases' => 'purchases.index', 'warehouse.issues' => 'vouchers.index', 'warehouse.collection' => 'vouchers.sales.queue',
                    'warehouse.shipping' => 'warehouse.shipping.index', 'warehouse.reservations' => 'warehouse-reservations.index', 'warehouse.inbound_queue' => 'warehouse.inbound.index', 'assets' => 'asset.hub',
                    'sales.preinvoices' => 'preinvoice.create', 'commercial.commissions' => 'commercial.commissions.index', 'commercial.sales_activity' => 'commercial.sales-activity.index', 'commercial.invoice_reassignments' => 'commercial.invoice-reassignments.index', 'sales.preinvoice_warehouse_review' => 'warehouse.reviews.index',
-                   'sales.preinvoice_finance_review' => 'preinvoice.draft.finance', 'sales.invoices' => 'invoices.index',
-                   'sales.returns' => 'vouchers.return-from-sale.index', 'customers' => 'customers.index', 'suppliers' => 'suppliers.index',
+                   'sales.manager_review' => 'sales-workflow.index', 'sales.preinvoice_finance_review' => 'preinvoice.draft.index', 'sales.invoices' => 'invoices.index',
+                   'sales.returns' => 'vouchers.return-from-sale.index', 'customers' => 'persons.index', 'suppliers' => 'suppliers.index',
                    'finance.payments' => 'finance.cheques.index', 'finance.accounts' => 'account-statements.index', 'finance.seller_sales_documents' => 'finance.seller-sales.index', 'reports' => 'finance.reports.index',
                    'users' => 'users.index', 'roles' => 'admin.roles.index', 'activity_logs' => 'activity-logs.index',
                    'integrations.inventory' => 'inventory-webhooks.index',

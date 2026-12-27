@@ -80,6 +80,7 @@ final class PersonAccountDirectoryExport implements WithMultipleSheets
         $id = $line->reference_id ?: $line->id;
         $value = $this->references[$line->reference_type][$id] ?? null;
         return match ($line->reference_type) {
+            \App\Models\CustomerLedger::ARCHIVED_SALE => [$line->id, 'بایگانی فروش'],
             Invoice::class => [$value ?: $id, 'فاکتور فروش'],
             SalesReturnDocument::class => [$value ?: $id, 'برگشت از فروش'],
             WarehouseTransfer::class => [$value ?: 'TR-'.$id, 'حواله انبار'],

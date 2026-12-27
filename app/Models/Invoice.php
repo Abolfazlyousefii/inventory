@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\InvoiceReturnCredit;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use App\Support\SalesDocumentTotals;
 use Illuminate\Support\Facades\Log;
@@ -30,7 +32,7 @@ class Invoice extends Model
         'document_date',
         'customer_name','customer_mobile','customer_address',
         'province_id','city_id','shipping_id','shipping_price',
-        'shipping_method_id','shipping_cost',
+        'shipping_method_id','shipping_cost','sales_increase',
         'discount_amount','discount_breakdown','invoice_discount_type','invoice_discount_value','invoice_discount_amount','product_discount_amount','discount_allocation_mode','subtotal','total','status','status_changed_at','status_changed_by'
         ,'shipping_status','shipped_at','shipped_by','shipping_note',
         'external_order_id', 'items_updated_at', 'items_updated_by',
@@ -40,6 +42,7 @@ class Invoice extends Model
     ];
 
     protected $casts = [
+        'sales_increase' => 'integer',
         'document_date' => 'datetime',
         'shipping_status' => 'string',
         'shipping_cost' => 'integer',
@@ -157,7 +160,7 @@ class Invoice extends Model
         if ($documentDiscount <= 0 && (int) ($this->product_discount_amount ?? 0) <= 0) {
             $documentDiscount = max((int) ($this->discount_amount ?? 0) - (int) $this->items->sum(fn (InvoiceItem $item) => SalesDocumentTotals::lineDiscount($item)), 0);
         }
-        $totals = SalesDocumentTotals::calculate($this->items, $documentDiscount, (int) $this->shipping_price, ['discount_allocation_mode' => $this->discount_allocation_mode]);
+        $totals = SalesDocumentTotals::calculate($this->items, $documentDiscount, (int) $this->shipping_price, ['discount_allocation_mode' => $this->discount_allocation_mode, 'sales_increase' => (int) $this->sales_increase]);
 
         $this->forceFill([
             'subtotal' => (int) $totals['subtotal_before_discount'],
@@ -181,13 +184,26 @@ class Invoice extends Model
         if ($documentDiscount <= 0 && (int) ($this->product_discount_amount ?? 0) <= 0) {
             $documentDiscount = max((int) ($this->discount_amount ?? 0) - (int) $this->items->sum(fn (InvoiceItem $item) => SalesDocumentTotals::lineDiscount($item)), 0);
         }
-        $totals = SalesDocumentTotals::calculate($this->items, $documentDiscount, (int) $this->shipping_price, ['discount_allocation_mode' => $this->discount_allocation_mode]);
+        $totals = SalesDocumentTotals::calculate($this->items, $documentDiscount, (int) $this->shipping_price, ['discount_allocation_mode' => $this->discount_allocation_mode, 'sales_increase' => (int) $this->sales_increase]);
 
         return (int) $this->subtotal !== (int) $totals['subtotal_before_discount'] || (int) $this->total !== (int) $totals['grand_total'];
     }
 
     public function items() { return $this->hasMany(InvoiceItem::class)->orderBy('sort_order')->orderBy('id'); }
     public function payments() { return $this->hasMany(InvoicePayment::class); }
+
+    public function sharedPayments()
+    {
+        return $this->belongsToMany(InvoicePayment::class, 'invoice_payment_allocations')
+            ->whereNull('invoice_payments.invoice_id')->withPivot('amount');
+    }
+
+    public function appliedPayments()
+    {
+        return InvoicePayment::supportsAllocations()
+            ? $this->payments->concat($this->sharedPayments)
+            : $this->payments;
+    }
     public function notes() { return $this->hasMany(InvoiceNote::class)->latest(); }
     public function attachments() { return $this->hasMany(InvoiceAttachment::class)->latest(); }
     public function preinvoiceOrder() { return $this->belongsTo(PreinvoiceOrder::class); }
@@ -210,6 +226,34 @@ class Invoice extends Model
     public function customer() { return $this->belongsTo(Customer::class); }
     public function shippingMethod() { return $this->belongsTo(ShippingMethod::class, 'shipping_id'); }
     public function dispatchShippingMethod() { return $this->belongsTo(ShippingMethod::class, 'shipping_method_id'); }
+    public function dispatchReceipt() { return $this->hasOne(DispatchReceipt::class); }
+
+    /** The approval survives disabling the workflow for future orders. */
+    public function hasApprovedSalesTerms(): bool
+    {
+        return $this->preinvoiceOrder?->sales_stage === 'completed';
+    }
+
+    /** Older agreements may already include freight in their approved payment plan. */
+    public function usesDispatchFreight(): bool
+    {
+        return $this->hasApprovedSalesTerms()
+            && ($this->preinvoiceOrder->sales_terms['shipping_at_dispatch'] ?? false) === true;
+    }
+
+    /** Do not reprice an old sale which included freight in its cheque agreement. */
+    public function canProposeCollectionChange(): bool
+    {
+        return $this->hasApprovedSalesTerms() && ! $this->external_order_id
+            && (int) $this->shipping_price === 0 && (int) $this->shipping_cost === 0
+            && ! $this->shipped_at && ! $this->cancelled_at;
+    }
+
+    /** The part of the invoice added after the cash and cheque plan was agreed. */
+    public function dispatchFreightAmount(): int
+    {
+        return $this->usesDispatchFreight() ? (int) $this->shipping_price : 0;
+    }
     public function statusChangedByUser() { return $this->belongsTo(User::class, 'status_changed_by'); }
     public function canceller() { return $this->belongsTo(User::class, 'cancelled_by'); }
     public function shippedBy() { return $this->belongsTo(User::class, 'shipped_by'); }
@@ -305,7 +349,15 @@ class Invoice extends Model
 
     public function getPaidAmountAttribute(): int
     {
-        return (int) $this->payments()->sum('amount');
+        return (int) $this->payments()->sum('amount') + $this->sharedPaymentAmount();
+    }
+
+    private function sharedPaymentAmount(): int
+    {
+        if (!InvoicePayment::supportsAllocations()) return 0;
+        return $this->relationLoaded('sharedPayments')
+            ? (int) $this->sharedPayments->sum('pivot.amount')
+            : (int) $this->sharedPayments()->sum('invoice_payment_allocations.amount');
     }
 
     public function getSiteAccountAllocationAttribute(): int
@@ -330,7 +382,9 @@ class Invoice extends Model
 
     public function getSettledAmountAttribute(): int
     {
-        $receipts = $this->relationLoaded('payments') ? (int) $this->payments->sum('amount') : (int) $this->paid_amount;
+        $receipts = $this->relationLoaded('payments')
+            ? (int) $this->payments->sum('amount') + $this->sharedPaymentAmount()
+            : (int) $this->paid_amount;
         return $receipts + $this->site_account_allocation;
     }
 
@@ -353,8 +407,11 @@ class Invoice extends Model
         $shipping = CustomerLedger::SITE_SHIPPING_INVOICED;
         $cancelled = implode("', '", self::cancelledStatuses());
 
+        $shared = InvoicePayment::supportsAllocations()
+            ? 'COALESCE((SELECT SUM(pa.amount) FROM invoice_payment_allocations pa WHERE pa.invoice_id = invoices.id), 0)'
+            : '0';
         return "(COALESCE((SELECT SUM(ip.amount) FROM invoice_payments ip
-            WHERE ip.invoice_id = invoices.id), 0)
+            WHERE ip.invoice_id = invoices.id), 0) + {$shared}
             + CASE WHEN COALESCE(invoices.external_order_id, 0) > 0
                 AND COALESCE(invoices.customer_id, 0) > 0
                 AND COALESCE(invoices.status, '') NOT IN ('{$cancelled}')
@@ -373,9 +430,40 @@ class Invoice extends Model
                 ELSE 0 END)";
     }
 
+    /** Used by list filters after withAppliedReturns(). Never deduct from the stored sale. */
+    public const NET_AFTER_RETURNS_SQL = '(CASE WHEN invoices.total > COALESCE(returns_by_sale.return_credit, 0)
+        THEN invoices.total - COALESCE(returns_by_sale.return_credit, 0) ELSE 0 END)';
+
+    public function scopeWithAppliedReturns(Builder $query, ?array $invoiceIds = null): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select('invoices.*');
+        }
+
+        return $query->leftJoinSub(InvoiceReturnCredit::totals($invoiceIds), 'returns_by_sale',
+            'returns_by_sale.returned_invoice_id', '=', 'invoices.id')
+            ->selectRaw('COALESCE(returns_by_sale.return_credit, 0) AS applied_return_amount');
+    }
+
+    public function getAppliedReturnAmountAttribute($value): int
+    {
+        if ($value !== null || !$this->exists || !$this->customer_id || $this->isCancelled()) {
+            return (int) $value;
+        }
+
+        return (int) InvoiceReturnCredit::totals([$this->id])->first()?->return_credit;
+    }
+
+    public function getNetReceivableAttribute(): ?int
+    {
+        $approved = $this->approved_ledger_amount;
+
+        return $approved === null ? null : max(0, $approved - $this->applied_return_amount);
+    }
+
     public function getRemainingAmountAttribute(): int
     {
-        return max((int) ($this->approved_ledger_amount ?? $this->total) - $this->settled_amount, 0);
+        return max((int) ($this->net_receivable ?? $this->total) - $this->settled_amount, 0);
     }
 
 }

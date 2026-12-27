@@ -33,7 +33,7 @@ use Tests\TestCase;
  */
 class StockCreditGuardRegressionTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, VerifiesWarehouseDispatch;
 
     protected function setUp(): void
     {
@@ -184,7 +184,7 @@ class StockCreditGuardRegressionTest extends TestCase
         [$invoice, , , $variant, $central] = $this->fixture('not_deducted');
         $invoice->forceFill(['status' => Invoice::STATUS_READY_TO_SHIP])->save();
         $method = ShippingMethod::query()->firstOrCreate(['name' => 'Stock guard shipping'], ['price' => 0]);
-        $request = Request::create('/warehouse/shipping/'.$invoice->uuid, 'POST', [
+        $request = Request::create(route('warehouse.shipping.ship', $invoice->uuid), 'POST', $this->dispatchDetails($invoice) + [
             'shipping_method_id' => $method->id,
             'shipping_cost' => 0,
         ]);

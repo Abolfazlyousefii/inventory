@@ -15,7 +15,7 @@ class SalesPrintDiscountSummaryTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_invoice_print_summary_uses_items_net_subtotal_and_invoice_discount_only(): void
+    public function test_invoice_keeps_net_line_values_for_accounting_and_combines_discounts_for_print(): void
     {
         $printData = $this->printService()->invoiceData($this->invoice([
             ['quantity' => 20, 'price' => 780_000, 'line_discount_amount' => 500_000],
@@ -32,6 +32,9 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame(0, $printData['totals']['shipping']);
         $this->assertSame(30_000_000, $printData['totals']['total']);
         $this->assertSame($printData['items']->sum('lineTotal'), $printData['totals']['itemsNetSubtotal']);
+        $xpath = $this->xpath(view('prints.invoice', ['printData' => $printData])->render());
+        $this->assertSummaryAmount($xpath, 'تخفیف کل فاکتور', '۱۵٬۰۰۰٬۰۰۰');
+        $this->assertSummaryAmount($xpath, 'مبلغ نهایی فاکتور', '۳۰٬۰۰۰٬۰۰۰');
     }
 
     public function test_preinvoice_without_product_discount_keeps_gross_and_items_net_subtotal_equal(): void
@@ -49,7 +52,7 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame(22_000_000, $printData['totals']['total']);
     }
 
-    public function test_preinvoice_with_only_product_discount_prints_zero_invoice_discount(): void
+    public function test_preinvoice_prints_only_product_discount_as_the_combined_discount(): void
     {
         $printData = $this->printService()->preinvoiceData($this->preinvoice([
             ['quantity' => 3, 'price' => 10_000_000, 'line_discount_amount' => 2_000_000],
@@ -61,6 +64,25 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame(2_000_000, $printData['totals']['discount']);
         $this->assertSame(500_000, $printData['totals']['shipping']);
         $this->assertSame(28_500_000, $printData['totals']['total']);
+        $xpath = $this->xpath(view('prints.invoice', ['printData' => $printData])->render());
+        $this->assertSummaryAmount($xpath, 'تخفیف کل فاکتور', '۲٬۰۰۰٬۰۰۰');
+        $this->assertSummaryAmount($xpath, 'مبلغ نهایی فاکتور', '۲۸٬۵۰۰٬۰۰۰');
+    }
+
+    public function test_existing_customer_invoice_includes_the_financing_fee_once_and_keeps_shipping_separate(): void
+    {
+        $invoice = $this->invoice([
+            ['product_id' => 7, 'quantity' => 2, 'price' => 100_000, 'line_discount_amount' => 2_000],
+        ], 8_000, 6_000);
+        $invoice->sales_increase = 9_750;
+        $invoice->total = 205_750;
+        $data = $this->printService()->invoiceData($invoice, 'customer');
+        $xpath = $this->xpath(view('prints.invoice', ['printData' => $data])->render());
+        $this->assertCustomerLines($xpath, [['۲', '۱۰۰٬۰۰۰', '۲۰۰٬۰۰۰']]);
+        $this->assertSummaryAmount($xpath, 'تخفیف کل فاکتور', '۱۰٬۰۰۰');
+        $this->assertSummaryAmount($xpath, 'هزینه ارسال و بسته‌بندی', '۶٬۰۰۰');
+        $this->assertSummaryAmount($xpath, 'کارمزد فروش شرایطی', '۹٬۷۵۰');
+        $this->assertSummaryAmount($xpath, 'مبلغ نهایی فاکتور', '۲۰۵٬۷۵۰');
     }
 
     public function test_customer_groups_variants_without_repeating_allocated_discounts_or_losing_sources(): void
@@ -81,68 +103,51 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame(715000, $data['customerGroups']->sum('total'));
         $this->assertSame(705000, $data['totals']['total']);
         $html = view('prints.invoice', ['printData' => $data])->render();
-        $this->assertSame(2, substr_count($html, 'class="product-heading"'));
-        $this->assertStringContainsString('تخفیف واحد', $html);
-        $this->assertStringContainsString('۲۹۷٬۰۰۰', $html);
-        $this->assertStringContainsString('۱۹۸٬۰۰۰', $html);
-        $this->assertStringContainsString('۱۲۰٬۰۰۰', $html);
+        $xpath = $this->xpath($html);
+        // Keep each distinct price separate, including identical prices across products.
+        $this->assertCustomerLines($xpath, [
+            ['۵', '۱۰۰٬۰۰۰', '۵۰۰٬۰۰۰'],
+            ['۱', '۱۲۰٬۰۰۰', '۱۲۰٬۰۰۰'],
+            ['۱', '۱۰۰٬۰۰۰', '۱۰۰٬۰۰۰'],
+        ]);
+        $this->assertSummaryAmount($xpath, 'مبلغ کل قبل از تخفیف', '۷۲۰٬۰۰۰');
+        $this->assertSummaryAmount($xpath, 'تخفیف کل فاکتور', '۱۵٬۰۰۰');
+        $this->assertSummaryAmount($xpath, 'هزینه ارسال و بسته‌بندی', '۰');
+        $this->assertSummaryAmount($xpath, 'مبلغ نهایی فاکتور', '۷۰۵٬۰۰۰');
+        $this->assertStringNotContainsString('تخفیف واحد', $html);
         $this->assertStringNotContainsString('تخفیف این کالا', $html);
-        $this->assertStringContainsString('تخفیف کلی فاکتور', $html);
+        $this->assertStringNotContainsString('۲۹۷٬۰۰۰', $html);
+        $this->assertStringNotContainsString('۱۹۸٬۰۰۰', $html);
         $this->assertStringContainsString('شوروم', $html);
         $this->assertStringNotContainsString('انبار مرکزی', $html);
-        $this->assertStringNotContainsString('model-schedule', $html);
+
         $warehouse = $this->printService()->invoiceData($invoice, 'warehouse');
         $this->assertCount(4, $warehouse['items']);
-        $warehouseHtml = view('prints.invoice', ['printData' => $warehouse])->render();
-        $this->assertSame(2, substr_count($warehouseHtml, 'class="product-heading"'));
-        $this->assertStringNotContainsString('تخفیف این کالا', $warehouseHtml);
-        $this->assertStringContainsString('تخفیف کل', $warehouseHtml);
-        $this->assertStringNotContainsString('انبار مرکزی', $warehouseHtml);
-        $this->assertStringContainsString('شوروم', $warehouseHtml);
-        $this->assertStringContainsString('کنترل جمع‌آوری', $warehouseHtml);
-        $this->assertStringContainsString('قیمت واحد', $warehouseHtml);
-        $this->assertStringContainsString('مبلغ نهایی', $warehouseHtml);
+        $this->assertWarehouseSheet(view('prints.invoice', ['printData' => $warehouse])->render(), 4);
     }
 
-    public function test_invoice_header_compacts_customer_and_document_details_into_a_shared_frame(): void
+    public function test_header_keeps_the_customer_contact_and_document_identity_on_both_copies(): void
     {
         $invoice = $this->invoice([
             ['product_id' => 7, 'quantity' => 3, 'price' => 100_000, 'line_discount_amount' => 3_000],
         ], 0, 0);
         $invoice->customer_name = 'مشتری نمونه';
         $invoice->customer_mobile = '09120000000';
-        $invoice->seller_name = 'فروشنده نمونه';
-
-        $service = $this->printService();
+        $invoice->setRelation('seller', new \App\Models\User(['name' => 'فروشنده نمونه']));
 
         foreach (['customer', 'warehouse'] as $mode) {
-            $html = view('prints.invoice', [
-                'printData' => $service->invoiceData($invoice, $mode),
-            ])->render();
-
-            $dom = new \DOMDocument();
-            @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
-            $xpath = new \DOMXPath($dom);
-
-            $header = $xpath->query('//header[contains(concat(" ", normalize-space(@class), " "), " invoice-header ")]')->item(0);
-            $this->assertNotNull($header);
-            $this->assertSame(1, $xpath->query('./div[contains(@class, "header-top")]', $header)->length);
-            $this->assertSame(1, $xpath->query('./div[contains(@class, "header-details")]', $header)->length);
-            $this->assertSame(1, $xpath->query('./div[contains(@class, "header-top")]//h1[contains(@class, "doc-title")]', $header)->length);
-            $this->assertSame(2, $xpath->query('./div[contains(@class, "header-details")]/section[contains(@class, "header-info")]', $header)->length);
-            $this->assertSame(1, $xpath->query('.//section[contains(@class, "header-customer-info")]', $header)->length);
-            $this->assertSame(1, $xpath->query('.//section[contains(@class, "header-document")]', $header)->length);
-            $this->assertSame(0, $xpath->query('.//*[contains(@class, "header-panel")]', $header)->length);
-            $this->assertStringContainsString('شماره فاکتور', $html);
+            $data = $this->printService()->invoiceData($invoice, $mode);
+            $html = view('prints.invoice', ['printData' => $data])->render();
+            $xpath = $this->xpath($html);
+            $party = $xpath->query($mode === 'customer'
+                ? '//table[contains(@class, "sw-party")]'
+                : '//section[contains(@class, "recipient")]');
+            $this->assertSame(1, $party->length);
+            $this->assertStringContainsString('مشتری نمونه', $party->item(0)->textContent);
+            $this->assertStringContainsString('۰۹۱۲۰۰۰۰۰۰۰', $party->item(0)->textContent);
+            $this->assertStringContainsString('فروشنده نمونه', $html);
             $this->assertStringContainsString('تاریخ سند', $html);
-            $this->assertStringContainsString('نام مشتری', $html);
-            $this->assertStringContainsString('شماره تماس', $html);
-            $this->assertStringContainsString('مشتری نمونه', $html);
-            $this->assertStringContainsString('۰۹۱۲۰۰۰۰۰۰۰', $html);
-            $this->assertStringContainsString('doc-meta-row', $html);
-            $this->assertStringContainsString('header-customer', $html);
-            $this->assertStringContainsString('تخفیف واحد', $html);
-            $this->assertStringContainsString('مبلغ نهایی', $html);
+            $this->assertStringContainsString('۰۰۴۸۲', $html);
         }
     }
 
@@ -152,16 +157,15 @@ class SalesPrintDiscountSummaryTest extends TestCase
             ['product_id' => 7, 'quantity' => 1, 'price' => 100_000, 'line_discount_amount' => 0],
         ], 0, 0);
         $data = $this->printService()->invoiceData($invoice, 'customer');
-        $data['customer']['address'] = str_repeat('خیابان نمونه ساختمان تجاری ', 10);
+        $data['customer']['address'] = trim(str_repeat('خیابان نمونه ساختمان تجاری ', 10));
         $html = view('prints.invoice', ['printData' => $data])->render();
 
         $this->assertStringContainsString($data['customer']['address'], $html);
-        $this->assertMatchesRegularExpression('/\\.invoice-header\\s*\\{[^}]*display:block/s', $html);
-        $this->assertMatchesRegularExpression('/\\.header-details\\s*\\{[^}]*grid-template-columns:repeat\\(2,minmax\\(0,1fr\\)\\)/s', $html);
-        $this->assertMatchesRegularExpression('/\\.header-customer \\.info-row > :last-child\\s*\\{[^}]*overflow-wrap:anywhere/s', $html);
+        $this->assertMatchesRegularExpression('/\.sw-address\s*\{[^}]*overflow-wrap:\s*anywhere/s', $html);
+        $this->assertDoesNotMatchRegularExpression('/\.sw-address\s*\{[^}]*(?:^|[;{\s])(?:max-)?height\s*:/s', $html);
     }
 
-    public function test_warehouse_preinvoice_uses_same_compact_header(): void
+    public function test_warehouse_preinvoice_identifies_stock_review_without_authorizing_delivery(): void
     {
         $order = $this->preinvoice([
             ['product_id' => 7, 'quantity' => 1, 'price' => 100_000, 'line_discount_amount' => 0],
@@ -170,37 +174,41 @@ class SalesPrintDiscountSummaryTest extends TestCase
             'printData' => $this->printService()->preinvoiceData($order, 'warehouse'),
         ])->render();
 
-        $this->assertStringContainsString('پیش‌فاکتور فروش', $html);
+        $this->assertStringContainsString('برگه بررسی موجودی', $html);
         $this->assertStringContainsString('شماره پیش‌فاکتور', $html);
-        $this->assertStringContainsString('مشخصات مشتری', $html);
-        $this->assertStringContainsString('اطلاعات سند', $html);
-        $this->assertStringContainsString('class="header-details"', $html);
+        $this->assertStringContainsString('P-۰۰۴۸۲', $html);
+        $this->assertStringContainsString('مجوز تحویل کالا نیست', $html);
+        $this->assertStringContainsString('اطلاعات گیرنده', $html);
+        $this->assertWarehouseSheet($html, 1);
     }
 
-    public function test_print_typography_keeps_counts_and_prices_legible_on_a4(): void
+    public function test_customer_copies_have_five_readable_columns_and_a_repeating_header(): void
     {
-        $html = view('prints.invoice', [
-            'printData' => $this->printService()->invoiceData($this->invoice([
-                ['product_id' => 7, 'quantity' => 3, 'price' => 100_000, 'line_discount_amount' => 0],
-            ], 0, 0), 'customer'),
-        ])->render();
-
-        $this->assertMatchesRegularExpression('/\\.customer-items \\.variant-row td\\s*\\{[^}]*font-size:\\s*11px/s', $html);
-        $this->assertMatchesRegularExpression('/\\.product-summary\\s*\\{[^}]*font-size:\\s*10px;[^}]*font-weight:\\s*700/s', $html);
-        $this->assertMatchesRegularExpression('/\\.customer-items \\.variant-row td\\.col-discount-unit,[^}]*font-size:\\s*10\\.5px/s', $html);
-        $this->assertMatchesRegularExpression('/\\.customer-items tfoot td\\s*\\{[^}]*font-size:\\s*11px/s', $html);
-        $this->assertStringContainsString('class="product-summary"', $html);
+        $items = [['product_id' => 7, 'quantity' => 3, 'price' => 100_000, 'line_discount_amount' => 0]];
+        $service = $this->printService();
+        foreach ([
+            $service->invoiceData($this->invoice($items, 0, 0), 'customer'),
+            $service->preinvoiceData($this->preinvoice($items, 0, 0), 'customer'),
+        ] as $data) {
+            $html = view('prints.invoice', ['printData' => $data])->render();
+            $xpath = $this->xpath($html);
+            $this->assertSame(5, $xpath->query('//table[@class="sw-lines"]/thead/tr/th')->length);
+            $this->assertCustomerLines($xpath, [['۳', '۱۰۰٬۰۰۰', '۳۰۰٬۰۰۰']]);
+            $this->assertMatchesRegularExpression('/\.sw-lines thead[^{]*\{[^}]*display:\s*table-header-group/s', $html);
+            $this->assertMatchesRegularExpression('/\.sw-lines td\s*\{[^}]*font-size:\s*[\d.]+(?:pt|px)/s', $html);
+            $this->assertStringNotContainsString('تخفیف واحد', $html);
+            $this->assertSummaryAmount($xpath, 'هزینه ارسال و بسته‌بندی', '۰');
+        }
     }
 
-    public function test_unit_and_total_discounts_render_separately_for_all_invoice_copies(): void
+    public function test_customer_print_rolls_up_line_discounts_exactly_without_using_rounded_per_unit_amounts(): void
     {
         $invoice = $this->invoice([
             ['product_id' => 7, 'quantity' => 4, 'price' => 100_000, 'line_discount_amount' => 8_000],
             ['product_id' => 7, 'quantity' => 3, 'price' => 100_000, 'line_discount_amount' => 5_000],
             ['product_id' => 8, 'quantity' => 1, 'price' => 50_000, 'line_discount_amount' => 0],
         ], 2_000, 0);
-        $service = $this->printService();
-        $data = $service->invoiceData($invoice, 'customer');
+        $data = $this->printService()->invoiceData($invoice, 'customer');
 
         $this->assertSame(2_000, $data['items'][0]['unitDiscount']);
         $this->assertFalse($data['items'][0]['unitDiscountApproximate']);
@@ -211,34 +219,40 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame(13_000, $data['totals']['itemsDiscount']);
         $this->assertSame(13_000, $data['customerGroups']->sum('discount'));
 
-        foreach (['customer', 'warehouse'] as $mode) {
-            $html = view('prints.invoice', [
-                'printData' => $service->invoiceData($invoice, $mode),
-            ])->render();
-            $this->assertStringContainsString('تخفیف واحد', $html);
-            $this->assertStringContainsString('تخفیف کل', $html);
-            $this->assertStringNotContainsString('تخفیف ردیف', $html);
-            $this->assertStringContainsString('مبلغ نهایی ردیف', $html);
-            $this->assertStringContainsString($mode === 'customer' ? 'قیمت تمام‌شده واحد = قیمت واحد − تخفیف واحد' : 'تعداد × قیمت واحد − تخفیف کل', $html);
-            $this->assertStringContainsString('تقریبی', $html);
-            $dom = new \DOMDocument();
-            @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
-            $xpath = new \DOMXPath($dom);
-            $rows = $xpath->query('//tr[contains(concat(" ", normalize-space(@class), " "), " variant-row ")]');
-            $this->assertSame(3, $rows->length);
-            $first = $rows->item(0);
-            $second = $rows->item(1);
-            $this->assertStringContainsString('۲٬۰۰۰', $xpath->evaluate('string(.//td[contains(@class, "col-discount-unit")])', $first));
-            $this->assertStringContainsString($mode === 'customer' ? '۹۸٬۰۰۰' : '۸٬۰۰۰', $xpath->evaluate('string(.//td[contains(@class, "col-discount-total")])', $first));
-            $this->assertStringContainsString('۳۹۲٬۰۰۰', $xpath->evaluate('string(.//td[contains(@class, "col-total")])', $first));
-            $this->assertStringContainsString('۱٬۶۶۷', $xpath->evaluate('string(.//td[contains(@class, "col-discount-unit")])', $second));
-            $this->assertStringContainsString($mode === 'customer' ? '۹۸٬۳۳۳' : '۵٬۰۰۰', $xpath->evaluate('string(.//td[contains(@class, "col-discount-total")])', $second));
-            $this->assertStringContainsString('۲۹۵٬۰۰۰', $xpath->evaluate('string(.//td[contains(@class, "col-total")])', $second));
-            $this->assertStringContainsString('۱۳٬۰۰۰', $html);
+        $html = view('prints.invoice', ['printData' => $data])->render();
+        $xpath = $this->xpath($html);
+        $this->assertCustomerLines($xpath, [['۷', '۱۰۰٬۰۰۰', '۷۰۰٬۰۰۰'], ['۱', '۵۰٬۰۰۰', '۵۰٬۰۰۰']]);
+        $this->assertSummaryAmount($xpath, 'مبلغ کل قبل از تخفیف', '۷۵۰٬۰۰۰');
+        $this->assertSummaryAmount($xpath, 'تخفیف کل فاکتور', '۱۵٬۰۰۰');
+        $this->assertSummaryAmount($xpath, 'مبلغ نهایی فاکتور', '۷۳۵٬۰۰۰');
+        foreach (['تخفیف واحد', 'تخفیف ردیف', 'تقریبی', '۱٬۶۶۷', '۳۹۲٬۰۰۰', '۲۹۵٬۰۰۰'] as $hidden) {
+            $this->assertStringNotContainsString($hidden, $html);
         }
     }
 
-    public function test_warehouse_invoice_print_shows_product_prices_and_goods_total_without_shipping_or_customer_finances(): void
+    public function test_discount_already_allocated_to_lines_appears_once_in_both_customer_documents(): void
+    {
+        $items = [
+            ['product_id' => 7, 'quantity' => 3, 'price' => 100_000, 'line_discount_amount' => 3_000],
+            ['product_id' => 7, 'quantity' => 2, 'price' => 100_000, 'line_discount_amount' => 2_000],
+        ];
+        $service = $this->printService();
+        foreach ([$this->invoice($items, 0, 25_000), $this->preinvoice($items, 0, 25_000)] as $document) {
+            $document->discount_allocation_mode = 'allocated_lines';
+            $data = $document instanceof Invoice
+                ? $service->invoiceData($document, 'customer')
+                : $service->preinvoiceData($document, 'customer');
+            $this->assertSame(5_000, $data['totals']['discount']);
+            $this->assertSame(520_000, $data['totals']['total']);
+            $xpath = $this->xpath(view('prints.partials.sales-invoice-template', ['printData' => $data])->render());
+            $this->assertCustomerLines($xpath, [['۵', '۱۰۰٬۰۰۰', '۵۰۰٬۰۰۰']]);
+            $this->assertSummaryAmount($xpath, 'تخفیف کل فاکتور', '۵٬۰۰۰');
+            $this->assertSummaryAmount($xpath, 'هزینه ارسال و بسته‌بندی', '۲۵٬۰۰۰');
+            $this->assertSummaryAmount($xpath, 'مبلغ نهایی فاکتور', '۵۲۰٬۰۰۰');
+        }
+    }
+
+    public function test_warehouse_invoice_preserves_quantity_and_source_without_exposing_prices_or_customer_finances(): void
     {
         $invoice = $this->invoice([
             ['product_id' => 7, 'quantity' => 3, 'price' => 100_000, 'line_discount_amount' => 3_000],
@@ -246,7 +260,6 @@ class SalesPrintDiscountSummaryTest extends TestCase
             ['product_id' => 7, 'quantity' => 1, 'price' => 120_000, 'line_discount_amount' => 0],
             ['product_id' => 8, 'quantity' => 1, 'price' => 100_000, 'line_discount_amount' => 0],
         ], 10_000, 25_000);
-
         $service = $this->printService();
         $warehouse = $service->invoiceData($invoice, 'warehouse');
         $this->assertSame(715_000, $warehouse['totals']['itemsNetSubtotal']);
@@ -255,31 +268,17 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame(730_000, $warehouse['totals']['total']);
 
         $html = view('prints.invoice', ['printData' => $warehouse])->render();
-        $this->assertStringContainsString('قیمت واحد', $html);
-        $this->assertStringContainsString('مبلغ نهایی', $html);
-        $this->assertStringContainsString('۱۰۰٬۰۰۰', $html);
-        $this->assertStringContainsString('۲۹۷٬۰۰۰', $html);
-        $this->assertStringContainsString('۱۹۸٬۰۰۰', $html);
-        $this->assertStringContainsString('۱۲۰٬۰۰۰', $html);
-        $this->assertStringContainsString('تخفیف واحد', $html);
-        $this->assertSame(0, substr_count($html, 'تخفیف این کالا'));
-        $this->assertStringContainsString('تخفیف کلی فاکتور', $html);
-        $this->assertStringContainsString('جمع ارزش کالاها', $html);
-        $this->assertStringContainsString('۷۰۵٬۰۰۰', $html);
-        $this->assertStringNotContainsString('۷۳۰٬۰۰۰', $html); // Shipping must not enter the displayed goods total.
-        $this->assertStringNotContainsString('۲۵٬۰۰۰', $html);
-        $this->assertStringNotContainsString('هزینه ارسال', $html);
-        $this->assertStringNotContainsString('مبلغ پرداخت‌شده', $html);
-        $this->assertStringNotContainsString('مانده کل حساب مشتری', $html);
-        $this->assertStringNotContainsString('مشخصات واریز', $html);
-        $this->assertStringContainsString('کنترل جمع‌آوری', $html);
+        $this->assertWarehouseSheet($html, 4);
         $this->assertStringContainsString('شوروم', $html);
-        $this->assertStringContainsString('collection-checkbox', $html);
+        $this->assertStringContainsString('۷ عدد', $html);
+        foreach (['۱۰۰٬۰۰۰', '۲۹۷٬۰۰۰', '۱۹۸٬۰۰۰', '۱۲۰٬۰۰۰', '۷۰۵٬۰۰۰', '۷۳۰٬۰۰۰', '۲۵٬۰۰۰'] as $amount) {
+            $this->assertStringNotContainsString($amount, $html);
+        }
 
         $customerHtml = view('prints.invoice', ['printData' => $service->invoiceData($invoice, 'customer')])->render();
-        $this->assertStringContainsString('هزینه ارسال', $customerHtml);
+        $this->assertSummaryAmount($this->xpath($customerHtml), 'هزینه ارسال و بسته‌بندی', '۲۵٬۰۰۰');
         $this->assertStringContainsString('۷۳۰٬۰۰۰', $customerHtml);
-        $this->assertStringContainsString('مبلغ پرداخت‌شده', $customerHtml);
+        $this->assertStringNotContainsString('مبلغ پرداخت‌شده', $customerHtml);
     }
 
     public function test_warehouse_preinvoice_remains_an_operational_copy_without_prices(): void
@@ -288,46 +287,33 @@ class SalesPrintDiscountSummaryTest extends TestCase
             ['product_id' => 7, 'quantity' => 2, 'price' => 100_000, 'line_discount_amount' => 5_000],
         ], 10_000, 25_000);
 
-        $html = view('prints.invoice', [
+        $html = view('prints.partials.sales-invoice-template', [
             'printData' => $this->printService()->preinvoiceData($preinvoice, 'warehouse'),
         ])->render();
-
-        $this->assertStringContainsString('کنترل جمع‌آوری', $html);
-        $this->assertStringNotContainsString('قیمت واحد', $html);
-        $this->assertStringNotContainsString('مبلغ خالص', $html);
-        $this->assertStringNotContainsString('جمع ارزش کالاها', $html);
+        $this->assertWarehouseSheet($html, 1);
+        $this->assertStringNotContainsString('۱۰۰٬۰۰۰', $html);
+        $this->assertStringNotContainsString('۲۱۰٬۰۰۰', $html);
     }
 
-    public function test_warehouse_sales_invoice_hides_signatures_but_customer_and_preinvoice_copies_keep_them(): void
+    public function test_customer_signatures_are_only_on_customer_copies(): void
     {
-        $invoice = $this->invoice([
-            ['product_id' => 7, 'quantity' => 2, 'price' => 150_000, 'line_discount_amount' => 0],
-        ], 0, 0);
-
+        $items = [['product_id' => 7, 'quantity' => 2, 'price' => 150_000, 'line_discount_amount' => 0]];
+        $invoice = $this->invoice($items, 0, 0);
+        $order = $this->preinvoice($items, 0, 0);
         $service = $this->printService();
-        $warehouseHtml = view('prints.invoice', [
-            'printData' => $service->invoiceData($invoice, 'warehouse'),
-        ])->render();
-        $this->assertStringNotContainsString('<section class="signature-section">', $warehouseHtml);
-        $this->assertStringNotContainsString('امضا و مهر فروشنده</div>', $warehouseHtml);
-        $this->assertStringNotContainsString('امضای مشتری / تحویل‌گیرنده</div>', $warehouseHtml);
-        $this->assertStringContainsString('قیمت واحد', $warehouseHtml);
-        $this->assertStringContainsString('کنترل جمع‌آوری', $warehouseHtml);
 
-        $customerHtml = view('prints.invoice', [
-            'printData' => $service->invoiceData($invoice, 'customer'),
-        ])->render();
-        $this->assertStringContainsString('<section class="signature-section">', $customerHtml);
-        $this->assertStringContainsString('امضا و مهر فروشنده</div>', $customerHtml);
-        $this->assertStringContainsString('امضای مشتری / تحویل‌گیرنده</div>', $customerHtml);
-
-        $preinvoice = $this->preinvoice([
-            ['product_id' => 7, 'quantity' => 1, 'price' => 150_000, 'line_discount_amount' => 0],
-        ], 0, 0);
-        $preinvoiceWarehouseHtml = view('prints.invoice', [
-            'printData' => $service->preinvoiceData($preinvoice, 'warehouse'),
-        ])->render();
-        $this->assertStringContainsString('<section class="signature-section">', $preinvoiceWarehouseHtml);
+        foreach (['customer', 'warehouse'] as $mode) {
+            foreach ([$service->invoiceData($invoice, $mode), $service->preinvoiceData($order, $mode)] as $data) {
+                $html = view('prints.invoice', ['printData' => $data])->render();
+                if ($mode === 'warehouse') {
+                    $this->assertWarehouseSheet($html, 1);
+                    continue;
+                }
+                $this->assertStringContainsString('class="sw-signatures"', $html);
+                $this->assertStringContainsString('امضا و مهر فروشنده', $html);
+                $this->assertStringContainsString('امضای مشتری', $html);
+            }
+        }
     }
 
     public function test_many_models_show_one_product_price_and_escape_variant_names_without_zero_discount_noise(): void
@@ -347,26 +333,18 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame(50, $data['customerGroups'][0]['quantity']);
         $this->assertCount(25, $data['customerGroups'][0]['items']);
         $html = view('prints.invoice', ['printData' => $data])->render();
+        $xpath = $this->xpath($html);
+        $this->assertCustomerLines($xpath, [['۵۰', '۱۰۰٬۰۰۰', '۵٬۰۰۰٬۰۰۰']]);
         $this->assertSame(1, substr_count($html, 'گارد سیلیکون'));
         $this->assertStringContainsString('مدل ۲۴ &lt;script&gt;', $html);
-        $this->assertStringContainsString('variant-row', $html);
-        $this->assertStringNotContainsString('model-schedule', $html);
-        $this->assertStringContainsString('print-money', $html);
-        $this->assertStringContainsString('۵٬۰۰۰٬۰۰۰', $html);
-        $this->assertStringContainsString('header-customer', $html);
-        $dom = new \DOMDocument();
-        @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
-        $xpath = new \DOMXPath($dom);
-        $rowNumbers = [];
-        foreach ($xpath->query('//span[@class="model-row-number"]') as $node) {
-            $rowNumbers[] = (int) strtr($node->textContent, array_combine(
-                preg_split('//u', '۰۱۲۳۴۵۶۷۸۹', -1, PREG_SPLIT_NO_EMPTY), str_split('0123456789')
-            ));
+        $this->assertSame(0, $xpath->query('//table[@class="sw-lines"]//script')->length);
+        $variants = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " sw-variants ")]//*[contains(concat(" ", normalize-space(@class), " "), " sw-model ")]');
+        $this->assertSame(25, $variants->length);
+        foreach ($variants as $index => $node) {
+            $this->assertStringContainsString('مدل '.\App\Support\SalesActivityFormat::fa($index).' <script>', $node->textContent);
+            $this->assertStringContainsString('۲', $node->textContent);
         }
-        $this->assertSame(range(1, 25), $rowNumbers);
-        $visibleText = '';
-        foreach ($xpath->query('//main//text()') as $node) $visibleText .= $node->textContent;
-        $this->assertDoesNotMatchRegularExpression('/[0-9]/', $visibleText);
+        $this->assertDoesNotMatchRegularExpression('/[0-9]/', $xpath->evaluate('string(//table[@class="sw-lines"])'));
         $this->assertStringNotContainsString('تخفیف این کالا', $html);
         $this->assertSame(5000000, $data['totals']['total']);
     }
@@ -388,6 +366,48 @@ class SalesPrintDiscountSummaryTest extends TestCase
         $this->assertSame($original,$invoice->items->pluck('quantity')->all());
         $edited=$invoice->items->reject(fn($item)=>$item->quantity===3)->values();
         $this->assertSame([1,2,5,4],$this->printService()->orderedItems($edited)->pluck('quantity')->all());
+    }
+
+    private function xpath(string $html): \DOMXPath
+    {
+        $dom = new \DOMDocument();
+        @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
+        return new \DOMXPath($dom);
+    }
+
+    private function assertCustomerLines(\DOMXPath $xpath, array $expected): void
+    {
+        $rows = $xpath->query('//table[@class="sw-lines"]/tbody/tr[contains(concat(" ", normalize-space(@class), " "), " sw-item ")]');
+        $this->assertSame(count($expected), $rows->length);
+        foreach ($rows as $index => $row) {
+            $this->assertSame(5, $xpath->query('./td', $row)->length);
+            foreach (['sw-qty', 'sw-unit', 'sw-amount'] as $column => $class) {
+                $cell = $xpath->evaluate('normalize-space(./td[contains(@class, "'.$class.'")])', $row);
+                $this->assertSame($expected[$index][$column], $cell, 'Row '.($index + 1).' '.$class);
+            }
+        }
+    }
+
+    private function assertSummaryAmount(\DOMXPath $xpath, string $label, string $expected): void
+    {
+        $amounts = $xpath->query('//table[contains(@class, "sw-totals")]//tr[normalize-space(td[1])="'.$label.'"]/td[2]');
+        $this->assertSame(1, $amounts->length, $label);
+        $this->assertSame($expected, preg_replace('/[^\x{06F0}-\x{06F9}٬]/u', '', $amounts->item(0)->textContent), $label);
+    }
+
+    private function assertWarehouseSheet(string $html, int $rows): void
+    {
+        $xpath = $this->xpath($html);
+        $this->assertSame(1, $xpath->query('//main[@class="warehouse-sheet"]')->length);
+        $this->assertSame($rows, $xpath->query('//tbody/tr/td/*[@class="collection-checkbox"]')->length);
+        foreach (['کد انبار', 'کنترل انبار', 'کنترل جمع‌آوری', 'کنترل نهایی', 'نام و امضا'] as $label) {
+            $this->assertStringContainsString($label, $html);
+        }
+        foreach (['ریال', 'قیمت واحد', 'تخفیف', 'مبلغ نهایی', 'جمع ارزش کالاها', 'هزینه ارسال', 'کارمزد',
+            'مبلغ پرداخت‌شده', 'مانده کل حساب مشتری', 'مانده بدهکاری مشتری', 'مشخصات واریز', 'امضای مشتری',
+            'امضا و مهر فروشنده', 'class="sw-signatures"'] as $hidden) {
+            $this->assertStringNotContainsString($hidden, $html);
+        }
     }
 
     private function printService(): SalesPrintDocumentService

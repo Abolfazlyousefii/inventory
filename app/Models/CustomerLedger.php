@@ -12,6 +12,7 @@ class CustomerLedger extends Model
      * but ignored everywhere a balance is calculated.
      */
     // Persisted cross-application references use Inventory's canonical namespace.
+    public const ARCHIVED_SALE = 'legacy_sale_archive';
     public const SITE_ACCOUNT_ALLOCATION = 'site_order_account_allocation';
     public const SITE_SHIPPING_CHARGE = 'site_order_shipping_cost';
     public const SITE_SHIPPING_INVOICED = 'site_order_shipping_cost_invoiced';
