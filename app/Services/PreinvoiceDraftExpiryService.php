@@ -25,6 +25,7 @@ class PreinvoiceDraftExpiryService {
             ->subHours(PreinvoiceOrder::DRAFT_RETENTION_HOURS);
 
         $candidates = PreinvoiceOrder::query()
+            ->where('id', '>', (int) config('sales_workflow.preserve_drafts_through_id', 0))
             ->where('status', PreinvoiceOrder::STATUS_DRAFT)
             ->whereDoesntHave('invoice')
             ->where('created_at', '<=', $cutoff)

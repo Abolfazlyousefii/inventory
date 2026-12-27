@@ -11,6 +11,8 @@ if (env('APP_ENV') === 'local') {
 
 return [
     'enabled' => env('SALES_WORKFLOW_ENABLED', false),
+    // Keep an existing backlog out of automatic deletion during a rollout.
+    'preserve_drafts_through_id' => (int) env('PREINVOICE_PRESERVE_DRAFTS_THROUGH_ID', 0),
     // Local review assignments must never change a shared role or be imported into production.
     'local_review_user_id' => env('APP_ENV') === 'local' ? env('SALES_LOCAL_REVIEW_USER_ID') : null,
     'local_discount_user_id' => env('APP_ENV') === 'local' ? env('SALES_LOCAL_DISCOUNT_USER_ID') : null,

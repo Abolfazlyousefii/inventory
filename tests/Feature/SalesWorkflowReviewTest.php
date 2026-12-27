@@ -73,6 +73,23 @@ final class SalesWorkflowReviewTest extends TestCase
         return $action === '' ? route('sales-workflow.show', $this->order) : route('sales-workflow.act', [$this->order, $action]);
     }
 
+    public function test_production_requires_explicit_activation_and_ignores_local_assignments(): void
+    {
+        $staff = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        $previous = app()->environment();
+        try {
+            app()->instance('env', 'production');
+            config(['sales_workflow.enabled' => false, 'sales_workflow.local_review_user_id' => $staff->id]);
+            $this->assertFalse(\App\Support\SalesWorkflow::enabled());
+            config(['sales_workflow.enabled' => true]);
+            $this->assertTrue(\App\Support\SalesWorkflow::enabled());
+            $this->assertFalse(\App\Support\SalesWorkflow::localAssignment($staff, $staff->id));
+            $this->assertFalse(\App\Support\SalesWorkflow::canReview($staff, 'manager'));
+        } finally {
+            app()->instance('env', $previous);
+        }
+    }
+
     public function test_local_review_assignment_is_individual_and_does_not_grant_finance(): void
     {
         $role = Role::findOrCreate('SaleManager', 'web');

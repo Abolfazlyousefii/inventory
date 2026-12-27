@@ -9,7 +9,7 @@ final class SalesWorkflow
 {
     public static function enabled(): bool
     {
-        return app()->environment('local', 'testing') && config('sales_workflow.enabled') === true;
+        return app()->environment('local', 'testing', 'production') && config('sales_workflow.enabled') === true;
     }
 
     public static function canReview(User $user, ?string $stage): bool
@@ -27,7 +27,8 @@ final class SalesWorkflow
     {
         $id = filter_var($configuredId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-        return self::enabled() && $id !== false && $user->getKey() === $id
+        return app()->environment('local', 'testing') && self::enabled()
+            && $id !== false && $user->getKey() === $id
             && $user->is_active && $user->can_access_erp;
     }
 
