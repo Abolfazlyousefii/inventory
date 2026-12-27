@@ -52,6 +52,7 @@ class SellerReturnsFixtureTest extends TestCase
         }
         File::ensureDirectoryExists(base_path('tmp'));
         foreach (['main' => [], 'page2' => ['page' => 2], 'healthy' => ['condition' => 'healthy'],
+            'aban' => ['date_from' => '1405/08/01', 'date_to' => '1405/08/30', 'seller_ids' => [$sellers[0]]],
             'single' => ['seller_ids' => [$sellers[0]]],
             'returned' => ['invoice_filter' => 'returned'],
             'no-returns' => ['invoice_filter' => 'without'], 'empty' => ['q' => 'بدون نتیجه']] as $name => $filters) {

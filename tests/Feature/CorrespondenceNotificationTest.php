@@ -99,7 +99,7 @@ class CorrespondenceNotificationTest extends TestCase
         $this->actingAs($recipient)->get(route('dashboard'))->assertOk()
             ->assertSee('data-correspondence-auto-open="1"', false)
             ->assertSee('Warehouse report')->assertSee(route('correspondence.show', $letter, false), false)
-            ->assertSee('sidebar-correspondence-badge--parent" data-correspondence-badge data-count="1"', false)
+            ->assertSee('sidebar-personnel-total-badge" data-personnel-total-badge data-count="1"', false)
             ->assertSee('sidebar-correspondence-badge--child" data-correspondence-badge data-count="1"', false)
             ->assertDontSee('Unrelated stock alert');
         $this->get(route('dashboard'))->assertOk()->assertSee('data-correspondence-auto-open="0"', false);

@@ -161,7 +161,7 @@ class AppServiceProvider extends ServiceProvider
 
         View::composer('layouts.sidebar', function ($view): void {
             $manager = auth()->user();
-            $canView = $manager && app(\App\Services\SalesQuotaAccess::class)->canApprove($manager);
+            $canView = $manager instanceof User && app(\App\Services\SalesQuotaAccess::class)->canApprove($manager);
             $view->with('quotaApproverVisible', (bool) $canView);
             if ($canView && ! isset($view->getData()['quotaPendingCount'])) {
                 $view->with('quotaPendingCount', app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($manager));

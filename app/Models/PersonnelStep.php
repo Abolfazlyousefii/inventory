@@ -8,7 +8,7 @@ class PersonnelStep extends Model
 {
     protected $guarded = ['id'];
 
-    protected $casts = ['decided_at' => 'datetime'];
+    protected $casts = ['decided_at' => 'datetime', 'viewed_at' => 'datetime'];
 
     public function approver()
     {

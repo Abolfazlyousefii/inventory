@@ -27,9 +27,10 @@
     $fa = fn ($value) => strtr((string) $value, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $advancedCount = collect($filters)->only(['number','sender','priority','status','read','from','until','near','attention'])->filter()->count();
     $hasFilters = collect($filters)->except(['box','entry_kind','recipient_kind'])->filter()->isNotEmpty();
+    $emptyIsFiltered = $hasFilters || $box === 'search';
 @endphp
 <div class="co co-inbox" dir="rtl">
-    @include('correspondence.inbox-heading',['headingActionUrl'=>route('correspondence.choose-type'),'headingActionLabel'=>'نامه جدید'])
+    @include('correspondence.inbox-heading',['headingActionUrl'=>route('correspondence.choose-type'),'headingActionLabel'=>'نامه جدید','headingAccent'=>$box])
     <section class="co-panel co-inbox-panel ci-panel">
         <form method="get" action="{{ route('correspondence.index') }}" class="co-filters ci-filters">
             <input type="hidden" name="box" value="{{ $box }}">
@@ -79,7 +80,7 @@
             </div>
             <div class="ci-quick" aria-label="فیلترهای سریع">
                 @if($counts['payouts'] > 0)
-                    <a class="ci-quick-link ci-attention" href="{{ route('correspondence.index',['box'=>'inbox','status'=>'awaiting_payment']) }}">
+                    <a class="ci-quick-link ci-quick-link--payouts ci-quick-link--payment ci-attention" href="{{ route('correspondence.index',['box'=>'inbox','status'=>'awaiting_payment']) }}">
                         @include('correspondence.icon',['icon'=>'file'])<span>در انتظار واریز</span><strong>{{ $fa($counts['payouts']) }}</strong>
                     </a>
                 @endif
@@ -89,7 +90,7 @@
                     ['pending','ارجاع در انتظار اقدام',['box'=>'received','status'=>'pending']],
                     ['near','مهلت نزدیک',['box'=>'search','near'=>1]],
                 ] as [$key,$label,$params])
-                    <a class="ci-quick-link {{ $key==='unread'?'ci-attention':'' }}" href="{{ route('correspondence.index',$params) }}" @if($key==='unread') data-co-unread-count="{{ $counts[$key] }}" @endif>@include('correspondence.icon',['icon'=>$key==='unread'?'mail':$key])<span>{{ $label }}</span><strong>{{ $fa($counts[$key]) }}</strong></a>
+                    <a @class(['ci-quick-link', 'ci-quick-link--'.$key, 'ci-attention' => $key==='unread']) href="{{ route('correspondence.index',$params) }}" @if($key==='unread') data-co-unread-count="{{ $counts[$key] }}" @endif>@include('correspondence.icon',['icon'=>$key==='unread'?'mail':$key])<span>{{ $label }}</span><strong>{{ $fa($counts[$key]) }}</strong></a>
                 @endforeach
             </div>
         </div>
@@ -97,49 +98,36 @@
             @include('correspondence.inbox-tabs')
         @endif
         @if($letters->isEmpty())
-            <div class="co-empty"><span class="co-empty-icon">@include('correspondence.icon',['icon'=>$paymentOnly?'file':'mail'])</span><h3>{{ $includesPayments ? 'موردی در این فهرست نیست' : 'نامه‌ای در این فهرست نیست' }}</h3></div>
-        @else
-            <div class="co-mail-list">
-                <div class="co-mail-head" aria-hidden="true"><span>{{ $includesPayments ? 'موضوع / شرح درخواست' : 'موضوع نامه' }}</span><span>فرستنده</span><span>{{ $paymentOnly ? 'وضعیت' : 'وضعیت / اولویت' }}</span><span>تاریخ ارسال</span><span></span></div>
-                <ul class="co-mail-items">
-                @foreach($letters as $row)
-                    @if($row instanceof \App\Models\PersonnelEntry)
-                        @include('correspondence.payment-row', ['item'=>$row])
-                        @continue
-                    @endif
-                    @php
-                        $letter = $row;
-                        $mail = $letter->mailboxes->first();
-                        $myKind = $box === 'inbox' ? $letter->recipients->first()?->kind : null;
-                        $isCopy = $myKind === 'cc';
-                        $referral = in_array($box,['received','referred']) ? $letter->referrals->first(fn($r)=> (int) ($box==='received'?$r->to_user_id:$r->from_user_id)===(int)auth()->id()) : null;
-                        $status = $letter->closed_at ? 'closed' : ($referral?->status ?? $mail?->status ?? 'sent');
-                        $unread = $unreadIds->has($letter->id);
-                        $isReply = $letter->relation_type === 'reply' && $letter->related_letter_id;
-                        $url = route($letter->sent_at?'correspondence.show':'correspondence.edit',$letter);
-                    @endphp
-                    <li @class(['co-mail-item','co-unread'=>$unread,'ci-reply-item'=>$isReply,'ci-copy-item'=>$isCopy]) @if($myKind) data-ci-recipient-kind="{{ $myKind }}" @endif data-co-attention="{{ $unread ? '1' : '0' }}" @if($isReply) data-co-reply-id="{{ $letter->id }}" @endif>
-                        <a class="co-mail-row" href="{{ $url }}">
-                            <div class="co-mail-main">
-                                <span class="co-mail-icon">@include('correspondence.icon',['icon'=>$isCopy?'copy':($isReply?'referred':($letter->sent_at?'mail':'drafts'))])</span>
-                                <div class="co-mail-text">
-                                    <strong class="co-letter-link">{{ $letter->subject ?: 'بدون موضوع' }}</strong>
-                                    <span class="co-mail-sub">@if($isCopy)<span class="ci-copy-label">رونوشت</span>@endif@if($isReply)<span class="ci-reply-label">پاسخ نامه</span>@elseif($letter->relation_type==='correction')<span class="ci-reply-label">اصلاحیه</span>@endif<bdi>{{ $letter->number ?: 'پیش‌نویس' }}</bdi>@if($unread)<span class="co-unread-label"><span class="co-dot"></span>{{ $mail && !$mail->read_at ? 'خوانده‌نشده' : 'نیازمند مشاهده' }}</span>@elseif($letter->sent_at && $box !== 'sent')<span class="co-sr-only">خوانده شده</span>@endif</span>
-                                    @if($box === 'sent' && $letter->relationLoaded('readReceipts'))
-                                        @include('correspondence.read-receipts',['letter'=>$letter,'expanded'=>false])
-                                    @endif
-                                </div>
-                            </div>
-                            <div class="co-mail-sender"><span class="co-mobile-label">فرستنده</span>{{ $letter->sender->name }}</div>
-                            <div class="co-mail-status"><span class="co-status co-status-{{ $status }}">{{ !$letter->sent_at?'پیش‌نویس':$statuses[$status] }}</span><span class="co-pill co-{{ $letter->priority }}">{{ $priorities[$letter->priority] }}</span></div>
-                            <div class="co-mail-date"><span class="co-mobile-label">تاریخ ارسال</span>{{ \App\Support\JalaliDate::dateTime($letter->sent_at) }}@if($referral?->due_at || $letter->due_at)<small>مهلت: {{ \App\Support\JalaliDate::dateTime($referral?->due_at ?? $letter->due_at) }}</small>@endif</div>
-                            <span class="co-mail-open"><span class="co-sr-only">{{ $letter->sent_at?'مشاهده نامه':'ادامه ویرایش' }}</span>@include('correspondence.icon',['icon'=>'arrow'])</span>
-                        </a>
-                    </li>
-                @endforeach
-                </ul>
+            <div class="co-empty ci-empty-state" data-co-empty-state>
+                <span class="co-empty-icon ci-empty-icon">@include('correspondence.icon',['icon'=>$emptyIsFiltered?'search':($paymentOnly?'file':'mail')])</span>
+                <div class="ci-empty-copy">
+                    <h3>{{ $emptyIsFiltered ? 'نتیجه‌ای پیدا نشد' : ($includesPayments ? 'درخواستی در این فهرست نیست' : 'نامه‌ای در این صندوق نیست') }}</h3>
+                    <p>{{ $emptyIsFiltered ? 'عبارت جست‌وجو یا فیلترهای انتخاب‌شده را تغییر دهید یا فیلترها را پاک کنید.' : 'در حال حاضر موردی برای نمایش در این بخش وجود ندارد.' }}</p>
+                </div>
+                @if($hasFilters)
+                    <a class="co-button ci-empty-action" href="{{ route('correspondence.index',['box'=>$box,'entry_kind'=>$entryKind,'recipient_kind'=>$recipientKind]) }}">پاک کردن فیلترها</a>
+                @elseif($box === 'search')
+                    <a class="co-button ci-empty-action" href="{{ route('correspondence.index',['box'=>'inbox']) }}">بازگشت به صندوق ورودی</a>
+                @endif
             </div>
-            <div class="co-pagination">{{ $letters->links() }}</div>
+        @else
+            <div class="ci-infinite-scroll" data-co-infinite-scroll data-next-page-url="{{ $letters->nextPageUrl() ?? '' }}">
+                <div class="co-mail-list">
+                    <div class="co-mail-head" aria-hidden="true"><span>{{ $includesPayments ? 'موضوع / شرح درخواست' : 'موضوع نامه' }}</span><span>فرستنده</span><span>{{ $paymentOnly ? 'وضعیت' : 'وضعیت / اولویت' }}</span><span>تاریخ ارسال</span><span></span></div>
+                    <ul class="co-mail-items" data-co-mail-items>
+                        @include('correspondence.mail-items')
+                    </ul>
+                </div>
+                <div class="ci-infinite-status" role="status" aria-live="polite">
+                    <span class="ci-infinite-loading" data-co-infinite-loading hidden>
+                        <span class="ci-infinite-spinner" aria-hidden="true"></span>
+                        در حال بارگذاری نامه‌های بعدی…
+                    </span>
+                    <span class="ci-infinite-end" data-co-infinite-end @if($letters->hasMorePages()) hidden @endif>همه موارد نمایش داده شدند.</span>
+                    <span class="ci-infinite-sentinel" data-co-infinite-sentinel aria-hidden="true"></span>
+                    <a class="ci-load-more" data-co-load-more href="{{ $letters->nextPageUrl() ?: '#' }}" @if(!$letters->hasMorePages()) hidden @endif>بارگذاری بیشتر</a>
+                </div>
+            </div>
         @endif
     </section>
 </div>

@@ -148,6 +148,68 @@ class AppShellLayoutTest extends TestCase
         $this->assertStringNotContainsString('گزارش مالی', $warehouse);
     }
 
+
+    public function test_primary_sidebar_icons_use_one_local_svg_sprite_for_every_main_section(): void
+    {
+        $sidebar = file_get_contents(resource_path('views/layouts/sidebar.blade.php'));
+        $icons = ['dashboard', 'products', 'warehouse', 'sales', 'finance', 'personnel', 'config'];
+
+        $this->assertStringContainsString(
+            '<svg class="sidebar-symbols" aria-hidden="true" focusable="false">',
+            $sidebar
+        );
+
+        foreach ($icons as $icon) {
+            $symbol = 'sidebar-icon-'.$icon;
+
+            $this->assertSame(
+                1,
+                substr_count($sidebar, '<symbol id="'.$symbol.'"'),
+                "The {$icon} sidebar icon must have exactly one SVG symbol."
+            );
+            $this->assertSame(
+                1,
+                substr_count($sidebar, '<use href="#'.$symbol.'"/>'),
+                "The {$icon} sidebar section must reference its matching SVG symbol exactly once."
+            );
+        }
+
+        $this->assertStringNotContainsString(
+            '<svg class="sidebar-icon" viewBox=',
+            $sidebar,
+            'Primary sidebar icons must use the shared SVG sprite rather than inline one-off markup.'
+        );
+    }
+
+    public function test_admin_sidebar_renders_all_primary_section_icons_from_the_shared_sprite(): void
+    {
+        $html = $this->renderSidebar(['admin'], [], 'dashboard', '/dashboard');
+
+        foreach (['dashboard', 'products', 'warehouse', 'sales', 'finance', 'personnel', 'config'] as $icon) {
+            $this->assertStringContainsString(
+                '<use href="#sidebar-icon-'.$icon.'"/>',
+                $html,
+                "The admin sidebar must render the {$icon} icon."
+            );
+        }
+    }
+
+    public function test_primary_sidebar_icon_tiles_keep_consistent_dimensions_in_expanded_and_collapsed_modes(): void
+    {
+        $css = file_get_contents(public_path('css/sidebar.css'));
+
+        $this->assertMatchesRegularExpression(
+            '/\.app-sidebar \.sidebar-icon\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px;/s',
+            $css
+        );
+        $this->assertMatchesRegularExpression(
+            '/body\.sidebar-collapsed \.sidebar-icon\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px;/s',
+            $css
+        );
+        $this->assertStringContainsString('linear-gradient(145deg', $css);
+        $this->assertStringContainsString('.app-sidebar .sidebar-section-link.is-active .sidebar-icon', $css);
+    }
+
     private function renderSidebar(array $roles, array $permissions, string $routeName, string $path): string
     {
         $user = new class($roles, $permissions) extends GenericUser

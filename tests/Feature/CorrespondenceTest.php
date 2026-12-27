@@ -531,4 +531,326 @@ class CorrespondenceTest extends TestCase
             ->assertSee('--co-type-accent: #b96a2d', false);
     }
 
+
+    public function test_compose_emoji_picker_is_accessible_and_letter_body_preserves_emoji(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person('staff');
+        $recipient->update(['manager_id' => $sender->id]);
+
+        $this->actingAs($sender)
+            ->get(route('correspondence.create'))
+            ->assertOk()
+            ->assertSee('data-co-emoji-picker', false)
+            ->assertSee('data-co-emoji-toggle', false)
+            ->assertSee('aria-expanded="false"', false)
+            ->assertSee('data-co-emoji-panel', false)
+            ->assertSee('aria-controls="co-emoji-panel"', false)
+            ->assertSee('data-co-letter-body', false)
+            ->assertSee('data-co-emoji="🙏"', false);
+
+        $body = 'با سلام 😊🙏✨';
+
+        $this->post(route('correspondence.store'), $this->payload([$recipient->id], ['body' => $body]))
+            ->assertRedirect();
+
+        $letter = Letter::where('subject', 'Test letter')->firstOrFail();
+
+        $this->assertSame($body, $letter->fresh()->body);
+
+        $this->actingAs($recipient)
+            ->get(route('correspondence.show', $letter))
+            ->assertOk()
+            ->assertSee($body);
+    }
+
+
+    public function test_letter_detail_has_distinct_phase_one_document_and_action_regions(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person();
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload(
+            [$recipient->id],
+            ['subject' => 'Phase one detail presentation']
+        ))->assertRedirect();
+
+        $letter = Letter::where('subject', 'Phase one detail presentation')->firstOrFail();
+
+        $response = $this->actingAs($sender)
+            ->get(route('correspondence.show', $letter))
+            ->assertOk();
+
+        $html = $response->getContent();
+
+        foreach ([
+            'cw-letter-overview',
+            'cw-letter-title-wrap',
+            'cw-letter-status',
+            'cw-meta-card--to',
+            'cw-meta-card--cc',
+            'cw-meta-card--due',
+            'cw-meta-card--status',
+            'cw-body-card',
+            'cw-side-state',
+            'cw-action-primary',
+        ] as $hook) {
+            $this->assertStringContainsString($hook, $html, "Missing phase-one detail design hook: {$hook}");
+        }
+    }
+
+
+
+    public function test_shared_reply_composer_has_a_searchable_emoji_editor_and_distinguishes_own_messages(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person();
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload(
+            [$recipient->id],
+            ['subject' => 'Phase two conversation editor']
+        ))->assertRedirect();
+
+        $letter = Letter::where('subject', 'Phase two conversation editor')->firstOrFail();
+
+        $this->actingAs($recipient)
+            ->get(route('correspondence.show', $letter))
+            ->assertOk()
+            ->assertSee('cw-reply-composer', false)
+            ->assertSee('data-co-discussion-body', false)
+            ->assertSee('data-co-emoji-picker', false)
+            ->assertSee('data-co-emoji-search', false)
+            ->assertSee('data-co-emoji-keywords="تشکر', false)
+            ->assertSee('id="co-discussion-emoji-panel"', false)
+            ->assertSee('data-co-emoji-empty', false)
+            ->assertSee('ارسال پاسخ', false);
+
+        $this->post(route('correspondence.discussion.store', $letter), [
+            'discussion_body' => 'پاسخ من 😊',
+        ])->assertRedirect();
+
+        $this->get(route('correspondence.show', $letter))
+            ->assertOk()
+            ->assertSee('cw-legacy-row is-mine', false)
+            ->assertSee('پاسخ من 😊');
+    }
+
+
+
+    public function test_emoji_picker_popovers_align_inside_the_right_to_left_correspondence_content(): void
+    {
+        $sender = $this->person();
+        $recipient = $this->person();
+
+        $this->actingAs($sender)->post('/correspondence', $this->payload(
+            [$recipient->id],
+            ['subject' => 'Emoji picker layout regression']
+        ))->assertRedirect();
+
+        $letter = Letter::where('subject', 'Emoji picker layout regression')->firstOrFail();
+
+        $html = $this->actingAs($sender)
+            ->get(route('correspondence.show', $letter))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertMatchesRegularExpression(
+            '/\\.co \\.co-emoji-panel\\s*\\{(?=[^}]*inset-inline-start\\s*:\\s*0\\s*;)(?=[^}]*inset-inline-end\\s*:\\s*auto\\s*;)[^}]*\\}/s',
+            $html,
+            'The shared emoji picker must open leftward from its right-aligned trigger in RTL layouts.'
+        );
+
+        $this->assertMatchesRegularExpression(
+            '/\\.co\\.cw \\.cw-reply-tools \\.co-emoji-panel\\s*\\{(?=[^}]*inset-inline-start\\s*:\\s*0\\s*;)(?=[^}]*inset-inline-end\\s*:\\s*auto\\s*;)[^}]*\\}/s',
+            $html,
+            'The shared-reply emoji picker must not extend underneath the fixed right sidebar.'
+        );
+    }
+
+
+
+    public function test_inbox_navigation_and_filter_controls_have_distinct_muted_color_variants(): void
+    {
+        $actor = $this->person();
+        $boxes = ['inbox', 'sent', 'drafts', 'received', 'referred', 'archive'];
+
+        foreach ($boxes as $box) {
+            $html = $this->actingAs($actor)
+                ->get(route('correspondence.index', ['box' => $box]))
+                ->assertOk()
+                ->getContent();
+
+            $this->assertStringContainsString('ci-heading--'.$box, $html);
+            $this->assertStringContainsString('ci-tab--'.$box, $html);
+        }
+
+        $html = $this->get(route('correspondence.index', ['box' => 'inbox']))
+            ->assertOk()
+            ->getContent();
+
+        foreach (['unread', 'urgent', 'pending', 'near'] as $filter) {
+            $this->assertStringContainsString('ci-quick-link--'.$filter, $html);
+        }
+
+        foreach (['all', 'letter', 'to', 'cc'] as $kind) {
+            $this->assertStringContainsString('ci-kind-link--'.$kind, $html);
+        }
+
+        foreach ([
+            '--ci-blue-soft',
+            '--ci-violet-soft',
+            '--ci-green-soft',
+            '--ci-amber-soft',
+            '--ci-slate-soft',
+            '.ci-tab--inbox.is-active',
+            '.ci-tab--drafts.is-active',
+            '.ci-quick-link--urgent',
+            '.ci-kind-link--cc.is-active',
+        ] as $designHook) {
+            $this->assertStringContainsString($designHook, $html);
+        }
+    }
+
+
+
+    public function test_correspondence_inbox_loads_more_rows_as_json_without_visible_pagination(): void
+    {
+        $sender = $this->person();
+        $reader = $this->person();
+        $other = $this->person();
+
+        for ($i = 1; $i <= 23; $i++) {
+            $letter = Letter::create([
+                'sender_id' => $sender->id,
+                'submission_key' => (string) Str::uuid(),
+                'subject' => 'Infinite scroll example '.$i,
+                'body' => 'Body',
+                'priority' => 'normal',
+                'sent_at' => now()->subSeconds($i),
+            ]);
+
+            $letter->recipients()->create(['user_id' => $reader->id, 'kind' => 'to']);
+            $letter->recipients()->create(['user_id' => $other->id, 'kind' => 'to']);
+            $letter->mailboxes()->create(['user_id' => $reader->id, 'status' => 'pending']);
+        }
+
+        $this->actingAs($reader)
+            ->get(route('correspondence.index', ['box' => 'inbox', 'subject' => 'Infinite']))
+            ->assertOk()
+            ->assertSee('data-co-infinite-scroll', false)
+            ->assertSee('data-co-infinite-sentinel', false)
+            ->assertSee('data-co-load-more', false)
+            ->assertDontSee('class="co-pagination"', false)
+            ->assertSee('data-co-row-key="letter:', false);
+
+        $response = $this->getJson(route('correspondence.index', [
+            'box' => 'inbox',
+            'subject' => 'Infinite',
+            'page' => 2,
+        ]));
+
+        $response->assertOk()
+            ->assertJsonStructure(['html', 'next_page_url', 'has_more', 'current_page', 'per_page'])
+            ->assertJsonPath('has_more', false)
+            ->assertJsonPath('current_page', 2)
+            ->assertJsonPath('per_page', 20);
+
+        $html = $response->json('html');
+        $this->assertSame(3, substr_count($html, 'class="co-mail-item'));
+        $this->assertStringContainsString('data-co-row-key="letter:', $html);
+        $this->assertStringNotContainsString('co-pagination', $html);
+    }
+
+
+
+    public function test_inbox_statuses_use_distinct_semantic_badges_and_drafts_have_their_own_state(): void
+    {
+        $sender = $this->person();
+        $reader = $this->person();
+        $statuses = ['pending', 'reviewing', 'answered', 'completed', 'sent', 'closed'];
+
+        foreach ($statuses as $index => $status) {
+            $letter = Letter::create([
+                'sender_id' => $sender->id,
+                'submission_key' => (string) Str::uuid(),
+                'subject' => 'Status badge '.$status,
+                'body' => 'Body',
+                'priority' => 'normal',
+                'sent_at' => now()->subSeconds($index + 1),
+                'closed_at' => $status === 'closed' ? now() : null,
+            ]);
+
+            $letter->recipients()->create(['user_id' => $reader->id, 'kind' => 'to']);
+            $letter->mailboxes()->create([
+                'user_id' => $reader->id,
+                'status' => $status === 'closed' ? 'pending' : $status,
+            ]);
+        }
+
+        $inboxHtml = $this->actingAs($reader)
+            ->get(route('correspondence.index', ['box' => 'inbox']))
+            ->assertOk()
+            ->getContent();
+
+        foreach ($statuses as $status) {
+            $this->assertStringContainsString('co-status-'.$status, $inboxHtml);
+        }
+
+        Letter::create([
+            'sender_id' => $reader->id,
+            'submission_key' => (string) Str::uuid(),
+            'subject' => 'Draft status badge',
+            'body' => 'Draft body',
+            'priority' => 'normal',
+        ]);
+
+        $draftHtml = $this->get(route('correspondence.index', ['box' => 'drafts']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('co-status-draft', $draftHtml);
+    }
+
+    public function test_filtered_empty_mailbox_explains_no_results_and_offers_to_clear_filters(): void
+    {
+        $reader = $this->person();
+
+        $html = $this->actingAs($reader)
+            ->get(route('correspondence.index', ['box' => 'inbox', 'subject' => 'No matching subject']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('data-co-empty-state', $html);
+        $this->assertStringContainsString('نتیجه‌ای پیدا نشد', $html);
+        $this->assertStringContainsString('پاک کردن فیلترها', $html);
+        $this->assertStringContainsString('ci-empty-action', $html);
+    }
+
+    public function test_single_page_inbox_shows_the_end_state_and_uses_mobile_mail_cards(): void
+    {
+        $sender = $this->person();
+        $reader = $this->person();
+        $letter = Letter::create([
+            'sender_id' => $sender->id,
+            'submission_key' => (string) Str::uuid(),
+            'subject' => 'Single page end state',
+            'body' => 'Body',
+            'priority' => 'normal',
+            'sent_at' => now(),
+        ]);
+        $letter->recipients()->create(['user_id' => $reader->id, 'kind' => 'to']);
+        $letter->mailboxes()->create(['user_id' => $reader->id, 'status' => 'pending']);
+
+        $html = $this->actingAs($reader)
+            ->get(route('correspondence.index', ['box' => 'inbox']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('data-co-infinite-end', $html);
+        $this->assertStringNotContainsString('data-co-infinite-end hidden', $html);
+        $this->assertStringContainsString('ci-mobile-mail-card', $html);
+        $this->assertStringContainsString('.co .ci-mobile-mail-card', $html);
+    }
+
+
 }

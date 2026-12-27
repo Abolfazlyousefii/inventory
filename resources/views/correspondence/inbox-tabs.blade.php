@@ -27,7 +27,7 @@
             }
             $activeTab = ($recipientKind ?? $entryKind ?? 'all') === $tabKey;
         @endphp
-        <a @class(['ci-kind-link', 'is-active' => $activeTab]) href="{{ route('correspondence.index', $params) }}" data-ci-kind-filter="{{ $tabKey }}" @if($activeTab) aria-current="page" @endif>
+        <a @class(['ci-kind-link', 'ci-kind-link--'.$tabKey, 'is-active' => $activeTab]) href="{{ route('correspondence.index', $params) }}" data-ci-kind-filter="{{ $tabKey }}" @if($activeTab) aria-current="page" @endif>
             @include('correspondence.icon',['icon'=>$icon])<span>{{ $label }}</span>
             @if(isset($tabCounts[$tabKey]))<strong>{{ $fa($tabCounts[$tabKey]) }}</strong>@endif
         </a>

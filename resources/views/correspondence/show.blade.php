@@ -10,6 +10,7 @@
     $statuses=\App\Models\Letter::STATUSES;
     $isSender=(int)$letter->sender_id===(int)$actor->id;
     $open=!$letter->closed_at;
+    $letterStatus=$letter->closed_at ? 'closed' : ($mailbox?->status ?? 'sent');
     $incoming=$letter->referrals->where('to_user_id',$actor->id)->whereIn('status',['pending','reviewing']);
     $fa = fn ($value) => strtr((string) $value, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $names=$letter->mailboxes->mapWithKeys(fn($m)=>[$m->user_id=>$m->user->name]);
@@ -21,9 +22,9 @@
     <header class="cw-top co-no-print">
         <a class="cw-back" href="{{ route('correspondence.index') }}">@include('correspondence.icon',['icon'=>'back']) مکاتبات اداری</a>
         <span class="cw-breadcrumb">/</span><span class="cw-kicker">{{ $letter->relation_type === 'reply' ? 'پاسخ نامه' : 'پرونده نامه' }}</span>
-        <button class="co-button cw-print" type="button" data-co-print>@include('correspondence.icon',['icon'=>'print']) چاپ</button>
+        <button class="co-button cw-print cw-top-print" type="button" data-co-print>@include('correspondence.icon',['icon'=>'print']) چاپ</button>
         @if($open && $letter->related_letter_id === null)
-            <a class="co-button co-primary" href="#co-discussion-body">@include('correspondence.icon',['icon'=>'referred']) پاسخ به همه</a>
+            <a class="co-button co-primary cw-top-primary" href="#co-discussion-body">@include('correspondence.icon',['icon'=>'referred']) پاسخ به همه</a>
         @endif
         @unless($isSender)
             <a class="co-button" data-co-reply-action href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'reply']) }}">@include('correspondence.icon',['icon'=>'referred']) نامهٔ پاسخ جداگانه</a>
@@ -32,32 +33,90 @@
     <div class="cw-workspace">
         <article class="co-document cw-paper">
             <header class="cw-letter-head">
-                <div class="cw-letter-tag"><span class="cw-letter-icon">@include('correspondence.icon',['icon'=>'file'])</span><div><span class="cw-kicker">{{ $letter->relation_type === 'reply' ? 'پاسخ نامه' : ($letter->relation_type==='correction' ? 'اصلاحیه نامه' : 'نامه رسمی آریا گستر') }}</span><bdi class="cw-number">{{ $letter->number }}</bdi></div><div class="cw-tags"><span class="co-pill co-{{ $letter->priority }}">{{ $priorities[$letter->priority] }}</span><span class="co-pill">{{ $letter->closed_at?'مختومه':($statuses[$mailbox?->status ?? 'sent']) }}</span></div></div>
-                <h1>{{ $letter->subject }}</h1>
+                <div class="cw-letter-overview">
+                    <div class="cw-letter-tag">
+                        <span class="cw-letter-icon">@include('correspondence.icon',['icon'=>'file'])</span>
+                        <div class="cw-letter-ident">
+                            <span class="cw-kicker">{{ $letter->relation_type === 'reply' ? 'پاسخ نامه' : ($letter->relation_type==='correction' ? 'اصلاحیه نامه' : 'نامه رسمی آریا گستر') }}</span>
+                            <bdi class="cw-number">{{ $letter->number }}</bdi>
+                        </div>
+                    </div>
+                    <div class="cw-tags">
+                        <span class="co-pill co-{{ $letter->priority }}">{{ $priorities[$letter->priority] }}</span>
+                        <span class="co-pill cw-letter-status cw-letter-status--{{ $letterStatus }}">
+                            <span class="cw-status-dot" aria-hidden="true"></span>
+                            {{ $letter->closed_at ? 'مختومه' : ($statuses[$letterStatus] ?? 'ارسال‌شده') }}
+                        </span>
+                    </div>
+                </div>
+                <div class="cw-letter-title-wrap">
+                    <span class="cw-kicker cw-subject-label">موضوع نامه</span>
+                    <h1>{{ $letter->subject }}</h1>
+                </div>
                 @if($parentLetter)
                     <a class="cw-parent-link co-no-print" href="{{ route('correspondence.show',$parentLetter) }}">@include('correspondence.icon',['icon'=>'referred'])<span><small>نامه مبنا · <bdi>{{ $parentLetter->number }}</bdi></small><strong>{{ $parentLetter->subject }}</strong></span>@include('correspondence.icon',['icon'=>'arrow'])</a>
                 @endif
                 <div class="cw-author"><span class="cw-avatar">@include('correspondence.icon',['icon'=>'person'])</span><div><span class="cw-kicker">فرستنده</span><strong>{{ $letter->sender->name }}</strong></div><time>{{ \App\Support\JalaliDate::dateTime($letter->sent_at) }}</time></div>
             </header>
-<dl class="co-meta">
-            <div><dt>گیرندگان اصلی</dt><dd>{{ $letter->recipients->where('kind','to')->pluck('user.name')->implode('، ') }}</dd></div>
-            <div><dt>رونوشت</dt><dd>{{ $letter->recipients->where('kind','cc')->pluck('user.name')->implode('، ') ?: '—' }}</dd></div>
-            <div><dt>مهلت اقدام</dt><dd>{{ \App\Support\JalaliDate::dateTime($letter->due_at) }}</dd></div>
-            <div><dt>وضعیت نامه</dt><dd>{{ $letter->closed_at?'مختومه در '.\App\Support\JalaliDate::dateTime($letter->closed_at):'در جریان' }}</dd></div>
+<dl class="co-meta cw-meta-grid" aria-label="مشخصات نامه">
+            <div class="cw-meta-card cw-meta-card--to">
+                <dt><span class="cw-meta-icon">@include('correspondence.icon',['icon'=>'person'])</span><span>گیرندگان اصلی</span></dt>
+                <dd>{{ $letter->recipients->where('kind','to')->pluck('user.name')->implode('، ') }}</dd>
+            </div>
+            <div class="cw-meta-card cw-meta-card--cc">
+                <dt><span class="cw-meta-icon">@include('correspondence.icon',['icon'=>'copy'])</span><span>رونوشت</span></dt>
+                <dd>{{ $letter->recipients->where('kind','cc')->pluck('user.name')->implode('، ') ?: '—' }}</dd>
+            </div>
+            <div class="cw-meta-card cw-meta-card--due">
+                <dt><span class="cw-meta-icon">@include('correspondence.icon',['icon'=>'near'])</span><span>مهلت اقدام</span></dt>
+                <dd>{{ \App\Support\JalaliDate::dateTime($letter->due_at) }}</dd>
+            </div>
+            <div class="cw-meta-card cw-meta-card--status">
+                <dt><span class="cw-meta-icon">@include('correspondence.icon',['icon'=>'check'])</span><span>وضعیت نامه</span></dt>
+                <dd>{{ $letter->closed_at?'مختومه در '.\App\Support\JalaliDate::dateTime($letter->closed_at):'در جریان' }}</dd>
+            </div>
         </dl>
-<div class="co-body-area"><h3 class="cw-kicker">متن نامه</h3><div class="co-letter-body">{{ $letter->body }}</div></div>
-        <section class="co-files"><h3>@include('correspondence.icon',['icon'=>'clip']) پیوست‌ها <span class="co-detail-count">{{ $fa($letter->attachments->whereNull('removed_at')->count()) }}</span></h3>
+<div class="co-body-area cw-body-card">
+            <div class="cw-body-heading">
+                <span class="cw-body-icon">@include('correspondence.icon',['icon'=>'file'])</span>
+                <div>
+                    <h3 class="cw-kicker">متن نامه</h3>
+                    <p class="cw-body-caption">محتوای رسمی این مکاتبه</p>
+                </div>
+            </div>
+            <div class="co-letter-body">{{ $letter->body }}</div>
+        </div>
+        <section class="co-files cw-attachments-card"><h3>@include('correspondence.icon',['icon'=>'clip']) پیوست‌ها <span class="co-detail-count">{{ $fa($letter->attachments->whereNull('removed_at')->count()) }}</span></h3>
             @forelse($letter->attachments->whereNull('removed_at') as $file)
                 <a class="co-file" href="{{ route('correspondence.download',[$letter,$file->id]) }}">@include('correspondence.icon',['icon'=>'download'])<strong>{{ $file->name }}</strong><small>{{ number_format($file->size/1024,1) }} KB</small><span>دریافت</span></a>
             @empty<p class="co-muted">پیوستی ندارد</p>@endforelse
         </section>
         </article>
         <aside class="cw-side co-no-print" aria-label="اقدامات نامه">
-            <div class="cw-side-top"><h2>اقدامات</h2><span class="cw-kicker">{{ $open ? 'در جریان' : 'مختومه' }}</span></div>
+            <div class="cw-side-top">
+                <div class="cw-side-heading">
+                    <h2>اقدامات</h2>
+                    <p class="cw-help">مدیریت و پیگیری این نامه</p>
+                </div>
+                <span class="cw-side-state {{ $open ? 'is-open' : 'is-closed' }}">
+                    <span aria-hidden="true"></span>{{ $open ? 'در جریان' : 'مختومه' }}
+                </span>
+            </div>
             <div class="cw-tools co-actions">
-            @if($letter->editableBy($actor))<a class="co-button" href="{{ route('correspondence.edit',$letter) }}">ویرایش (تا {{ \App\Support\JalaliDate::dateTime($letter->sent_at->copy()->addMinutes(15)) }})</a>@elseif($isSender)<a class="co-button" href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'correction']) }}">نامه تکمیلی / اصلاحیه</a>@endif
-            <form method="post" action="{{ route($mailbox?->archived_at?'correspondence.restore':'correspondence.archive',$letter) }}">@csrf<button class="co-button" type="submit">@include('correspondence.icon',['icon'=>'archive']) {{ $mailbox?->archived_at?'خروج از بایگانی':'بایگانی شخصی' }}</button></form>
-            @if($isSender && $open)<form method="post" action="{{ route('correspondence.close',$letter) }}" data-co-confirm="نامه مختومه شود؟ تمام سوابق حفظ خواهند شد.">@csrf<button class="co-button co-danger" type="submit">مختومه کردن</button></form>@endif
+            @if($letter->editableBy($actor))
+                <a class="co-button cw-action-primary" href="{{ route('correspondence.edit',$letter) }}">
+                    @include('correspondence.icon',['icon'=>'drafts'])
+                    <span>ویرایش نامه</span>
+                    <small>تا {{ \App\Support\JalaliDate::dateTime($letter->sent_at->copy()->addMinutes(15)) }}</small>
+                </a>
+            @elseif($isSender)
+                <a class="co-button cw-action-primary" href="{{ route('correspondence.create',['related'=>$letter->id,'type'=>'correction']) }}">
+                    @include('correspondence.icon',['icon'=>'file'])
+                    <span>نامه تکمیلی / اصلاحیه</span>
+                </a>
+            @endif
+            <form method="post" action="{{ route($mailbox?->archived_at?'correspondence.restore':'correspondence.archive',$letter) }}">@csrf<button class="co-button cw-action-archive" type="submit">@include('correspondence.icon',['icon'=>'archive']) {{ $mailbox?->archived_at?'خروج از بایگانی':'بایگانی شخصی' }}</button></form>
+            @if($isSender && $open)<form method="post" action="{{ route('correspondence.close',$letter) }}" data-co-confirm="نامه مختومه شود؟ تمام سوابق حفظ خواهند شد.">@csrf<button class="co-button co-danger cw-action-danger" type="submit">@include('correspondence.icon',['icon'=>'check']) مختومه کردن</button></form>@endif
             </div>
             @if($canEditRecipients)
                 <details class="cw-side-section" @if($errors->has('to') || $errors->has('to.*') || $errors->has('cc') || $errors->has('cc.*')) open @endif>
@@ -110,16 +169,45 @@
         @endif
         @if($legacyReplies->isNotEmpty())
             <div class="cw-legacy" id="co-legacy-replies"><h3>گفت‌وگوی مشترک</h3>
-                @foreach($legacyReplies as $reply)<div class="cw-legacy-row"><strong>{{ $reply->user->name }}</strong><time>{{ \App\Support\JalaliDate::dateTime($reply->created_at) }}</time><p class="co-pre">{{ $reply->data['body'] ?? '' }}</p></div>@endforeach
+                @foreach($legacyReplies as $reply)
+                    <div @class(['cw-legacy-row', 'is-mine' => (int) $reply->user_id === (int) $actor->id])>
+                        <div class="cw-legacy-meta">
+                            <span class="cw-message-avatar">@include('correspondence.icon',['icon'=>'person'])</span>
+                            <div class="cw-message-author">
+                                <strong>{{ $reply->user->name }}</strong>
+                                <small>پاسخ در گفت‌وگوی مشترک</small>
+                            </div>
+                            <time>{{ \App\Support\JalaliDate::dateTime($reply->created_at) }}</time>
+                        </div>
+                        <p class="co-pre">{{ $reply->data['body'] ?? '' }}</p>
+                    </div>
+                @endforeach
             </div>
         @endif
         @if($open && $letter->related_letter_id === null)
-            <form class="co-stack cw-legacy" method="post" action="{{ route('correspondence.discussion.store', $letter) }}">
+            <form class="cw-reply-composer" method="post" action="{{ route('correspondence.discussion.store', $letter) }}" data-co-discussion-composer>
                 @csrf
-                <label for="co-discussion-body">پاسخ برای فرستنده، گیرندگان و رونوشت‌ها</label>
-                <textarea id="co-discussion-body" class="co-input" name="discussion_body" rows="4" maxlength="50000" required>{{ old('discussion_body') }}</textarea>
-                @error('discussion_body')<p role="alert">{{ $message }}</p>@enderror
-                <button class="co-button co-primary" type="submit">ارسال پاسخ مشترک</button>
+                <header class="cw-reply-composer-head">
+                    <span class="cw-reply-composer-icon">@include('correspondence.icon',['icon'=>'send'])</span>
+                    <div>
+                        <h3>پاسخ در گفت‌وگوی مشترک</h3>
+                        <p>پیام شما برای فرستنده، گیرندگان و افراد رونوشت نمایش داده می‌شود.</p>
+                    </div>
+                    <span class="cw-reply-composer-badge">پاسخ مشترک</span>
+                </header>
+                <div class="cw-reply-field">
+                    <label for="co-discussion-body">متن پاسخ</label>
+                    <textarea id="co-discussion-body" class="co-input" name="discussion_body" rows="4" maxlength="50000" required data-co-discussion-body aria-describedby="co-discussion-help">{{ old('discussion_body') }}</textarea>
+                    <div class="cw-reply-tools">
+                        @include('correspondence.emoji-picker', ['panelId' => 'co-discussion-emoji-panel', 'emojiLabel' => 'پاسخ مشترک'])
+                        <small id="co-discussion-help">حداکثر ۵۰٬۰۰۰ نویسه · متن پاسخ پس از ارسال در سوابق نامه حفظ می‌شود.</small>
+                    </div>
+                    @error('discussion_body')<p class="cw-reply-error" role="alert">{{ $message }}</p>@enderror
+                </div>
+                <footer class="cw-reply-composer-foot">
+                    <span class="cw-reply-footnote">@include('correspondence.icon',['icon'=>'info']) پاسخ برای همه اعضای مجاز این مکاتبه قابل مشاهده است.</span>
+                    <button class="co-button co-primary" type="submit">@include('correspondence.icon',['icon'=>'send']) ارسال پاسخ</button>
+                </footer>
             </form>
         @endif
         <div class="cw-thread-list">

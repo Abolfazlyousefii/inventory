@@ -3732,7 +3732,7 @@ $oldPaymentTermsNote = old('payment_terms_note', $order->payment_terms_note ?? '
 				btn.textContent = oldText;
 				return false;
 			}
-            // The final Laravel guard remains authoritative, even if the optional preview is unavailable.
+            // The server checks the quota on submission even when the preview is unavailable.
             if (window.PreinvoiceQuota && currentAutosaveUuid) {
                 btn.textContent = 'در حال بررسی سهمیه…';
                 if (!await window.PreinvoiceQuota.beforeSubmit()) {

@@ -103,11 +103,16 @@
                 <input class="co-input" name="subject" maxlength="255" value="{{ old('subject',$defaultSubject) }}" placeholder="عنوان کوتاه و روشن مکاتبه را وارد کنید" data-co-required>
                 <small class="co-field-hint">موضوع باید به‌روشنی هدف نامه را مشخص کند.</small>
             </label>
-            <label class="co-compose-field co-compose-field--body">
-                <span class="co-field-label">{{ $isReply ? 'متن پاسخ' : 'متن نامه' }} <span class="co-required-mark">الزامی</span></span>
-                <textarea class="co-input co-editor" name="body" rows="{{ $isReply && !$letter->sent_at ? 7 : 12 }}" maxlength="50000" placeholder="{{ $isReply ? 'پاسخ خود را بنویسید…' : 'با سلام و احترام، …' }}" data-co-required>{{ old('body',$letter->body) }}</textarea>
-                <small class="co-field-hint">متن رسمی نامه را کامل و شفاف بنویسید. حداکثر ۵۰٬۰۰۰ نویسه.</small>
-            </label>
+            <div class="co-compose-field co-compose-field--body">
+                <div class="co-body-toolbar">
+                    <label class="co-field-label" for="co-letter-body">
+                        {{ $isReply ? 'متن پاسخ' : 'متن نامه' }} <span class="co-required-mark">الزامی</span>
+                    </label>
+                    @include('correspondence.emoji-picker', ['panelId' => 'co-emoji-panel', 'emojiLabel' => 'متن نامه'])
+                </div>
+                <textarea id="co-letter-body" class="co-input co-editor" name="body" rows="{{ $isReply && !$letter->sent_at ? 7 : 12 }}" maxlength="50000" placeholder="{{ $isReply ? 'پاسخ خود را بنویسید…' : 'با سلام و احترام، …' }}" data-co-letter-body data-co-required aria-describedby="co-letter-body-help">{{ old('body',$letter->body) }}</textarea>
+                <small id="co-letter-body-help" class="co-field-hint">متن رسمی نامه را کامل و شفاف بنویسید. حداکثر ۵۰٬۰۰۰ نویسه.</small>
+            </div>
         </section>
         <details class="co-disclosure co-compose-card co-compose-card--settings" @if(old('priority',$letter->priority) !== 'normal' || old('due_at',$letter->due_at) || $errors->has('priority') || $errors->has('due_at')) open @endif>
             <summary>

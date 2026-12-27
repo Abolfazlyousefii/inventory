@@ -274,6 +274,36 @@
                 badge.title = `${formatted} درخواست سهمیه منتظر اقدام`;
             });
         };
+
+        const updatePersonnelLeaveCount = count => {
+            if (!Number.isSafeInteger(count) || count < 0) return;
+            document.querySelectorAll('[data-personnel-leave-badge]').forEach(badge => {
+                const countValue = String(count);
+                const badgeText = count > 99 ? faNumber(99) + '+' : faNumber(count);
+                const label = faNumber(count) + ' درخواست مرخصی مشاهده‌نشده';
+                if (badge.dataset.count !== countValue) badge.dataset.count = countValue;
+                if (badge.textContent !== badgeText) badge.textContent = badgeText;
+                if (badge.title !== label) badge.title = label;
+                if (badge.getAttribute('aria-label') !== label) badge.setAttribute('aria-label', label);
+                if (badge.hidden !== (count === 0)) badge.hidden = count === 0;
+            });
+        };
+
+        const updatePersonnelTotalCount = (correspondenceCount, leaveCount) => {
+            if (!Number.isSafeInteger(correspondenceCount) || correspondenceCount < 0
+                || !Number.isSafeInteger(leaveCount) || leaveCount < 0) return;
+            const count = correspondenceCount + leaveCount;
+            document.querySelectorAll('[data-personnel-total-badge]').forEach(badge => {
+                const countValue = String(count);
+                const badgeText = count > 99 ? faNumber(99) + '+' : faNumber(count);
+                const label = faNumber(count) + ' مورد نیازمند مشاهده در پرسنل و همکاری';
+                if (badge.dataset.count !== countValue) badge.dataset.count = countValue;
+                if (badge.textContent !== badgeText) badge.textContent = badgeText;
+                if (badge.title !== label) badge.title = label;
+                if (badge.getAttribute('aria-label') !== label) badge.setAttribute('aria-label', label);
+                if (badge.hidden !== (count === 0)) badge.hidden = count === 0;
+            });
+        };
         const updateNotificationCount = count => {
             if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid unread count');
             state.count = count;
@@ -418,7 +448,13 @@
                 const visible = activeSurfaces();
                 if (!visible.length) {
                     const data = await request(countUrl, { signal: controller.signal });
-                    if (current()) { updateNotificationCount(data.count); updateCorrespondenceCount(data.correspondence_count); updateSalesQuotaCount(data.sales_quota_pending_count); }
+                    if (current()) {
+                        updateNotificationCount(data.count);
+                        updateCorrespondenceCount(data.correspondence_count);
+                        updateSalesQuotaCount(data.sales_quota_pending_count);
+                        updatePersonnelLeaveCount(data.unseen_leave_count);
+                        updatePersonnelTotalCount(data.correspondence_count, data.unseen_leave_count);
+                    }
                     return;
                 }
                 for (const surface of visible) {
@@ -433,6 +469,8 @@
                     updateNotificationCount(data.count);
                     updateCorrespondenceCount(data.correspondence_count);
                     updateSalesQuotaCount(data.sales_quota_pending_count);
+                    updatePersonnelLeaveCount(data.unseen_leave_count);
+                    updatePersonnelTotalCount(data.correspondence_count, data.unseen_leave_count);
                     if (!data.legacy || surface.element === panel) render(surface, data);
                     showError(surface);
                 }

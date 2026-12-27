@@ -15,7 +15,7 @@
                 $target += ['attention'=>1, 'entry_kind'=>$entryKind];
             }
         @endphp
-        <a @class(['ci-tab', 'is-active' => $box === $key]) href="{{ route('correspondence.index',$target) }}" data-ci-box="{{ $key }}" @if($box === $key) aria-current="page" @endif>
+        <a @class(['ci-tab', 'ci-tab--'.$key, 'is-active' => $box === $key]) href="{{ route('correspondence.index',$target) }}" data-ci-box="{{ $key }}" @if($box === $key) aria-current="page" @endif>
             @include('correspondence.icon',['icon'=>$icons[$key]])<span>{{ $label }}</span>
         </a>
     @endforeach

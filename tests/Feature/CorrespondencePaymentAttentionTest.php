@@ -86,7 +86,7 @@ class CorrespondencePaymentAttentionTest extends TestCase
         $expenseUrl = route('correspondence.expenses.show', $expense, false);
         $this->get(route('dashboard'))->assertOk()
             ->assertSee('data-correspondence-auto-open="1"', false)
-            ->assertSee('sidebar-correspondence-badge--parent" data-correspondence-badge data-count="3"', false)
+            ->assertSee('sidebar-personnel-total-badge" data-personnel-total-badge data-count="3"', false)
             ->assertSee('sidebar-correspondence-badge--child" data-correspondence-badge data-count="3"', false)
             ->assertSee($expenseUrl, false)->assertSee(route('correspondence.advances.show', $advance, false), false)
             ->assertSee(route('correspondence.show', $letter, false), false);

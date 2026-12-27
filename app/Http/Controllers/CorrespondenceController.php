@@ -138,6 +138,16 @@ class CorrespondenceController extends Controller
         }
         // Opening the last unseen item on a page can remove that page from the results.
         if ($letters->currentPage() > $letters->lastPage() && (! empty($filters['attention']) || ($filters['read'] ?? null) === 'no')) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'html' => '',
+                    'next_page_url' => null,
+                    'has_more' => false,
+                    'current_page' => $letters->currentPage(),
+                    'per_page' => $letters->perPage(),
+                ]);
+            }
+
             return redirect()->route('correspondence.index', $filters + ['page' => $letters->lastPage()]);
         }
         $unreadIds = (clone $attention)->whereKey($letters->getCollection()->filter(fn ($row) => $row instanceof Letter)->pluck('id')->all())
@@ -145,7 +155,37 @@ class CorrespondenceController extends Controller
         $paymentIds = $letters->getCollection()->filter(fn ($row) => $row instanceof PersonnelEntry)->pluck('id');
         $unreadPaymentIds = $paymentIds->isEmpty() ? collect()
             : $unread->payments($actor)->whereKey($paymentIds->all())->pluck('id')->flip();
-        return view('correspondence.index',compact('letters','box','counts','filters','unreadIds','unreadPaymentIds','recipientKind','inboxKindCounts','paymentKindCounts','entryKind','showPaymentFilters'));
+
+        $mailboxContext = array_filter($filters) + ['box' => $box];
+        if ($letters->currentPage() > 1) {
+            $mailboxContext['page'] = $letters->currentPage();
+        }
+
+        $viewData = compact(
+            'letters', 'box', 'counts', 'filters', 'unreadIds', 'unreadPaymentIds',
+            'recipientKind', 'inboxKindCounts', 'paymentKindCounts', 'entryKind', 'showPaymentFilters',
+            'mailboxContext'
+        ) + [
+            'statuses' => Letter::STATUSES,
+            'priorities' => Letter::PRIORITIES,
+            'paymentLabels' => MailboxPayments::LABELS,
+            'fa' => fn ($value) => strtr((string) $value, [
+                '0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴',
+                '5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹',
+            ]),
+        ];
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'html' => view('correspondence.mail-items', $viewData)->render(),
+                'next_page_url' => $letters->nextPageUrl(),
+                'has_more' => $letters->hasMorePages(),
+                'current_page' => $letters->currentPage(),
+                'per_page' => $letters->perPage(),
+            ]);
+        }
+
+        return view('correspondence.index', $viewData);
     }
 
     public function chooseType(Request $request, PersonnelAccess $personnelAccess)
