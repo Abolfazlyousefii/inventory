@@ -5,8 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
         <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}?v=arya-circle">
-        <link rel="stylesheet" href="{{ asset('css/page-loading.css') }}?v=20261206a">
-        <script src="{{ asset('js/page-loading.js') }}?v=20261206a"></script>
+        @include('layouts.page-loading')
         <script src="{{ asset('js/app-theme.js') }}?v=20261025d"></script>
 
         @php

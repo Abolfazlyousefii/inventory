@@ -1,12 +1,112 @@
-const fs=require('fs'),assert=require('node:assert/strict');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-(async()=>{const b=await chromium.launch({channel:'chrome',headless:true});try{
- for(const width of [390,1366]){
-  const p=await b.newPage({viewport:{width,height:800}});await p.route('http://app.test/**',r=>new URL(r.request().url()).pathname==='/logo.png'?r.fulfill({path:'public/logo.png'}):r.fulfill({body:'<html><body style="background:#f3f6fa;font:14px Arial"><h1>آریا</h1><a id="next" href="/next">next</a><a id="ajax" href="/ajax">ajax</a><a id="hash" href="#test">hash</a><form id="form" action="/save"><button>save</button></form></body></html>',contentType:'text/html; charset=utf-8'}));await p.goto('http://app.test/');
-  await p.addStyleTag({path:'public/css/page-loading.css'});await p.evaluate(()=>Object.defineProperty(document,'readyState',{configurable:true,get:()=> 'loading'}));await p.addScriptTag({path:'public/js/page-loading.js'});
-  assert.equal(await p.locator('.app-page-loading').count(),0);await p.evaluate(()=>document.dispatchEvent(new Event('DOMContentLoaded')));await p.waitForTimeout(700);assert.equal(await p.locator('.app-page-loading').count(),0,'Fast pages must not flash');
-  await p.evaluate(()=>document.addEventListener('click',e=>{if(e.target.id==='ajax')e.preventDefault()}));await p.locator('#ajax').click();await p.locator('#hash').click();await p.waitForTimeout(700);assert.equal(await p.locator('.app-page-loading').count(),0);
-  await p.evaluate(()=>document.getElementById('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));await p.waitForTimeout(700);assert.equal(await p.locator('.app-page-loading').count(),0,'Ordinary forms must not show global loader');
-  await p.evaluate(()=>{const e=new Event('click',{bubbles:true,cancelable:true});Object.defineProperty(e,'button',{value:0});document.getElementById('next').dispatchEvent(e)});await p.waitForTimeout(150);assert.equal(await p.locator('.app-page-loading').count(),0);await p.waitForTimeout(600);assert(await p.locator('.app-page-loading').isVisible());const box=await p.locator('.app-page-loading__card').boundingBox();assert(box.height<90&&box.width<300&&box.x>=0&&box.x+box.width<=width);assert.equal(await p.locator('.app-page-loading').evaluate(e=>getComputedStyle(e).pointerEvents),'none');await p.screenshot({path:`tmp/loading-refined-${width}.png`});
-  await p.emulateMedia({reducedMotion:'reduce'});assert.equal(await p.locator('.app-page-loading__ring').evaluate(e=>getComputedStyle(e).animationName),'none');await p.evaluate(()=>window.dispatchEvent(new Event('pageshow')));assert.equal(await p.locator('.app-page-loading').count(),0);await p.close();
- }console.log('PASS delayed compact loader, quick-page cancellation, AJAX/hash/form exclusions, restored pages, reduced motion, mobile/desktop');
-}finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+
+const fixture = `<!doctype html><html dir="rtl" lang="fa"><head>
+<meta charset="utf-8"><link rel="stylesheet" href="/css/page-loading.css">
+<script src="/js/page-loading.js"></script></head><body>
+<h1>آریا</h1><a id="next" href="/next">next</a>
+<a id="ajax" href="/ajax">ajax</a><a id="hash" href="#test">hash</a>
+<a id="pdf" href="/print.pdf">pdf</a><a id="download" href="/download/data">download</a>
+<form id="normal" action="/save"><button>save</button></form>
+<form id="opted" action="/save" data-page-loading>
+<button id="save">save</button><button id="print" name="format" value="print">print</button>
+<button id="export" formaction="/export">export</button></form></body></html>`;
+
+async function check(browser, width) {
+    const page = await browser.newPage({viewport: {width, height: 800}});
+    const errors = [];
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('http://app.test/**', async route => {
+        const path = new URL(route.request().url()).pathname;
+        if (['/css/page-loading.css', '/js/page-loading.js', '/fonts/outfit/outfit-latin-variable.woff2'].includes(path)) {
+            return route.fulfill({path: 'public'+path});
+        }
+        if (path === '/hold.js') {
+            await pending;
+            return route.fulfill({contentType:'application/javascript', body:''});
+        }
+        const hold = path === '/slow' ? '<script src="/hold.js"></script>' : '';
+        return route.fulfill({body: fixture.replace('</body>',hold+'</body>'), contentType: 'text/html; charset=utf-8'});
+    });
+    const loader = page.locator('.app-page-loading');
+    const rail = page.locator('.app-page-loading__rail');
+    const noLoader = async label => assert.equal(await loader.count(), 0, label);
+    const signal = name => page.evaluate(name => window.dispatchEvent(new Event(name)), name);
+    const nav = id => page.evaluate(id => {
+        const e = new Event('click', {bubbles:true, cancelable:true});
+        Object.defineProperty(e, 'button', {value:0});
+        document.getElementById(id).dispatchEvent(e);
+    }, id);
+    const submit = id => page.evaluate(id => {
+        const button = document.getElementById(id);
+        const form = button.form || button;
+        form.dispatchEvent(new SubmitEvent('submit', {bubbles:true, cancelable:true, submitter:button.form ? button : null}));
+    },id);
+
+    await page.goto('http://app.test/');
+    await page.waitForTimeout(720);
+    await noLoader('Fast pages must not flash');
+    await page.evaluate(() => document.addEventListener('click',e => { if (e.target.id==='ajax') e.preventDefault(); }));
+    await page.locator('#ajax').click();
+    await page.locator('#hash').click();
+    for (const id of ['pdf','download']) await nav(id);
+    for (const id of ['normal','print','export']) await submit(id);
+    await page.waitForTimeout(500);
+    await noLoader('AJAX, hash, download, export, print and ordinary forms must not show a loader');
+
+    await nav('next');
+    await page.waitForTimeout(150);
+    await noLoader('short navigation');
+    await rail.waitFor({state:'visible', timeout:1400});
+    assert.equal(await loader.count(),1);
+    const bar = await loader.boundingBox();
+    assert.equal(bar.y,0);
+    assert.equal(bar.width,width);
+    assert(bar.height>0 && bar.height<=4);
+    assert.equal(await loader.evaluate(e=>getComputedStyle(e).pointerEvents),'none');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await rail.evaluate(e=>getComputedStyle(e,'::before').animationName),'none');
+    await signal('pageshow');
+    await noLoader('restored page');
+    await submit('save');
+    await rail.waitFor({state:'visible', timeout:1400});
+    await signal('pagehide');
+    await noLoader('page hidden');
+
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.goto('http://app.test/slow',{waitUntil:'commit'});
+    await page.locator('#save').waitFor({state:'attached'});
+    await noLoader('startup delay');
+    await loader.waitFor({state:'visible', timeout:2000});
+    assert.equal(await loader.getAttribute('role'),'status');
+    await page.evaluate(()=>document.fonts.ready);
+    assert(await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Outfit Loading') && f.status==='loaded')));
+    const name = loader.locator('.app-page-loading__name');
+    assert.equal(await name.innerText(),'Aria Gostar');
+    assert.equal(await name.evaluate(e=>getComputedStyle(e).direction),'ltr');
+    const box = await page.locator('.app-page-loading__signature').boundingBox();
+    assert(box.width>120 && box.width<300 && box.height<110);
+    assert(Math.abs(box.x+box.width/2-width/2)<2 && Math.abs(box.y+box.height/2-400)<30);
+    assert.equal(await loader.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
+    await page.evaluate(()=>document.documentElement.dataset.appTheme='dark');
+    assert.equal(await loader.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(16, 28, 43)');
+    await page.emulateMedia({media:'print'});
+    assert.equal(await loader.isVisible(),false);
+    await page.emulateMedia({media:'screen',reducedMotion:'reduce'});
+    assert.equal(await loader.evaluate(e=>e.getAnimations({subtree:true}).length),0);
+    release();
+    await page.waitForLoadState('domcontentloaded');
+    await noLoader('page is ready');
+    assert.deepEqual(errors,[]);
+    await page.close();
+}
+
+(async()=>{
+    const browser = await chromium.launch({channel:'chrome',headless:true});
+    try {
+        for (const width of [390,1366]) await check(browser,width);
+        console.log('PASS mobile/desktop splash, navigation, forms, exclusions, dark mode, print, reduced motion and cleanup');
+    } finally { await browser.close(); }
+})().catch(error=>{console.error(error);process.exit(1)});

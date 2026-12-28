@@ -1,13 +1,212 @@
 @extends('layouts.app')
-@section('title','میز تماس و نظرسنجی')
-@push('styles')<link rel="stylesheet" href="{{ asset('css/customer-survey-desk.css') }}?v=20261203-shell1">@endpush
+@section('title', 'میز تماس و پیگیری فروش')
+
+@push('styles')
+    <link rel="stylesheet" href="{{ asset('css/customer-survey-desk.css') }}?v={{ filemtime(public_path('css/customer-survey-desk.css')) }}">
+@endpush
+
 @section('content')
-<div class="survey-desk"><main class="wrap"><div id="deskError" role="alert" hidden style="background:#fff0ee;color:#a43431;padding:14px;border-radius:12px;margin-bottom:12px"></div><header class="survey-header"><div><small class="muted">بازرگانی و فروش / پشتیبانی مشتریان</small><h1>میز تماس و نظرسنجی</h1><p class="muted">ثبت تماس و پاسخ‌های مشتریان</p></div><small id="todayLabel" class="today-label"></small></header>
-<div class="stats"><div class="card stat"><small>برنامه امروز</small><strong>۴۰ <small>مشتری</small></strong><small>هدف روزانه · پیشنهاد سیستم</small></div><div class="card stat"><small>تماس‌های انجام‌شده</small><strong id="calls">۰</strong><small id="remaining">۴۰ مشتری باقی مانده</small><div class="progress"><i id="progress" style="width:0"></i></div></div><div class="card stat"><small>نظرسنجی تکمیل‌شده</small><strong id="completed">۰</strong><small>پاسخ‌های ثبت‌شده امروز</small></div><div class="card stat"><small>نیازمند تماس مجدد</small><strong id="retry">۰</strong><small>پاسخ نداده / درخواست تماس بعدی</small></div></div>
-<nav aria-label="بخش‌های پشتیبانی"><button data-tab="desk" class="active">تماس‌های امروز</button><button data-tab="records">ثبت‌های انجام‌شده</button><button data-tab="reports">گزارش نموداری</button></nav>
-<section id="desk"><div class="layout"><aside class="card list"><div class="listhead"><div class="flex" style="justify-content:space-between"><h2>فهرست تماس امروز</h2><span class="tag">پیشنهاد تماس</span></div><input id="search" type="search" placeholder="جستجوی نام یا شماره" aria-label="جستجوی مشتری"><small class="muted">اولویت: مشتریانی که اخیراً با آن‌ها تماس نگرفته‌ایم</small></div><div id="customerList"></div><div class="flex" style="padding:12px"><button id="queuePrev">قبلی</button><small id="queuePage"></small><button id="queueNext">بعدی</button></div></aside><div class="card" id="contactPanel"><p class="muted">در حال دریافت فهرست مشتریان…</p></div></div></section>
-<section id="records" hidden><div class="card"><div class="flex" style="justify-content:space-between;margin-bottom:16px"><div><h2>فهرست تماس‌ها و نظرسنجی‌ها</h2><small class="muted">همه نظرسنجی‌ها و سوابق CRM؛ تماس‌های بدون پاسخ جدا نمایش داده می‌شوند.</small></div><button class="primary" id="newSurvey">＋ ثبت جدید</button></div><div class="flex" style="margin-bottom:12px"><input type="search" id="recordSearch" placeholder="نام یا شماره مشتری" aria-label="جستجوی سوابق"><button id="recordSearchBtn">جستجو</button><a href="{{ route('commercial.satisfaction.archive') }}">آرشیو و فیلترهای بیشتر</a></div><div class="scroll"><table><thead><tr><th>مشتری</th><th>زمان</th><th>نتیجه تماس</th><th>وضعیت خرید</th><th>امتیاز</th><th>جزئیات</th></tr></thead><tbody id="recordsBody"></tbody></table></div><p id="recordEmpty" class="empty">سابقه‌ای پیدا نشد.</p><div class="flex" style="margin-top:12px"><button id="recordPrev">قبلی</button><small id="recordPage"></small><button id="recordNext">بعدی</button></div><div id="recordDetail" class="note" hidden></div></div></section>
-<section id="reports" hidden><div class="card flex" style="margin-bottom:20px"><strong>بازه گزارش</strong><select id="range" style="width:210px" aria-label="بازه گزارش"><option value="today">امروز</option><option value="month">۳۰ روز اخیر</option></select><label>از تاریخ شمسی<input id="reportFrom" placeholder="۱۴۰۵/۰۹/۰۱" inputmode="numeric" maxlength="10"></label><label>تا تاریخ شمسی<input id="reportTo" placeholder="۱۴۰۵/۰۹/۳۰" inputmode="numeric" maxlength="10"></label><button id="applyReport">اعمال بازه</button><small class="muted" id="reportHint">آمار واقعی تماس‌ها و نظرسنجی‌های ثبت‌شده.</small></div><div class="reports"><div class="card"><h2>نتیجه تماس‌ها</h2><div id="callChart"></div></div><div class="card"><h2>دلایل خرید نکردن</h2><div id="reasonChart"></div></div><div class="card"><h2>رضایت مشتریان خریدار</h2><div class="donut" id="donut"><div><strong id="avg">—</strong><small>میانگین از ۵</small></div></div><p class="muted" id="scoreCaption" style="text-align:center">فقط فرم‌های خریداران دارای امتیاز</p></div><div class="card"><h2>مسیر تماس تا نظرسنجی</h2><div id="funnel"></div><p class="note">آمار تماس از زمان راه‌اندازی میز تماس ثبت می‌شود. نظرسنجی‌ها شامل سوابق منتقل‌شده CRM هم هستند.</p></div></div></section></main><div id="toast" role="status" hidden></div>
+<div class="survey-desk" dir="rtl">
+    <div class="sd-top">
+        <nav aria-label="میز تماس و پیگیری فروش">
+            <button type="button" data-tab="desk" aria-pressed="true">برنامهٔ امروز</button>
+            <button type="button" data-tab="search" aria-pressed="false">جست‌وجوی مشتری</button>
+            <button type="button" data-tab="records" aria-pressed="false">سوابق تماس</button>
+            <button type="button" data-tab="reports" aria-pressed="false">گزارش‌ها</button>
+        </nav>
+        <small id="todayLabel"></small>
+    </div>
+    <div id="deskError" role="alert" hidden></div>
+
+    <section id="desk" aria-label="تماس با مشتری">
+        <div class="sd-stats" id="planStats">
+            <div class="sd-progress">
+                <div class="sd-between"><strong>برنامهٔ من</strong><span id="planDone">—</span></div>
+                <progress id="progress" value="0" max="1" aria-label="پیشرفت برنامهٔ امروز"></progress>
+                <small id="remaining"></small>
+            </div>
+            <div><span>تماس‌های امروز</span><strong id="calls">—</strong><small id="completed"></small></div>
+            <div class="sd-success"><span>علاقه‌مند به خرید</span><strong id="interested">—</strong><small>ثبت‌شده امروز</small></div>
+            <div class="sd-warning"><span>پیگیری‌های موعددار</span><strong id="due">—</strong><small id="retry"></small></div>
+        </div>
+
+        <div class="sd-layout">
+            <aside class="sd-box sd-queue">
+                <div class="sd-list-head">
+                    <div class="sd-between">
+                        <h2 id="queueTitle">نوبت تماس</h2>
+                        <small id="queueCount" aria-live="polite"></small>
+                    </div>
+                    <div class="sd-search">
+                        <input id="search" type="search" placeholder="نام یا شماره در برنامه" aria-label="جست‌وجو در برنامه" autocomplete="off" maxlength="100">
+                        <select id="queueFilter" aria-label="فیلتر برنامه">
+                            <option value="">همه</option>
+                            <option value="callback">موعددار</option>
+                            <option value="repeat">خرید تکراری</option>
+                            <option value="first">یک خرید</option>
+                            <option value="prospect">بدون خرید</option>
+                            <option value="carried">از قبل مانده</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="customerList" aria-label="مشتریان"></div>
+                <div class="sd-pages" id="queuePages" hidden>
+                    <button id="queuePrev">قبلی</button><small id="queuePage"></small><button id="queueNext">بعدی</button>
+                </div>
+            </aside>
+
+            <div class="sd-box" id="contactPanel">
+                <div class="sd-empty" id="panelMessage" role="status">در حال آماده‌سازی برنامهٔ تماس…</div>
+                <div id="customerDetails" hidden>
+                    <div class="sd-between sd-profile">
+                        <div>
+                            <h2 id="customerName"></h2>
+                            <small id="customerSeller"></small>
+                        </div>
+                        <a id="customerPhone" class="sd-phone">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h3l2 5-2.5 2a16 16 0 0 0 6.5 6.5l2-2.5 5 2v3a2 2 0 0 1-2 2C10 21 3 14 3 5a2 2 0 0 1 2-2Z"/></svg>
+                            <bdi dir="ltr" id="phoneLabel"></bdi>
+                        </a>
+                    </div>
+                    <div class="sd-reason" id="callReason">
+                        <strong id="priority"></strong><span id="reason"></span><span id="product"></span>
+                    </div>
+                    <div class="sd-facts">
+                        <div><small>آخرین خرید</small><strong id="lastPurchase"></strong></div>
+                        <div><small>تعداد فاکتور</small><strong id="invoiceCount"></strong></div>
+                        <div><small>جمع فاکتورها (ریال)</small><strong id="purchaseTotal"></strong></div>
+                    </div>
+                    <details id="history">
+                        <summary>سوابق خرید و تماس</summary>
+                        <p id="invoiceHistory"></p>
+                        <small id="returns"></small>
+                        <p id="contactNotes"></p>
+                    </details>
+
+                    <form id="surveyForm" autocomplete="off">
+                        <fieldset class="sd-results">
+                            <legend>نتیجهٔ تماس</legend>
+                            <div id="resultOptions"></div>
+                        </fieldset>
+                        <fieldset id="surveyArea" hidden disabled>
+                            <legend>نظرسنجی کامل</legend>
+                            <div class="sd-purchase">
+                                <label><input type="radio" name="purchase_status" value="purchased" required> خرید کرده</label>
+                                <label><input type="radio" name="purchase_status" value="not_purchased"> خرید نکرده</label>
+                            </div>
+                            <fieldset class="sd-questions" id="buyerFields">
+                                @foreach(\App\Models\CustomerSatisfaction::QUESTIONS as $key => $label)
+                                    @if(str_ends_with($key, '_score'))
+                                        <fieldset>
+                                            <legend>{{ $label }}</legend>
+                                            <div class="sd-scores">
+                                                @foreach([1 => '۱', 2 => '۲', 3 => '۳', 4 => '۴', 5 => '۵'] as $value => $digit)
+                                                    <label><input type="radio" name="{{ $key }}" value="{{ $value }}" required><span>{{ $digit }}</span></label>
+                                                @endforeach
+                                            </div>
+                                            <small>۱ ضعیف تا ۵ عالی</small>
+                                        </fieldset>
+                                    @else
+                                        <label>{{ $label }}
+                                            <select name="{{ $key }}" required><option value="">انتخاب پاسخ</option><option value="yes">بله</option><option value="no">خیر</option></select>
+                                        </label>
+                                    @endif
+                                @endforeach
+                            </fieldset>
+                            <fieldset class="sd-questions" id="nonBuyerFields">
+                                <label>دلیل اصلی خرید نکردن
+                                    <select name="no_purchase_reason" id="noPurchaseReason" required>
+                                        <option value="">انتخاب دلیل</option>
+                                        @foreach(\App\Models\CustomerSatisfaction::REASONS as $key => $label)
+                                            <option value="{{ $key }}">{{ $label }}</option>
+                                        @endforeach
+                                    </select>
+                                </label>
+                                <label>زمان احتمالی خرید
+                                    <select name="purchase_timing">
+                                        <option value="">نامشخص</option>
+                                        <option value="week">این هفته</option><option value="month">این ماه</option>
+                                        <option value="later">فعلاً قصد خرید ندارم</option><option value="seller_call">نیاز به تماس فروشنده دارم</option>
+                                    </select>
+                                </label>
+                                <label class="sd-wide">چه چیزی به تصمیم خرید کمک می‌کند؟
+                                    <textarea name="purchase_needs" maxlength="2000" rows="2" placeholder="مثلاً دریافت فهرست قیمت"></textarea>
+                                </label>
+                            </fieldset>
+                        </fieldset>
+                        <label class="sd-note">یادداشت تماس
+                            <textarea name="description" rows="2" maxlength="5000" placeholder="نیاز مشتری، کالای مدنظر یا نتیجهٔ گفت‌وگو"></textarea>
+                        </label>
+                        <div id="followOptions" hidden>
+                            <label><input type="checkbox" id="schedule"> تعیین زمان تماس بعدی</label>
+                            <small id="followHint"></small>
+                            <fieldset class="sd-questions" id="followFields" hidden disabled>
+                                <label>تاریخ شمسی
+                                    <input type="text" name="due_date" data-jdp data-jdp-only-date dir="ltr" inputmode="numeric" placeholder="۱۴۰۵/۱۰/۰۸" maxlength="10" required>
+                                </label>
+                                <label>ساعت به وقت تهران
+                                    <input type="text" name="due_time" dir="ltr" inputmode="numeric" maxlength="5" placeholder="۱۰:۰۰" required>
+                                </label>
+                            </fieldset>
+                        </div>
+                        <div id="formError" role="alert" hidden></div>
+                        <div class="sd-actions">
+                            <button type="submit" class="sd-primary" id="submit" disabled>ثبت و نفر بعدی</button>
+                            <small id="saveHint">نتیجهٔ تماس را انتخاب کنید.</small>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="records" class="sd-box sd-pad" hidden>
+        <div class="sd-between">
+            <h2>سوابق تماس و نظرسنجی</h2>
+            <button class="sd-primary" id="newSurvey">ثبت تماس جدید</button>
+        </div>
+        <form id="recordFilters" class="sd-filters">
+            <input type="search" id="recordSearch" placeholder="نام یا شماره مشتری" maxlength="100" aria-label="جست‌وجوی سوابق">
+            <button id="recordSearchBtn">جست‌وجو</button>
+            <a href="{{ route('commercial.satisfaction.archive') }}">آرشیو نظرسنجی‌ها</a>
+        </form>
+        <div class="sd-scroll">
+            <table>
+                <thead><tr><th>مشتری</th><th>تاریخ</th><th>نتیجهٔ تماس</th><th>وضعیت خرید</th><th>امتیاز</th><th>جزئیات</th></tr></thead>
+                <tbody id="recordsBody"></tbody>
+            </table>
+        </div>
+        <div id="recordEmpty" class="sd-empty" hidden>سابقه‌ای پیدا نشد.</div>
+        <div class="sd-pages"><button id="recordPrev">قبلی</button><small id="recordPage"></small><button id="recordNext">بعدی</button></div>
+    </section>
+
+    <section id="reports" hidden>
+        <form id="reportFilters" class="sd-filters sd-box sd-pad">
+            <label>بازهٔ گزارش
+                <select id="range"><option value="today">امروز</option><option value="month">۳۰ روز اخیر</option></select>
+            </label>
+            <label>از تاریخ شمسی<input id="reportFrom" data-jdp data-jdp-only-date dir="ltr" placeholder="۱۴۰۵/۰۹/۰۱" inputmode="numeric" maxlength="10"></label>
+            <label>تا تاریخ شمسی<input id="reportTo" data-jdp data-jdp-only-date dir="ltr" placeholder="۱۴۰۵/۰۹/۳۰" inputmode="numeric" maxlength="10"></label>
+            <button id="applyReport" class="sd-primary">نمایش گزارش</button><small id="reportHint"></small>
+        </form>
+        <div class="sd-reports">
+            <div class="sd-box sd-pad"><h2>نتیجهٔ تماس‌ها</h2><div id="callChart"></div></div>
+            <div class="sd-box sd-pad"><h2>دلایل خرید نکردن</h2><div id="reasonChart"></div></div>
+            <div class="sd-box sd-pad">
+                <h2>رضایت مشتریان خریدار</h2>
+                <div class="sd-donut" id="donut"><div><strong id="avg">—</strong><small>میانگین از ۵</small></div></div>
+                <p id="scoreCaption"></p>
+            </div>
+            <div class="sd-box sd-pad">
+                <h2>تماس‌ها و نظرسنجی‌ها</h2><div id="funnel"></div>
+                <small>نظرسنجی‌ها شامل سوابق منتقل‌شده از سامانهٔ قبلی هم هستند.</small>
+            </div>
+        </div>
+    </section>
+    <div id="toast" role="status" hidden></div>
 </div>
 @endsection
-@push('scripts')<script src="{{ asset('js/customer-survey-desk.js') }}?v=20261203-1" defer></script>@endpush
+
+@push('scripts')
+    <script src="{{ asset('js/customer-survey-desk.js') }}?v={{ filemtime(public_path('js/customer-survey-desk.js')) }}" defer></script>
+@endpush

@@ -299,7 +299,7 @@
                             </a>
                         @endif
                         @canPermission('commercial.satisfaction.manage')
-                            <a class="sidebar-sublink {{ $is('commercial.satisfaction.*') }}" href="{{ route('commercial.satisfaction.index') }}">ثبت رضایت مشتریان</a>
+                            <a class="sidebar-sublink {{ $is('commercial.satisfaction.*') }}" href="{{ route('commercial.satisfaction.index') }}" title="ثبت رضایت مشتریان و پیگیری خرید">تماس و پیگیری مشتریان</a>
                         @endcanPermission
                         @canPermission('customers.view')
                             <a class="sidebar-sublink {{ $is('persons.*') }}" href="{{ route('persons.index') }}">اشخاص و طرف‌حساب‌ها</a>

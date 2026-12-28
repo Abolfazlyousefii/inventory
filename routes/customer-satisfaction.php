@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['web', 'auth', ProtectPersonnelCsrf::class])->prefix('commercial/satisfaction')->name('commercial.satisfaction.')->group(function () {
     Route::get('/', [CustomerSatisfactionController::class, 'index'])->name('index');
     Route::get('/archive', [CustomerSatisfactionController::class, 'archive'])->name('archive');
+    Route::post('/desk/plan', [CustomerSurveyDeskController::class, 'plan'])->middleware('throttle:30,1')->name('desk.plan');
     Route::get('/desk/queue', [CustomerSurveyDeskController::class, 'queue'])->name('desk.queue');
     Route::get('/desk/context/{customer}', [CustomerSurveyDeskController::class, 'context'])->whereNumber('customer')->name('desk.context');
     Route::get('/desk/records', [CustomerSurveyDeskController::class, 'records'])->name('desk.records');

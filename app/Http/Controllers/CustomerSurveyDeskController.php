@@ -10,10 +10,13 @@ use App\Models\CustomerSatisfaction;
 use App\Models\Invoice;
 use App\Models\SalesReturnDocument;
 use App\Models\User;
+use App\Services\CustomerCallPlan;
 use App\Services\Personnel\PersonnelDates;
+use App\Support\PhoneNormalizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class CustomerSurveyDeskController extends Controller
@@ -30,24 +33,23 @@ class CustomerSurveyDeskController extends Controller
 
     private function invoiceQuery(int $id)
     {
-        return Invoice::where('customer_id', $id)->whereNull('cancelled_at')->whereNotIn('status', Invoice::cancelledStatuses());
+        return Invoice::where('customer_id', $id)->whereNull('cancelled_at')->where('status', Invoice::STATUS_SHIPPED);
     }
 
-    public function queue(Request $r)
+    public function plan(Request $r, CustomerCallPlan $plan)
+    {
+        $this->access($r);
+        $plan->prepare($r->user()->id);
+
+        return $this->json($plan->queue($r->user()->id, ''));
+    }
+
+    public function queue(Request $r, CustomerCallPlan $plan)
     {
         $this->access($r);
         $data = $r->validate(['q' => 'nullable|string|max:100', 'page' => 'nullable|integer|min:1|max:10000']);
-        $term = PersonnelDates::digits($data['q'] ?? '');
-        $q = Customer::with('assignment.seller:id,name')->select('customers.*')->selectSub(DB::table('customer_survey_calls')->selectRaw('MAX(created_at)')->whereColumn('customer_id', 'customers.id'), 'last_support_call');
-        if ($term !== '') {
-            $q->where(fn ($q) => $q->where('name', 'like', '%'.$term.'%')->orWhere('first_name', 'like', '%'.$term.'%')->orWhere('last_name', 'like', '%'.$term.'%')->orWhere('mobile', 'like', '%'.$term.'%')->orWhere('id', ctype_digit($term) ? (int) $term : 0));
-        } else {
-            $q->where('is_active', true)->whereNotExists(fn ($q) => $q->selectRaw('1')->from('customer_survey_calls')->whereColumn('customer_id', 'customers.id')->where('created_at', '>=', today()));
-        }
-        $rows = $q->orderBy('last_support_call')->orderBy('id')->paginate(40);
-        $calls = DB::table('customer_survey_calls')->where('operator_id', $r->user()->id)->where('created_at', '>=', today());
 
-        return $this->json(['customers' => $rows->getCollection()->map(fn ($c) => ['id' => $c->id, 'name' => $c->display_name, 'phone' => $c->mobile, 'seller' => $c->assignment?->seller?->name ?? 'بدون مسئول', 'active' => (bool) $c->is_active]), 'page' => $rows->currentPage(), 'last_page' => $rows->lastPage(), 'total' => $rows->total(), 'stats' => ['calls' => (clone $calls)->count(), 'unique' => (clone $calls)->distinct()->count('customer_id'), 'completed' => (clone $calls)->where('result', 'answered')->count(), 'retry' => (clone $calls)->whereIn('result', ['retry', 'no_answer'])->count()]]);
+        return $this->json($plan->queue($r->user()->id, trim(PersonnelDates::digits($data['q'] ?? ''))));
     }
 
     public function context(Request $r, int $customer)
@@ -55,53 +57,108 @@ class CustomerSurveyDeskController extends Controller
         $this->access($r);
         $c = Customer::with('assignment.seller')->findOrFail($customer);
         $q = $this->invoiceQuery($customer);
-        $last = (clone $q)->orderByDesc('id')->first();
-        $history = (clone $q)->orderByDesc('id')->limit(4)->get()->map(fn ($i) => 'فاکتور '.$i->uuid.' · '.PersonnelDates::display($i->document_date ?? $i->created_at).' · '.number_format($i->total).' ریال · '.($i->shipped_at ? 'ارسال‌شده' : 'ارسال نهایی نشده'))->all();
+        $invoices = (clone $q)->orderByRaw('COALESCE(document_date, created_at, shipped_at) DESC')
+            ->orderByDesc('id')->limit(4)->get();
+        $last = $invoices->first();
+        $history = $invoices->map(fn ($i) => 'فاکتور '.$i->uuid.' · '
+            .PersonnelDates::display($i->document_date ?? $i->created_at ?? $i->shipped_at)
+            .' · '.number_format($i->total).' ریال · ارسال‌شده')->all();
         $notes = CustomerInteraction::where('customer_id', $customer)->latest()->limit(3)->get()->map(fn ($n) => PersonnelDates::display($n->created_at).' · '.$n->body)->all();
         $forms = CustomerSatisfaction::where('customer_id', $customer)->latest()->limit(3)->get()->map(fn ($f) => 'نظرسنجی '.PersonnelDates::display($f->submitted_at).' · '.($f->answers['description'] ?? 'بدون توضیح'))->all();
 
-        return $this->json(['id' => $c->id, 'name' => $c->display_name, 'phone' => $c->mobile, 'seller' => $c->assignment?->seller?->name ?? 'بدون مسئول', 'bought' => (clone $q)->exists(), 'count' => (clone $q)->count(), 'total' => number_format((clone $q)->sum('total')), 'last' => $last ? PersonnelDates::display($last->document_date ?? $last->created_at) : '—', 'history' => implode("\n", $history) ?: 'خرید نهایی ثبت نشده است.', 'note' => implode("\n", array_merge($notes, $forms)) ?: 'سابقه تماس یا نظرسنجی ندارد.', 'returns' => SalesReturnDocument::where('customer_id', $customer)->where('status', SalesReturnDocument::STATUS_APPLIED)->count()]);
+        return $this->json(['id' => $c->id, 'name' => $c->display_name, 'phone' => PhoneNormalizer::normalize((string) $c->mobile), 'seller' => $c->assignment?->seller?->name ?? 'بدون مسئول', 'bought' => (clone $q)->exists(), 'count' => (clone $q)->count(), 'total' => number_format((clone $q)->sum('total')), 'last' => $last ? PersonnelDates::display($last->document_date ?? $last->created_at) : '—', 'history' => implode("\n", $history) ?: 'خرید نهایی ثبت نشده است.', 'note' => implode("\n", array_merge($notes, $forms)) ?: 'سابقه تماس یا نظرسنجی ندارد.', 'returns' => SalesReturnDocument::where('customer_id', $customer)->where('status', SalesReturnDocument::STATUS_APPLIED)->count()]);
     }
 
-    public function store(Request $r)
+    private const OUTCOMES = [
+        'answered' => 'نظرسنجی تکمیل شد',
+        'interested' => 'علاقه‌مند به خرید',
+        'not_now' => 'فعلاً نیاز ندارد',
+        'no_answer' => 'پاسخ نداد',
+        'retry' => 'تماس مجدد',
+        'wrong' => 'شماره اشتباه',
+        'do_not_call' => 'درخواست عدم تماس',
+    ];
+
+    public function store(Request $r, CustomerCallPlan $plan)
     {
         $this->access($r);
-        $data = $r->validate(['request_key' => 'required|uuid', 'customer_id' => 'required|integer', 'result' => 'required|in:answered,no_answer,retry,wrong', 'description' => 'nullable|string|max:5000', 'due_date' => 'nullable|string|max:10', 'due_time' => 'nullable|date_format:H:i']);
+        $data = $r->validate([
+            'request_key' => 'required|uuid',
+            'customer_id' => 'required|integer',
+            'plan_id' => 'nullable|integer|min:1',
+            'result' => ['required', Rule::in(array_keys(self::OUTCOMES))],
+            'description' => 'nullable|string|max:5000',
+            'due_date' => 'nullable|required_with:due_time|required_if:result,retry|prohibited_if:result,wrong,do_not_call,not_now|string|max:10',
+            'due_time' => 'nullable|required_with:due_date|required_if:result,retry|date_format:H:i',
+        ]);
         $hash = hash('sha256', json_encode(collect($r->except('_token'))->sortKeys()->all(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-        $saved = DB::transaction(function () use ($r, $data, $hash) {
-            User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();
+        $saved = DB::transaction(function () use ($r, $data, $hash, $plan) {
+            $operator = (int) $r->user()->id;
+            User::whereKey($operator)->lockForUpdate()->firstOrFail();
             $old = DB::table('customer_survey_calls')->where('request_key', $data['request_key'])->first();
             if ($old) {
-                abort_unless($old->operator_id === $r->user()->id && hash_equals($old->request_hash, $hash), 409, 'این درخواست قبلاً با اطلاعات دیگری ثبت شده است.');
+                abort_unless($old->operator_id === $operator && hash_equals($old->request_hash, $hash), 409, 'این درخواست قبلاً با اطلاعات دیگری ثبت شده است.');
 
                 return $old->id;
             }
-            $customer = Customer::findOrFail($data['customer_id']);
+
+            $customer = Customer::whereKey($data['customer_id'])->lockForUpdate()->firstOrFail();
+            $entry = $plan->lockEntry($operator, $customer, $data['plan_id'] ?? null);
+            $result = $data['result'];
+            $due = ! empty($data['due_date'])
+                ? PersonnelDates::parse($data['due_date'], 'due_date')->setTimeFromTimeString($data['due_time'])
+                : null;
+            // Older clients can still record historical, unplanned interactions.
+            if ($due && ($entry || array_key_exists('plan_id', $data)) && ! $due->isFuture()) {
+                throw ValidationException::withMessages(['due_date' => 'برای پیگیری، زمان آینده را انتخاب کنید.']);
+            }
+
             $survey = null;
             $followup = null;
-            if ($data['result'] === 'answered') {
-                if (! empty($data['due_date'])) {
+            if ($result === 'answered') {
+                if ($due) {
                     $r->merge(['followup_title' => 'پیگیری رضایت مشتری']);
-                }app(CustomerSatisfactionController::class)->store($r);
+                }
+                app(CustomerSatisfactionController::class)->store($r);
                 $survey = CustomerSatisfaction::where('request_key', $data['request_key'])->firstOrFail();
                 $followup = $survey->followup_id;
             } else {
-                if ($data['result'] === 'retry' && (empty($data['due_date']) || empty($data['due_time']))) {
-                    throw ValidationException::withMessages(['due_date' => 'برای تماس مجدد، تاریخ و ساعت را مشخص کنید.']);
-                }$due = ! empty($data['due_date']) ? PersonnelDates::parse($data['due_date'], 'due_date') : null;
-                if ($due && empty($data['due_time'])) {
-                    throw ValidationException::withMessages(['due_time' => 'ساعت پیگیری را مشخص کنید.']);
+                // Retry a missed first call once. Repeating callbacks require a chosen time.
+                if ($result === 'no_answer' && ! $due && ! $entry?->followup_id) {
+                    $due = today()->addDay()->setTime(10, 0);
                 }
-                $note = CustomerInteraction::create(['customer_id' => $customer->id, 'author_id' => $r->user()->id, 'kind' => 'call', 'body' => ['no_answer' => 'تماس پشتیبانی: پاسخ نداد', 'retry' => 'تماس پشتیبانی: تماس مجدد', 'wrong' => 'تماس پشتیبانی: شماره اشتباه'][$data['result']].' · '.($data['description'] ?? ''), 'request_key' => (string) Str::uuid(), 'request_hash' => $hash]);
+                $note = CustomerInteraction::create([
+                    'customer_id' => $customer->id, 'author_id' => $operator, 'kind' => 'call',
+                    'body' => 'تماس فروش · '.self::OUTCOMES[$result].(filled($data['description'] ?? null) ? ' · '.$data['description'] : ''),
+                    'request_key' => (string) Str::uuid(), 'request_hash' => $hash,
+                ]);
                 if ($due) {
-                    $followup = CustomerFollowup::create(['customer_id' => $customer->id, 'interaction_id' => $note->id, 'assigned_to' => $r->user()->id, 'title' => 'تماس مجدد پشتیبانی', 'due_at' => $due->setTimeFromTimeString($data['due_time'])])->id;
+                    $followup = CustomerFollowup::create([
+                        'customer_id' => $customer->id, 'interaction_id' => $note->id, 'assigned_to' => $operator,
+                        'title' => 'تماس مجدد · '.self::OUTCOMES[$result], 'due_at' => $due,
+                    ])->id;
                 }
             }
-            $id = DB::table('customer_survey_calls')->insertGetId(['request_key' => $data['request_key'], 'request_hash' => $hash, 'operator_id' => $r->user()->id, 'customer_id' => $customer->id, 'satisfaction_id' => $survey?->id, 'followup_id' => $followup, 'result' => $data['result'], 'note' => $data['description'] ?? null, 'created_at' => now(), 'updated_at' => now()]);
-            ActivityLog::create(['user_id' => $r->user()->id, 'action' => 'customer_support_call_recorded', 'subject_type' => 'customer_survey_call', 'subject_id' => $id, 'description' => 'ثبت نتیجه تماس پشتیبانی', 'properties' => ['customer_id' => $customer->id, 'result' => $data['result']], 'occurred_at' => now()]);
+
+            $id = DB::table('customer_survey_calls')->insertGetId([
+                'request_key' => $data['request_key'], 'request_hash' => $hash, 'operator_id' => $operator,
+                'customer_id' => $customer->id, 'satisfaction_id' => $survey?->id, 'followup_id' => $followup,
+                'result' => $result, 'note' => $data['description'] ?? null, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            if (! $entry && $followup && $due?->isToday()) {
+                $plan->scheduleManualCallback($operator, $customer, $followup);
+            } else {
+                $plan->complete($entry, $id, self::OUTCOMES[$result], $followup);
+            }
+            ActivityLog::create([
+                'user_id' => $operator, 'action' => 'customer_support_call_recorded', 'subject_type' => 'customer_survey_call',
+                'subject_id' => $id, 'description' => 'ثبت نتیجه تماس پشتیبانی',
+                'properties' => ['customer_id' => $customer->id, 'result' => $result, 'plan_id' => $entry?->id],
+                'occurred_at' => now(),
+            ]);
 
             return $id;
-        });
+        }, 3);
 
         return $this->json(['ok' => true, 'id' => $saved]);
     }
@@ -110,7 +167,7 @@ class CustomerSurveyDeskController extends Controller
     {
         $this->access($r);
         $data = $r->validate(['page' => 'nullable|integer|min:1', 'q' => 'nullable|string|max:100']);
-        $term = trim($data['q'] ?? '');
+        $term = PersonnelDates::digits($data['q'] ?? '');
         $forms = DB::table('customer_satisfactions')->selectRaw("id as survey_id, NULL as call_id, customer_name as name, customer_phone as phone, created_at as sort_date, submitted_at as date, 'answered' as result, purchase_status as purchase, creator_name as creator, answers, NULL as note, followup_id");
         if ($term !== '') {
             $forms->where(fn ($q) => $q->where('customer_name', 'like', '%'.$term.'%')->orWhere('customer_phone', 'like', '%'.$term.'%'));
