@@ -121,3 +121,34 @@ body:has(#sales-limits-app) jdp-container{width:308px!important;min-width:0!impo
         -webkit-appearance: checkbox;
     }
 }
+
+/* Only the fixed controls in the sales-limit wizard. */
+.sl-app .rule-form [data-wizard-panel="2"] {
+    --limit-lock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23556680' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='4' y='10' width='16' height='11' rx='2'/%3E%3Cpath d='M7 10V7a5 5 0 0 1 10 0v3M12 14v3'/%3E%3C/svg%3E");
+}
+.sl-app .rule-form :is(#scope,#period,#allocation,#percent,#minimum):disabled {
+    appearance: none;
+    cursor: not-allowed;
+    background: #f1f4f8 var(--limit-lock) no-repeat left 12px center / 16px;
+    padding-left: 38px;
+    border-color: #e0e5ee;
+    color: #485975;
+    opacity: 1;
+}
+.sl-app .rule-form :is(#percent,#minimum):disabled {
+    background-position: left 40px center;
+    padding-left: 62px;
+}
+.sl-app #cap-modes button:disabled {
+    cursor: not-allowed;
+    color: #566580;
+}
+.sl-app #cap-modes button:disabled[aria-pressed=true]::before {
+    content: "";
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-inline-end: 4px;
+    vertical-align: middle;
+    background: var(--limit-lock) center / contain no-repeat;
+}

@@ -12,6 +12,11 @@ async function app(settings = {}, state = {}) {
         if (!nodes.has(selector)) nodes.set(selector, {
             value: '', dataset: {}, textContent: '', querySelector: node,
             querySelectorAll(s) {
+                if (s === '[data-mode]') return ['percent', 'count', 'hybrid'].map(mode => {
+                    const button = node('mode-' + mode);
+                    button.dataset.mode = mode;
+                    return button;
+                });
                 const action = s.match(/^\[data-(\w+)\]$/)?.[1];
                 if (!action || !node('#saved-rules').innerHTML?.includes('data-' + action + '="10"')) return [];
                 node(action).dataset[action] = '10';
@@ -35,16 +40,26 @@ async function app(settings = {}, state = {}) {
         },
     };
     node.posts = [];
+    node.previews = [];
+    node.lookups = [];
+    node.variants = {data: [{id: 7}, {id: 11}], total: 2, has_more: false};
+    let selected = [];
     node.detail = {...rule};
     vm.runInNewContext(source, {
         document: {getElementById: node, readyState: 'loading', addEventListener() {}},
-        window: {SalesLimitPicker: () => ({close() {}, setLevel() {}, selected: () => [], busy: () => false})},
+        window: {SalesLimitPicker: () => ({close() {}, setLevel(level, rows = []) { selected = rows; }, selected: () => selected, busy: () => false})},
         crypto: {randomUUID: () => 'key'}, URLSearchParams, clearTimeout, AbortController,
         setTimeout() {},
         fetch: async (url, options) => {
+            if (url.includes('/lookup?')) {
+                node.lookups.push(url);
+                return {ok: true, json: async () => node.variants};
+            }
+            if (url.endsWith('/preview')) node.previews.push(JSON.parse(options.body));
             if (options.method === 'POST' && !url.endsWith('/preview')) {
                 node.posts.push({url, csrf: options.headers['X-CSRF-TOKEN'], body: JSON.parse(options.body)});
                 if (node.failure) return {ok: false, status: 422, json: async () => ({message: node.failure})};
+                if (url.endsWith('/rules')) return {ok: true, json: async () => ({id: 11, version: 1, snapshot: summary})};
             }
             return {ok: true, json: async () => url.endsWith('/preview') ? summary :
                 url.includes('/rules/10') ? node.detail : {data: [rule], total: 1}};
@@ -81,10 +96,16 @@ test('weekly preview identifies the manager and simulation respects prior spendi
     for (const enabled of [true, false]) {
         const node = await app();
         node('#level').value = 'all_variants';
+        node('#level').onchange();
         node('#weekly-override-enabled').checked = enabled;
         node('#weekly-approver').value = '160';
         await node('#wizard-next').onclick();
         await node('#wizard-next').onclick();
+        assert.equal(node.lookups.length, 0);
+        assert.equal(node.previews[0].level, 'all_variants');
+        assert.equal(node.previews[0].percent, '30');
+        assert.equal(node.previews[0].override_enabled, enabled);
+        assert.equal(node.previews[0].override_approver_user_id, enabled ? 160 : null);
         assert.match(node('#preview-note').textContent, enabled ? /مدیر <فروش> \(شناسه ۱۶۰\)/ : /استثنا غیرفعال/);
         node('#test-item').value = '1:2';
         node('#test-spent').value = '۹';
@@ -196,4 +217,92 @@ test('recovered detail shows exact capture time and describes exclusion of earli
     const html = node('#history-content').innerHTML;
     assert.match(html, /۰۹:۱۴:۲۷/);
     assert.match(html, /محاسبه نمی‌شوند/);
+});
+
+async function allVariantsForm() {
+    const node = await app();
+    node('#level').value = 'all_variants';
+    node('#level').onchange();
+    await node('#wizard-next').onclick();
+    return node;
+}
+
+test('all variants accepts all six edits and saves exactly the ordinary rule previewed', async () => {
+    const node = await allVariantsForm();
+    for (const id of ['#scope', '#period', '#allocation', '#percent', '#minimum', 'mode-percent', 'mode-count', 'mode-hybrid']) {
+        assert.ok(!node(id).disabled, id);
+    }
+    node('#percent').value = '۲۲';
+    node('#percent').oninput();
+    node('#minimum').value = '۱';
+    node('#minimum').oninput();
+    node('mode-count').onclick();
+    assert.equal(node('#percent-field').hidden, true);
+    node('mode-hybrid').onclick();
+    node('#fixed').value = '۱۰';
+    node('#fixed').oninput();
+    node('#scope').value = 'seller';
+    node('#scope').onchange();
+    node('#allocation').value = 'shared';
+    node('#allocation').onchange();
+    await node('#wizard-next').onclick();
+    assert.equal(node('#builder').dataset.step, 2);
+    assert.equal(node.previews.length, 0);
+    assert.match(node('#form-error').innerHTML, /روزانه/);
+    node('#period').value = 'day';
+    node('#period').onchange();
+    assert.equal(node('#weekly-settings').hidden, true);
+    node('#wizard-back').onclick();
+    await node('#wizard-next').onclick();
+    await node('#wizard-next').onclick();
+    const expected = {level: 'variant', target_ids: [7, 11], allocation: 'shared', mode: 'hybrid', percent: '22',
+        fixed: '10', minimum: '1', scope: 'seller', period: 'day', date_from: null, date_to: null};
+    assert.deepEqual(node.previews, [expected]);
+    node.variants.data = [{id: 20}];
+    await node('#save-rule').onclick();
+    assert.deepEqual(node.lookups, ['/limits/lookup?level=variant&all=1']);
+    assert.deepEqual(node.posts, [{url: '/limits/rules', csrf: 'csrf-token', body: {...expected, request_key: 'key'}}]);
+});
+
+test('changing a weekly draft to a custom range creates a separate draft without overwriting the weekly rule', async () => {
+    const node = await app();
+    await node('edit').onclick();
+    await node('#wizard-next').onclick();
+    node('#period').value = 'range';
+    node('#period').onchange();
+    node('#date-from').value = '۱۴۰۵/۱۰/۰۵';
+    node('#date-to').value = '۱۴۰۵/۱۰/۰۷';
+    node('mode-count').onclick();
+    node('#fixed').value = '۵';
+    await node('#wizard-next').onclick();
+    assert.match(node('#save-rule').textContent, /قانون جدید/);
+    await node('#save-rule').onclick();
+    assert.equal(node.posts.length, 1);
+    assert.equal(node.posts[0].url, '/limits/rules');
+    assert.deepEqual(node.posts[0].body, {level: 'variant', target_ids: [7, 11], scope: 'customer', period: 'range',
+        allocation: 'each', mode: 'count', fixed: '5', percent: null, minimum: '0',
+        date_from: '۱۴۰۵/۱۰/۰۵', date_to: '۱۴۰۵/۱۰/۰۷', request_key: 'key'});
+});
+
+test('incomplete or duplicate variant lists and an interrupted lookup never enable saving', async () => {
+    const node = await allVariantsForm();
+    node('#period').value = 'day';
+    node('#period').onchange();
+    for (const variants of [{data: [], total: 0}, {data: [{id: 7}], total: 2},
+        {data: [{id: 7}, {id: 7}], total: 2}, {data: [{id: 7}], total: 1, has_more: true}]) {
+        node.variants = {has_more: false, ...variants};
+        await node('#wizard-next').onclick();
+        assert.equal(node('#save-rule').disabled, true);
+        assert.equal(node('#form-error').hidden, false);
+    }
+    let complete;
+    node.variants = new Promise(resolve => { complete = resolve; });
+    const waiting = node('#wizard-next').onclick();
+    node('#wizard-back').onclick();
+    complete({data: [{id: 7}, {id: 11}], total: 2, has_more: false});
+    await waiting;
+    assert.equal(node('#builder').dataset.step, 1);
+    assert.equal(node('#save-rule').disabled, true);
+    assert.equal(node.previews.length, 0);
+    assert.equal(node.posts.length, 0);
 });
