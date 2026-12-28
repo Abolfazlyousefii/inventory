@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title') | {{ config('app.name', 'آریا گستر') }}</title>
     <script src="{{ asset('js/app-theme.js') }}?v=20261025d"></script>
+    @include('layouts.page-loading')
     <link rel="stylesheet" href="{{ asset('css/Vazirmatn.css') }}">
     <link rel="stylesheet" href="{{ asset('css/app-theme.css') }}?v=20261025d">
     <link rel="stylesheet" href="{{ asset('css/erp-auth.css') }}?v={{ filemtime(public_path('css/erp-auth.css')) }}">
