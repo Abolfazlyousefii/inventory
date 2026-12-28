@@ -5,6 +5,7 @@ namespace App\Services\Personnel;
 use App\Models\PersonnelEntry;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 
 class MissingWorkReports
 {
@@ -26,11 +27,28 @@ class MissingWorkReports
                 if (isset($seen[$person->id])) continue;
                 $seen[$person->id] = true;
                 $queue[] = (int) $person->id;
-                if ($person->show_in_organization_chart && $this->access->canUse($person, 'report')) $team->push($person);
+                if ($this->isReporter($person)) $team->push($person);
             }
         }
         if ($team->isEmpty()) return null;
 
+        $attendance = $this->forDay($team, $day);
+        $label = fn (User $person) => ['id' => $person->id, 'name' => $person->name, 'manager' => $people->get($person->manager_id)?->name ?? 'بدون مدیر', 'department' => $person->department];
+        $missing = $attendance['missing']->sortBy('name')->map($label)->values();
+
+        return ['date' => $day->copy()->startOfDay(), 'missing' => $missing, 'groups' => $missing->groupBy('manager'),
+            'on_leave' => $attendance['on_leave']->sortBy('name')->map($label)->values(),
+            'submitted_count' => $attendance['submitted_count'], 'total' => $team->count()];
+    }
+
+    public function isReporter(User $person): bool
+    {
+        return $person->show_in_organization_chart && $this->access->canUse($person, 'report');
+    }
+
+    /** The caller supplies the authorized team. Both the dashboard and SMS use submission time. */
+    public function forDay(Collection $team, Carbon $day): array
+    {
         $start = $day->copy()->startOfDay();
         $end = $start->copy()->addDay();
         $ids = $team->pluck('id');
@@ -41,11 +59,11 @@ class MissingWorkReports
             ->whereDate('start_date', '<=', $start)->whereDate('end_date', '>=', $start)->get(['user_id', 'payload'])
             ->filter(fn ($entry) => ($entry->payload['leave_unit'] ?? null) === 'روزانه' && ($entry->payload['leave_type'] ?? null) !== 'ماموریت')
             ->pluck('user_id')->unique()->diff($submitted);
-        $label = fn (User $person) => ['id' => $person->id, 'name' => $person->name, 'manager' => $people->get($person->manager_id)?->name ?? 'بدون مدیر', 'department' => $person->department];
-        $missing = $team->whereNotIn('id', $submitted)->whereNotIn('id', $onLeave)->sortBy('name')->map($label)->values();
 
-        return ['date' => $start, 'missing' => $missing, 'groups' => $missing->groupBy('manager'),
-            'on_leave' => $team->whereIn('id', $onLeave)->sortBy('name')->map($label)->values(),
-            'submitted_count' => $submitted->count(), 'total' => $team->count()];
+        return [
+            'missing' => $team->whereNotIn('id', $submitted)->whereNotIn('id', $onLeave),
+            'on_leave' => $team->whereIn('id', $onLeave),
+            'submitted_count' => $submitted->count(),
+        ];
     }
 }
