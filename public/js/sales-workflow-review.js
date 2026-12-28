@@ -23,7 +23,12 @@
         field.value = localized;
         field.setSelectionRange(selectionStart, selectionEnd);
     }, true);
-    if (!form) return;
+    if (!form) {
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) window.location.reload();
+        });
+        return;
+    }
     const raw = value => window.RialInput.raw(value);
     // Grouping separators are valid for rials only. Never read a rate like
     // "3,5" as 35 percent or silently join two parts of a quantity.

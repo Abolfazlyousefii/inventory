@@ -44,7 +44,7 @@
         <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#invoiceChanges{{ $invoice->id }}">مشاهده تغییرات</button>
         <form method="POST" action="{{ route('finance.invoices.reapprove',$invoice->uuid) }}" data-guard-submit>
             @csrf
-            <button type="submit" class="btn btn-sm btn-success">{{ $mobile ? 'تأیید تغییرات' : 'تأیید تغییرات و ارسال به صف ارسال' }}</button>
+            <button type="submit" class="btn btn-sm btn-success">{{ $invoice->shipped_at ? 'تأیید اصلاحات بدون ارسال مجدد' : ($mobile ? 'تأیید تغییرات' : 'تأیید تغییرات و ارسال به صف ارسال') }}</button>
         </form>
     @endif
     @if($canViewInvoice)<a class="btn btn-sm btn-outline-primary" href="{{ route('invoices.show',$invoice->uuid) }}">مشاهده فاکتور</a>@endif

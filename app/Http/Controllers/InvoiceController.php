@@ -895,6 +895,7 @@ class InvoiceController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
             abort_unless($invoice->status === Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, 422, 'وضعیت فاکتور برای تایید مجدد مالی مجاز نیست.');
+            abort_if($invoice->cancelled_at, 409, 'این فاکتور لغو شده است.');
             abort_if($invoice->hasApprovedSalesTerms(), 409, 'برای بررسی مغایرت از بخش تأیید مجدد مالی استفاده کنید.');
             abort_if($invoice->items->sum('quantity') <= 0, 422, 'فاکتور باید حداقل یک قلم کالا داشته باشد.');
             abort_if($invoice->items->contains(fn( $item ) => (int) $item->quantity <= 0), 422, 'تعداد همه ردیف‌ها باید بیشتر از صفر باشد.');
@@ -918,15 +919,23 @@ class InvoiceController extends Controller
             $subtotal        = (int) $canonicalTotals['subtotal_before_discount'] + (int) $canonicalTotals['shipping'];
             $discount        = (int) $canonicalTotals['total_discount'];
             abort_if((int) $invoice->total !== max($subtotal - $discount, 0), 422, 'جمع فاکتور با اقلام snapshot همخوانی ندارد.');
+            // Legacy price corrections can reach finance after the shipment has left.
+            $next = $invoice->shipped_at ? Invoice::STATUS_SHIPPED : Invoice::STATUS_READY_TO_SHIP;
             $invoice->update([
-                'status'            => Invoice::STATUS_READY_TO_SHIP,
+                'status'            => $next,
                 'status_changed_at' => now(),
                 'status_changed_by' => auth()->id(),
             ]);
             $this->customerLedgerService->syncInvoiceDebit($invoice);
-            $this->warehouseCollectionServiceHistory($invoice, 'finance_reapproved', Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, Invoice::STATUS_READY_TO_SHIP, 'فاکتور تایید مجدد شد و به صف ارسال بار منتقل شد.');
+            $this->warehouseCollectionServiceHistory($invoice, 'finance_reapproved', Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, $next,
+                $invoice->shipped_at ? 'اصلاحات مالی تأیید شد. ارسال قبلی معتبر است.' : 'فاکتور تایید مجدد شد و به صف ارسال بار منتقل شد.');
             return $invoice;
         });
+
+        if ($invoice->shipped_at) {
+            return redirect()->route('preinvoice.draft.index', ['tab' => 'reapprovals'])
+                ->with('success', 'اصلاحات تأیید شد. فاکتور در سوابق ارسال باقی ماند.');
+        }
 
         // The outbound webhook must run only after the reapproval transaction has
         // committed, otherwise a rollback would leave the CRM told about a completion
@@ -965,7 +974,7 @@ class InvoiceController extends Controller
             'unique_key'      => 'invoice_ready_to_ship:' . $invoice->id,
         ]);
         return redirect()
-            ->route('preinvoice.draft.index')
+            ->route('preinvoice.draft.index', ['tab' => 'reapprovals'])
             ->with('success', 'فاکتور تایید مجدد شد و به صف ارسال بار منتقل شد.');
     }
 

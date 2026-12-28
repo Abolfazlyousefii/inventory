@@ -98,6 +98,37 @@ final class SalesQueueSeparationTest extends TestCase
         $this->postJson(route('preinvoice.draft.finalize', 'TEST'))->assertForbidden();
     }
 
+    public function test_old_page_numbers_clamp_to_the_last_page_of_the_selected_sales_tab(): void
+    {
+        $manager = $this->operator();
+        config(['sales_workflow.separate_queues' => false]);
+        $order = $this->order('manager', $this->operator(false));
+        $order->forceFill(['stock_frozen_until' => now()->addHour(), 'sales_terms' => ['cash' => 1000]])->save();
+        $this->actingAs($manager);
+        foreach (['all', 'returned', 'urgent'] as $filter) {
+            $this->get(route('sales-workflow.index', ['filter' => $filter, 'page' => 2]))
+                ->assertOk()->assertSee(route('sales-workflow.show', $order), false)
+                ->assertViewHas('orders', fn ($list) => $list->currentPage() === 1 && $list->total() === 1);
+        }
+        $order->forceFill(['sales_stage' => 'finance', 'sales_history' => []])->save();
+        $this->get(route('sales-workflow.index', ['filter' => 'archive', 'page' => 999]))
+            ->assertOk()->assertSee($order->uuid)->assertDontSee(route('sales-workflow.show', $order), false)
+            ->assertViewHas('orders', fn ($list) => $list->currentPage() === 1 && $list->total() === 1);
+    }
+
+    public function test_legacy_reapproval_in_details_uses_the_same_permission_as_its_submit_route(): void
+    {
+        $manager = $this->operator();
+        $finance = $this->operator();
+        config(['sales_workflow.queue_assignments' => ['page.sales.preinvoice_finance_review' => [$finance->id]]]);
+        $invoice = \App\Models\Invoice::create(['uuid' => 'LEGACY', 'customer_name' => 'legacy',
+            'status' => \App\Models\Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, 'total' => 1000]);
+        $url = route('invoices.show', $invoice->uuid);
+        $action = route('finance.invoices.reapprove', $invoice->uuid);
+        $this->actingAs($manager)->get($url)->assertOk()->assertDontSee($action, false);
+        $this->actingAs($finance)->get($url)->assertOk()->assertSee($action, false);
+    }
+
     public function test_shared_review_links_are_rechecked_after_stage_changes_and_in_older_tabs(): void
     {
         $manager = $this->operator();

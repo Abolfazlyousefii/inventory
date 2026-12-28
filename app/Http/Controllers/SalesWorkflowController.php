@@ -49,12 +49,19 @@ final class SalesWorkflowController extends Controller
                 ->whereIn('sales_stage', ['finance', 'completed', 'returned'])
                 ->orWhere('status', '<>', PreinvoiceOrder::STATUS_PENDING_FINANCE));
         $counts->archive_count = (clone $archive)->count();
+        $total = (int) match ($filter) {
+            'returned' => $counts->returned_count,
+            'urgent' => $counts->urgent_count,
+            'archive' => $counts->archive_count,
+            default => $counts->total,
+        };
+        $page = min(max(1, (int) filter_var($request->query('page'), FILTER_VALIDATE_INT)), max(1, (int) ceil($total / 30)));
         $orders = ($filter === 'archive' ? $archive : $query)->with(['creator', 'seller'])->withSum('items', 'quantity')
             ->when($filter === 'returned', fn ($query) => $query->whereNotNull('sales_terms'))
             ->when($filter === 'urgent', fn ($query) => $query->where('stock_frozen_until', '<=', $deadline))
             ->when($filter === 'archive', fn ($query) => $query->latest('updated_at')->latest('id'),
                 fn ($query) => $query->orderBy('stock_frozen_until')->orderBy('id'))
-            ->paginate(30)->withQueryString();
+            ->paginate(30, ['*'], 'page', $page, $total)->appends(['filter' => $filter, 'q' => $q]);
 
         return response()->view('sales-workflow.index', compact('orders', 'q', 'filter', 'counts', 'deadline'))
             ->header('Cache-Control', 'private, no-store');

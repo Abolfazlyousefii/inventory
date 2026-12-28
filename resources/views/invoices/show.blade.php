@@ -7,6 +7,7 @@
 	$cancelledAt = $invoice->cancelled_at ?? $invoice->status_changed_at;
 	$workflow = $invoice->preinvoiceOrder?->sales_stage === 'completed';
 	$viewer = auth()->user();
+	$canReapprove = !$workflow && $showPaymentActions && $viewer && PageAccessCatalog::userCanRoute($viewer, 'finance.invoices.reapprove');
 	$canReviewDiscrepancy = $workflow && !($customerReadOnly ?? false) && $viewer && SalesWorkflow::canReview($viewer, 'finance');
 	$showReceipts = !$workflow || $canHandleFinanceActions || $canReviewDiscrepancy || ($canViewArchive ?? false)
 		|| ($customerReadOnly ?? false) || ($viewer && (PageAccessCatalog::userCan($viewer, 'page.sales.preinvoices')
@@ -357,8 +358,21 @@
 		</div>
 
 		@endif
-		@if(!$workflow && $invoice->status === \App\Models\Invoice::STATUS_PENDING_FINANCE_REAPPROVAL && ($canHandleFinanceActions || $canCancelInvoice))
-			<div class="card invoice-card mt-3"><div class="card-header">عملیات مالی</div><div class="card-body d-flex gap-2 flex-wrap justify-content-end">@if($canHandleFinanceActions)<form method="POST" action="{{ route('finance.invoices.reapprove', $invoice->uuid) }}" data-guard-submit>@csrf<button class="btn btn-success">تأیید مالی و ارسال به صف ارسال</button></form>@endif @if($canCancelInvoice)<button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cancelReapprovalInvoiceModal">لغو فاکتور</button>@endif</div></div>
+		@if(!$workflow && $invoice->status === \App\Models\Invoice::STATUS_PENDING_FINANCE_REAPPROVAL && ($canReapprove || $canCancelInvoice))
+			<div class="card invoice-card mt-3">
+				<div class="card-header">عملیات مالی</div>
+				<div class="card-body d-flex gap-2 flex-wrap justify-content-end">
+					@if($canReapprove)
+						<form method="POST" action="{{ route('finance.invoices.reapprove', $invoice->uuid) }}" data-guard-submit>
+							@csrf
+							<button class="btn btn-success">{{ $invoice->shipped_at ? 'تأیید اصلاحات بدون ارسال مجدد' : 'تأیید مالی و ارسال به صف ارسال' }}</button>
+						</form>
+					@endif
+					@if($canCancelInvoice)
+						<button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cancelReapprovalInvoiceModal">لغو فاکتور</button>
+					@endif
+				</div>
+			</div>
 		@endif
 
 		<div class="row g-3 mt-1">

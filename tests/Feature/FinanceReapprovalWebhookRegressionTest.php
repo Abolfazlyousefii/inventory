@@ -102,6 +102,40 @@ it('moves the invoice from pending finance reapproval to ready to ship', functio
     expect($invoice->fresh()->status)->toBe(Invoice::STATUS_READY_TO_SHIP);
 });
 
+it('retains the original dispatch when finance reviews a later correction', function (): void {
+    config(['sales_workflow.enabled' => true]);
+    Http::fake();
+    enableInventoryWebhook();
+    $actor = reapprovalActor();
+    $invoice = reapprovalInvoice();
+    $sent = now()->subDays(2)->startOfMinute();
+    $invoice->update(['shipped_at' => $sent, 'shipped_by' => $actor->id, 'items_updated_at' => now()]);
+    $this->actingAs($actor);
+    $tab = route('preinvoice.draft.index', ['tab' => 'reapprovals']);
+    $this->get($tab)->assertOk()->assertSee('تأیید اصلاحات بدون ارسال مجدد')
+        ->assertDontSee('تأیید تغییرات و ارسال به صف ارسال');
+    $this->get(route('invoices.show', $invoice->uuid))->assertOk()
+        ->assertSee('تأیید اصلاحات بدون ارسال مجدد');
+    $before = DB::table('stock_movements')->count();
+    $url = route('finance.invoices.reapprove', $invoice->uuid);
+    $this->post($url)->assertRedirect($tab);
+    $invoice->refresh();
+    expect($invoice->status)->toBe(Invoice::STATUS_SHIPPED)
+        ->and($invoice->shipped_at->equalTo($sent))->toBeTrue()
+        ->and($invoice->shipped_by)->toBe($actor->id)
+        ->and($invoice->histories()->where('action_type', 'finance_reapproved')->value('new_value'))->toBe(Invoice::STATUS_SHIPPED)
+        ->and(\App\Support\DispatchQueue::outgoing()->whereKey($invoice)->exists())->toBeFalse()
+        ->and(\App\Support\DispatchQueue::shipped()->whereKey($invoice)->exists())->toBeTrue()
+        ->and(DB::table('stock_movements')->count())->toBe($before);
+    $this->post($url)->assertStatus(422);
+    $this->assertDatabaseCount('customer_ledgers', 1);
+    $this->assertDatabaseHas('customer_ledgers', [
+        'reference_type' => Invoice::class, 'reference_id' => $invoice->id,
+        'type' => 'debit', 'amount' => $invoice->total,
+    ]);
+    Http::assertNothingSent();
+});
+
 it('does not change invoice items or payments during finance reapproval', function (): void {
     Http::fake();
     $invoice = reapprovalInvoice();
