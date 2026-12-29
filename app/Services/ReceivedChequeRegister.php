@@ -146,6 +146,14 @@ final class ReceivedChequeRegister
         return $query;
     }
 
+    /** One row per instrument, including closed ones for matching imported calendar deposits. */
+    public function customerInstruments(array $customerIds): Builder
+    {
+        return $this->base([])->whereIntegerInRaw('p.customer_id', $customerIds)
+            ->addSelect('c.cheque_number')
+            ->when(Cheque::tracksCollection(), fn ($q) => $q->addSelect('c.collection_state'));
+    }
+
     public function current(array $filters = []): Builder
     {
         $base = $this->base($filters)->where('c.id', '>', ChequeTrackingStart::lastChequeId())

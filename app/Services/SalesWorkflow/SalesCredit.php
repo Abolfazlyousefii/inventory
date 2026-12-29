@@ -121,6 +121,58 @@ final class SalesCredit
         return $this->forecast($policy, $plan, $balances, array_sum($pending), $receipts, $financePreview);
     }
 
+    /**
+     * The directory shows a signed personal ledger balance next to the shared credit position.
+     * The page already provides the effective ceiling and cheque option from the group or policy.
+     *
+     * @return array<int, array{balance:int, available:?int, excess:?int, exposure:int, counted_cheques:int}>
+     */
+    public function diamondBalances(Collection $customers): array
+    {
+        if ($customers->isEmpty()) {
+            return [];
+        }
+
+        $groups = $customers->pluck('group_id')->filter()->unique();
+        $members = $groups->isEmpty() ? collect() : DB::table('sales_credit_policies')
+            ->whereIn('group_id', $groups)->get(['group_id', 'customer_id'])
+            ->groupBy('group_id')->map(fn ($rows) => $rows->pluck('customer_id')->all());
+
+        $scopes = $withCheques = [];
+        foreach ($customers as $customer) {
+            $ids = $members->get($customer->group_id, [$customer->id]);
+            $scopes[$customer->id] = $ids;
+            if ($customer->include_pending_cheques) {
+                $withCheques = array_merge($withCheques, $ids);
+            }
+        }
+        $ids = array_unique(array_merge(...array_values($scopes)));
+        [$balances, $pending] = $this->balances($ids, array_unique($withCheques), false);
+
+        $result = [];
+        foreach ($customers as $customer) {
+            $id = (int) $customer->id;
+            if (!isset($balances[$id]) || !in_array($id, $scopes[$id])) {
+                throw ValidationException::withMessages(['credit' => 'عضویت مشتری تغییر کرده است. صفحه را تازه کنید.']);
+            }
+            $keys = array_flip($scopes[$id]);
+            $limit = (int) $customer->limit_rial;
+            $usage = $this->forecast([
+                'customer_id' => $id, 'limit' => $limit,
+                'include_pending_cheques' => (bool) $customer->include_pending_cheques,
+            ], [], array_intersect_key($balances, $keys), array_sum(array_intersect_key($pending, $keys)));
+            $result[$id] = [
+                'balance' => $balances[$id] - ($pending[$id] ?? 0),
+                'available' => $limit > 0 ? $usage['available'] : null,
+                'excess' => $limit > 0 ? $usage['excess'] : null,
+                'exposure' => $usage['exposure'],
+                'counted_cheques' => $usage['pending'],
+            ];
+        }
+
+        return $result;
+    }
+
     /** Load each customer once for the visible page, including other members of shared ceilings. */
     public function financeExcesses(Collection $orders): array
     {

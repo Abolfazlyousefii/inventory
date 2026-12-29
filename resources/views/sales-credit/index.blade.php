@@ -3,14 +3,71 @@
 
 @push('styles')
 <style>
-.dc-list{max-width:1080px;margin:auto}
+.dc-list{container:diamonds / inline-size;max-width:1220px;margin:auto;--dc-good:#087064;--dc-alert:#b03b31;--dc-attention:#96580b}
+[data-bs-theme="dark"] .dc-list{--dc-good:#64d2bf;--dc-alert:#ff9b91;--dc-attention:#f5c074}
+.dc-list .dc-accounts .dc-good{color:var(--dc-good)}.dc-list .cc-caption.dc-alert,.dc-list .dc-alert{color:var(--dc-alert)}.dc-list .cc-caption.dc-attention,.dc-list .dc-attention{color:var(--dc-attention)}
+.dc-list .dc-toolbar,.dc-list .dc-time,.dc-list .dc-open,.dc-list .dc-split{display:flex;align-items:center;gap:8px}
+.dc-list .dc-refresh,.dc-list .dc-edit,.dc-list .dc-remove{padding:8px;line-height:1;border:1px solid var(--cc-line);color:var(--cc-muted)}
+.dc-list :is(.dc-refresh,.dc-edit):hover{background:var(--cc-tint);color:var(--bs-link-color)}
+.dc-list .dc-open{padding:7px 10px;color:var(--bs-link-color);background:var(--cc-tint);border:1px solid var(--cc-line)}
+.dc-list .dc-open:hover{border-color:currentColor}
+.dc-list .dc-money{display:inline-flex;padding:3px;border:1px solid var(--cc-line);background:var(--cc-surface);border-radius:10px}
+.dc-list .dc-money button{padding:5px 12px;border:0;border-radius:7px;background:none;color:var(--cc-muted);font-size:.84rem;font-weight:600}
+.dc-list .dc-money button[aria-pressed=true]{color:var(--bs-link-color);background:color-mix(in srgb,var(--bs-link-color) 9%,var(--cc-surface))}
+.dc-totals{display:flex;flex-wrap:wrap;gap:8px 0;align-items:center;padding:17px 20px;font-size:.86rem;color:var(--cc-muted);background:color-mix(in srgb,var(--dc-good) 5%,var(--cc-surface))}
+.dc-totals div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dc-totals div+div{padding-inline-start:24px;margin-inline-start:24px;border-inline-start:1px solid var(--cc-line)}
+.dc-totals strong{font-size:1.04rem;color:var(--bs-body-color)}.dc-totals .dc-unit{margin-inline-start:auto}
+.dc-list .dc-accounts td{font-variant-numeric:tabular-nums}
+.dc-list .dc-accounts th{white-space:nowrap}
+.dc-list .dc-dialog.dc-details{width:min(540px,calc(100% - 24px));text-align:right}
+.dc-list .dc-details .cc-heading{position:sticky;top:0;z-index:1}
+.dc-list .dc-details small{color:var(--cc-muted);font-size:.81rem}
+.dc-details .dc-pair,.dc-details .dc-cheque{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:3px 14px;padding:4px 0}
+.dc-details .dc-cheque{padding:9px 0;border-top:1px solid var(--cc-line);font-size:.86rem}
+.dc-details .dc-cheque:last-child{padding-bottom:0}
+.dc-details .dc-cheque>div:last-child{text-align:left}
+.dc-details .dc-split{padding:8px 0 12px;font-size:.84rem;justify-content:space-between;flex-wrap:wrap;color:var(--cc-muted)}
+.dc-details .cc-note{margin:6px 0 9px}
+.dc-list .dc-accounts :is(td,th){padding:13px clamp(9px,1vw,17px)}
+.dc-list .dc-accounts td:last-child{width:1%}
+.dc-list .dc-accounts td:first-child{min-width:170px}
+.dc-list .dc-accounts td:last-child .dc-actions .btn,.dc-list .dc-accounts td:last-child .dc-details .dc-x{width:auto}
+.dc-list .dc-accounts .dc-actions{flex-wrap:nowrap}
+@media(min-width:851px) and (max-width:1260px){
+    .dc-list .dc-accounts :is(th,td){padding:12px 8px}
+    .dc-list .dc-actions{gap:4px}
+    .dc-list .dc-open svg{display:none}
+}
+@container diamonds (max-width:850px){
+    .dc-list .dc-accounts thead{display:none}
+    .dc-list .dc-accounts tr{display:block;padding:14px 16px;border-top:1px solid var(--cc-line)}
+    .dc-list .dc-accounts td{display:flex;align-items:center;justify-content:space-between;gap:3px 10px;flex-wrap:wrap;border:0}
+    .dc-list .dc-accounts td[data-label]::before{content:attr(data-label);font-size:.82rem;color:var(--cc-muted)}
+    .dc-list .dc-accounts td:last-child .btn{width:auto}
+    .dc-list .dc-accounts,.dc-list .dc-accounts tbody{display:block}
+    .dc-list .dc-accounts td{padding:5px 0}
+    .dc-list .dc-accounts td:last-child{width:auto;margin-top:6px}
+    .dc-list .dc-accounts [data-label]>div{text-align:left}
+    .dc-list .dc-accounts .dc-actions{width:100%;justify-content:flex-start}
+    .dc-list .dc-accounts .dc-actions .dc-open{margin-inline-end:auto;justify-content:center}
+    .dc-list .dc-totals{display:grid;grid-template-columns:1fr auto;gap:8px;padding:12px 16px}
+    .dc-list .dc-totals div+div{border:0;margin:0;padding:0;grid-column:1/-1;justify-content:space-between}
+    .dc-list .dc-totals .dc-unit{grid-row:1;grid-column:2}
+    .dc-list .dc-toolbar{width:100%;justify-content:space-between}
+    .dc-list .dc-toolbar .dc-add{margin-inline-start:auto}
+    .dc-list .dc-accounts td:last-child .dc-actions .btn,.dc-list .dc-accounts .dc-details .btn.dc-x{flex:0 0 auto;width:auto}
+    .dc-list .dc-accounts .dc-details .cc-heading{flex-wrap:nowrap}
+    .dc-list .dc-accounts .dc-details .cc-block{padding:15px}
+}
+
 .dc-list .dc-add{display:inline-flex;align-items:center;gap:8px}
 .dc-list .dc-add svg{flex:none}
 .dc-list .dc-empty{padding:clamp(44px,9vw,92px) 20px;text-align:center}
 .dc-empty svg{display:block;margin:0 auto 20px;color:#17807c}
 .dc-empty .cc-note{margin-top:8px}
 .dc-list .dc-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end}
-.dc-list .dc-remove{padding:8px;color:var(--bs-secondary-color);line-height:1;border:1px solid var(--cc-line)}
+
 .dc-list .dc-remove:hover{color:var(--bs-danger);border-color:currentColor}
 .dc-list .cc-table .dc-actions .btn{width:auto}
 .dc-list .cc-table th:last-child{text-align:left}
@@ -32,74 +89,33 @@
     .dc-list .dc-add{padding:10px 12px}
     .dc-list .cc-table td:last-child{justify-content:flex-end}
     .dc-list .dc-actions{width:100%}
-    .dc-list .dc-actions a{flex:1}
+
 }
 </style>
 @endpush
 
 @section('credit-body')
-@php
-    use App\Support\SalesActivityFormat as Fmt;
-@endphp
 <div class="dc-list">
     <header class="cc-head">
         <div>
-            <h1>مشتریان دایموند @if($customers->total())<span class="cc-pill cc-ok">{{ Fmt::number($customers->total()) }} نفر</span>@endif</h1>
-            @if($customers->total())<p class="cc-note">فروش حساب‌باز برای اعضای فعال این فهرست مجاز است.</p>@endif
+            <h1>مشتریان دایموند</h1>
+            <p class="cc-note dc-time"><span id="dc-time" role="status">به‌روزرسانی {{ \App\Support\SalesActivityFormat::fa($updatedAt->format('H:i')) }}</span></p>
         </div>
-        <button type="button" class="btn cc-main dc-add" id="diamond-add" aria-haspopup="dialog" aria-controls="diamond-picker">
-            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            افزودن مشتری
-        </button>
-    </header>
-    <section class="cc-panel" aria-label="اعضای دایموند">
-        @if($customers->isEmpty())
-            <div class="dc-empty">
-                <svg width="94" height="84" viewBox="0 0 94 84" fill="none" aria-hidden="true">
-                    <circle cx="47" cy="42" r="41" fill="currentColor" opacity=".08"/>
-                    <path d="M19 35 33 19h28l14 16-28 30z" fill="currentColor" opacity=".09"/>
-                    <path d="M19 35 33 19h28l14 16-28 30zM19 35h56M47 65 36 35l11-16 11 16z" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/>
-                </svg>
-                <h2>هنوز مشتری دایموند ندارید</h2>
-                <p class="cc-note">از «افزودن مشتری» نام یا شماره تماس را جست‌وجو کنید و شرایط حساب‌باز را ثبت کنید.</p>
+        <div class="dc-toolbar">
+            <div class="dc-money" role="group" aria-label="واحد مبالغ">
+                <button type="button" data-currency="toman" aria-pressed="true">تومان</button>
+                <button type="button" data-currency="rial" aria-pressed="false">ریال</button>
             </div>
-        @else
-            <table class="cc-table">
-                <thead><tr><th>مشتری</th><th>سقف بدهی (ریال)</th><th>نرخ ماهانه</th><th>مدت</th><th>عضویت</th></tr></thead>
-                <tbody>
-                @foreach($customers as $customer)
-                    @php $name = Fmt::fa($customer->display_name ?: $customer->company_name ?: 'بدون نام'); @endphp
-                    <tr>
-                        <td>
-                            <div>
-                                <strong>{{ $name }}</strong>
-                                @unless($customer->is_active)<span class="cc-pill cc-warn">معلق</span>@endunless
-                                <span class="cc-caption">کد {{ Fmt::fa($customer->id) }} @if($customer->mobile) · <bdi dir="ltr">{{ Fmt::fa($customer->mobile) }}</bdi>@endif</span>
-                            </div>
-                        </td>
-                        <td data-label="سقف بدهی (ریال)">
-                            <div><bdi>{{ $customer->limit_rial ? Fmt::number($customer->limit_rial) : 'تعیین نشده' }}</bdi>
-                            @if($customer->group_name)<span class="cc-caption">مشترک · {{ Fmt::fa($customer->group_name) }}</span>@endif</div>
-                        </td>
-                        <td data-label="نرخ ماهانه">{{ $customer->rate ? Fmt::fa((float)$customer->rate).'٪' : 'بدون کارمزد' }}</td>
-                        <td data-label="مدت">{{ $customer->months ? Fmt::number($customer->months).' ماه' : '—' }}</td>
-                        <td>
-                            <div class="dc-actions">
-                                <a class="btn btn-outline-primary" href="{{ route('sales-credit.edit', $customer) }}">ویرایش</a>
-                                <button type="button" class="btn dc-remove" aria-label="لغو عضویت {{ $name }}" title="لغو عضویت دایموند"
-                                    data-name="{{ $name }}" data-version="{{ $customer->version }}" data-revision="{{ $customer->revision ?? 0 }}"
-                                    data-url="{{ route('sales-credit.update', $customer) }}" aria-haspopup="dialog">
-                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>
-                                </button>
-                            </div>
-                        </td>
-                    </tr>
-                @endforeach
-                </tbody>
-            </table>
-            @if($customers->hasPages())<div class="cc-block">{{ $customers->links() }}</div>@endif
-        @endif
-    </section>
+            <button type="button" class="btn dc-refresh" aria-label="به‌روزرسانی گزارش" title="به‌روزرسانی گزارش">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v5h-5M4 19v-5h5M4 9a8.4 8.4 0 0 1 16-1l.1 2M20 15a8.4 8.4 0 0 1-16 1l-.1-2"/></svg>
+            </button>
+            <button type="button" class="btn cc-main dc-add" id="diamond-add" aria-haspopup="dialog" aria-controls="diamond-picker">
+                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                افزودن مشتری
+            </button>
+        </div>
+    </header>
+    @include('sales-credit.report')
     <dialog class="dc-dialog" id="diamond-picker" aria-labelledby="diamond-picker-title">
         <div class="cc-block cc-row cc-heading">
             <h2 id="diamond-picker-title">افزودن مشتری دایموند</h2>
@@ -203,18 +219,83 @@
     });
     document.getElementById('diamond-add').addEventListener('click', openPicker);
     picker.addEventListener('close', clear);
-    document.querySelectorAll('.dc-list [data-close]').forEach(button =>
-        button.addEventListener('click', () => button.closest('dialog').close()));
-    const dialog = document.getElementById('diamond-remove');
-    const form = dialog.querySelector('form');
-    document.querySelectorAll('.dc-remove').forEach(button => button.addEventListener('click', () => {
+    const root = document.querySelector('.dc-list');
+    const removeDialog = document.getElementById('diamond-remove');
+    const stamp = document.getElementById('dc-time');
+    const refresh = root.querySelector('.dc-refresh');
+    let report = document.getElementById('diamond-report');
+    let unit = 'toman';
+    function currency(value) {
+        unit = value;
+        root.querySelectorAll('[data-currency]').forEach(button =>
+            button.setAttribute('aria-pressed', String(button.dataset.currency === value)));
+        report.querySelectorAll('[data-unit-label]').forEach(label =>
+            label.textContent = value === 'rial' ? 'ریال' : 'تومان');
+        report.querySelectorAll('[data-rial]').forEach(amount => amount.textContent = amount.dataset[value]);
+    }
+    root.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (button.hasAttribute('data-close')) return button.closest('dialog').close();
+        if (button.dataset.currency) return currency(button.dataset.currency);
+        if (button.classList.contains('dc-open')) return document.getElementById(button.getAttribute('aria-controls')).showModal();
+        if (!button.classList.contains('dc-remove')) return;
         const {name, url, version, revision} = button.dataset;
+        const form = removeDialog.querySelector('form');
         form.action = url;
         form.elements.version.value = version;
         form.elements.revision.value = revision;
         document.getElementById('diamond-remove-name').textContent = name;
-        dialog.showModal();
-    }));
+        removeDialog.showModal();
+    });
+
+    const busy = () => document.hidden || root.querySelector('dialog[open]');
+    let lastRead = Date.now();
+    async function reload() {
+        if (refresh.disabled || busy()) return;
+        refresh.disabled = true;
+        const abort = new AbortController();
+        const timeout = setTimeout(() => abort.abort(), 15000);
+        try {
+            const response = await fetch(location.href, {
+                cache: 'no-store', headers: {'X-Diamond-Report':'1', 'X-Requested-With':'XMLHttpRequest'}, signal:abort.signal,
+            });
+            if (response.redirected || [401,403,419].includes(response.status)) {
+                report.replaceChildren();
+                location.reload();
+                return;
+            }
+            if (!response.ok) throw new Error();
+            const fragment = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const next = fragment.getElementById('diamond-report');
+            if (!next?.dataset.updated) throw new Error();
+            if (busy()) return;
+            const focused = document.activeElement;
+            const member = focused.closest('[data-member]')?.dataset.member;
+            const action = ['dc-open','dc-edit','dc-remove'].find(name => focused.classList.contains(name));
+            report.replaceWith(next);
+            report = next;
+            currency(unit);
+            if (member && action) {
+                report.querySelector('[data-member="' + member + '"] .' + action)?.focus({preventScroll:true});
+            }
+            lastRead = Date.now();
+            stamp.classList.remove('dc-alert');
+            stamp.textContent = 'به‌روزرسانی ' + report.dataset.updated;
+        } catch {
+            stamp.classList.add('dc-alert');
+            stamp.textContent = 'به‌روزرسانی ناموفق · آخرین دریافت ' + report.dataset.updated;
+        } finally {
+            clearTimeout(timeout);
+            refresh.disabled = false;
+        }
+    }
+    refresh.addEventListener('click', reload);
+    setInterval(() => reload(), 60000);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && Date.now() - lastRead >= 60000) reload();
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) reload(); });
     @if(request()->boolean('add')) openPicker(); @endif
 })();
 </script>

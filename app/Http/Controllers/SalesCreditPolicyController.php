@@ -4,11 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Support\ArchivedUsers;
 use App\Models\Customer;
+use App\Services\SalesWorkflow\DiamondChequeReport;
 use App\Services\SalesWorkflow\DiamondCustomerSearch;
 use App\Services\SalesWorkflow\SalesCredit;
 use App\Support\DiamondCustomers;
 use App\Support\OpenAccountAccess;
 use App\Support\PageAccessCatalog;
+use App\Support\PermissionCatalog;
 use App\Support\PhoneNormalizer;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -32,18 +34,31 @@ final class SalesCreditPolicyController extends Controller
         return redirect()->route('sales-credit.index');
     }
 
-    public function index(Request $request)
+    public function index(Request $request, SalesCredit $credit, DiamondChequeReport $chequeReport)
     {
         $this->checkAccess($request);
-        $customers = DiamondCustomers::members()
-            ->leftJoin('sales_credit_groups as g', 'g.id', '=', 'p.group_id')
-            ->select(['customers.id', 'customers.name', 'customers.first_name', 'customers.last_name',
-                'customers.company_name', 'customers.mobile', 'customers.is_active',
-                'grant_state.id as version', 'p.revision', 'p.rate', 'p.months', 'g.name as group_name'])
-            ->selectRaw('COALESCE(g.limit_rial, p.limit_rial) as limit_rial')
-            ->orderByDesc('grant_state.id')->paginate(20);
+        $actor = $request->user();
+        $showCheques = PermissionCatalog::userHasPermission($actor, 'cheques.view')
+            && PageAccessCatalog::userCanRoute($actor, 'finance.cheques.index');
+        $data = DB::transaction(function () use ($credit, $chequeReport, $showCheques) {
+            $customers = DiamondCustomers::members()
+                ->leftJoin('sales_credit_groups as g', 'g.id', '=', 'p.group_id')
+                ->select(['customers.id', 'customers.name', 'customers.first_name', 'customers.last_name',
+                    'customers.company_name', 'customers.mobile', 'customers.is_active',
+                    'grant_state.id as version', 'p.revision', 'p.rate', 'p.months', 'p.fee_mode',
+                    'p.group_id', 'g.name as group_name'])
+                ->selectRaw('COALESCE(g.limit_rial, p.limit_rial) as limit_rial,
+                    COALESCE(g.include_pending_cheques, p.include_pending_cheques, 0) as include_pending_cheques')
+                ->orderByDesc('grant_state.id')->paginate(20);
+            $balances = $credit->diamondBalances($customers->getCollection());
+            $cheques = $showCheques ? $chequeReport->forCustomers($customers->getCollection()->modelKeys()) : [];
+            $updatedAt = now('Asia/Tehran');
 
-        return response()->view('sales-credit.index', compact('customers'))->header('Cache-Control', 'private, no-store');
+            return compact('customers', 'balances', 'cheques', 'showCheques', 'updatedAt');
+        });
+
+        $view = $request->header('X-Diamond-Report') === '1' ? 'sales-credit.report' : 'sales-credit.index';
+        return response()->view($view, $data)->header('Cache-Control', 'private, no-store');
     }
 
     public function search(Request $request, DiamondCustomerSearch $search)
