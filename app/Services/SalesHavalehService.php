@@ -14,6 +14,8 @@ use App\Support\DocumentCodeGenerator;
 use App\Support\ActivityLogger;
 use App\Support\SalesDocumentTotals;
 use App\Services\Sales\SalePriceGuard;
+use App\Services\SalesWorkflow\CustomerCashCredit;
+use App\Services\SalesWorkflow\DispatchReview;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
 
@@ -1040,6 +1042,12 @@ class SalesHavalehService
                 default => Invoice::STATUS_COLLECTING,
             };
 
+            // While the original debit is still excluded, check whether the
+            // released balance has already been used for another sale.
+            $invoice->setRelation('preinvoiceOrder', $invoice->preinvoiceOrder()->lockForUpdate()->first());
+            if (app(DispatchReview::class)->verifiedCredit($invoice)) {
+                app(CustomerCashCredit::class)->assertRestorable($invoice);
+            }
             $receipt = $this->warehouseInbound->prepareInvoiceCancellationUndo($invoice, $userId, $note);
             if (!$receipt) {
                 throw ValidationException::withMessages(['invoice' => $this->hasCancellationStockReturn($invoice)

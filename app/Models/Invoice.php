@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use App\Support\SalesDocumentTotals;
 use App\Support\SiteInvoiceSeller;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class Invoice extends Model
@@ -421,6 +422,73 @@ class Invoice extends Model
         return (int) $rows->groupBy('reference_type')->sum(fn ($group) => $group->count() === 1 ? (int) $group->first()->amount : 0);
     }
 
+    public static function supportsCustomerCredits(): bool
+    {
+        return once(fn () => Schema::hasTable('invoice_customer_credits'));
+    }
+
+    /** Existing receipts are counted via their shares, never through this allocation. */
+    public function getCustomerCreditAmountAttribute(mixed $value = null): int
+    {
+        if (!$this->exists || !$this->customer_id || $this->isCancelled() || $this->cancelled_at) {
+            return 0;
+        }
+        if ($value !== null && !$this->isDirty('customer_id')) {
+            return (int) $value;
+        }
+        if (!self::supportsCustomerCredits()) {
+            return 0;
+        }
+
+        return (int) $this->getConnection()->table('invoice_customer_credits')
+            ->where('invoice_id', $this->getKey())->where('customer_id', $this->customer_id)
+            ->value('amount');
+    }
+
+    public function getAccountAllocationAttribute(): int
+    {
+        return $this->site_account_allocation + $this->customer_credit_amount;
+    }
+
+    /** Informational only: these shares are already included in registered receipts. */
+    public function creditIncludedInReceipts(): int
+    {
+        $credit = $this->preinvoiceOrder?->sales_terms['customer_credit'] ?? null;
+        if ($this->isCancelled() || $this->cancelled_at || !is_array($credit)
+            || ($credit['invoice_id'] ?? null) !== (int) $this->id
+            || ($credit['customer_id'] ?? null) !== (int) $this->customer_id
+            || !is_array($credit['receipt_shares'] ?? null) || !$credit['receipt_shares']) {
+            return 0;
+        }
+
+        return (int) $this->appliedPayments()->sum(function (InvoicePayment $payment) use ($credit) {
+            $amount = $credit['receipt_shares'][$payment->id] ?? 0;
+            return (int) $payment->customer_id === (int) $this->customer_id && $payment->invoiceShare() === $amount
+                ? $amount : 0;
+        });
+    }
+
+    public function scopeWithCustomerCredit(Builder $query): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select('invoices.*');
+        }
+
+        return $query->selectRaw(self::customerCreditSql().' AS customer_credit_amount');
+    }
+
+    private static function customerCreditSql(): string
+    {
+        if (!self::supportsCustomerCredits()) {
+            return '0';
+        }
+        $cancelled = implode("', '", self::cancelledStatuses());
+        return "COALESCE((SELECT ic.amount FROM invoice_customer_credits ic
+            WHERE ic.invoice_id = invoices.id AND ic.customer_id = invoices.customer_id
+                AND invoices.cancelled_at IS NULL
+                AND COALESCE(invoices.status, '') NOT IN ('{$cancelled}')), 0)";
+    }
+
     public function getApprovedLedgerAmountAttribute(): ?int
     {
         if (!in_array($this->status, [self::STATUS_PENDING_FINANCE_REAPPROVAL, self::STATUS_RETURNED_TO_SALES_AFTER_COLLECTION], true)) {
@@ -436,12 +504,12 @@ class Invoice extends Model
         $receipts = $this->relationLoaded('payments')
             ? (int) $this->payments->sum('amount') + $this->sharedPaymentAmount()
             : (int) $this->paid_amount;
-        return $receipts + $this->site_account_allocation;
+        return $receipts + $this->account_allocation;
     }
 
     /**
      * Total amount already allocated to this invoice: registered receipts plus
-     * any Site customer-account allocation. Several existing controllers use
+     * any customer-account allocation. Several existing controllers use
      * this method when calculating invoice collection and webhook totals.
      */
     public function allocatedPaymentTotal(): int
@@ -454,16 +522,22 @@ class Invoice extends Model
      */
     public static function allocatedPaymentSql(): string
     {
-        $allocation = CustomerLedger::SITE_ACCOUNT_ALLOCATION;
-        $shipping = CustomerLedger::SITE_SHIPPING_INVOICED;
-        $cancelled = implode("', '", self::cancelledStatuses());
-
         $shared = InvoicePayment::supportsAllocations()
             ? 'COALESCE((SELECT SUM(pa.amount) FROM invoice_payment_allocations pa WHERE pa.invoice_id = invoices.id), 0)'
             : '0';
+        $account = self::accountAllocationSql();
         return "(COALESCE((SELECT SUM(ip.amount) FROM invoice_payments ip
-            WHERE ip.invoice_id = invoices.id), 0) + {$shared}
-            + CASE WHEN COALESCE(invoices.external_order_id, 0) > 0
+            WHERE ip.invoice_id = invoices.id), 0) + {$shared} + {$account})";
+    }
+
+    public static function accountAllocationSql(): string
+    {
+        $allocation = CustomerLedger::SITE_ACCOUNT_ALLOCATION;
+        $shipping = CustomerLedger::SITE_SHIPPING_INVOICED;
+        $cancelled = implode("', '", self::cancelledStatuses());
+        $customerCredit = self::customerCreditSql();
+
+        return "({$customerCredit} + CASE WHEN COALESCE(invoices.external_order_id, 0) > 0
                 AND COALESCE(invoices.customer_id, 0) > 0
                 AND COALESCE(invoices.status, '') NOT IN ('{$cancelled}')
                 THEN COALESCE((SELECT CASE WHEN COUNT(*) = 1 THEN SUM(cl.amount) ELSE 0 END

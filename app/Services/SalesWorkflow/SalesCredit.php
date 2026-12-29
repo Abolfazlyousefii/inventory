@@ -105,7 +105,7 @@ final class SalesCredit
     }
 
     /** Group members share capacity, but a credit balance never pays another member's debt. */
-    public function projection(array $policy, array $plan = [], bool $lock = false, array $receipts = [], bool $financePreview = false): array
+    public function projection(array $policy, array $plan = [], bool $lock = false, array $receipts = [], bool $financePreview = false, int $cashCredit = 0): array
     {
         $id = $policy['customer_id'];
         $ids = [$id];
@@ -118,7 +118,7 @@ final class SalesCredit
             throw ValidationException::withMessages(['credit' => 'عضویت مشتری تغییر کرده است. صفحه را تازه کنید.']);
         }
 
-        return $this->forecast($policy, $plan, $balances, array_sum($pending), $receipts, $financePreview);
+        return $this->forecast($policy, $plan, $balances, array_sum($pending), $receipts, $financePreview, $cashCredit);
     }
 
     /**
@@ -259,10 +259,10 @@ final class SalesCredit
         return [$balances, $pending];
     }
 
-    private function forecast(array $policy, array $plan, array $balances, int $pending, array $receipts = [], bool $financePreview = false): array
+    private function forecast(array $policy, array $plan, array $balances, int $pending, array $receipts = [], bool $financePreview = false, int $cashCredit = 0): array
     {
         $id = $policy['customer_id'];
-        $addition = (int) ($plan['open_amount'] ?? 0);
+        $addition = (int) ($plan['open_amount'] ?? 0) + $cashCredit;
         if ($policy['include_pending_cheques']) {
             $addition += array_sum(array_column($plan['cheques'] ?? [], 'amount'));
         }
@@ -308,13 +308,13 @@ final class SalesCredit
         return null;
     }
 
-    public function verifyForPosting(PreinvoiceOrder $order, array $plan, array $receipts): void
+    public function verifyForPosting(PreinvoiceOrder $order, array $plan, array $receipts, int $cashCredit = 0): void
     {
         if (empty($plan['open_amount']) && empty($plan['cheques']) && !isset($order->sales_terms['credit'])) {
             return;
         }
         $policy = $this->policy($order->customer_id, true);
-        $current = $this->relevant($policy, $plan) ? $this->projection($policy, $plan, true, $receipts) : null;
+        $current = $this->relevant($policy, $plan) ? $this->projection($policy, $plan, true, $receipts, cashCredit: $cashCredit) : null;
         if ($message = $this->issue($order, $current)) {
             throw ValidationException::withMessages(['credit' => $message]);
         }

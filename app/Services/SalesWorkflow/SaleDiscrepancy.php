@@ -45,6 +45,9 @@ final class SaleDiscrepancy
             $invoice->items->map->only(['id','product_id','variant_id','source_warehouse_id','price','quantity','line_total']),
             $invoice->preinvoiceOrder?->sales_terms['dispatch_adjustment'] ?? null,
             count($invoice->preinvoiceOrder?->sales_history ?? []),
+            // Keep the version of outstanding pre-credit proposals unchanged.
+            ...isset($invoice->preinvoiceOrder?->sales_terms['customer_credit'])
+                ? [$invoice->preinvoiceOrder->sales_terms['customer_credit']] : [],
         ], JSON_THROW_ON_ERROR));
     }
 
@@ -176,7 +179,7 @@ final class SaleDiscrepancy
                     'review_id'=>$id,
                 ];
                 $terms['approved_receipts'] = $receipts;
-                $totalPaid = array_sum(array_column($receipts, 'amount'));
+                $totalPaid = array_sum(array_column($receipts, 'amount')) + ($terms['customer_credit']['offset'] ?? 0);
                 $action .= '، مبلغ '.number_format($current->total).' ریال';
                 if ($totalPaid > $current->total) $action .= '، مازاد دریافت '.number_format($totalPaid - $current->total).' ریال';
             } elseif ($paymentOnly) {

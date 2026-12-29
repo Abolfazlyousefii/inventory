@@ -9,7 +9,7 @@
         @endif
     </td>
     <td class="invoice-status-cell"><span class="invoice-badge invoice-badge--{{ $meta['status_tone'] }}">{{ $meta['status_label'] }}</span>@if($meta['legacy']) <span class="invoice-badge invoice-badge--secondary">قدیمی</span>@endif<br><span class="invoice-badge invoice-badge--{{ $meta['payment_tone'] }}">{{ $meta['payment_label'] }}</span><div class="invoice-warnings">@foreach($meta['warnings'] as $warning)<span class="invoice-badge invoice-badge--{{ $warning['tone'] }}">{{ $warning['label'] }}</span>@endforeach</div></td>
-    <td class="invoice-money-cell"><small class="invoice-money-total">کل: <strong>{{ $meta['total'] }}</strong></small><small class="text-success">دریافت: {{ $meta['paid'] }}</small><small class="{{ $meta['remaining_value'] ? 'text-danger' : 'text-success' }}">مانده: {{ $meta['remaining'] }}</small></td>
+    <td class="invoice-money-cell"><small class="invoice-money-total">کل: <strong>{{ $meta['total'] }}</strong></small><small class="text-success">پرداخت و اعتبار: {{ $meta['paid'] }}</small><small class="{{ $meta['remaining_value'] ? 'text-danger' : 'text-success' }}">مانده: {{ $meta['remaining'] }}</small></td>
     <td class="text-end">@include('invoices.partials.actions', ['meta' => $meta])</td>
 </tr>
 @endforeach

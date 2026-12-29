@@ -374,7 +374,7 @@ class AccountStatementController extends Controller
                 'status',
                 'items_updated_at',
                 'cancelled_at',
-            ])->withAppliedReturns()->get();
+            ])->withAppliedReturns()->withCustomerCredit()->get();
 
         $customerInvoiceIds = $customerInvoices->pluck('id');
 
@@ -432,7 +432,7 @@ class AccountStatementController extends Controller
 
                 $paidTotal = (int) $invoicePayments->sum('amount');
                 $finalTotal = (int) $invoice->total;
-                $allocation = $invoice->site_account_allocation;
+                $allocation = $invoice->account_allocation;
                 $approved = $invoice->approved_ledger_amount;
                 $receivable = $invoice->net_receivable ?? $finalTotal;
                 $remaining = max($receivable - $paidTotal - $allocation, 0);
@@ -482,7 +482,7 @@ class AccountStatementController extends Controller
         $paymentInvoiceOptions = $customerInvoices
             ->reject(fn (Invoice $invoice) => $invoice->isCancelled() || $invoice->cancelled_at)
             ->map(fn (Invoice $invoice) => $allocator->option($invoice,
-                (int) $allInvoicePayments->get($invoice->id, collect())->sum('amount') + $invoice->site_account_allocation));
+                (int) $allInvoicePayments->get($invoice->id, collect())->sum('amount') + $invoice->account_allocation));
         $chequeActivity = $printStatement ? null : app(ChequeFollowUpSummary::class)->forCustomer($request->user(), $customer);
         $chequeSummary = $chequeActivity['groups'] ?? null;
         $openReceipts = $canSplitPayment && !$printStatement

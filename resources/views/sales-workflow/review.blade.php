@@ -391,6 +391,12 @@
                     <div class="sf-progress">
                         <div class="sf-progress-title"><h3>تطبیق دریافت‌ها</h3><span id="sw-receipt-count" role="status"></span></div>
                         <progress id="sf-progress" max="{{ count($plan['cheques']) + (int) ($plan['cash'] > 0) }}" value="0" aria-label="تعداد دریافت‌های تطبیق‌یافته"></progress>
+                        @if(($data['cash_credit']['limit'] ?? 0) > 0 && $plan['cash'] > 0)
+                            <div id="sf-credit-summary" hidden>
+                                <span>از بستانکاری <bdi id="sf-credit-applied"></bdi></span>
+                                <span>دریافت جدید <bdi id="sf-cash-new"></bdi></span>
+                            </div>
+                        @endif
                         <div class="sw-matching" role="status"><span id="sf-match-label">ماندهٔ تطبیق</span><strong id="sw-to-match">{{ $num($plan['total'] - ($plan['open_amount'] ?? 0)) }} ریال</strong></div>
                         <button class="sw-link" type="button" id="sf-next" hidden></button>
                     </div>

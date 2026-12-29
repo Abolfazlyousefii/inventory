@@ -60,7 +60,7 @@ class SalesPrintDocumentService
                 'shipping' => $totals['shipping'],
                 'total' => $totals['grand_total'],
                 'paid' => $paid,
-                'accountAllocation' => $invoice->site_account_allocation,
+                'accountAllocation' => $invoice->account_allocation,
                 'approvedTotal' => $invoice->approved_ledger_amount,
                 'remaining' => $isCancelled ? null : $invoice->remaining_amount,
             ],

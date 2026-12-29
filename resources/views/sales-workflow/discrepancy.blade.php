@@ -83,10 +83,13 @@
                 @endunless
                 @if($finance)
                     <div class="sd-title sd-payment-title"><b>مبالغ ثبت‌شده</b><span>ریال</span></div>
+                    @if($offset)
+                        <div class="sd-line"><span>بستانکاری حساب مشتری</span><bdi>{{ $num($offset) }}</bdi></div>
+                    @endif
                     @forelse($invoice->appliedPayments() as $payment)
-                        <div class="sd-line"><span>{{ $payment->method === 'cheque' ? 'چک' : 'نقدی' }} <bdi>{{ Fmt::fa($payment->payment_identifier) }}</bdi></span><bdi>{{ $num($payment->invoiceShare()) }}</bdi></div>
+                        <div class="sd-line"><span>{{ $payment->method === 'cheque' ? 'چک' : 'نقدی' }} <bdi>{{ Fmt::fa($payment->payment_identifier) }}</bdi>@if(isset($invoice->preinvoiceOrder->sales_terms['customer_credit']['receipt_shares'][$payment->id])) · از بستانکاری @endif</span><bdi>{{ $num($payment->invoiceShare()) }}</bdi></div>
                     @empty
-                        <p class="sd-hint">دریافتی به این فاکتور وصل نشده است.</p>
+                        @unless($offset)<p class="sd-hint">دریافتی به این فاکتور وصل نشده است.</p>@endunless
                     @endforelse
                     @if($warning || $short)
                         <div class="sd-alert">{{ $warning ?: 'ابتدا دریافت کسری را به همین فاکتور ارجاع دهید. سپس صفحه را تازه کنید.' }}
@@ -114,7 +117,7 @@
                     @if($fee)<div class="sd-line"><span>کارمزد قبلی</span><bdi>{{ $num($fee) }}</bdi></div>@endif
                     <div class="sd-line sd-final"><strong>مبلغ پس از اصلاح</strong><output id="sd-total">{{ $num($after) }}</output></div>
                     @if($finance)
-                        <div class="sd-line"><span>جمع دریافت</span><bdi>{{ $num($paid) }}</bdi></div>
+                        <div class="sd-line"><span>{{ $offset ? 'جمع دریافت و بستانکاری' : 'جمع دریافت' }}</span><bdi>{{ $num($paid) }}</bdi></div>
                         @if($proposal['open_amount'])
                             <div class="sd-line"><span>سقف حساب‌باز باقیمانده</span><bdi>{{ $num($proposal['open_amount']) }}</bdi></div>
                         @endif

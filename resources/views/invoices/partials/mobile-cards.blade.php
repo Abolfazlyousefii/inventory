@@ -7,7 +7,7 @@
         <small class="d-block text-muted">مسئول {{ $meta['site_responsible'] }}</small>
     @endif
     <div class="invoice-mobile-card__payment"><span class="invoice-badge invoice-badge--{{ $meta['payment_tone'] }}">{{ $meta['payment_label'] }}</span>@if($meta['legacy'])<span class="invoice-badge invoice-badge--secondary">قدیمی</span>@endif</div>
-    <div class="invoice-mobile-card__money"><span>کل <strong>{{ $meta['total'] }}</strong></span><span>دریافت <strong class="text-success">{{ $meta['paid'] }}</strong></span><span>مانده <strong class="{{ $meta['remaining_value'] ? 'text-danger' : 'text-success' }}">{{ $meta['remaining'] }}</strong></span></div>
+    <div class="invoice-mobile-card__money"><span>کل <strong>{{ $meta['total'] }}</strong></span><span>پرداخت و اعتبار <strong class="text-success">{{ $meta['paid'] }}</strong></span><span>مانده <strong class="{{ $meta['remaining_value'] ? 'text-danger' : 'text-success' }}">{{ $meta['remaining'] }}</strong></span></div>
     <div class="invoice-warnings">@foreach($meta['warnings'] as $warning)<span class="invoice-badge invoice-badge--{{ $warning['tone'] }}">{{ $warning['label'] }}</span>@endforeach</div>
     <div class="invoice-mobile-card__actions">@include('invoices.partials.actions', ['meta' => $meta])</div>
 </article>

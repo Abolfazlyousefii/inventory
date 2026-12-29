@@ -62,6 +62,7 @@ class FinanceReportController extends Controller
             ->selectRaw('count(distinct invoices.customer_id) as customers_count')
             ->selectRaw('coalesce(sum(invoices.total), 0) as total_sales')
             ->selectRaw('coalesce(sum(coalesce(invoice_payment_totals.paid_amount, 0)), 0) as aggregated_paid_amount')
+            ->selectRaw('coalesce(sum('.Invoice::accountAllocationSql().'), 0) as aggregated_account_allocation')
             ->groupByRaw($effectiveSeller)
             ->orderByDesc('total_sales')
             ->get();
@@ -72,6 +73,7 @@ class FinanceReportController extends Controller
         $rows = $rows->map(function ($row) use ($userNames) {
             $totalSales = (int) $row->total_sales;
             $paidAmount = (int) $row->aggregated_paid_amount;
+            $allocation = (int) $row->aggregated_account_allocation;
             $invoiceCount = (int) $row->invoice_count;
 
             $registeredByUserId = (int) $row->effective_seller_id;
@@ -84,7 +86,8 @@ class FinanceReportController extends Controller
                 'customers_count' => (int) $row->customers_count,
                 'total_sales' => $totalSales,
                 'paid_amount' => $paidAmount,
-                'remaining_amount' => $totalSales - $paidAmount,
+                'account_allocation' => $allocation,
+                'remaining_amount' => $totalSales - $paidAmount - $allocation,
                 'average_sale' => $invoiceCount > 0 ? (int) round($totalSales / $invoiceCount) : 0,
             ];
         });
@@ -94,6 +97,7 @@ class FinanceReportController extends Controller
             'customers_count' => $rows->sum('customers_count'),
             'total_sales' => $rows->sum('total_sales'),
             'paid_amount' => $rows->sum('paid_amount'),
+            'account_allocation' => $rows->sum('account_allocation'),
             'remaining_amount' => $rows->sum('remaining_amount'),
             'average_sale' => $rows->sum('invoice_count') > 0 ? (int) round($rows->sum('total_sales') / $rows->sum('invoice_count')) : 0,
         ];

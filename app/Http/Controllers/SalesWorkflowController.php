@@ -10,6 +10,7 @@ use App\Services\PreinvoiceReservationExpiryService;
 use App\Services\PreinvoiceReservationService;
 use App\Services\ReceivedChequeRegister;
 use App\Services\SalesPrintDocumentService;
+use App\Services\SalesWorkflow\CustomerCashCredit;
 use App\Services\SalesWorkflow\FinalizeSale;
 use App\Services\SalesWorkflow\ManagerReview;
 use App\Services\SalesWorkflow\SalesCredit;
@@ -146,6 +147,8 @@ final class SalesWorkflowController extends Controller
             $plan = null;
         }
         $data = compact('customer', 'items', 'subtotal', 'discount', 'shipping', 'plan', 'invalidSchedule') + [
+            'cash_credit' => $order->sales_stage === 'finance' && $plan && $order->customer?->credit > 0
+                ? app(CustomerCashCredit::class)->preview($request->user(), $order, $plan['cash']) : null,
             'credit' => $projection, 'credit_issue' => $creditIssue,
             'open_allowed' => $openAllowed, 'open_unavailable' => $openUnavailable,
             'version' => SalesWorkflow::version($order), 'stage' => $order->sales_stage,
@@ -258,6 +261,7 @@ final class SalesWorkflowController extends Controller
             if ($action === 'finalize') {
                 return $finance->finalize($locked, $actor, $request->only([
                     'cash_received', 'cash_reference', 'cash_receipt', 'inquiry', 'cheques',
+                    'customer_credit', 'customer_credit_version',
                     'defer_receipts', 'follow_up_date', 'allow_early_dispatch',
                 ]) + ['note' => $note]);
             }

@@ -1082,7 +1082,7 @@ class InvoiceController extends Controller
     }
 
     public function edit( string $uuid ) {
-        $invoice = Invoice::query()->withAppliedReturns()
+        $invoice = Invoice::query()->withAppliedReturns()->withCustomerCredit()
             ->with([
                 'items.product',
                 'items.variant',
@@ -1250,7 +1250,7 @@ class InvoiceController extends Controller
     }
 
     public function show( string $uuid ) {
-        $invoice = Invoice::query()->withAppliedReturns()
+        $invoice = Invoice::query()->withAppliedReturns()->withCustomerCredit()
             ->with([
                 'items.product',
                 'items.variant',

@@ -31,7 +31,7 @@ final class DeferredReceiptQueue
             return collect();
         }
 
-        $invoices = Invoice::query()->whereIntegerInRaw('invoices.id', $ids)->withAppliedReturns($ids)
+        $invoices = Invoice::query()->whereIntegerInRaw('invoices.id', $ids)->withAppliedReturns($ids)->withCustomerCredit()
             ->with([
                 'preinvoiceOrder:id,created_by,seller_id,sales_stage,sales_terms',
                 'payments:id,invoice_id,amount',

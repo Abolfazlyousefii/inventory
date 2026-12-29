@@ -98,6 +98,7 @@
                                     <th>تعداد مشتری</th>
                                     <th>جمع فروش</th>
                                     <th>جمع پرداخت‌شده</th>
+                                    @if($totals['account_allocation'] > 0)<th>از حساب مشتری</th>@endif
                                     <th>مانده</th>
                                 </tr>
                             </thead>
@@ -110,6 +111,7 @@
                                         <td>{{ number_format($row['customers_count']) }}</td>
                                         <td class="finance-report-table__number finance-report-table__sales">{{ $money($row['total_sales']) }}</td>
                                         <td class="finance-report-table__number finance-report-table__paid">{{ $money($row['paid_amount']) }}</td>
+                                        @if($totals['account_allocation'] > 0)<td class="finance-report-table__number">{{ $money($row['account_allocation']) }}</td>@endif
                                         <td class="finance-report-table__number finance-report-table__remaining">{{ $money($row['remaining_amount']) }}</td>
                                     </tr>
                                 @endforeach
@@ -121,6 +123,7 @@
                                     <td>{{ number_format($totals['customers_count']) }}</td>
                                     <td class="finance-report-table__number">{{ $money($totals['total_sales']) }}</td>
                                     <td class="finance-report-table__number">{{ $money($totals['paid_amount']) }}</td>
+                                    @if($totals['account_allocation'] > 0)<td class="finance-report-table__number">{{ $money($totals['account_allocation']) }}</td>@endif
                                     <td class="finance-report-table__number">{{ $money($totals['remaining_amount']) }}</td>
                                 </tr>
                             </tfoot>

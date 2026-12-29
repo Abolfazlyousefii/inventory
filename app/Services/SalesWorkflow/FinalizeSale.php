@@ -27,6 +27,7 @@ final class FinalizeSale
         private readonly CustomerLedgerService $ledger,
         private readonly PaymentRegistrationService $payments,
         private readonly PriorReceipts $prior,
+        private readonly CustomerCashCredit $credit,
     ) {}
 
     /** The controller verifies the submitted version before calling the service. */
@@ -75,10 +76,24 @@ final class FinalizeSale
                     $this->fail('follow_up_date', 'تاریخ شمسی پیگیری را از امروز به بعد انتخاب کنید.');
                 }
             }
-            $receipts = $this->receipts($plan, $input, $locked->customer_id, $actor, $deferred);
-            app(SalesCredit::class)->verifyForPosting($locked, $plan, $receipts);
+            $amount = $this->rials($input['customer_credit'] ?? 0);
+            if ($amount === null || $amount > $plan['cash'] || (!$amount && filled($input['customer_credit_version'] ?? null))) {
+                $this->fail('customer_credit', 'مبلغ بستانکاری را تا سقف سهم نقدی مصوب وارد کنید.');
+            }
+            if ($amount && filled($input['cash_receipt'] ?? null)) {
+                $this->fail('customer_credit', 'برای سهم نقدی فقط یکی از دو گزینهٔ بستانکاری یا رسید قبلی را انتخاب کنید.');
+            }
+            $receipts = $this->receipts($plan, $input, $locked->customer_id, $actor, $deferred, $amount);
+            $credit = $amount ? $this->credit->reserve($actor, $locked, $amount, $input['customer_credit_version'] ?? null, $receipts) : null;
+            app(SalesCredit::class)->verifyForPosting($locked, $plan, $receipts, $amount);
             $invoice = $this->issue($locked, $plan, $actor);
             $this->ledger->syncInvoiceDebit($invoice);
+            $terms = $locked->sales_terms;
+            unset($terms['customer_credit'], $terms['deferred_receipts']);
+            if ($credit) {
+                $terms['customer_credit'] = $this->credit->record($invoice, $actor, $credit);
+                $receipts = array_merge($receipts, $credit['receipts']);
+            }
             $approvedReceipts = $reused = [];
             foreach ($receipts as $receipt) {
                 if (isset($receipt['prior'])) {
@@ -97,14 +112,12 @@ final class FinalizeSale
                 ];
             }
 
-            $terms = $locked->sales_terms;
-            unset($terms['deferred_receipts']);
             $terms['approved_receipts'] = $approvedReceipts;
             if ($deferred) {
                 $terms['deferred_receipts'] = [
                     'version' => 1, 'invoice_id' => (int) $invoice->id, 'customer_id' => (int) $invoice->customer_id,
                     'approved_by' => (int) $actor->id, 'approved_at' => now()->toDateTimeString(),
-                    'total' => $plan['total'], 'amount' => $plan['total'] - array_sum(array_column($approvedReceipts, 'amount')),
+                    'total' => $plan['total'], 'amount' => $plan['total'] - array_sum(array_column($approvedReceipts, 'amount')) - ($credit['offset'] ?? 0),
                     'reason' => $note, 'follow_up_date' => $followUp, 'allow_early_dispatch' => $early,
                 ];
             }
@@ -117,8 +130,11 @@ final class FinalizeSale
                 'stock_released_at' => now(),
                 'total_price' => $invoice->total,
             ]);
-            $posted = collect($approvedReceipts);
+            $posted = collect($approvedReceipts)->reject(fn ($row) => isset($credit['receipt_shares'][$row['id']]));
             $changes = 'فاکتور '.$invoice->uuid.' به مبلغ '.number_format($invoice->total).' ریال، نقدی '.number_format($posted->where('method', 'cash')->sum('amount')).' ریال';
+            if ($amount) {
+                $changes .= '، استفاده از بستانکاری مشتری '.number_format($amount).' ریال';
+            }
             if (isset($plan['open_amount'])) {
                 $changes .= '، ماندهٔ حساب‌باز '.number_format($plan['open_amount']).' ریال';
             }
@@ -204,17 +220,17 @@ final class FinalizeSale
     }
 
     /** The agreement caps cash and supplies immutable cheque amounts and due dates. */
-    private function receipts(array $plan, array $input, int $customerId, User $actor, bool $deferred): array
+    private function receipts(array $plan, array $input, int $customerId, User $actor, bool $deferred, int $credit): array
     {
-        $cash = $plan['cash'];
-        $received = $input['cash_received'] ?? ($cash === 0 && isset($plan['open_amount']) ? 0 : null);
+        $cash = $plan['cash'] - $credit;
+        $received = $input['cash_received'] ?? ($cash === 0 && ($credit || isset($plan['open_amount'])) ? 0 : null);
         if ($deferred) {
             $cash = $received === null || $received === '' ? 0 : $this->rials($received);
-            if ($cash === null || $cash > $plan['cash']) {
-                $this->fail('cash_received', 'مبلغ دریافتی باید بین صفر و مبلغ نقدی مصوب باشد.');
+            if ($cash === null || $cash > $plan['cash'] - $credit) {
+                $this->fail('cash_received', 'مبلغ دریافتی باید بین صفر و ماندهٔ سهم نقدی باشد.');
             }
         } elseif ($this->rials($received) !== $cash) {
-            $this->fail('cash_received', 'مبلغ دریافتی باید با مبلغ نقدی مصوب مدیر فروش برابر باشد.');
+            $this->fail('cash_received', $credit ? 'جمع بستانکاری و دریافت جدید باید برابر سهم نقدی مصوب باشد.' : 'مبلغ دریافتی باید با مبلغ نقدی مصوب مدیر فروش برابر باشد.');
         }
         $rows = $input['cheques'] ?? [];
         if (! is_array($rows) || ! array_is_list($rows) || count($rows) !== count($plan['cheques'])) {
@@ -300,7 +316,7 @@ final class FinalizeSale
             if ($new) $this->payments->assertNewCheques($customerId, $new);
             $receipts = array_merge($receipts, $cheques);
         }
-        $covered = array_sum(array_column($receipts, 'amount')) + ($plan['open_amount'] ?? 0);
+        $covered = array_sum(array_column($receipts, 'amount')) + ($plan['open_amount'] ?? 0) + $credit;
         if ($deferred && $covered >= $plan['total']) {
             $this->fail('defer_receipts', 'دریافت‌ها کامل است. تأیید عادی را انتخاب کنید.');
         }

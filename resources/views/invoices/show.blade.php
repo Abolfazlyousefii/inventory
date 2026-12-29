@@ -25,7 +25,7 @@
 	};
 	$receivable = $invoice->net_receivable ?? $invoice->total;
 	$paymentText = $paidTotal > $receivable ? 'مازاد پرداخت' : ($remainingAmount === 0 ? 'تسویه‌شده' : ($paidTotal > 0 ? 'پرداخت ناقص' : 'پرداخت‌نشده'));
-	if ($invoice->site_account_allocation > 0) $paymentText = 'تخصیص از حساب مشتری';
+	$accountAllocation = $showReceipts ? $invoice->account_allocation : 0;
 	$paymentBadge = $paidTotal > $receivable ? 'text-bg-success' : ($remainingAmount === 0 ? 'text-bg-success' : ($paidTotal > 0 ? 'text-bg-warning' : 'text-bg-secondary'));
 	$itemsTotal = (int) $invoice->items->sum(fn($item) => max(((int)$item->quantity * (int)$item->price) - (int)($item->line_discount_amount ?? 0), 0));
 	$hasZeroPrice = $invoice->items->contains(fn($item) => (int)$item->quantity > 0 && (int)$item->price <= 0);
@@ -217,9 +217,18 @@
 					@endif
 					@if($showReceipts)
 						@if($invoice->approved_ledger_amount !== null && $invoice->approved_ledger_amount !== (int) $invoice->total)<div class="money-row"><span>مبلغ مصوب قبلی (تغییر در انتظار تأیید)</span><strong>{{ $rial($invoice->approved_ledger_amount) }}</strong></div>@endif
-                        @if($invoice->site_account_allocation > 0)<div class="money-row"><span>تخصیص از حساب مشتری (غیر نقدی)</span><strong>{{ $rial($invoice->site_account_allocation) }}</strong></div>@endif
+                        @if($accountAllocation > 0)<div class="money-row"><span>{{ $invoice->customer_credit_amount > 0 ? 'از بستانکاری مشتری' : 'تخصیص از حساب مشتری (غیر نقدی)' }}</span><strong>{{ $rial($accountAllocation) }}</strong></div>@endif
                         @if($invoice->applied_return_amount > 0)<div class="money-row"><span>برگشت قطعی از فروش</span><strong>{{ $rial($invoice->applied_return_amount) }}</strong></div>@endif
-                        <div class="money-row"><span>دریافت‌های ثبت‌شده برای فاکتور</span><strong class="text-success">{{ $rial($paidTotal) }}</strong></div>
+                        <div class="money-row"><span>دریافت‌های ثبت‌شده برای فاکتور</span><strong class="text-success">{{ $rial($paidTotal - $accountAllocation) }}</strong></div>
+                        @if($showPaymentActions && ($receiptCredit = $invoice->creditIncludedInReceipts()) > 0)
+                            <small class="d-block text-muted py-2">
+                                @if($invoice->customer_credit_amount > 0)
+                                    از مجموع {{ $rial($receiptCredit + $invoice->customer_credit_amount) }} بستانکاری استفاده‌شده، {{ $rial($receiptCredit) }} در دریافت‌های بالا محاسبه شده است.
+                                @else
+                                    {{ $rial($receiptCredit) }} از دریافت‌های بالا مربوط به بستانکاری قبلی مشتری است.
+                                @endif
+                            </small>
+                        @endif
 						@unless($isCancelled)
 							<div class="money-row border-0"><span>{{ $settlement ? 'مانده بدون پوشش' : 'مانده' }}</span><strong class="{{ $remainingAmount > 0 ? 'text-danger' : 'text-success' }}">{{ $settlement && $settlement['uncovered'] === null ? 'نامشخص' : $rial($remainingAmount) }}</strong></div>
 							@if($paidTotal > $receivable)<div class="money-row border-0"><span>مازاد پرداخت فاکتور</span><strong class="text-success">{{ $rial($paidTotal - $receivable) }}</strong></div>@endif

@@ -14,7 +14,7 @@ final class PriorReceipts
 {
     public function __construct(private readonly ReceiptAllocationService $allocator) {}
 
-    private function enabled(User $actor): bool
+    public function enabled(User $actor): bool
     {
         return SalesWorkflow::canReview($actor, 'finance') && !AccountStatementAccess::readOnly($actor)
             && InvoicePayment::supportsAllocations() && Schema::hasTable('cheque_tracking_start')
@@ -98,6 +98,9 @@ final class PriorReceipts
             $receipt, $payment->customer_id, $payment->method, $payment->shares(), $credit->id,
             $payment->updated_at, $cheque?->id, $cheque?->collection_revision,
         ], JSON_THROW_ON_ERROR));
+        // A pending cheque is already excluded from confirmed customer credit.
+        $receipt['credit_reserved'] = $cheque && InvoiceChequeSettlement::state($cheque) === 'cleared'
+            ? $receipt['available'] : 0;
         return $receipt;
     }
 

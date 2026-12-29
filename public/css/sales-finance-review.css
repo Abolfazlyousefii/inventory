@@ -68,6 +68,18 @@ html[data-app-theme=dark] .sw-finance .sw-tick input:not(:checked) {box-shadow:0
 .sw-finance .sw-receipt.is-matched .sw-tick {color:var(--green)}
 .sw-finance .sf-entry {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:13px 18px 15px}
 .sw-finance .sf-entry .sw-fields {align-items:end;column-gap:18px}
+.sw-finance .sf-credit {padding-block-end:10px;border-bottom:1px dashed var(--edge)}
+.sw-finance .sf-credit-head,.sw-finance #sf-credit-summary {
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;color:var(--quiet);font-size:12px
+}
+.sw-finance .sf-credit-head bdi,.sw-finance .sf-credit-due strong,.sw-finance #sf-credit-summary bdi {
+    font-weight:650;font-size:13px;color:var(--green);overflow-wrap:anywhere
+}
+.sw-finance .sf-credit-head .sw-tick:has(:disabled) {color:var(--quiet);cursor:default}
+.sw-finance #sf-credit-fields {margin-top:9px}
+.sw-finance .sf-credit-due {display:flex;align-items:center;justify-content:space-between;gap:8px;
+    background:var(--cash-tint);border-radius:7px;min-height:42px;padding:8px 12px;color:var(--green);font-size:13px}
+.sw-finance #sf-credit-error {margin-top:5px}
 .sw-finance .sf-bank-label .sw-link {padding:0;font-size:12px;color:var(--blue)}
 .sw-finance .sw-receive .form-control {margin-top:0}
 .sw-finance .sw-receive .btn {color:var(--green);background:var(--mint);border-color:var(--edge)}

@@ -8,10 +8,11 @@
     const defer = form.querySelector('#sf-defer');
     const received = form.querySelector('#sf-cash');
     const number = new Intl.NumberFormat('fa-IR');
+    let appliedCredit = 0n;
     // Reusing an existing receipt does not create another credit in the ledger.
     function showExposure() {
         if (!credit && !balance) return;
-        let cash = 0n, cheques = 0n;
+        let cash = appliedCredit, cheques = 0n;
         for (const select of choices) {
             if (!select.value || select.matches(':disabled')) continue;
             const row = select.closest('.sw-receipt');
@@ -31,9 +32,9 @@
         // For ordinary sales this panel already counts every agreed cheque, even if not yet handed over.
         // Only the unpaid cash increases that forecast. A prior cash receipt is already counted above.
         let unpaid = 0n;
-        if (defer?.checked && received && !cash) {
+        if (defer?.checked && received) {
             const entered = window.RialInput.raw(received.value) || '0';
-            const expected = BigInt(received.dataset.expected);
+            const expected = BigInt(received.dataset.expected) - cash;
             if (/^\d{1,18}$/.test(entered) && BigInt(entered) <= expected) unpaid = expected - BigInt(entered);
         }
         const reused = cash + unpaid + (credit.dataset.checks === '1' ? 0n : cheques);
@@ -83,7 +84,7 @@
         };
         select.addEventListener('change', update);
         if (select.value) {
-            const confirmation = row.querySelector('input[type="checkbox"]');
+            const confirmation = !cash && row.querySelector('input[type="checkbox"]');
             const confirmed = defer?.checked && confirmation?.checked;
             update();
             if (confirmed) {
@@ -92,6 +93,10 @@
             }
         }
     }
+    form.addEventListener('sw:credit-applied', event => {
+        appliedCredit = event.detail;
+        showExposure();
+    });
     if (defer && credit) {
         defer.addEventListener('change', showExposure);
         received?.addEventListener('input', showExposure);

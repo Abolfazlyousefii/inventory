@@ -25,7 +25,7 @@ final class ReceiptAllocationService
         $targets = [];
         foreach (Invoice::with(['preinvoiceOrder', 'items'])->whereKey($pending->keys()->all())->get() as $invoice) {
             $invoice->setRelation('approvedDebitRows', $pending[$invoice->id]->approvedDebitRows);
-            $covered = (int) $payments->get($invoice->id, collect())->sum('amount');
+            $covered = (int) $payments->get($invoice->id, collect())->sum('amount') + $pending[$invoice->id]->account_allocation;
             if ($target = $this->reviewTarget($invoice, $covered)) $targets[$invoice->id] = $target;
         }
         return $targets;

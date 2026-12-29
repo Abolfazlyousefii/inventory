@@ -152,6 +152,9 @@
         const followUp = input('follow_up_date');
         const earlyDispatch = input('allow_early_dispatch');
         const cashRef = input('cash_reference');
+        const priorCash = input('cash_receipt');
+        const useCredit = one('#sf-use-credit');
+        const creditAmount = input('customer_credit');
         const normalAction = accept.textContent;
         const receipts = all('[data-cheque-row]').map((row, i) => ({
             row, bank: one('[data-bank]', row), serial: one('[data-number]', row),
@@ -161,6 +164,49 @@
             value: BigInt(row.dataset.value),
         }));
         const due = BigInt(received?.dataset.expected || 0);
+        let cashDue = due;
+        // A cleared cheque reused on this order must not also fund the cash share.
+        function creditLimit() {
+            let available = BigInt(useCredit.closest('.sf-credit').dataset.available);
+            for (const {row, skip} of receipts) {
+                if (defer?.checked && skip?.getAttribute('aria-pressed') === 'true') continue;
+                const cheque = one('[data-prior-receipt="cheque"]', row);
+                available -= BigInt(cheque?.selectedOptions[0]?.dataset.creditReserved || 0);
+            }
+            return available <= 0n ? 0n : available < due ? available : due;
+        }
+        useCredit?.addEventListener('change', () => {
+            if (useCredit.checked && !creditAmount.value) {
+                creditAmount.value = num(creditLimit());
+            }
+        });
+        function readCredit() {
+            if (!useCredit) return {active:false, applied:0n, invalid:false};
+            const limit = creditLimit();
+            const active = useCredit.checked && !priorCash?.value;
+            useCredit.disabled = !!priorCash?.value || (!active && !limit);
+            useCredit.closest('.sf-credit').hidden = !!priorCash?.value;
+            const fields = one('#sf-credit-fields');
+            fields.hidden = fields.disabled = !active;
+            if (priorCash) {
+                priorCash.disabled = active;
+                priorCash.closest('label').hidden = active;
+            }
+            one('#sf-credit-available').textContent = num(limit);
+            const value = raw(creditAmount.value);
+            const requested = /^\d{1,18}$/.test(value) ? BigInt(value) : 0n;
+            const invalid = active && (!requested || requested > limit);
+            const applied = active && !invalid ? requested : 0n;
+            const error = one('#sf-credit-error');
+            error.hidden = !invalid;
+            error.textContent = !invalid ? '' : !limit
+                ? 'با چک‌های انتخاب‌شده بستانکاری قابل استفاده نیست. تیک بستانکاری را بردارید.'
+                : 'مبلغ بستانکاری باید بین ۱ و ' + num(limit) + ' ریال باشد.';
+            creditAmount.setCustomValidity(error.textContent);
+            creditAmount.setAttribute('aria-invalid', String(invalid));
+            one('#sf-credit-due').textContent = invalid ? '—' : applied === due ? 'نیازی به دریافت نیست' : num(due - applied) + ' ریال';
+            return {active, applied, invalid};
+        }
         const count = receipts.length + Number(!!received);
         const comparisonKey = value => digits(value).replace(/ي/g, 'ی').replace(/ك/g, 'ک')
             .replace(/[\s\p{Cf}]+/gu, '').toLowerCase();
@@ -190,6 +236,10 @@
                 followUp.value = digits(followUp.value);
                 try { window.jalaliDatepicker?.show(followUp); }
                 finally { followUp.value = fa(followUp.value); followUp.select(); }
+                // The bundled picker shows itself again at the end of its 300 ms transition.
+                window.setTimeout(() => {
+                    if (!defer.checked) window.jalaliDatepicker?.hide();
+                }, 300);
             });
             followUp.addEventListener('jdp:change', () => {
                 followUp.value = fa(followUp.value);
@@ -240,12 +290,14 @@
         });
         refresh = () => {
             const partial = !!defer?.checked;
-            const entered = received ? raw(received.value) : '';
+            const {active, applied, invalid} = readCredit();
+            cashDue = due - applied;
+            const entered = received ? raw(received.value) || (cashDue === 0n ? '0' : '') : '';
             const validCash = /^\d{1,18}$/.test(entered);
-            const cashMatched = !!received && validCash && BigInt(entered) === due;
-            const cashPaid = validCash && BigInt(entered) <= due ? BigInt(entered) : 0n;
+            const cashMatched = !!received && !invalid && validCash && BigInt(entered) === cashDue;
+            const cashPaid = validCash && BigInt(entered) <= cashDue ? BigInt(entered) : 0n;
             let matched = cashMatched ? 1 : 0;
-            let balance = partial ? due - cashPaid : cashMatched ? 0n : due;
+            let balance = partial ? cashDue - cashPaid : cashMatched ? 0n : cashDue;
             missing = null;
             const need = (field, label) => {
                 if (missing) return;
@@ -254,6 +306,7 @@
             };
             if (defer) {
                 const options = one('#sf-defer-options');
+                if (!partial && !options.hidden) window.jalaliDatepicker?.hide();
                 options.hidden = options.disabled = !partial;
                 if (!partial) earlyDispatch.checked = false;
                 one('#sf-dispatch-hint').textContent = earlyDispatch.checked
@@ -264,28 +317,41 @@
             if (inquiry && !inquiry.checked) need(inquiry, 'بررسی استعلام مشتری');
             if (received) {
                 const hint = one('#sf-cash-hint');
-                const prior = !!input('cash_receipt')?.value;
+                const prior = !!priorCash?.value;
                 const allowLess = partial && !prior;
-                received.required = !allowLess;
+                if (invalid) need(creditAmount, 'اصلاح مبلغ بستانکاری');
+                received.required = !allowLess && cashDue > 0n;
+                if (useCredit) {
+                    // Keep actual cash and its reference intact when a credit choice changes.
+                    const covered = active && cashDue === 0n;
+                    received.closest('.sw-fields').hidden = covered && cashMatched && !cashRef.value.trim();
+                    one('label[for="sf-cash"]').textContent = active ? 'دریافت جدید (ریال)' : 'مبلغ دریافتی (ریال)';
+                    one('#sw-received').disabled = invalid || covered;
+                    one('#sw-received').textContent = active ? 'دریافت مانده' : 'دریافت کامل';
+                    one('#sf-credit-summary').hidden = !active;
+                    one('#sf-credit-applied').textContent = invalid ? '—' : num(applied);
+                    one('#sf-cash-new').textContent = invalid || (entered && (!validCash || BigInt(entered) > cashDue)) ? '—' : num(cashPaid);
+                }
                 if (defer) one('#sf-cash-empty').hidden = !allowLess;
-                const different = entered && !cashMatched && (!allowLess || !validCash || BigInt(entered) > due);
+                const different = !invalid && entered && !cashMatched && (!allowLess || !validCash || BigInt(entered) > cashDue);
                 hint.hidden = !different;
                 if (different) {
-                    const delta = validCash ? BigInt(entered) - due : 0n;
+                    const delta = validCash ? BigInt(entered) - cashDue : 0n;
                     hint.textContent = validCash
-                        ? num(delta < 0n ? -delta : delta) + ' ریال ' + (delta < 0n ? 'کمتر' : 'بیشتر') + ' از مبلغ مصوب'
+                        ? num(delta < 0n ? -delta : delta) + ' ریال ' + (delta < 0n ? 'کمتر' : 'بیشتر') + (active ? ' از نقدی موردنیاز' : ' از مبلغ مصوب')
                         : 'مبلغ نقدی را به ریال و با عدد صحیح وارد کنید.';
                 }
                 received.setCustomValidity(different ? hint.textContent : '');
                 received.setAttribute('aria-invalid', String(!!different));
                 received.closest('[data-cash-row]').classList.toggle('is-matched', cashMatched);
                 if (different || (!allowLess && !cashMatched)) need(received, 'تطبیق وجه نقد');
-                const orphanReference = allowLess && !cashPaid && !different && cashRef.value.trim();
-                cashRef.setCustomValidity(orphanReference ? 'برای شناسهٔ رسید، مبلغ دریافتی را وارد کنید.' : '');
+                const orphanReference = (allowLess || !cashDue) && !cashPaid && !different && cashRef.value.trim();
+                cashRef.setCustomValidity(!orphanReference ? '' : cashDue ? 'برای شناسهٔ رسید، مبلغ دریافتی را وارد کنید.'
+                    : 'سهم نقدی از بستانکاری تأمین می‌شود. شناسهٔ رسید جدید را پاک کنید.');
                 if (orphanReference) {
                     hint.hidden = false;
                     hint.textContent = cashRef.validationMessage;
-                    need(received, 'تکمیل مبلغ رسید');
+                    need(cashDue ? received : cashRef, cashDue ? 'تکمیل مبلغ رسید' : 'حذف شناسهٔ رسید');
                 }
             }
             const seen = new Map();
@@ -332,7 +398,7 @@
                     need(!name ? bank : !number || !error.hidden ? serial : registered, 'تکمیل چک ' + num(i + 1));
                 }
             });
-            const done = matched === count && (!inquiry || inquiry.checked);
+            const done = matched === count && !missing;
             if (defer) defer.disabled = !partial && (matched === count || expired || sending);
             if (partial) {
                 if (!balance) need(defer, 'دریافت‌ها کامل است؛ تأیید عادی را انتخاب کنید.');
@@ -343,16 +409,18 @@
             one('#sw-receipt-count').textContent = num(matched) + ' از ' + num(count) + ' مورد';
             match.closest('.sw-matching').classList.toggle('is-matched', done);
             match.closest('.sw-matching').classList.toggle('is-deferred', partial && balance > 0n);
-            match.textContent = balance || partial ? num(balance) + ' ریال' : done ? 'تکمیل شد' : 'منتظر تأیید استعلام';
+            match.textContent = balance || partial ? num(balance) + ' ریال' : done ? 'تکمیل شد'
+                : inquiry && !inquiry.checked ? 'منتظر تأیید استعلام' : 'نیاز به اصلاح';
             next.hidden = !missing || expired;
             accept.disabled = expired || sending || (partial ? !!missing : !done);
+            if (useCredit) form.dispatchEvent(new CustomEvent('sw:credit-applied', {detail: applied}));
         };
         ready = () => { refresh(); return !accept.disabled; };
         form.addEventListener('input', refresh);
         form.addEventListener('change', refresh);
         if (received) {
             one('#sw-received').addEventListener('click', () => {
-                received.value = received.dataset.expected;
+                received.value = String(cashDue);
                 received.dispatchEvent(new Event('input', {bubbles: true}));
                 received.focus();
             });

@@ -36,7 +36,9 @@ final class DispatchReview
         $actual = collect($this->reconciledReceipts($invoice, $decision ? 0 : $required, $lock))->keyBy('id');
         if (array_key_exists('approved_receipts', $terms)) {
             if (! is_array($terms['approved_receipts'])) $this->fail();
-            $confirmed = 0;
+            // The ledger offset has no payment row. Receipt-backed shares are
+            // already in approved_receipts, so only the verified offset is extra.
+            $confirmed = $terms['customer_credit']['offset'] ?? 0;
             foreach ($terms['approved_receipts'] as $entry) {
                 $row = $actual->pull($entry['id'] ?? null);
                 if (! $row || $row['amount'] !== ($entry['amount'] ?? null)
@@ -72,7 +74,44 @@ final class DispatchReview
         }
     }
 
-    /** Caller locks the invoice. Preserve excess receipts after a downward correction. */
+    /** Match the finance decision to its offset even while a cancellation hides it from totals. */
+    public function verifiedCredit(Invoice $invoice, bool $lock = true): ?array
+    {
+        $terms = $invoice->preinvoiceOrder?->sales_terms ?? [];
+        $row = Invoice::supportsCustomerCredits()
+            ? DB::table('invoice_customer_credits')->where('invoice_id', $invoice->id)
+                ->when($lock, fn ($query) => $query->lockForUpdate())->first()
+            : null;
+        if (!array_key_exists('customer_credit', $terms)) {
+            if ($row) $this->fail();
+            return null;
+        }
+
+        $credit = $terms['customer_credit'];
+        if (!is_array($credit) || !is_array($terms['approved_receipts'] ?? null)
+            || ($credit['invoice_id'] ?? null) !== (int) $invoice->id
+            || ($credit['customer_id'] ?? null) !== (int) $invoice->customer_id
+            || !is_int($credit['applied_by'] ?? null) || $credit['applied_by'] < 1
+            || !is_int($credit['amount'] ?? null) || $credit['amount'] < 1
+            || !is_int($terms['plan']['cash'] ?? null) || $credit['amount'] > $terms['plan']['cash']
+            || !is_int($credit['offset'] ?? null) || $credit['offset'] < 0
+            || !is_array($credit['receipt_shares'] ?? null)) $this->fail();
+        $offset = $credit['offset'];
+        if (($offset === 0 && $row) || ($offset > 0 && (!$row
+            || (int) $row->amount !== $offset || (int) $row->customer_id !== $credit['customer_id']
+            || (int) $row->applied_by !== $credit['applied_by']))) $this->fail();
+
+        $approved = collect($terms['approved_receipts'])->keyBy('id');
+        foreach ($credit['receipt_shares'] as $id => $amount) {
+            if (!is_int($id) || !is_int($amount) || $amount < 1 || ($approved->get($id)['amount'] ?? null) !== $amount) {
+                $this->fail();
+            }
+        }
+        if ($offset + array_sum($credit['receipt_shares']) !== $credit['amount']) $this->fail();
+        return $credit;
+    }
+
+    /** Caller locks the invoice. Required is before any credit; return real receipts only. */
     public function reconciledReceipts(Invoice $invoice, int $required, bool $lock = true): array
     {
         $invoice->setRelation('payments', $invoice->payments()->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->get());
@@ -80,7 +119,17 @@ final class DispatchReview
             $invoice->setRelation('sharedPayments', $invoice->sharedPayments()->orderBy('invoice_payments.id')->when($lock, fn ($query) => $query->lockForUpdate())->get());
         }
         $payments = $invoice->appliedPayments()->sortBy('id');
-        if ($required < 0 || $payments->sum(fn ($p) => $p->invoiceShare()) < $required) $this->fail();
+        $creditUse = $this->verifiedCredit($invoice, $lock);
+        $sharesFromCredit = $creditUse['receipt_shares'] ?? [];
+        if ($sharesFromCredit) {
+            $actual = $payments->keyBy('id');
+            foreach ($sharesFromCredit as $id => $amount) {
+                $payment = $actual->get($id);
+                if (!$payment || $payment->invoice_id !== null || $payment->invoiceShare() !== $amount) $this->fail();
+            }
+        }
+        $covered = ($creditUse['offset'] ?? 0) + $payments->sum(fn ($p) => $p->invoiceShare());
+        if ($required < 0 || $covered < $required) $this->fail();
         if ($payments->isEmpty()) return [];
 
         $ids = $payments->pluck('id')->all();
@@ -112,7 +161,8 @@ final class DispatchReview
             $instruments = $cheques->get($id, collect());
             $due = null;
             if ($payment->method === 'cheque') {
-                $due = $this->checkCheques($payment, $instruments, $parts->get($id, collect()), $shares, $invoice->id, $approvedDates->get($id), $requireRegistration);
+                $asCredit = isset($sharesFromCredit[$id]);
+                $due = $this->checkCheques($payment, $instruments, $parts->get($id, collect()), $shares, $invoice->id, $approvedDates->get($id), $requireRegistration, $asCredit);
             } elseif ($instruments->isNotEmpty()) {
                 $this->fail();
             }
@@ -121,7 +171,7 @@ final class DispatchReview
         return $result;
     }
 
-    private function checkCheques(InvoicePayment $payment, Collection $all, Collection $parts, array $shares, int $invoiceId, mixed $approvedDate, bool $requireRegistration): string
+    private function checkCheques(InvoicePayment $payment, Collection $all, Collection $parts, array $shares, int $invoiceId, mixed $approvedDate, bool $requireRegistration, bool $asCredit): string
     {
         $current = $all->reject(fn (Cheque $cheque) => $cheque->collection_state === 'replaced');
         if (! ChequeReceiptParts::valid($payment, $current, $parts)) $this->fail();
@@ -132,6 +182,7 @@ final class DispatchReview
             }
             $state = InvoiceChequeSettlement::state($cheque);
             if (! in_array($state, ['in_hand', 'deposited', 'cleared', 'cash_settled'], true)
+                || ($asCredit && !in_array($state, ['cleared', 'cash_settled'], true))
                 || ($requireRegistration && in_array($state, ['in_hand', 'deposited'], true) && $cheque->status !== 'registered')) {
                 $this->fail();
             }

@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\{Customer, CustomerLedger, Invoice, InvoicePayment, PreinvoiceOrder, User};
 use App\Services\PaymentRegistrationService;
-use App\Services\SalesWorkflow\{DispatchReview, PriorReceipts, SalesCredit};
+use App\Services\SalesWorkflow\{CustomerCashCredit, DeferredReceipts, DispatchReview, PriorReceipts, SalesCredit};
 use App\Support\{JalaliDate, OpenAccountAccess, SalesWorkflow};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +56,155 @@ final class SalesWorkflowPriorReceiptsTest extends TestCase
     private function choices(): array
     {
         return app(PriorReceipts::class)->options($this->actor, $this->customer->id, $this->plan);
+    }
+
+    private function credit(): array
+    {
+        return app(CustomerCashCredit::class)->preview($this->actor, $this->order, $this->plan['cash']);
+    }
+
+    private function spend(int $credit, array $extra = [])
+    {
+        return $this->postJson(route('sales-workflow.act', [$this->order, 'finalize']), $extra + [
+            'version'=>SalesWorkflow::version($this->order), 'note'=>'تطبیق بستانکاری با دریافت نقدی',
+            'customer_credit_version'=>$this->credit()['version'], 'customer_credit'=>$credit,
+            'cash_received'=>3000 - $credit, 'inquiry'=>1,
+            'cheques'=>[['bank'=>'ملی', 'number'=>'004725', 'registered'=>1]],
+        ]);
+    }
+
+    public function test_finance_can_use_part_of_the_cash_share_without_posting_a_second_receipt(): void
+    {
+        $this->customer->update(['opening_balance'=>-1200]);
+        $page = $this->get(route('sales-workflow.show', $this->order))->assertOk()
+            ->assertSee('استفاده از بستانکاری')->assertSee($this->credit()['version']);
+        if (getenv('PLAYWRIGHT_MODULE')) {
+            $browser = new \Symfony\Component\Process\Process(['node', 'tests/browser/sales-customer-credit.cjs'], base_path());
+            $browser->setInput($page->getContent())->mustRun();
+            parse_str($browser->getOutput(), $body);
+            $this->post(route('sales-workflow.act', [$this->order, 'finalize']), $body)->assertSessionHasNoErrors()->assertRedirect();
+        } else {
+            $this->spend(1200, ['customer_credit'=>'۱٬۲۰۰', 'cash_received'=>'۱٬۸۰۰'])->assertRedirect();
+        }
+        $invoice = Invoice::sole();
+        $this->assertSame(1200, $invoice->customer_credit_amount);
+        $this->assertSame(1800, (int) InvoicePayment::where('method', 'cash')->sole()->amount);
+        $this->assertSame(6000, (int) InvoicePayment::where('method', 'cheque')->sole()->amount);
+        $this->assertSame($this->plan, $this->order->fresh()->sales_terms['plan']);
+        $this->assertSame(7800, $invoice->paid_amount);
+        $this->assertSame(9000, $invoice->settled_amount);
+        $this->assertSame(0, $invoice->remaining_amount);
+        $this->assertSame(0, $this->customer->fresh()->balance);
+        $this->assertDatabaseCount('customer_ledgers', 3);
+        app(DispatchReview::class)->assertReceipts($invoice);
+    }
+
+    public function test_applied_returns_and_multiple_existing_receipts_cover_cash_exactly_once(): void
+    {
+        $first = $this->createCredit('cash', null, ['amount'=>800]);
+        $second = $this->createCredit('cash', null, ['amount'=>700]);
+        $return = CustomerLedger::create(['customer_id'=>$this->customer->id, 'type'=>'credit', 'amount'=>2200,
+            'reference_type'=>\App\Models\SalesReturnDocument::class, 'reference_id'=>515]);
+        $this->assertSame(3000, $this->credit()['limit']);
+        $this->spend(3000)->assertRedirect();
+        $invoice = Invoice::sole();
+        $this->assertSame(1500, $invoice->customer_credit_amount);
+        $this->assertSame(0, $first->fresh()->unappliedAmount());
+        $this->assertSame(0, $second->fresh()->unappliedAmount());
+        $this->assertSame(-700, $this->customer->fresh()->balance);
+        $this->assertSame(2200, (int) $return->fresh()->amount);
+        $this->assertDatabaseCount('invoice_payments', 3);
+        $this->assertSame(0, $invoice->remaining_amount);
+        app(DispatchReview::class)->assertReceipts($invoice);
+    }
+
+    public function test_a_pending_or_bounced_cheque_cannot_fund_cash_and_a_cleared_cheque_cannot_be_used_twice(): void
+    {
+        $cheque = $this->createCredit('cheque');
+        $this->assertSame(0, $this->credit()['available']);
+        $this->spend(100)->assertJsonValidationErrors('customer_credit');
+        $cheque->cheque->update(['collection_state'=>'bounced']);
+        $this->assertSame(0, $this->credit()['limit']);
+        $cheque->cheque->update(['collection_state'=>'cleared', 'status'=>'cleared']);
+        $this->assertSame(6000, $this->credit()['available']);
+        $choice = $this->choices()['cheques'][0][0];
+        $this->assertSame(6000, $choice['credit_reserved']);
+        $this->spend(3000, ['cheques'=>[['receipt'=>$choice['token'], 'registered'=>1]]])
+            ->assertJsonValidationErrors('customer_credit');
+        $this->assertDatabaseCount('invoices', 0);
+        $this->spend(2000)->assertRedirect();
+        $invoice = Invoice::sole();
+        $this->assertSame(4000, $cheque->fresh()->unappliedAmount());
+        $this->assertSame(0, $invoice->remaining_amount);
+        $this->assertDatabaseCount('invoice_customer_credits', 0);
+        app(DispatchReview::class)->assertReceipts($invoice);
+    }
+
+    public function test_credit_is_optional_and_stale_or_invalid_amounts_do_not_change_any_data(): void
+    {
+        $this->customer->update(['opening_balance'=>-4000]);
+        $prior = $this->createCredit('cash');
+        $version = $this->credit()['version'];
+        $this->customer->update(['opening_balance'=>-3100]);
+        $this->spend(500, ['customer_credit_version'=>$version])->assertJsonValidationErrors('customer_credit');
+        $this->spend(3001)->assertJsonValidationErrors('customer_credit');
+        $this->spend(100, ['cash_received'=>3000])->assertJsonValidationErrors('cash_received');
+        $this->spend(100, ['customer_credit'=>['100']])->assertJsonValidationErrors('customer_credit');
+        $this->spend(100, ['cash_receipt'=>$this->choices()['cash'][0]['token']])->assertJsonValidationErrors('customer_credit');
+        $this->assertDatabaseCount('invoices', 0);
+        $this->assertDatabaseCount('invoice_customer_credits', 0);
+        $this->assertSame(5000, $prior->fresh()->unappliedAmount());
+        $this->spend(0, ['customer_credit_version'=>null])->assertRedirect();
+        $this->assertSame(-8100, $this->customer->fresh()->balance);
+        $this->assertArrayNotHasKey('customer_credit', $this->order->fresh()->sales_terms);
+    }
+
+    public function test_deferred_amount_only_contains_the_remainder_after_credit_and_actual_money(): void
+    {
+        $this->customer->update(['opening_balance'=>-1000]);
+        $this->spend(1000, ['defer_receipts'=>1, 'follow_up_date'=>JalaliDate::date(today()->addDay()),
+            'cash_received'=>750])->assertRedirect();
+        $invoice = Invoice::sole();
+        $this->assertSame(1250, $this->customer->fresh()->balance);
+        $this->assertSame(1250, DeferredReceipts::details($invoice)['amount']);
+        $this->assertSame(1250, $invoice->remaining_amount);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        app(DispatchReview::class)->assertReceipts($invoice);
+    }
+
+    public function test_prior_pending_cheque_only_covers_its_maturity_and_does_not_consume_confirmed_credit(): void
+    {
+        $this->customer->update(['opening_balance'=>-1200]);
+        $this->createCredit('cheque');
+        $this->assertSame(1200, $this->credit()['available']);
+        $prior = $this->choices()['cheques'][0][0];
+        $this->assertSame(0, $prior['credit_reserved']);
+        $this->spend(1200, ['cheques'=>[['receipt'=>$prior['token'], 'registered'=>1]]])->assertRedirect();
+        $invoice = Invoice::sole();
+        $this->assertSame(0, $invoice->remaining_amount);
+        $this->assertSame(0, $this->customer->fresh()->balance);
+        $this->assertDatabaseCount('cheques', 1);
+        $this->assertDatabaseCount('invoice_payments', 2);
+        app(DispatchReview::class)->assertReceipts($invoice);
+    }
+
+    public function test_no_cross_customer_credit_even_with_identical_amounts_or_a_stale_ledger(): void
+    {
+        $other = Customer::factory()->create(['opening_balance'=>-3000]);
+        $this->assertSame(0, $this->credit()['available']);
+        $this->get(route('sales-workflow.show', $this->order))->assertOk()->assertDontSee('id="sf-use-credit"', false);
+        $this->customer->update(['opening_balance'=>-3000]);
+        $version = $this->credit()['version'];
+        $otherOrder = clone $this->order;
+        $otherOrder->customer_id = $other->id;
+        $otherVersion = app(CustomerCashCredit::class)->preview($this->actor, $otherOrder, 3000)['version'];
+        $this->spend(3000, ['customer_credit_version'=>$otherVersion])->assertJsonValidationErrors('customer_credit');
+        CustomerLedger::create(['customer_id'=>$this->customer->id, 'type'=>'debit', 'amount'=>3000, 'note'=>'مصرف قبلی']);
+        $this->spend(3000, ['customer_credit_version'=>$version])->assertJsonValidationErrors('customer_credit');
+        $this->assertDatabaseCount('invoices', 0);
+        $this->assertDatabaseCount('invoice_payments', 0);
+        $this->assertSame(-3000, $other->fresh()->balance);
+        $this->assertSame('finance', $this->order->refresh()->sales_stage);
     }
 
     private function finalize(array $options)

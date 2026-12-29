@@ -1,8 +1,12 @@
 {{-- Amounts and due dates are read from the signed agreement. Only receipt details are posted. --}}
 @php
     $prior = app(\App\Services\SalesWorkflow\PriorReceipts::class)->options(auth()->user(), (int) $order->customer_id, $plan);
+    $cashCredit = $data['cash_credit'] ?? null;
+    $canUseCredit = ($cashCredit['limit'] ?? 0) > 0 && $plan['cash'] > 0;
+    $usingCredit = $canUseCredit && !$field('cash_receipt') && filled($field('customer_credit'))
+        && $field('customer_credit_version') === $cashCredit['version'];
 @endphp
-@if($prior['cash'] || $prior['cheques'] || ($canDefer && $credit && $credit['include_pending_cheques'] && $plan['cheques']))
+@if($canUseCredit || $prior['cash'] || $prior['cheques'] || ($canDefer && $credit && $credit['include_pending_cheques'] && $plan['cheques']))
     @push('scripts')
         <script defer src="{{ asset('js/sales-prior-receipts.js') }}?v={{ filemtime(public_path('js/sales-prior-receipts.js')) }}"></script>
     @endpush
@@ -59,8 +63,31 @@
             <strong><bdi>{{ $num($plan['cash']) }}</bdi> ریال</strong>
         </div>
         <div class="sf-entry">
+            @if($canUseCredit)
+                <div class="sf-credit" data-available="{{ $cashCredit['available'] }}">
+                    <div class="sf-credit-head">
+                        <label class="sw-tick">
+                            <input id="sf-use-credit" type="checkbox" aria-controls="sf-credit-fields" @checked($usingCredit)>
+                            <strong>استفاده از بستانکاری</strong>
+                        </label>
+                        <span>قابل استفاده <bdi id="sf-credit-available">{{ $num($cashCredit['limit']) }}</bdi> ریال</span>
+                    </div>
+                    <fieldset id="sf-credit-fields" class="sw-fields" @disabled(!$usingCredit) @if(!$usingCredit) hidden @endif>
+                        <input type="hidden" name="customer_credit_version" value="{{ $cashCredit['version'] }}">
+                        <label>مبلغ از بستانکاری (ریال)
+                            <input type="text" class="form-control" dir="ltr" inputmode="numeric" name="customer_credit"
+                                   data-rial data-rial-display="fa" maxlength="23" required autocomplete="off"
+                                   aria-describedby="sf-credit-error" value="{{ $usingCredit ? $fa($field('customer_credit')) : '' }}">
+                        </label>
+                        <span class="sf-credit-due" role="status">نقدی موردنیاز <strong id="sf-credit-due"></strong></span>
+                    </fieldset>
+                    <p class="sf-feedback" role="alert" id="sf-credit-error" hidden></p>
+                </div>
+            @elseif(($cashCredit['withheld'] ?? 0) > 0)
+                <small class="sw-muted">از بستانکاری مشتری، مبلغی برای کسر از سهم نقدی در دسترس نیست.</small>
+            @endif
             @if($prior['cash'])
-                <label class="d-block mb-2">منبع وجه نقد
+                <label class="mb-2" @if($usingCredit) hidden @endif>منبع وجه نقد
                     <select class="form-control mt-1" style="appearance:auto" name="cash_receipt" data-prior-receipt="cash">
                         <option value="">ثبت دریافت جدید</option>
                         @foreach($prior['cash'] as $entry)
@@ -123,6 +150,7 @@
                         <option value="">ثبت چک جدید</option>
                         @foreach($prior['cheques'][$i] as $entry)
                             <option value="{{ $entry['token'] }}" data-bank-name="{{ $fa($entry['bank']) }}" data-serial="{{ $fa($entry['number']) }}"
+                                data-credit-reserved="{{ $entry['credit_reserved'] ?? 0 }}"
                                 @selected($field($prefix.'receipt') === $entry['token'])>
                                 دریافت {{ $fa($entry['id']) }} · {{ $fa($entry['bank']) }} · چک {{ $fa($entry['number']) }} · {{ $fa($entry['date']) }}
                             </option>

@@ -92,14 +92,15 @@ final class SaleDiscrepancyController extends Controller
         $version = null;
         $warning = null;
         try {
-            $receipts = $checker->reconciledReceipts($invoice, 0);
+            $receipts = $checker->reconciledReceipts($invoice, 0, false);
             $version = SaleDiscrepancy::receiptVersion($receipts);
         } catch (ValidationException) {
-            $warning = 'سند دریافت یا وضعیت چک‌ها نیاز به بررسی دارد. ابتدا مغایرت را در پروندهٔ مالی رفع کنید.';
+            $warning = 'دریافت‌ها، بستانکاری یا وضعیت چک‌ها نیاز به بررسی دارد. ابتدا مغایرت را در پروندهٔ مالی رفع کنید.';
         }
-        $paid = (int) $invoice->appliedPayments()->sum(fn ($row) => $row->invoiceShare());
+        $offset = $invoice->customer_credit_amount;
+        $paid = (int) $invoice->appliedPayments()->sum(fn ($row) => $row->invoiceShare()) + $offset;
         $short = max(0, $proposal['total'] - $proposal['open_amount'] - $paid);
-        return response()->view('sales-workflow.discrepancy', compact('invoice','proposal','paid','short','version','warning')
+        return response()->view('sales-workflow.discrepancy', compact('invoice','proposal','paid','offset','short','version','warning')
             + ['pricing'=>true])->header('Cache-Control', 'private, no-store');
     }
 

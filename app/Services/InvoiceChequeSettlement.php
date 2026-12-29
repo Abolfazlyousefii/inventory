@@ -156,7 +156,7 @@ final class InvoiceChequeSettlement
             }
         }
         $approved = $invoice->net_receivable;
-        $covered = $payments->sum(fn ($p) => $p->invoiceShare()) + $invoice->site_account_allocation;
+        $covered = $payments->sum(fn ($p) => $p->invoiceShare()) + $invoice->account_allocation;
         $rows = collect($rows)->sortBy(fn ($row) => (in_array($row['state'], ['cleared', 'cash_settled'], true) ? '1' : '0').($row['due'] ?? '9999-12-31'));
         return [
             'rows' => $rows, 'totals' => $totals, 'unconfirmed' => $unconfirmed,
