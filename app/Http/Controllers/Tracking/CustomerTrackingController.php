@@ -134,10 +134,7 @@ final class CustomerTrackingController extends Controller
             'status' => $status[0],
             'step' => $status[1],
             'tone' => $status[2],
-            'seller' => $invoice->seller?->name
-                        ?? $invoice->preinvoiceOrder?->seller?->name
-                           ?? $invoice->preinvoiceOrder?->creator?->name
-                              ?? 'ثبت نشده',
+            'seller' => $invoice->sellerDisplayName() ?? 'ثبت نشده',
             'item_count' => (int) $invoice->items_count,
             'quantity' => (int) ($invoice->quantity_total ?? 0),
             'date' => $date ? Jalalian::fromDateTime($date)->format('Y/m/d') : '—',

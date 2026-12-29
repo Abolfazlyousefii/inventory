@@ -60,14 +60,14 @@ final class InvoiceFlowReportController extends Controller
     public function export(Request $request, InvoiceFlowReportService $service)
     {
         $request->validate(['group'=>['nullable',Rule::in(array_merge(array_keys(InvoiceFlowReportService::GROUPS),['referred']))],'q'=>['nullable','string','max:150'],
-            'entry_day'=>['nullable','date_format:Y-m-d'],'selected_seller'=>['nullable','integer','min:0'],'product_key'=>['nullable','string','regex:/^[a-f0-9]{40}$/'],'reason_key'=>['nullable',Rule::in(array_keys(InvoiceFlowReportService::REASONS))]]);
+            'entry_day'=>['nullable','date_format:Y-m-d'],'selected_seller'=>['nullable','regex:/\A(?:site|[0-9]+)\z/'],'product_key'=>['nullable','string','regex:/^[a-f0-9]{40}$/'],'reason_key'=>['nullable',Rule::in(array_keys(InvoiceFlowReportService::REASONS))]]);
         $filters=$this->filters($request); $report=$service->report($filters);
         $productIds=$request->filled('product_key') ? (collect(array_merge($report['products'],$report['net_products']))->firstWhere('key',$request->input('product_key'))['invoice_ids']??[]) : null;
         $rows=array_values(array_filter($report['rows'],function($row)use($request,$productIds){
             $group=$request->input('group'); $q=trim((string)$request->input('q'));
             return (!$group || ($group==='referred' ? count($row['referrals'])>0 : $row['group']===$group))
                 && (!$request->filled('entry_day') || substr($row['entered_at'],0,10)===$request->input('entry_day'))
-                && (!$request->filled('selected_seller') || (int)$row['seller_id']===(int)$request->input('selected_seller'))
+                && (!$request->filled('selected_seller') || (string)$row['seller_group']===(string)$request->input('selected_seller'))
                 && ($productIds===null || in_array($row['id'],$productIds,true))
                 && (!$request->filled('reason_key') || in_array($request->input('reason_key'),array_column($row['referrals'],'reason'),true))
                 && ($q==='' || mb_stripos($row['uuid'].' '.$row['customer_name'].' '.$row['seller_name'],$q)!==false);

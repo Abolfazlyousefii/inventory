@@ -146,7 +146,7 @@
                                         <td><input type="checkbox" name="invoice_ids[]" value="{{ $invoice->id }}" @disabled($batchedInvoiceIds->contains($invoice->id))></td>
                                         <td>{{ $invoice->uuid }}</td>
                                         <td>{{ App\Support\JalaliDate::dateTime($invoice->display_document_date) }}</td>
-                                        <td>{{ $invoice->effectiveSeller()?->name ?? '—' }}</td>
+                                        <td>{{ $invoice->sellerDisplayName() ?? '—' }}</td>
                                         <td>{{ $invoice->customer_name ?: '—' }}</td>
                                         <td class="finance-report-table__number">{{ $money($invoice->total) }}</td>
                                     </tr>

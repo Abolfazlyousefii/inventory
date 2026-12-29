@@ -125,7 +125,7 @@
                             $units = (int) $invoice->units_count;
                             $showroom = (int) $invoice->showroom_units;
                             $central = $units - $showroom;
-                            $seller = $invoice->effectiveSeller()?->name;
+                            $seller = $invoice->sellerDisplayName();
                             $since = $shipped ? ($receipt?->dispatched_at ?? $invoice->shipped_at) : ($invoice->status_changed_at ?? $invoice->created_at);
                             $clerk = $shipped
                                 ? ($receipt?->operator_name ?? $invoice->shippedBy?->name)

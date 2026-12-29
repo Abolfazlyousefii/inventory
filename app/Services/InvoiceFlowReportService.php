@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Support\ArchivedUsers;
 use App\Models\Invoice;
 use App\Support\JalaliDate;
+use App\Support\SiteInvoiceSeller;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -51,7 +52,7 @@ final class InvoiceFlowReportService
             throw ValidationException::withMessages(['date_from'=>'بیش از ۲۰٬۰۰۰ فاکتور در این بازه وجود دارد؛ بازه یا فیلترها را محدود کنید.']);
         }
         $rows = []; $options = ['sellers'=>[], 'customers'=>[], 'actors'=>[]];
-        $base->select(['i.id','i.uuid','i.customer_id','i.customer_name','i.status','i.total','entry.entered_at',DB::raw(ArchivedUsers::nameSql('seller.id', 'seller.name').' AS seller_name')])
+        $base->select(['i.id','i.uuid','i.customer_id','i.customer_name','i.status','i.total','i.external_order_id','entry.entered_at',DB::raw(SiteInvoiceSeller::nameSql('i', 'seller').' AS seller_name')])
             ->selectRaw(Invoice::effectiveSellerSql('i', 'p').' AS seller_id')->orderBy('i.id')
             ->chunkById(250, function ($batch) use (&$rows, &$options, $f, $asOf) {
                 $ids = $batch->pluck('id');
@@ -75,6 +76,10 @@ final class InvoiceFlowReportService
                     // Operational timestamps have second precision; Hall may have microseconds.
                     usort($events, fn ($a,$b) => strtotime($a['at']) <=> strtotime($b['at']) ?: (($a['to']==='pending_collection' && !$a['from']) ? -1 : (($b['to']==='pending_collection' && !$b['from']) ? 1 : 0)));
                     $row = $this->classify((array)$invoice, $events);
+                    // Legacy site imports may have no seller ID. Do not mix them with unassigned internal sales.
+                    $row['seller_group'] = SiteInvoiceSeller::matches($invoice->external_order_id, $invoice->seller_id)
+                        ? 'site' : (int) $invoice->seller_id;
+                    unset($row['external_order_id']);
                     $row['revisions'] = [];
                     foreach ($revisions->get($invoice->id, collect()) as $revision) {
                         // Revisions are shared with other editors: attach only a matching collection event.
@@ -101,7 +106,7 @@ final class InvoiceFlowReportService
         foreach ($rows as $row) {
             $groups[$row['group']]++;
             $day=substr($row['entered_at'],0,10); $days[$day] ??= ['day'=>$day,'label'=>JalaliDate::date($day),'groups'=>array_fill_keys(array_keys(self::GROUPS),0)]; $days[$day]['groups'][$row['group']]++;
-            $key=$row['seller_id'] ?: 0; $sellers[$key] ??= ['id'=>$key,'name'=>$row['seller_name'] ?: 'فروشنده ثبت نشده','total'=>0,'referred'=>0]; $sellers[$key]['total']++;
+            $key=$row['seller_group']; $sellers[$key] ??= ['id'=>$key,'name'=>$row['seller_name'] ?: 'فروشنده ثبت نشده','total'=>0,'referred'=>0]; $sellers[$key]['total']++;
             if ($row['referrals']) { $referred++; $rounds+=count($row['referrals']); $sellers[$key]['referred']++; }
             foreach ($row['referrals'] as $event) { $key=$event['reason']; $reasons[$key] ??= ['key'=>$key,'name'=>self::REASONS[$key],'rounds'=>0,'ids'=>[]]; $reasons[$key]['rounds']++; $reasons[$key]['ids'][$row['id']]=true; }
             if ($row['hours'] !== null && isset($durations[$row['group']])) $durations[$row['group']][]=$row['hours'];

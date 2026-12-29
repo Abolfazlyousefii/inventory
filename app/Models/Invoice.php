@@ -6,6 +6,7 @@ use App\Services\InvoiceReturnCredit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use App\Support\SalesDocumentTotals;
+use App\Support\SiteInvoiceSeller;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
@@ -107,6 +108,19 @@ class Invoice extends Model
             ?? $this->preinvoiceOrder?->created_by;
 
         return $sellerId !== null ? (int) $sellerId : null;
+    }
+
+    public function isUnassignedSiteSale(): bool
+    {
+        return (int) $this->external_order_id > 0
+            && SiteInvoiceSeller::matches((int) $this->external_order_id, $this->effective_seller_id);
+    }
+
+    public function sellerDisplayName(): ?string
+    {
+        return $this->isUnassignedSiteSale()
+            ? SiteInvoiceSeller::LABEL
+            : $this->effectiveSeller()?->displayStaffName();
     }
 
     public function effectiveSeller(): ?User

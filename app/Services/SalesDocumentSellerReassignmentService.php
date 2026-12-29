@@ -25,6 +25,7 @@ class SalesDocumentSellerReassignmentService
         bool $syncLinkedPreinvoice = true,
         string $source = 'ui',
         ?string $operationKey = null,
+        bool $requireUnassignedSiteSale = false,
     ): SellerReassignmentResult {
         $reason = trim($reason);
         if ($reason === '') {
@@ -39,11 +40,15 @@ class SalesDocumentSellerReassignmentService
         // caller transaction-safe and prevent SQL 1406 on future UI/command paths.
         $source = $this->normalizeSource($source);
 
-        return DB::transaction(function () use ($invoice, $newSeller, $actor, $reason, $syncLinkedPreinvoice, $source, $operationKey): SellerReassignmentResult {
+        return DB::transaction(function () use ($invoice, $newSeller, $actor, $reason, $syncLinkedPreinvoice, $source, $operationKey, $requireUnassignedSiteSale): SellerReassignmentResult {
             $locked = Invoice::query()
                 ->with('preinvoiceOrder')
                 ->lockForUpdate()
                 ->findOrFail($invoice->id);
+
+            if ($requireUnassignedSiteSale && (! $locked->isUnassignedSiteSale() || $locked->isCancelled())) {
+                throw ValidationException::withMessages(['seller_id' => 'وضعیت یا فروشندهٔ این فاکتور تغییر کرده است. صفحه را تازه کنید.']);
+            }
 
             $oldSellerId = $locked->effective_seller_id ? (int) $locked->effective_seller_id : null;
             $preinvoiceAlreadyAligned = ! $syncLinkedPreinvoice

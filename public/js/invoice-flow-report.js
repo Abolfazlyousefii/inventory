@@ -75,7 +75,7 @@
             if(state.group && (state.group==='referred' ? !r.referral_count : r.group!==state.group))return false;
             if(q&&!`${r.uuid} ${r.customer_name} ${r.seller_name}`.toLocaleLowerCase('fa').includes(q))return false;
             const s=state.selection;if(!s)return true;
-            return s.kind==='entry_day'?r.entered_at.slice(0,10)===s.value:s.kind==='selected_seller'?Number(r.seller_id||0)===Number(s.value):s.kind==='reason_key'?r.reason_keys.includes(s.value):s.ids.includes(r.id);
+            return s.kind==='entry_day'?r.entered_at.slice(0,10)===s.value:s.kind==='selected_seller'?String(r.seller_group ?? r.seller_id ?? 0)===String(s.value):s.kind==='reason_key'?r.reason_keys.includes(s.value):s.ids.includes(r.id);
         });
     }
     function exportLink() {

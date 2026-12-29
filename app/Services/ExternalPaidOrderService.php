@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\CustomerLedger;
 use App\Support\SiteOrderFinancials;
+use App\Support\SiteInvoiceSeller;
 use InvalidArgumentException;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -21,7 +22,6 @@ use Illuminate\Validation\ValidationException;
 
 class ExternalPaidOrderService
 {
-    private const SITE_SELLER_USERNAME = 'ariya_site';
     public const ORDER_MONEY_FIELDS = [
         'shipping_price', 'shipping_amount', 'carrier_price', 'delivery_price', 'postage', 'carrier.price',
         'discount_amount', 'discount_price', 'discount.amount', 'payable_amount', 'payable_price',
@@ -83,7 +83,7 @@ class ExternalPaidOrderService
                 [$provinceId, $cityId] = $this->resolveLocationIds($shippingAddress);
 
                 $siteSellerId = User::query()
-                    ->where('username', self::SITE_SELLER_USERNAME)
+                    ->where('username', SiteInvoiceSeller::USERNAME)
                     ->where('is_seller', true)
                     ->value('id');
 

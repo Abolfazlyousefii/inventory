@@ -25,6 +25,23 @@ class InvoiceFlowReportTest extends TestCase
     private function filters(array $extra=[]): array { return $extra+['from'=>'2026-12-01','to'=>'2026-12-10','reason'=>'','actor_id'=>null]; }
     protected function setUp(): void { parent::setUp(); $this->withoutVite(); $this->travelTo(now()->setDate(2026,12,11)->setTime(12,0)); }
 
+    public function test_site_and_legacy_site_sales_do_not_mix_with_unassigned_internal_rows(): void
+    {
+        $site = User::where('username', 'ariya_site')->sole();
+        config(['personnel.archived_user_ids' => [$site->id]]);
+        foreach ([[null, null], [101, null], [102, $site->id]] as [$orderId, $sellerId]) {
+            $id = $this->invoice('pending_collection');
+            DB::table('invoices')->where('id', $id)->update(['external_order_id' => $orderId, 'seller_id' => $sellerId]);
+            $this->event($id, null, 'pending_collection', '2026-12-01 08:00:00');
+        }
+        $report = app(InvoiceFlowReportService::class)->report($this->filters());
+        $groups = collect($report['sellers'])->keyBy('id');
+        $this->assertSame(2, $groups['site']['total']);
+        $this->assertSame('فروش از طریق سایت', $groups['site']['name']);
+        $this->assertSame(1, $groups[0]['total']);
+        $this->assertCount(2, collect($report['rows'])->whereStrict('seller_group', 'site'));
+    }
+
     public function test_cohort_uses_first_entry_and_later_outcomes_without_double_counting(): void
     {
         $id=$this->invoice();

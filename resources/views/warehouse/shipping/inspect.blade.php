@@ -19,7 +19,7 @@
         'فروشنده' => $sellerEvent['note'] ?? null,
         'سفارش' => $order?->description,
     ])->filter(fn ($note) => is_string($note) && filled($note))->unique();
-    $seller = $invoice->effectiveSeller();
+    $seller = $invoice->sellerDisplayName();
     $mobile = $invoice->customer_mobile ?: $invoice->customer?->mobile;
     $dial = preg_replace('/[^0-9+]/', '', PhoneNormalizer::normalizeDigits((string) $mobile));
     $canReturn = $invoice->hasApprovedSalesTerms();
@@ -43,7 +43,7 @@
             <div class="cw-info">
                 <strong>{{ Fmt::number($items->count()) }} ردیف، {{ Fmt::number($items->sum('quantity')) }} عدد</strong>
                 @if($invoice->collectedBy)<span>جمع‌آورنده {{ $fa($invoice->collectedBy->name) }}</span>@endif
-                @if($seller)<span>فروشنده {{ $fa($seller->name) }}</span>@endif
+                @if($seller)<span>فروشنده {{ $fa($seller) }}</span>@endif
             </div>
         </div>
         <div class="cw-links">

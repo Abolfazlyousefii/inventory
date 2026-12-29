@@ -152,7 +152,7 @@
                         $shares = \App\Services\ChequeReceiptParts::intervalShares($payment->shares(), (int) $item->offset_rial, (int) $c->amount);
                         $parts = $parts->filter(fn ($invoice) => isset($shares[$invoice->id]));
                     }
-                    $names = $parts->map(fn ($i) => $i->effectiveSeller()?->name)->filter()->unique()->values();
+                    $names = $parts->map(fn ($i) => $i->sellerDisplayName())->filter()->unique()->values();
                     $customerName = $payment?->customer?->display_name ?: $c->customer_name ?: $parts->first()?->customer_name ?: 'مشتری نامشخص';
                     $stage = $item->conflict ? 'unknown' : $item->bank_state;
                     $days = $item->due_on ? (int)$today->diffInDays($item->due_on, false) : null;

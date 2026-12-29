@@ -4,6 +4,7 @@ namespace App\Services\Tracking;
 
 use App\Models\Invoice;
 use App\Models\PreinvoiceOrder;
+use App\Support\SiteInvoiceSeller;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Morilog\Jalali\Jalalian;
@@ -123,7 +124,7 @@ final class HallManagementDashboard
             ->get([
                 'd.id', 'd.uuid', 'd.status', 'd.preinvoice_order_id', 'd.created_at', 'd.updated_at',
                 'd.customer_name', 'c.name', 'c.company_name', 'c.first_name', 'c.last_name',
-                DB::raw(\App\Support\ArchivedUsers::nameSql('seller.id', 'seller.name').' as seller_name'), 'lines.item_count', 'lines.unit_count',
+                DB::raw(SiteInvoiceSeller::nameSql('d', 'seller').' as seller_name'), 'lines.item_count', 'lines.unit_count',
                 'd.total as amount', 'parent.created_at as origin_created_at',
             ]);
     }

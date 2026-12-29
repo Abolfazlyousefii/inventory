@@ -52,7 +52,7 @@ class ChequeController extends Controller
         $invoices = $parts->map(function ($invoice) use ($actor, $access, $payment, $shares) {
             $canView = PageAccessCatalog::userCanRoute($actor, 'invoices.show') && $access->canViewInvoiceReadonly($invoice, $actor);
             return [
-                'number' => $invoice->uuid, 'seller' => $invoice->effectiveSeller()?->name,
+                'number' => $invoice->uuid, 'seller' => $invoice->sellerDisplayName(),
                 'cancelled' => $invoice->isCancelled() || $invoice->cancelled_at,
                 'amount' => (int) ($shares[$invoice->id] ?? $invoice->pivot?->amount ?? $payment->amount),
                 'url' => $canView ? route('invoices.show', $invoice->uuid).'#invoice-cheques' : null,

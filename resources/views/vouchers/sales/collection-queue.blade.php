@@ -135,7 +135,7 @@
                                 default => $inv->collectionStartedBy,
                             };
                             $since = $inv->status_changed_at ?: $inv->created_at;
-                            $seller = $inv->effectiveSeller()?->name;
+                            $seller = $inv->sellerDisplayName();
                         @endphp
                         <tr data-invoice-uuid="{{ $inv->uuid }}">
                             <td class="cq-order">

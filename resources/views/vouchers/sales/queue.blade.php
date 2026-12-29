@@ -166,7 +166,7 @@
                 <div class="collection-main-text" title="{{ CollectionFormat::fa($inv->customer_name) }}">{{ CollectionFormat::fa($inv->customer_name ?: '—') }}</div>
                 @if($inv->hasApprovedSalesTerms() && $inv->collection_note)<div class="collection-sub-text text-break">{{ CollectionFormat::fa($inv->collection_note) }}</div>@endif
                 <div class="collection-sub-text">{{ CollectionFormat::fa($inv->customer_mobile ?: '—') }}</div>
-                <div class="collection-sub-text">فروشنده: {{ CollectionFormat::fa($inv->effectiveSeller()?->name ?? '—') }}</div>
+                <div class="collection-sub-text">فروشنده: {{ CollectionFormat::fa($inv->sellerDisplayName() ?? '—') }}</div>
                 @if($inv->items->contains(fn($item) => $item->source_warehouse_id !== null))<span class="badge bg-info-subtle text-info-emphasis">شامل کالای شوروم — {{ $warehouseSummary($inv) }}</span>@endif
               </td>
               <td>
@@ -209,7 +209,7 @@
           <div class="collection-mobile-grid">
             <div class="collection-mobile-field"><div class="collection-mobile-label">مشتری</div><div class="collection-mobile-value">{{ CollectionFormat::fa($inv->customer_name ?: '—') }}</div></div>
             <div class="collection-mobile-field"><div class="collection-mobile-label">موبایل</div><div class="collection-mobile-value">{{ CollectionFormat::fa($inv->customer_mobile ?: '—') }}</div></div>
-            <div class="collection-mobile-field"><div class="collection-mobile-label">فروشنده</div><div class="collection-mobile-value">{{ CollectionFormat::fa($inv->effectiveSeller()?->name ?? '—') }}</div></div>
+            <div class="collection-mobile-field"><div class="collection-mobile-label">فروشنده</div><div class="collection-mobile-value">{{ CollectionFormat::fa($inv->sellerDisplayName() ?? '—') }}</div></div>
             <div class="collection-mobile-field"><div class="collection-mobile-label">خلاصه</div><div class="collection-mobile-value">{{ CollectionFormat::number((int) $inv->items->sum('quantity')) }} عدد / {{ CollectionFormat::number((int) $inv->total) }} ریال</div></div>
             <div class="collection-mobile-field"><div class="collection-mobile-label">ثبت</div><div class="collection-mobile-value">{{ $toJalali($inv->created_at) }}</div></div>
             <div class="collection-mobile-field"><div class="collection-mobile-label">آخرین بروزرسانی</div><div class="collection-mobile-value">{{ $toJalali($inv->updated_at) }}</div></div>

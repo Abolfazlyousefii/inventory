@@ -31,7 +31,7 @@ class CommercialInvoiceReassignmentController extends Controller
         }
         $history = SellerReassignmentAudit::query()
             ->with([
-                'invoice:id,uuid,total,customer_name',
+                'invoice:id,uuid,total,customer_name,external_order_id',
                 'oldSeller:id,name',
                 'newSeller:id,name',
                 'changedByUser:id,name',
@@ -294,7 +294,7 @@ class CommercialInvoiceReassignmentController extends Controller
 
     private function invoicePayload(Invoice $invoice, Collection $claims): array
     {
-        $seller = $invoice->effectiveSeller();
+        $sellerName = $invoice->sellerDisplayName();
 
         return [
             'id' => (int) $invoice->id,
@@ -307,7 +307,7 @@ class CommercialInvoiceReassignmentController extends Controller
             'status' => (string) $invoice->status,
             'status_label' => Invoice::statusLabels()[$invoice->status] ?? (string) $invoice->status,
             'is_cancelled' => $invoice->isCancelled(),
-            'seller' => $seller ? ['id' => (int) $seller->id, 'name' => (string) $seller->name] : null,
+            'seller' => $sellerName ? ['id' => $invoice->effective_seller_id, 'name' => $sellerName] : null,
             'commission_claims' => $claims->map(fn (SellerSalesDocumentItem $item): array => [
                 'item_id' => (int) $item->id,
                 'document_id' => (int) $item->seller_sales_document_id,

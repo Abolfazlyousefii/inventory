@@ -159,7 +159,7 @@ class CommissionDocumentController extends Controller
             };
 
             return ['id' => $invoice->id, 'number' => $invoice->uuid, 'date' => optional($invoice->display_document_date)->format('Y-m-d'),
-                'customer' => $invoice->customer_name, 'seller' => $invoice->effectiveSeller()?->name,
+                'customer' => $invoice->customer_name, 'seller' => $invoice->sellerDisplayName(),
                 'commission' => $snapshot['total_commission_snapshot'] ?? null,
                 'commission_display' => isset($snapshot['total_commission_snapshot']) ? Currency::formatToman($snapshot['total_commission_snapshot']) : null,
                 'source_period' => $sourcePeriod?->label,

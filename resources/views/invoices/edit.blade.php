@@ -82,15 +82,37 @@
 @endphp
 @section('content')
 	@if($canReassignSeller)
-		<div class="card card-body mb-3">
-			<h2 class="h6">تغییر فروشنده</h2>
-			<p class="small text-muted">فروشنده فعلی: <strong>{{ $invoice->seller?->name ?? 'تعیین‌نشده' }}</strong></p>
+		<div id="invoice-seller-assignment" class="card card-body mb-3" style="scroll-margin-top: 6rem">
+			<h2 class="h6">{{ $invoice->isUnassignedSiteSale() ? 'انتقال به فروشنده' : 'تغییر فروشنده' }}</h2>
+			<p class="small text-muted mb-2">
+				فاکتور <bdi>{{ $invoice->uuid }}</bdi> · {{ $invoice->customer_name ?: $invoice->customer?->display_name }} ·
+				فروشندهٔ فعلی <strong>{{ $invoice->sellerDisplayName() ?? 'تعیین‌نشده' }}</strong>
+				@if($invoice->external_order_id)
+					· سفارش سایت <bdi>{{ $invoice->external_order_id }}</bdi>
+					<span class="d-block mt-1">فقط این فاکتور منتقل می‌شود. مسئول مشتری و ماندهٔ حساب تغییر نمی‌کنند. پورسانت طبق ضوابط فروشندهٔ جدید بررسی می‌شود.</span>
+				@endif
+			</p>
 			<form method="POST" action="{{ route('invoices.reassign-seller', $invoice->uuid) }}" class="row g-2 align-items-end" onsubmit="return confirm('تغییر فروشنده این فاکتور تأیید می‌شود؟')">@csrf
-				<div class="col-md-4"><label class="form-label">فروشنده مقصد</label><select class="form-select" name="seller_id" required><option value="">انتخاب کنید</option>@foreach($sellers as $seller)<option value="{{ $seller->id }}">{{ $seller->name }} (#{{ $seller->id }})</option>@endforeach</select></div>
-				<div class="col-md-5"><label class="form-label">دلیل تغییر</label><input class="form-control" name="reason" maxlength="1000" required></div>
-				<div class="col-md-2"><label class="form-check"><input class="form-check-input" type="checkbox" name="sync_preinvoice" value="1" checked> تغییر پیش‌فاکتور مرتبط</label></div>
-				<div class="col-md-1"><button class="btn btn-warning">ثبت</button></div>
+				@if($invoice->isUnassignedSiteSale())<input type="hidden" name="assign_site_sale" value="1">@endif
+				<div class="col-md-4">
+					<label class="form-label" for="invoice-target-seller">فروشندهٔ مقصد</label>
+					<select class="form-select" id="invoice-target-seller" name="seller_id" required>
+						<option value="">انتخاب کنید</option>
+						@foreach($sellers as $seller)<option value="{{ $seller->id }}">{{ $seller->name }} (#{{ $seller->id }})</option>@endforeach
+					</select>
+				</div>
+				<div class="col-md">
+					<label class="form-label" for="invoice-seller-reason">دلیل تغییر</label>
+					<input class="form-control" id="invoice-seller-reason" name="reason" maxlength="1000" required>
+				</div>
+				@if(!$invoice->external_order_id && $invoice->preinvoice_order_id)
+					<input type="hidden" name="sync_preinvoice" value="0">
+					<div class="col-md-auto"><label class="form-check"><input class="form-check-input" type="checkbox" name="sync_preinvoice" value="1" checked> تغییر پیش‌فاکتور مرتبط</label></div>
+				@endif
+				<div class="col-md-auto"><button type="submit" class="btn btn-primary">ثبت انتقال</button></div>
 			</form>
+			@error('seller_id')<div role="alert" class="text-danger mt-2">{{ $message }}</div>@enderror
+			@error('reason')<div role="alert" class="text-danger mt-2">{{ $message }}</div>@enderror
 		</div>
 	@endif
 	<style>
@@ -113,7 +135,7 @@
 		</div>
 
 		<div class="invoice-edit-card mb-3"><div class="invoice-edit-card__head">خلاصه فاکتور</div><div class="card-body"><div class="info-grid">
-					@foreach([['شماره فاکتور',$invoice->uuid],['مشتری',$invoice->customer_name ?: $invoice->customer?->display_name],['موبایل',$invoice->customer_mobile ?: $invoice->customer?->mobile],['فروشنده',$invoice->effectiveSeller()?->name],['تاریخ صدور',$invoice->display_document_date ? Jalalian::fromDateTime($invoice->display_document_date)->format('Y/m/d H:i') : '—'],['وضعیت فعلی',$statusFa($invoice->status)],['مبلغ کل',$rial($invoice->total)],['دریافت ثبت‌شده',$rial($paidTotal)],['تخصیص حساب مشتری',$rial($invoice->site_account_allocation)],['مبلغ مصوب قبلی',$invoice->approved_ledger_amount === null ? 'نیازمند بررسی' : $rial($invoice->approved_ledger_amount)],...($invoice->applied_return_amount > 0 ? [['برگشت قطعی از فروش',$rial($invoice->applied_return_amount)]] : []),['مانده',$rial($remainingAmount)],['وضعیت پرداخت',$paymentText]] as [$label,$value])
+					@foreach([['شماره فاکتور',$invoice->uuid],['مشتری',$invoice->customer_name ?: $invoice->customer?->display_name],['موبایل',$invoice->customer_mobile ?: $invoice->customer?->mobile],['فروشنده',$invoice->sellerDisplayName()],['تاریخ صدور',$invoice->display_document_date ? Jalalian::fromDateTime($invoice->display_document_date)->format('Y/m/d H:i') : '—'],['وضعیت فعلی',$statusFa($invoice->status)],['مبلغ کل',$rial($invoice->total)],['دریافت ثبت‌شده',$rial($paidTotal)],['تخصیص حساب مشتری',$rial($invoice->site_account_allocation)],['مبلغ مصوب قبلی',$invoice->approved_ledger_amount === null ? 'نیازمند بررسی' : $rial($invoice->approved_ledger_amount)],...($invoice->applied_return_amount > 0 ? [['برگشت قطعی از فروش',$rial($invoice->applied_return_amount)]] : []),['مانده',$rial($remainingAmount)],['وضعیت پرداخت',$paymentText]] as [$label,$value])
 						<div class="info-box"><div class="info-label">{{ $label }}</div><div class="info-value">{{ $value ?: '—' }}</div></div>
 					@endforeach
 				</div></div></div>

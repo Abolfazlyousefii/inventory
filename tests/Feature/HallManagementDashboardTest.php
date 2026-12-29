@@ -26,7 +26,7 @@ class HallManagementDashboardTest extends TestCase
         $this->travelTo(now('Asia/Tehran')->setDate(2026, 11, 1)->setTime(14, 0));
         config(['app.timezone' => 'Asia/Tehran', 'hall_display.access_key' => 'test-manager-key']);
 
-        foreach (['customers' => ['name', 'company_name', 'first_name', 'last_name'], 'users' => ['name']] as $name => $columns) {
+        foreach (['customers' => ['name', 'company_name', 'first_name', 'last_name'], 'users' => ['name', 'username']] as $name => $columns) {
             Schema::create($name, function (Blueprint $table) use ($columns) {
                 $table->id();
                 foreach ($columns as $column) {
@@ -45,6 +45,7 @@ class HallManagementDashboardTest extends TestCase
                 $table->dateTime('document_date')->nullable();
                 $table->dateTime('items_updated_at')->nullable();
                 if ($name === 'invoices') {
+                    $table->unsignedBigInteger('external_order_id')->nullable();
                     $table->unsignedBigInteger('preinvoice_order_id')->nullable();
                     $table->bigInteger('total')->default(0);
                     $table->dateTime('status_changed_at')->nullable();
