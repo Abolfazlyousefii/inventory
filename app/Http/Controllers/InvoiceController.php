@@ -15,7 +15,6 @@ use App\Services\InventoryWebhookService;
 use App\Services\InvoiceSalesCorrectionService;
 use App\Services\NotificationService;
 use App\Services\SalesDocumentAccessService;
-use App\Services\SalesDocumentSellerReassignmentService;
 use App\Services\SalesHavalehService;
 use App\Services\SalesHavalehStatusService;
 use App\Services\SalesPrintDocumentService;
@@ -49,7 +48,6 @@ class InvoiceController extends Controller
         private readonly WarehouseCollectionService $warehouseCollectionService,
         private readonly CustomerLedgerService $customerLedgerService,
         private readonly NotificationService $notificationService,
-        private readonly SalesDocumentSellerReassignmentService $sellerReassignmentService,
         private readonly InvoiceSalesCorrectionService $salesCorrectionService,
     ) {}
 
@@ -1107,12 +1105,7 @@ class InvoiceController extends Controller
         $canEditItemsWithCollectionFlow = $invoice->status !== Invoice::STATUS_SHIPPED && ! $invoice->hasApprovedSalesTerms();
         $statusLabels                   = $this->statusService->labels();
 
-        $canReassignSeller = !$invoice->isCancelled() && $this->canReassignSeller(auth()->user())
-            && PageAccessCatalog::userCanRoute(auth()->user(), 'invoices.reassign-seller');
-        $sellers           = $canReassignSeller ? User::activeSellers()
-            ->orderBy('name')
-            ->get([ 'id', 'name' ]) : collect();
-        return view('invoices.edit', compact('invoice', 'paidTotal', 'remainingAmount', 'canRegisterPayments', 'canEditPrices', 'canEditItemsWithCollectionFlow', 'statusLabels', 'canReassignSeller', 'sellers'));
+        return view('invoices.edit', compact('invoice', 'paidTotal', 'remainingAmount', 'canRegisterPayments', 'canEditPrices', 'canEditItemsWithCollectionFlow', 'statusLabels'));
     }
 
     public function update( string $uuid, Request $request ) {
@@ -1207,72 +1200,6 @@ class InvoiceController extends Controller
             ->with('success', 'تغییرات اقلام فاکتور ثبت شد و تاریخچه اصلاحات ذخیره شد.');
     }
 
-    public function reassignSeller( string $uuid, Request $request ) {
-        abort_unless($this->canReassignSeller($request->user()), 403);
-        $data    = $request->validate([
-            'seller_id'       => [ 'required', 'integer', 'exists:users,id' ],
-            'reason'          => [ 'required', 'string', 'max:1000' ],
-            'sync_preinvoice' => [ 'nullable', 'boolean' ],
-            'assign_site_sale' => [ 'sometimes', 'boolean' ],
-        ]);
-        $invoice = Invoice::query()
-            ->where('uuid', $uuid)
-            ->firstOrFail();
-        $siteSale = (int) $invoice->external_order_id > 0;
-        if ($siteSale) {
-            abort_unless($this->canManageInvoice($invoice), 403);
-        }
-        $seller = User::query()->when($siteSale, fn ($q) => $q->activeSellers())->find($data['seller_id']);
-        if (! $seller) {
-            throw ValidationException::withMessages(['seller_id' => 'یک فروشندهٔ فعال را انتخاب کنید.']);
-        }
-        $result = $this->sellerReassignmentService->reassignInvoiceSeller(
-            $invoice, $seller, $request->user(), $data['reason'],
-            ! $siteSale && $request->boolean('sync_preinvoice', true),
-            requireUnassignedSiteSale: $request->boolean('assign_site_sale'),
-        );
-
-        $message = match ( true ) {
-            $result->changed && $result->commissionClaimRepaired => 'فروشنده فاکتور تغییر کرد و فاکتور از سند پورسانت فروشنده قبلی آزاد شد.',
-            $result->changed                                     => 'فروشنده فاکتور تغییر کرد.',
-            $result->commissionClaimRepaired                     => 'فروشنده از قبل همین کاربر بود؛ ناسازگاری سند پورسانت اصلاح و فاکتور آزاد شد.',
-            default                                              => 'فروشنده و وضعیت پورسانت از قبل صحیح بودند.',
-        };
-
-        return back()->with('success', $message);
-    }
-
-    public function bulkReassignSeller( Request $request ) {
-        abort_unless($this->canReassignSeller($request->user()), 403);
-        $data     = $request->validate([
-            'invoice_ids'     => [ 'required', 'array', 'min:1', 'max:100' ],
-            'invoice_ids.*'   => [ 'required', 'integer', 'distinct' ],
-            'seller_id'       => [ 'required', 'integer', 'exists:users,id' ],
-            'reason'          => [ 'required', 'string', 'max:1000' ],
-            'sync_preinvoice' => [ 'nullable', 'boolean' ],
-            'operation_key'   => [ 'nullable', 'string', 'max:100' ],
-        ]);
-        $seller   = User::query()
-            ->findOrFail($data['seller_id']);
-        $results  = $this->sellerReassignmentService->reassignMany($data['invoice_ids'], $seller, $request->user(), $data['reason'], $request->boolean('sync_preinvoice', true), 'bulk', $data['operation_key'] ?? null);
-        $results  = collect($results);
-        $changed  = $results->where('changed', true)
-            ->count();
-        $repaired = $results->where('commissionClaimRepaired', true)
-            ->count();
-
-        return back()->with('success', "فروشنده {$changed} فاکتور تغییر کرد؛ وضعیت پورسانت {$repaired} فاکتور آزاد/اصلاح شد.");
-    }
-
-    private function canReassignSeller( ?User $user ): bool {
-        return $user !== null
-               && $user->hasAnyRole(array_merge(PermissionCatalog::administratorRoles(), [
-                'Manager',
-                'manager',
-                'sales_manager',
-            ]));
-    }
-
     private function canManageInvoice( Invoice $invoice ): bool {
         $user = auth()->user();
 
@@ -1349,8 +1276,6 @@ class InvoiceController extends Controller
         $canEditInvoice          = !$isCancelled && $this->canManageInvoice($invoice)
                                    && $user
                                    && PageAccessCatalog::userCanRoute($user, 'invoices.edit');
-        $canAssignSiteSale = $canEditInvoice && $invoice->isUnassignedSiteSale() && $this->canReassignSeller($user)
-            && PageAccessCatalog::userCanRoute($user, 'invoices.reassign-seller');
         $canRegisterPayments     = !$isCancelled && $remainingAmount > 0 && $this->canRegisterPayments();
         $canCancelInvoice        = !$isCancelled && $this->canCancelInvoices();
         $canPrintInvoice         = $user && PageAccessCatalog::userCanRoute($user, 'invoices.print');
@@ -1365,7 +1290,7 @@ class InvoiceController extends Controller
         }
         $timeline = app(\App\Services\InvoiceTimelineService::class)->entries($invoice, includeWarehouseHistory: $canViewArchive);
 
-        return view('invoices.show', compact('timeline', 'invoice', 'paidTotal', 'remainingAmount', 'canEditInvoice', 'canAssignSiteSale', 'canRegisterPayments', 'canHandleFinanceActions', 'canCancelInvoice', 'canPrintInvoice', 'canViewArchive', 'backUrl', 'statusLabels'));
+        return view('invoices.show', compact('timeline', 'invoice', 'paidTotal', 'remainingAmount', 'canEditInvoice', 'canRegisterPayments', 'canHandleFinanceActions', 'canCancelInvoice', 'canPrintInvoice', 'canViewArchive', 'backUrl', 'statusLabels'));
     }
 
     private function canRegisterPayments(): bool
@@ -1514,6 +1439,7 @@ class InvoiceController extends Controller
             'preinvoiceOrder.seller:id,name',
             'preinvoiceOrder.creator:id,name',
             'seller:id,name',
+            'siteResponsibility.user:id,name',
         ])
             ->selectRaw(Invoice::allocatedPaymentSql().' AS paid_total');
 
@@ -1620,9 +1546,6 @@ class InvoiceController extends Controller
 
         return [
             'show' => $hasPage, 'print' => $hasPage, 'edit' => $hasPage, 'cancel' => $hasPage,
-            'assign_site' => $hasPage && $this->canReassignSeller($user)
-                && PageAccessCatalog::userCanRoute($user, 'invoices.edit')
-                && PageAccessCatalog::userCanRoute($user, 'invoices.reassign-seller'),
         ];
     }
 
@@ -1662,6 +1585,7 @@ class InvoiceController extends Controller
             'customer_mobile' => $invoice->customer_mobile ? : $invoice->customer?->mobile ? : '—',
             'customer_code'   => $invoice->customer?->crm_customer_id ? : $invoice->customer_id ? : '—',
             'seller'          => $invoice->sellerDisplayName() ?? '—',
+            'site_responsible' => $invoice->siteResponsibleName(),
             'status_label'    => $this->statusService->labels()[$status] ?? ( $status ? : '—' ),
             'status_tone'     => $statusTone,
             'legacy'          => in_array($status, $this->invoiceLegacyStatuses(), true),
@@ -1676,9 +1600,6 @@ class InvoiceController extends Controller
                 'show'   => $permissions['show'] ? route('invoices.show', $invoice->uuid) : null,
                 'print'  => $permissions['print'] ? route('invoices.print', $invoice->uuid) : null,
                 'edit'   => $permissions['edit'] ? route('invoices.edit', $invoice->uuid) : null,
-                'assign_site' => ($permissions['assign_site'] ?? false) && $invoice->isUnassignedSiteSale()
-                    && !$invoice->isCancelled() && $this->canManageInvoice($invoice)
-                    ? route('invoices.edit', $invoice->uuid).'#invoice-seller-assignment' : null,
                 'cancel' => $permissions['cancel'] && !$invoice->isCancelled() ? route('invoices.cancel', $invoice->uuid) : null,
             ],
             'is_shipped'      => $status === Invoice::STATUS_SHIPPED,

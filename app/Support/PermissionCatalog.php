@@ -1123,8 +1123,6 @@ class PermissionCatalog
             'invoices.print' => 'invoices.print',
             'invoices.edit' => 'invoices.edit',
             'invoices.update' => 'invoices.edit',
-            'invoices.reassign-seller' => 'invoices.edit',
-            'invoices.bulk.reassign-seller' => 'invoices.edit',
             'invoices.show' => 'invoices.show',
             'invoices.status' => 'invoices.change_status',
             'invoices.cancel' => 'invoices.cancel',

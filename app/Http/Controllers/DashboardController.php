@@ -43,6 +43,9 @@ class DashboardController extends Controller
             'workspaceLayout' => $layout,
             'workspaceAttention' => $workspace->attention($user),
             'correspondencePopup' => $correspondence,
+            'siteFollowUps' => Invoice::query()->underSiteResponsibility((int) $user->id)
+                ->active()->whereNull('cancelled_at')->latest('id')
+                ->simplePaginate(8, ['uuid', 'external_order_id', 'customer_name', 'status'], 'site_page'),
             'sellerMonthSummary' => $user->is_seller
                 ? app(\App\Services\SellerMonthlySalesService::class)->summary($user)
                 : null,

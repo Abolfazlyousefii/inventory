@@ -30,6 +30,12 @@
         return response;
     }
     function count() {
+        const onlySellers = field('kind').value === 'invoice' && [...selected.values()].some(item => item.site_responsible);
+        const destination = field('to_id');
+        for (const option of destination.options) {
+            option.disabled = option.hidden = onlySellers && option.dataset.seller === '0';
+            if (option.disabled && option.selected) destination.value = '';
+        }
         const holder = root.querySelector('[data-selected-count]');
         holder.textContent = `${fa(selected.size)} مورد انتخاب‌شده`;
         selected.forEach(item => {
@@ -105,7 +111,7 @@
     function effect() {
         root.querySelector('[data-effect]').textContent = field('kind').value === 'customer'
             ? 'فقط مسئول مشتری تغییر می‌کند. فروشندهٔ فاکتورهای قبلی و مانده حساب ثابت می‌ماند.'
-            : 'فقط فروشندهٔ فاکتورهای انتخابی و پیش‌فاکتور متصل تغییر می‌کند؛ مسئول پروندهٔ مشتری ثابت می‌ماند. آثار پورسانت طبق روال مالی فعلی محاسبه می‌شود.';
+            : 'برای سفارش سایت، مسئول فاکتور را در «از همکار» انتخاب کنید. انتقال فاکتور مسئول پروندهٔ مشتری را تغییر نمی‌دهد.';
     }
     function reset() {
         form.reset(); editing = null; selected.clear(); count();
@@ -137,7 +143,7 @@
                 reset(); editing = data.document;
                 field('kind').value = editing.kind; field('from_id').value = editing.from_id || 0; field('to_id').value = editing.to_id;
                 field('reason').value = editing.reason;
-                editing.items.forEach(item => selected.set(item.target_id, {id: item.target_id, token: item.token, label: item.label})); count();
+                editing.items.forEach(item => selected.set(item.target_id, {id: item.target_id, token: item.token, label: item.label, site_responsible: !!item.before?.site_responsible_id})); count();
                 root.querySelectorAll('[name=kind]').forEach(el => el.disabled = el.value !== editing.kind);
                 root.querySelector('#transferEditorTitle').textContent = `ویرایش سند ${fa(editing.number)}`;
                 detail.close(); effect(); editor.showModal(); search();

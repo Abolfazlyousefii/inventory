@@ -158,9 +158,6 @@
                 @if($showReceipts)<button type="button" class="pd-button" data-pd-history>مشاهدهٔ سوابق <span>{{ $display($timeline->count()) }}</span></button>@endif
 				<a class="btn btn-outline-secondary" href="{{ $backUrl }}">بازگشت</a>
 				@if($canPrintInvoice)<a class="btn btn-outline-dark" href="{{ $printUrl ?? route('invoices.print', $invoice->uuid) }}" target="_blank" rel="noopener">چاپ فاکتور</a>@endif
-				@if($canAssignSiteSale ?? false)
-					<a class="btn btn-outline-primary" href="{{ route('invoices.edit', $invoice->uuid) }}#invoice-seller-assignment">انتقال به فروشنده</a>
-				@endif
 				@if($canEditInvoice)<a class="btn btn-primary" href="{{ route('invoices.edit', $invoice->uuid) }}">ویرایش فاکتور</a>@endif
 			</div>
 		</div>
@@ -192,7 +189,13 @@
 		<div class="row g-3">
 			<div class="col-lg-6"><div class="card invoice-card h-100"><div class="card-header">خلاصه فاکتور</div><div class="card-body row g-3">
 						@foreach([['مشتری',$invoice->customer_name ?: $invoice->customer?->display_name],['موبایل',$invoice->customer_mobile ?: $invoice->customer?->mobile],['آدرس مشتری',$invoice->display_customer_address],['کد مشتری',$invoice->customer?->crm_customer_id ?: $invoice->customer_id],['فروشنده',$invoice->sellerDisplayName()],['تاریخ صدور',$invoice->display_document_date ? Jalalian::fromDateTime($invoice->display_document_date)->format('Y/m/d H:i') : '—'],['پیش‌فاکتور مرتبط',$invoice->preinvoiceOrder?->uuid],['وضعیت فعلی',$isCancelled ? 'لغوشده' : $statusFa($invoice->status)],($isCancelled || !$showReceipts) ? ['تعداد کل اقلام',$itemCount.' عدد'] : ['وضعیت پرداخت',$paymentText]] as [$label,$value])
-							<div class="col-sm-6"><div class="info-label">{{ $label }}</div><div class="info-value">{{ $display($value ?: '—') }}</div></div>
+							<div class="col-sm-6">
+								<div class="info-label">{{ $label }}</div>
+								<div class="info-value">{{ $display($value ?: '—') }}</div>
+								@if($label === 'فروشنده' && ($siteResponsible = $invoice->siteResponsibleName()))
+									<small class="d-block text-muted">مسئول {{ $siteResponsible }}</small>
+								@endif
+							</div>
 						@endforeach
 					</div></div></div>
 			<div class="col-lg-6"><div class="card invoice-card h-100"><div class="card-header">مالی</div><div class="card-body">

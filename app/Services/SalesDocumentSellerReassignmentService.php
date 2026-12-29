@@ -7,6 +7,7 @@ use App\Models\SellerReassignmentAudit;
 use App\Models\User;
 use App\Services\Commissions\CommissionReconciliationService;
 use App\Services\Finance\SellerSalesDocumentReassignmentService;
+use App\Support\SiteInvoiceSeller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,14 +26,10 @@ class SalesDocumentSellerReassignmentService
         bool $syncLinkedPreinvoice = true,
         string $source = 'ui',
         ?string $operationKey = null,
-        bool $requireUnassignedSiteSale = false,
     ): SellerReassignmentResult {
         $reason = trim($reason);
         if ($reason === '') {
             throw ValidationException::withMessages(['reason' => 'دلیل تغییر فروشنده الزامی است.']);
-        }
-        if (! $newSeller->is_active || ! $newSeller->can_access_erp) {
-            throw ValidationException::withMessages(['seller_id' => 'کاربر مقصد باید فعال و مجاز به ERP باشد.']);
         }
 
         // seller_reassignment_audits.source is VARCHAR(20). Source values are
@@ -40,14 +37,23 @@ class SalesDocumentSellerReassignmentService
         // caller transaction-safe and prevent SQL 1406 on future UI/command paths.
         $source = $this->normalizeSource($source);
 
-        return DB::transaction(function () use ($invoice, $newSeller, $actor, $reason, $syncLinkedPreinvoice, $source, $operationKey, $requireUnassignedSiteSale): SellerReassignmentResult {
+        return DB::transaction(function () use ($invoice, $newSeller, $actor, $reason, $syncLinkedPreinvoice, $source, $operationKey): SellerReassignmentResult {
             $locked = Invoice::query()
                 ->with('preinvoiceOrder')
                 ->lockForUpdate()
                 ->findOrFail($invoice->id);
 
-            if ($requireUnassignedSiteSale && (! $locked->isUnassignedSiteSale() || $locked->isCancelled())) {
-                throw ValidationException::withMessages(['seller_id' => 'وضعیت یا فروشندهٔ این فاکتور تغییر کرده است. صفحه را تازه کنید.']);
+            // Only cancellation of a documented site transfer can restore the non-login importer.
+            $restoreSite = $source === 'transfer_cancel' && (int) $locked->external_order_id > 0
+                && $newSeller->id === SiteInvoiceSeller::serviceAccountId() && $locked->siteResponsibility !== null;
+            if (! $restoreSite && (! $newSeller->is_active || ! $newSeller->can_access_erp)) {
+                throw ValidationException::withMessages(['seller_id' => 'کاربر مقصد باید فعال و مجاز به ERP باشد.']);
+            }
+            if ($locked->siteResponsibleId() !== null) {
+                if ($locked->cancelled_at || $locked->isCancelled() || ! User::activeSellers()->whereKey($newSeller->id)->exists()) {
+                    throw ValidationException::withMessages(['seller_id' => 'برای انتقال سفارش معتبر سایت یک فروشندهٔ فعال انتخاب کنید.']);
+                }
+                $syncLinkedPreinvoice = false;
             }
 
             $oldSellerId = $locked->effective_seller_id ? (int) $locked->effective_seller_id : null;

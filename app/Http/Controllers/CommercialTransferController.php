@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\ArchivedUsers;
+use App\Support\SiteInvoiceSeller;
 use App\Models\CommercialTransferDocument;
 use App\Models\Customer;
 use App\Models\CustomerAssignment;
@@ -42,7 +43,7 @@ class CommercialTransferController extends Controller
                 ->orWhereHas('items', fn ($i) => $i->where('label', 'like', "%{$q}%")));
         }
         $documents = $base->withCount('items')->latest('number')->paginate(10)->withQueryString();
-        $sellers = User::query()->activeErpUsers()->orderBy('name')->get(['id', 'name', 'is_active', 'can_access_erp']);
+        $sellers = User::query()->activeErpUsers()->orderBy('name')->get(['id', 'name', 'is_active', 'can_access_erp', 'is_seller']);
         $sourceSellers = User::query()->withoutArchived()->orderBy('name')->get(['id', 'name', 'is_active', 'can_access_erp']);
 
         return response()->view($request->ajax() ? 'commercial.transfers.list' : 'commercial.transfers.index', compact('documents', 'summary', 'sellers', 'sourceSellers', 'kinds'))->header('Cache-Control', 'private, no-store');
@@ -59,9 +60,18 @@ class CommercialTransferController extends Controller
             $query = Customer::with('assignment.seller');
             $from ? $query->whereHas('assignment', fn ($q) => $q->where('seller_id', $from)) : $query->whereDoesntHave('assignment');
         } else {
-            $query = Invoice::query()->leftJoin('preinvoice_orders', 'preinvoice_orders.id', '=', 'invoices.preinvoice_order_id')->select('invoices.*')->with(['customer', 'preinvoiceOrder']);
-            $query->whereRaw($from ? Invoice::effectiveSellerSql().' = ?' : Invoice::effectiveSellerSql().' IS NULL', $from ? [$from] : []);
-            $query->whereNull('invoices.cancelled_at');
+            $query = Invoice::query()->leftJoin('preinvoice_orders', 'preinvoice_orders.id', '=', 'invoices.preinvoice_order_id')
+                ->select('invoices.*')->with(['customer', 'preinvoiceOrder', 'siteResponsibility']);
+            $query->where(function ($sources) use ($from) {
+                if (! $from) {
+                    $sources->whereRaw(Invoice::effectiveSellerSql().' IS NULL');
+                } elseif ($from === SiteInvoiceSeller::serviceAccountId()) {
+                    $sources->whereRaw(Invoice::effectiveSellerSql().' = ?', [$from])->whereDoesntHave('siteResponsibility');
+                } else {
+                    $sources->whereRaw(Invoice::effectiveSellerSql().' = ?', [$from])
+                        ->orWhere(fn ($site) => $site->underSiteResponsibility($from));
+                }
+            })->whereNull('invoices.cancelled_at')->whereNotIn('invoices.status', Invoice::cancelledStatuses());
         }
         if ($q = trim($data['q'] ?? '')) {
             $q = PersonnelDates::digits($q);
@@ -78,7 +88,12 @@ class CommercialTransferController extends Controller
         $items = $rows->map(function ($target) use ($kind) {
             $snapshot = $this->transfers->snapshot($kind, $target);
 
-            return ['id' => $target->id, 'label' => $this->transfers->label($kind, $target), 'detail' => $kind === 'customer' ? ($target->mobile.' · کد '.($target->crm_customer_id ?: $target->id)) : ('مبلغ '.number_format($target->total).' ریال'), 'token' => $this->transfers->token($kind, $target->id, $snapshot)];
+            $site = isset($snapshot['site_responsible_id']);
+            $detail = $kind === 'customer' ? ($target->mobile.' · کد '.($target->crm_customer_id ?: $target->id)) : ('مبلغ '.number_format($target->total).' ریال');
+
+            return ['id' => $target->id, 'label' => $this->transfers->label($kind, $target),
+                'detail' => $site ? SiteInvoiceSeller::LABEL.' · '.$detail : $detail, 'site_responsible' => $site,
+                'token' => $this->transfers->token($kind, $target->id, $snapshot)];
         });
 
         $emptyReason = null;

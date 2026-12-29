@@ -13,6 +13,24 @@
 <div class="workspace workspace-personal" id="personal-workspace" data-preferences-url="{{ route('dashboard.preferences.update') }}">
     <header class="workspace-heading"><div><h1>سلام، {{ $userName }}</h1></div><time>{{ $fa($todayDateLabel) }}</time></header>
     @include('dashboard.partials.correspondence-popup', ['popup' => $correspondencePopup])
+    @if(isset($siteFollowUps) && ($siteFollowUps->isNotEmpty() || $siteFollowUps->previousPageUrl()))
+        <details class="wp-sales" id="site-follow-ups" @if($siteFollowUps->currentPage() > 1) open @endif>
+            <summary>سفارش‌های سایت با مسئولیت من <span>مشاهدهٔ فاکتورها</span></summary>
+            @foreach($siteFollowUps as $siteInvoice)
+                <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center border-top py-2 small">
+                    <span>فاکتور <bdi>{{ $fa($siteInvoice->uuid) }}</bdi> · سفارش <bdi>{{ $fa($siteInvoice->external_order_id) }}</bdi></span>
+                    <strong>{{ $siteInvoice->customer_name }}</strong>
+                    <span>{{ \App\Models\Invoice::statusLabels()[$siteInvoice->status] ?? 'در حال بررسی' }}</span>
+                </div>
+            @endforeach
+            @if($siteFollowUps->hasPages())
+                <nav aria-label="صفحه‌های سفارش‌های سایت" class="d-flex gap-3">
+                    @if($previous = $siteFollowUps->previousPageUrl())<a href="{{ $previous }}#site-follow-ups">قبلی</a>@endif
+                    @if($next = $siteFollowUps->nextPageUrl())<a href="{{ $next }}#site-follow-ups">بعدی</a>@endif
+                </nav>
+            @endif
+        </details>
+    @endif
     @if(count($workspaceAttention))
     <section class="workspace-attention" aria-label="کارهای نیازمند اقدام"><strong>نیازمند اقدام</strong>@foreach($workspaceAttention as $item)<a href="{{ $item['url'] }}">{{ $item['title'] }} <b>{{ $fa(number_format($item['count'])) }}</b><span aria-hidden="true">←</span></a>@endforeach</section>
     @endif

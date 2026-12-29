@@ -44,7 +44,13 @@ class CommercialTransferService
         $order = $target->preinvoiceOrder()->lockForUpdate()->first();
         $claims = SellerSalesDocumentItem::query()->where('active_invoice_id', $target->id)->orderBy('id')->get()->map->getAttributes()->all();
 
-        return ['seller_id' => $target->effective_seller_id ? (int) $target->effective_seller_id : null, 'invoice_seller_id' => $target->seller_id, 'preinvoice_seller_id' => $order?->seller_id, 'stamp' => hash('sha256', json_encode([$target->getAttributes(), $order?->getAttributes(), $claims, SellerReassignmentAudit::where('invoice_id', $target->id)->max('id')]))];
+        $snapshot = ['seller_id' => $target->effective_seller_id ? (int) $target->effective_seller_id : null, 'invoice_seller_id' => $target->seller_id, 'preinvoice_seller_id' => $order?->seller_id, 'stamp' => hash('sha256', json_encode([$target->getAttributes(), $order?->getAttributes(), $claims, SellerReassignmentAudit::where('invoice_id', $target->id)->max('id')]))];
+        // Keep existing document tokens and the real pre-transfer seller intact.
+        if ($responsible = $target->siteResponsibleId()) {
+            $snapshot['site_responsible_id'] = $responsible;
+        }
+
+        return $snapshot;
     }
 
     public function token(string $kind, int $id, array $snapshot): string
@@ -133,7 +139,10 @@ class CommercialTransferService
                 $target = $this->target($data['kind'], (int) $row['id']);
                 $snapshot = $this->snapshot($data['kind'], $target);
                 abort_unless(hash_equals($this->token($data['kind'], $target->id, $snapshot), $row['token']), 409, 'اطلاعات یکی از موارد تغییر کرده است؛ دوباره انتخاب کنید.');
-                abort_unless(($snapshot['seller_id'] ?? null) === $from?->id, 409, 'مسئول فعلی با مبدأ انتخابی مطابقت ندارد.');
+                abort_unless(($snapshot['site_responsible_id'] ?? $snapshot['seller_id'] ?? null) === $from?->id, 409, 'مسئول فعلی با مبدأ انتخابی مطابقت ندارد.');
+                if (isset($snapshot['site_responsible_id']) && ! $to->is_seller) {
+                    throw ValidationException::withMessages(['to_id' => 'برای سفارش سایت یک فروشندهٔ فعال انتخاب کنید.']);
+                }
                 $snapshots[] = ['target_id' => $target->id, 'label' => $this->label($data['kind'], $target), 'token' => $row['token'], 'before' => $snapshot];
             }
             $doc->fill(['kind' => $data['kind'], 'status' => 'draft', 'from_id' => $from?->id, 'to_id' => $to->id, 'from_name' => $from?->name ?? 'بدون مسئول', 'to_name' => $to->name, 'reason' => trim($data['reason'])]);
@@ -238,7 +247,8 @@ class CommercialTransferService
                     }
                 } else {
                     abort_unless($old, 409, 'فاکتور پیش از انتقال فروشنده مشخص نداشته است؛ لغو نیازمند بررسی است.');
-                    $this->invoiceTransfers->reassignInvoiceSeller($target, $this->seller((int) $old), $actor, 'لغو سند '.$doc->number.' — '.$reason, false, 'transfer_cancel', $doc->submission_key);
+                    $previous = isset($item->before['site_responsible_id']) ? $this->source((int) $old) : $this->seller((int) $old);
+                    $this->invoiceTransfers->reassignInvoiceSeller($target, $previous, $actor, 'لغو سند '.$doc->number.' — '.$reason, false, 'transfer_cancel', $doc->submission_key);
                     DB::table('invoices')->where('id', $target->id)->update(['seller_id' => $item->before['invoice_seller_id'] ?? null]);
                     if ($target->preinvoice_order_id) {
                         DB::table('preinvoice_orders')->where('id', $target->preinvoice_order_id)->update(['seller_id' => $item->before['preinvoice_seller_id'], 'updated_at' => now()]);

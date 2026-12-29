@@ -82,6 +82,7 @@ class CommissionInvoiceSyncService
 
                 $belongsToPeriod = $invoice
                     && ! $invoice->isCancelled()
+                    && $invoice->siteResponsibleId() === null
                     && $period->contains($invoice->display_document_date);
 
                 if (! $belongsToPeriod) {

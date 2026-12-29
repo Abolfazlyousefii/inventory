@@ -5,6 +5,9 @@ return [
     'request_driven_site_stock' => env('REQUEST_DRIVEN_SITE_STOCK', false),
     // Independently enable the paid-order importer without changing stock transport.
     'direct_site_paid_orders' => env('DIRECT_SITE_PAID_ORDERS', false),
+    'site_orders' => [
+        'responsible_user_id' => env('SITE_ORDER_RESPONSIBLE_USER_ID'),
+    ],
 
 
     /*

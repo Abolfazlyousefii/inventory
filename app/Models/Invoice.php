@@ -123,6 +123,30 @@ class Invoice extends Model
             : $this->effectiveSeller()?->displayStaffName();
     }
 
+    public function siteResponsibility(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(SiteInvoiceResponsibility::class);
+    }
+
+    // Responsibility is independent of the customer owner, recorded seller and commissions.
+    // A transfer supersedes it, and cancelling that transfer restores it automatically.
+    public function siteResponsibleId(): ?int
+    {
+        return $this->seller_id && $this->isUnassignedSiteSale() ? $this->siteResponsibility?->user_id : null;
+    }
+
+    public function siteResponsibleName(): ?string
+    {
+        return $this->siteResponsibleId() ? $this->siteResponsibility->user?->displayStaffName() : null;
+    }
+
+    public function scopeUnderSiteResponsibility(Builder $query, int $userId): Builder
+    {
+        return $query->where('invoices.external_order_id', '>', 0)
+            ->where('invoices.seller_id', SiteInvoiceSeller::serviceAccountId() ?? 0)
+            ->whereHas('siteResponsibility', fn ($link) => $link->where('user_id', $userId));
+    }
+
     public function effectiveSeller(): ?User
     {
         $this->loadMissing(['seller', 'preinvoiceOrder.seller', 'preinvoiceOrder.creator']);
@@ -142,6 +166,10 @@ class Invoice extends Model
      */
     public function commissionSellerId(): ?int
     {
+        if ($this->siteResponsibleId() !== null) {
+            return null;
+        }
+
         $this->loadMissing(['seller', 'preinvoiceOrder.seller', 'preinvoiceOrder.creator']);
 
         if ($this->seller_id !== null) {

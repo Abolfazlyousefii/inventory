@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\SellerReassignmentAudit;
+use App\Models\SiteInvoiceResponsibility;
 use App\Models\User;
 use App\Services\CustomerLedgerService;
 use App\Services\SalesDocumentSellerReassignmentService;
@@ -14,6 +15,7 @@ use App\Support\SiteInvoiceSeller;
 use App\Support\InvoiceListReportRow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -79,40 +81,101 @@ final class SiteInvoiceSellerTest extends TestCase
         }
     }
 
-    public function test_site_assignment_link_and_form_use_real_permissions_and_reject_a_stale_transfer(): void
+    public function test_invoice_pages_show_site_responsibility_without_offering_direct_seller_transfers(): void
+    {
+        $this->withoutVite();
+        $manager = User::factory()->create(['name' => 'مدیر نمونه', 'is_active' => true, 'can_access_erp' => true]);
+        $manager->assignRole(Role::findOrCreate('Admin', 'web'));
+        $this->actingAs($manager);
+
+        $customer = Customer::factory()->create();
+        $site = $this->invoice('03148', 101, $this->site, $customer);
+        $seller = User::factory()->create(['name' => 'فروشنده نمونه', 'is_active' => true, 'can_access_erp' => true, 'is_seller' => true]);
+        $internal = $this->invoice('03149', null, $seller, $customer);
+        DB::table('site_invoice_responsibilities')->insert([
+            'invoice_id' => $site->id, 'user_id' => $manager->id, 'created_at' => now(),
+        ]);
+
+        foreach ([$site, $internal] as $invoice) {
+            $isSite = $invoice->is($site);
+            $rows = $this->getJson(route('invoices.data', ['order_code' => $invoice->uuid]))->assertOk()->json();
+            $pages = [
+                $rows['desktop_html'], $rows['mobile_html'],
+                $this->get(route('invoices.show', $invoice->uuid))->assertOk()->getContent(),
+                $this->get(route('invoices.edit', $invoice->uuid))->assertOk()->getContent(),
+            ];
+            foreach ($pages as $html) {
+                $this->assertStringContainsString($isSite ? SiteInvoiceSeller::LABEL : $seller->name, $html);
+                $this->assertSame($isSite, str_contains($html, 'مسئول '.$manager->name));
+                $this->assertStringNotContainsString('invoice-seller-assignment', $html);
+                $this->assertStringNotContainsString('انتقال به فروشنده', $html);
+                $this->assertStringNotContainsString('تغییر فروشنده', $html);
+                $this->assertStringNotContainsString('/reassign-seller', $html);
+            }
+        }
+
+        $input = ['reason' => 'تغییر آزمایشی', 'seller_id' => $seller->id];
+        $this->postJson('/invoices/'.$site->uuid.'/reassign-seller', $input)->assertNotFound();
+        $this->postJson('/invoices/bulk/reassign-seller', $input + ['invoice_ids' => [$site->id]])->assertNotFound();
+        $this->assertSame($this->site->id, $site->fresh()->seller_id);
+        $this->assertDatabaseCount(SellerReassignmentAudit::class, 0);
+    }
+
+    public function test_site_responsibility_is_visible_only_to_its_owner_and_transfers_through_commercial_documents(): void
     {
         $this->withoutVite();
         $manager = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => false]);
-        $manager->assignRole(Role::findOrCreate('Admin', 'web'));
-        $sales = User::factory()->count(2)->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => true]);
-        $invoice = $this->invoice('03148', 101, $this->site, Customer::factory()->create());
-        $dataUrl = route('invoices.data', ['order_code' => $invoice->uuid]);
-        $edit = route('invoices.edit', $invoice->uuid);
-        $action = route('invoices.reassign-seller', $invoice->uuid);
-        $input = ['reason' => 'ارجاع سفارش سایت', 'assign_site_sale' => '1'];
-
-        $this->actingAs($sales[0])->post($action, $input + ['seller_id' => $sales[0]->id])->assertForbidden();
-        $this->actingAs($manager);
-        $rows = $this->getJson($dataUrl)->assertOk()->json();
-        foreach (['desktop_html', 'mobile_html'] as $key) {
-            $this->assertStringContainsString(SiteInvoiceSeller::LABEL, $rows[$key]);
-            $this->assertStringContainsString($edit.'#invoice-seller-assignment', $rows[$key]);
-            $this->assertStringNotContainsString(ArchivedUsers::LABEL, $rows[$key]);
-        }
-        $this->get(route('invoices.show', $invoice->uuid))->assertOk()->assertSee(SiteInvoiceSeller::LABEL)->assertSee('انتقال به فروشنده');
-        $this->get($edit)->assertOk()->assertSee('name="assign_site_sale"', false)
-            ->assertSee(SiteInvoiceSeller::LABEL)->assertDontSee('name="sync_preinvoice"', false);
-        $this->postJson($action, $input + ['seller_id' => $manager->id])->assertUnprocessable();
-        $this->postJson($action, $input + ['seller_id' => $this->site->id])->assertUnprocessable();
-        $this->postJson($action, ['seller_id' => $sales[0]->id])->assertUnprocessable();
-        $this->assertSame($this->site->id, $invoice->fresh()->seller_id);
-        $this->from($edit)->post($action, $input + ['seller_id' => $sales[0]->id])->assertRedirect($edit);
-        $this->postJson($action, $input + ['seller_id' => $sales[1]->id])->assertUnprocessable();
-        $this->assertSame($sales[0]->id, $invoice->fresh()->seller_id);
-        $this->assertDatabaseCount(SellerReassignmentAudit::class, 1);
-        $after = $this->getJson($dataUrl)->assertOk()->json('desktop_html');
-        $this->assertStringContainsString(e($sales[0]->name), $after);
-        $this->assertStringNotContainsString('انتقال به فروشنده', $after);
+        $manager->assignRole(Role::findOrCreate('admin', 'web'));
+        $owner = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => false]);
+        \App\Support\PermissionCatalog::syncToDatabase();
+        $role = Role::findOrCreate('SiteFollowUpReader', 'web');
+        $role->givePermissionTo(\Spatie\Permission\Models\Permission::where('key', 'page.dashboard')->firstOrFail());
+        $owner->assignRole($role);
+        $seller = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => true]);
+        $customer = Customer::factory()->create();
+        $customer->assignment()->create(['seller_id' => $manager->id]);
+        $this->site->update(['is_active' => false, 'can_access_erp' => false]);
+        $old = $this->invoice('03147', 100, $this->site, $customer);
+        $invoice = $this->invoice('03148', 101, $this->site, $customer);
+        config(['services.site_orders.responsible_user_id' => $owner->id]);
+        SiteInvoiceResponsibility::assignDefault($invoice);
+        $this->assertSame($owner->id, $invoice->siteResponsibleId());
+        $this->assertNull($invoice->commissionSellerId());
+        $this->assertNull($old->siteResponsibleId());
+        $this->actingAs($owner)->get(route('dashboard'))->assertOk()->assertSee('۰۳۱۴۸')->assertDontSee('۰۳۱۴۷');
+        $path = '/commercial/transfers/search?kind=invoice&from_id=';
+        $this->getJson($path.$owner->id)->assertForbidden();
+        $this->actingAs($manager)->get(route('dashboard'))->assertOk()->assertDontSee('سفارش‌های سایت با مسئولیت من');
+        $this->getJson($path.$this->site->id.'&q=03148')->assertOk()->assertJsonCount(0, 'data');
+        $item = $this->getJson($path.$owner->id.'&q=۰۳۱۴۸')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.site_responsible', true)->json('data.0');
+        $this->assertStringContainsString(SiteInvoiceSeller::LABEL, $item['detail']);
+        $payload = ['submission_key' => (string) Str::uuid(), 'kind' => 'invoice', 'from_id' => $owner->id,
+            'to_id' => $seller->id, 'reason' => 'انتقال سفارش سایت', 'action' => 'register',
+            'items' => [['id' => $invoice->id, 'token' => $item['token']]]];
+        $this->postJson('/commercial/transfers', array_replace($payload, ['from_id' => $this->site->id]))->assertStatus(409);
+        $this->postJson('/commercial/transfers', array_replace($payload, ['to_id' => $manager->id]))->assertUnprocessable();
+        $doc = $this->postJson('/commercial/transfers', array_replace($payload, ['action' => 'draft']))->assertCreated()->json();
+        $this->assertSame($owner->id, $invoice->fresh()->siteResponsibleId());
+        $this->postJson('/commercial/transfers/'.$doc['id'].'/register', ['version' => 1])->assertOk();
+        $this->postJson('/commercial/transfers', array_replace($payload, ['submission_key' => (string) Str::uuid()]))->assertStatus(409);
+        $assigned = $invoice->fresh();
+        $this->assertSame($seller->name, $assigned->sellerDisplayName());
+        $this->assertNull($assigned->siteResponsibleId());
+        $this->assertSame($seller->id, $assigned->commissionSellerId());
+        $this->getJson($path.$owner->id)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($path.$seller->id)->assertOk()->assertJsonPath('data.0.id', $invoice->id);
+        $this->actingAs($owner)->get(route('dashboard'))->assertOk()->assertDontSee('سفارش‌های سایت با مسئولیت من');
+        $this->actingAs($manager)->postJson('/commercial/transfers/'.$doc['id'].'/cancel', ['version' => 2, 'reason' => 'اصلاح سند'])->assertOk();
+        $restored = $invoice->fresh();
+        $this->assertSame($owner->id, $restored->siteResponsibleId());
+        $this->assertSame(SiteInvoiceSeller::LABEL, $restored->sellerDisplayName());
+        $this->assertSame($this->site->id, $restored->seller_id);
+        $this->assertNull($restored->commissionSellerId());
+        $this->assertSame($invoice->total, $restored->total);
+        $this->assertSame($manager->id, $customer->assignment()->first()->seller_id);
+        $this->assertFalse((bool) $owner->fresh()->is_seller);
+        $this->assertDatabaseCount(SellerReassignmentAudit::class, 2);
     }
 
     public function test_joined_reports_and_invoice_display_agree_without_unmasking_real_former_staff(): void

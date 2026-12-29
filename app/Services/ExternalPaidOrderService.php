@@ -12,6 +12,7 @@ use InvalidArgumentException;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Province;
+use App\Models\SiteInvoiceResponsibility;
 use App\Models\User;
 use App\Support\DocumentCodeGenerator;
 use Carbon\Carbon;
@@ -152,6 +153,7 @@ class ExternalPaidOrderService
                 // deducted above. Persist the verified outcome in this transaction.
                 $invoice->forceFill(['stock_deduction_status' => 'deducted'])->save();
                 $this->customerLedgerService->syncInvoiceDebit($invoice);
+                SiteInvoiceResponsibility::assignDefault($invoice);
                 $this->historyService->log(
                     $invoice,
                     'external_paid_order_imported',

@@ -22,7 +22,7 @@ final class SiteInvoiceSeller
         return $sellerId === null || $sellerId === self::serviceAccountId();
     }
 
-    private static function serviceAccountId(): ?int
+    public static function serviceAccountId(): ?int
     {
         // Invoice lists often fetch only id and name, and archived usernames are masked.
         return once(static function (): ?int {

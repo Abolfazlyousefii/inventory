@@ -9,7 +9,9 @@ use App\Models\CustomerLedger;
 use App\Models\Invoice;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\SiteInvoiceResponsibility;
 use App\Models\SiteStockHold;
+use App\Models\User;
 use App\Models\WarehouseStock;
 use App\Services\ExternalPaidOrderService;
 use App\Services\SiteOrderStockHoldService;
@@ -262,6 +264,55 @@ class SiteStockHoldEventIntegrationTest extends TestCase
         });
         $this->assertSame('consumed', $hold->fresh()->status);
         $this->assertSame(8, $this->quantity($warehouseId, (int) $variant->id));
+    }
+
+    public function test_site_import_snapshots_the_responsible_staff_member_once_without_changing_sales_or_stock(): void
+    {
+        if (! Schema::hasColumn('invoice_items', 'bundle_components_snapshot')) {
+            Schema::table('invoice_items', fn (Blueprint $t) => $t->json('bundle_components_snapshot')->nullable());
+        }
+        [, $variant, $warehouseId] = $this->catalog(10);
+        $customer = Customer::create(['site_customer_id' => 82, 'first_name' => 'Test', 'mobile' => '09121234567']);
+        $site = User::where('username', 'ariya_site')->sole();
+        $staff = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => false]);
+        $next = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        $inactive = User::factory()->create(['is_active' => false, 'can_access_erp' => true]);
+        $importer = app(ExternalPaidOrderService::class);
+        $payloadFor = function (int $id) use ($customer, $variant): array {
+            $hold = app(SiteOrderStockHoldService::class)->reserve($id, [
+                ['variant_id' => $variant->id, 'quantity' => 1],
+            ], 60);
+            CustomerLedger::create(['customer_id' => $customer->id, 'type' => 'debit', 'amount' => 1000,
+                'reference_type' => CustomerLedger::SITE_ACCOUNT_ALLOCATION, 'reference_id' => $id]);
+
+            return [
+                'crm_order_id' => $id, 'currency' => 'IRR', 'user' => ['site_user_id' => 82],
+                'order' => ['id' => $id, 'stock_hold_id' => $hold->id, 'total' => 1000],
+                'items' => [['inventory_variant_id' => $variant->id, 'quantity' => 1, 'price' => 1000]],
+            ];
+        };
+
+        foreach ([null, 'invalid', $inactive->id] as $index => $setting) {
+            config(['services.site_orders.responsible_user_id' => $setting]);
+            $historical = $payloadFor(84001 + $index);
+            $this->assertTrue($importer->import($historical, false)['created']);
+        }
+        config(['services.site_orders.responsible_user_id' => (string) $staff->id]);
+        $this->assertFalse($importer->import($historical, false)['created']);
+        $this->assertDatabaseCount('site_invoice_responsibilities', 0);
+
+        $payload = $payloadFor(84004);
+        $invoice = $importer->import($payload, false)['invoice'];
+        $this->assertSame($staff->id, $invoice->siteResponsibility->user->id);
+        $this->assertSame($site->id, $invoice->effective_seller_id);
+        $this->assertNull($invoice->commissionSellerId());
+        $this->assertSame('فروش از طریق سایت', $invoice->sellerDisplayName());
+
+        config(['services.site_orders.responsible_user_id' => $next->id]);
+        $this->assertFalse($importer->import($payload)['created']);
+        $this->assertSame($staff->id, SiteInvoiceResponsibility::assignDefault($invoice)?->user_id);
+        $this->assertDatabaseCount('site_invoice_responsibilities', 1);
+        $this->assertSame(6, $this->quantity($warehouseId, (int) $variant->id));
     }
 
     public function test_release_expiration_restores_stock_but_consumption_does_not(): void

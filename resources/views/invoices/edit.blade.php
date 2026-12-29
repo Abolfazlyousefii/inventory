@@ -81,40 +81,6 @@
 	}
 @endphp
 @section('content')
-	@if($canReassignSeller)
-		<div id="invoice-seller-assignment" class="card card-body mb-3" style="scroll-margin-top: 6rem">
-			<h2 class="h6">{{ $invoice->isUnassignedSiteSale() ? 'انتقال به فروشنده' : 'تغییر فروشنده' }}</h2>
-			<p class="small text-muted mb-2">
-				فاکتور <bdi>{{ $invoice->uuid }}</bdi> · {{ $invoice->customer_name ?: $invoice->customer?->display_name }} ·
-				فروشندهٔ فعلی <strong>{{ $invoice->sellerDisplayName() ?? 'تعیین‌نشده' }}</strong>
-				@if($invoice->external_order_id)
-					· سفارش سایت <bdi>{{ $invoice->external_order_id }}</bdi>
-					<span class="d-block mt-1">فقط این فاکتور منتقل می‌شود. مسئول مشتری و ماندهٔ حساب تغییر نمی‌کنند. پورسانت طبق ضوابط فروشندهٔ جدید بررسی می‌شود.</span>
-				@endif
-			</p>
-			<form method="POST" action="{{ route('invoices.reassign-seller', $invoice->uuid) }}" class="row g-2 align-items-end" onsubmit="return confirm('تغییر فروشنده این فاکتور تأیید می‌شود؟')">@csrf
-				@if($invoice->isUnassignedSiteSale())<input type="hidden" name="assign_site_sale" value="1">@endif
-				<div class="col-md-4">
-					<label class="form-label" for="invoice-target-seller">فروشندهٔ مقصد</label>
-					<select class="form-select" id="invoice-target-seller" name="seller_id" required>
-						<option value="">انتخاب کنید</option>
-						@foreach($sellers as $seller)<option value="{{ $seller->id }}">{{ $seller->name }} (#{{ $seller->id }})</option>@endforeach
-					</select>
-				</div>
-				<div class="col-md">
-					<label class="form-label" for="invoice-seller-reason">دلیل تغییر</label>
-					<input class="form-control" id="invoice-seller-reason" name="reason" maxlength="1000" required>
-				</div>
-				@if(!$invoice->external_order_id && $invoice->preinvoice_order_id)
-					<input type="hidden" name="sync_preinvoice" value="0">
-					<div class="col-md-auto"><label class="form-check"><input class="form-check-input" type="checkbox" name="sync_preinvoice" value="1" checked> تغییر پیش‌فاکتور مرتبط</label></div>
-				@endif
-				<div class="col-md-auto"><button type="submit" class="btn btn-primary">ثبت انتقال</button></div>
-			</form>
-			@error('seller_id')<div role="alert" class="text-danger mt-2">{{ $message }}</div>@enderror
-			@error('reason')<div role="alert" class="text-danger mt-2">{{ $message }}</div>@enderror
-		</div>
-	@endif
 	<style>
 		.invoice-edit-page{--blue:#2563eb;--blue-soft:#eff6ff;--border:#dbeafe;--text:#0f172a;--muted:#64748b;max-width:100%;overflow-x:hidden;background:#f8fbff;font-size:.88rem;color:var(--text)}.invoice-edit-card{background:#fff;border:1px solid rgba(37,99,235,.12);border-radius:18px;box-shadow:0 12px 28px rgba(15,23,42,.05);overflow:hidden}.invoice-edit-card__head{background:#f8fbff;border-bottom:1px solid var(--border);padding:13px 16px;font-weight:900;color:#1e3a8a}.invoice-edit-actionbar{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;margin-bottom:16px}.invoice-edit-actionbar .btn{border-radius:12px;font-size:.8rem;font-weight:800;padding:8px 13px}.info-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}.info-box{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:.75rem;min-width:0}.info-label{font-size:.76rem;color:var(--muted)}.info-value{font-weight:800;overflow-wrap:anywhere}.soft-table{width:100%;border-collapse:separate;border-spacing:0 6px}.soft-table th{font-size:.75rem;color:var(--muted);font-weight:800}.soft-table td{background:#fff;border-top:1px solid #eef2ff;border-bottom:1px solid #eef2ff;padding:.65rem}.soft-table td:first-child{border-right:1px solid #eef2ff;border-radius:0 12px 12px 0}.soft-table td:last-child{border-left:1px solid #eef2ff;border-radius:12px 0 0 12px}.table-responsive{overflow-x:auto}#invoiceItemsTable{min-width:760px}.modal{z-index:1060}.modal-backdrop{z-index:1055}.modal-content{border-radius:18px;border:0}.modal-body{overflow-x:hidden}.payment-segment .btn{border-radius:999px;font-weight:900}.notes-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:.75rem}.removed-history-row td{background:#f8fafc!important;color:#94a3b8!important}.removed-history-row .removed-history-text{text-decoration:line-through}.removed-history-badge,.revision-added-badge,.revision-changed-badge{display:inline-flex;border-radius:999px;padding:3px 8px;font-size:.7rem;font-weight:900;white-space:nowrap}.removed-history-badge{border:1px solid #fecaca;background:#fef2f2;color:#991b1b}.revision-added-row td{background:#f0fdf4!important;border-color:#bbf7d0!important}.revision-changed-row td{background:#fffbeb!important;border-color:#fde68a!important}.revision-added-badge{border:1px solid #bbf7d0;background:#dcfce7;color:#166534}.revision-changed-badge{border:1px solid #fde68a;background:#fef3c7;color:#92400e}.removed-history-meta,.revision-meta{display:block;color:#64748b;font-size:.68rem;margin-top:4px;line-height:1.7}.removed-history-lock{display:inline-flex;border:1px solid #e2e8f0;background:#fff;color:#64748b;border-radius:999px;padding:3px 7px;font-size:.68rem;font-weight:700}.revision-old{color:#94a3b8;text-decoration:line-through}.revision-arrow{color:#64748b;font-size:.75rem;margin:0 3px}@media(max-width:768px){.info-grid{grid-template-columns:1fr 1fr}.invoice-edit-actionbar .btn{flex:1 1 150px}.modal-dialog{max-width:calc(100% - 16px);margin:.5rem auto}}@media(max-width:576px){.info-grid{grid-template-columns:1fr}.soft-table{min-width:680px}#invoiceItemsTable{min-width:680px}}
 	</style>
@@ -136,7 +102,13 @@
 
 		<div class="invoice-edit-card mb-3"><div class="invoice-edit-card__head">خلاصه فاکتور</div><div class="card-body"><div class="info-grid">
 					@foreach([['شماره فاکتور',$invoice->uuid],['مشتری',$invoice->customer_name ?: $invoice->customer?->display_name],['موبایل',$invoice->customer_mobile ?: $invoice->customer?->mobile],['فروشنده',$invoice->sellerDisplayName()],['تاریخ صدور',$invoice->display_document_date ? Jalalian::fromDateTime($invoice->display_document_date)->format('Y/m/d H:i') : '—'],['وضعیت فعلی',$statusFa($invoice->status)],['مبلغ کل',$rial($invoice->total)],['دریافت ثبت‌شده',$rial($paidTotal)],['تخصیص حساب مشتری',$rial($invoice->site_account_allocation)],['مبلغ مصوب قبلی',$invoice->approved_ledger_amount === null ? 'نیازمند بررسی' : $rial($invoice->approved_ledger_amount)],...($invoice->applied_return_amount > 0 ? [['برگشت قطعی از فروش',$rial($invoice->applied_return_amount)]] : []),['مانده',$rial($remainingAmount)],['وضعیت پرداخت',$paymentText]] as [$label,$value])
-						<div class="info-box"><div class="info-label">{{ $label }}</div><div class="info-value">{{ $value ?: '—' }}</div></div>
+						<div class="info-box">
+							<div class="info-label">{{ $label }}</div>
+							<div class="info-value">{{ $value ?: '—' }}</div>
+							@if($label === 'فروشنده' && ($siteResponsible = $invoice->siteResponsibleName()))
+								<small class="d-block text-muted">مسئول {{ $siteResponsible }}</small>
+							@endif
+						</div>
 					@endforeach
 				</div></div></div>
 

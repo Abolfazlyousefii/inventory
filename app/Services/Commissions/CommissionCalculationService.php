@@ -28,6 +28,7 @@ class CommissionCalculationService
             $invoices = Invoice::query()
                 ->with([
                     'seller',
+                    'siteResponsibility',
                     'preinvoiceOrder.seller',
                     'preinvoiceOrder.creator',
                     'items.product.category.parent',
@@ -39,6 +40,9 @@ class CommissionCalculationService
                 ->orderBy('id')->get();
 
             foreach ($invoices as $invoice) {
+                if ($invoice->siteResponsibleId() !== null) {
+                    continue;
+                }
                 $sellerId = $invoice->commissionSellerId();
                 if (! $sellerId) {
                     $this->warning($period, $invoice, null, 'missing_seller', 'فاکتور فروشنده معتبر ندارد.');

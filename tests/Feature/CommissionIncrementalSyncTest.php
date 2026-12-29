@@ -109,6 +109,36 @@ it('calculates automatically only after the source transaction commits', functio
         ->and(CommissionInvoiceSyncOutbox::query()->count())->toBe(0);
 });
 
+it('waits for a commercial seller before paying commission on a website follow-up', function () {
+    [, $product] = incrementalCatalog();
+    $seller = incrementalSeller();
+    $site = User::where('username', 'ariya_site')->sole();
+    $owner = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => false]);
+    config(['services.site_orders.responsible_user_id' => $owner->id]);
+    $period = incrementalPeriod();
+    incrementalRate($product, $seller);
+
+    $invoice = DB::transaction(function () use ($site, $product) {
+        $invoice = incrementalInvoice($site, $product);
+        $invoice->update(['preinvoice_order_id' => null, 'external_order_id' => 101, 'seller_id' => $site->id]);
+        \App\Models\SiteInvoiceResponsibility::assignDefault($invoice);
+
+        return $invoice;
+    });
+    $entries = CommissionLedgerEntry::where('invoice_id', $invoice->id)->where('active_marker', 1);
+    expect($entries->count())->toBe(0);
+    app(\App\Services\Commissions\CommissionCalculationService::class)->recalculate($period);
+    expect($entries->count())->toBe(0)
+        ->and(\App\Models\CommissionCalculationWarning::where('invoice_id', $invoice->id)->count())->toBe(0);
+
+    app(\App\Services\SalesDocumentSellerReassignmentService::class)
+        ->reassignInvoiceSeller($invoice, $seller, $seller, 'انتقال فروش سایت', false, 'transfer_document');
+    expect($entries->sole()->seller_id)->toBe($seller->id);
+    app(\App\Services\SalesDocumentSellerReassignmentService::class)
+        ->reassignInvoiceSeller($invoice->fresh(), $site, $seller, 'لغو سند', false, 'transfer_cancel');
+    expect($entries->count())->toBe(0);
+});
+
 it('writes no commission when the source transaction rolls back', function () {
     [, $product] = incrementalCatalog();
     $seller = incrementalSeller();

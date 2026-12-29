@@ -4,8 +4,8 @@
     <td><strong class="invoice-code">{{ $meta['number'] }}</strong><small>{{ $meta['date'] }}</small>@if($meta['preinvoice'])<small>پیش‌فاکتور: {{ $meta['preinvoice'] }}</small>@endif</td>
     <td><strong title="{{ $meta['customer_name'] }}">{{ $meta['customer_name'] }}</strong><small>{{ $meta['customer_mobile'] }} · کد {{ $meta['customer_code'] }}</small></td>
     <td>{{ $meta['seller'] }}
-        @if(!empty($meta['actions']['assign_site']))
-            <small><a href="{{ $meta['actions']['assign_site'] }}">انتقال به فروشنده</a></small>
+        @if(!empty($meta['site_responsible']))
+            <small class="d-block text-muted">مسئول {{ $meta['site_responsible'] }}</small>
         @endif
     </td>
     <td class="invoice-status-cell"><span class="invoice-badge invoice-badge--{{ $meta['status_tone'] }}">{{ $meta['status_label'] }}</span>@if($meta['legacy']) <span class="invoice-badge invoice-badge--secondary">قدیمی</span>@endif<br><span class="invoice-badge invoice-badge--{{ $meta['payment_tone'] }}">{{ $meta['payment_label'] }}</span><div class="invoice-warnings">@foreach($meta['warnings'] as $warning)<span class="invoice-badge invoice-badge--{{ $warning['tone'] }}">{{ $warning['label'] }}</span>@endforeach</div></td>

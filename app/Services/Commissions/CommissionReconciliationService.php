@@ -113,7 +113,7 @@ class CommissionReconciliationService
                     $sides[] = ['seller' => $previousOwnerId, 'sign' => -1, 'side' => 'debit'];
                 }
                 // Ownership of a sale is not a commission entitlement.
-                if ($newSeller->is_seller) {
+                if ($newSeller->is_seller && $invoice->siteResponsibleId() === null) {
                     $sides[] = ['seller' => $newSeller->id, 'sign' => 1, 'side' => 'credit'];
                 }
                 foreach ($sides as $side) {
