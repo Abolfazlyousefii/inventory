@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\ArchivedUsers;
 use App\Models\Customer;
 use App\Services\SalesWorkflow\DiamondCustomerSearch;
 use App\Services\SalesWorkflow\SalesCredit;
@@ -80,7 +81,7 @@ final class SalesCreditPolicyController extends Controller
                 if ($policy?->group_id) {
                     $query->orWhere('audit.group_id', $policy->group_id);
                 }
-            })->orderByDesc('audit.id')->limit(10)->get(['audit.*', 'users.name as actor']);
+            })->orderByDesc('audit.id')->limit(10)->get(['audit.*', DB::raw(ArchivedUsers::nameSql('users.id', 'users.name').' AS actor')]);
 
         return response()->view('sales-credit.edit', compact('customer', 'permission', 'policy', 'groups', 'changes', 'usage', 'members'))
             ->header('Cache-Control', 'private, no-store');

@@ -4,6 +4,8 @@
 $testing = env('APP_ENV') === 'testing';
 
 return [
+    // Explicit identity, independent of administrator privileges and the manager permission.
+    'executive_user_id' => $testing ? null : env('SALES_QUOTA_EXECUTIVE_USER_ID', 152),
     // Permission to activate a rule, never an instruction to switch an existing rule on or off.
     'allow_production_activation' => !$testing && env('SALES_QUOTA_ALLOW_PRODUCTION_ACTIVATION', false) === true,
     // Both unset keeps team scope. A partial or mismatched pair disables approvals.

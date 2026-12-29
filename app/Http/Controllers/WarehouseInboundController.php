@@ -102,7 +102,7 @@ class WarehouseInboundController extends Controller
             ->pluck('aggregate', 'status');
 
         $requesterIds = WarehouseInboundReceipt::query()->whereNotNull('requested_by')->distinct()->pluck('requested_by');
-        $requesters = User::query()->whereIn('id', $requesterIds)->orderBy('name')->get(['id', 'name']);
+        $requesters = User::query()->withoutArchived()->whereIn('id', $requesterIds)->orderBy('name')->get(['id', 'name']);
         $warehouses = Warehouse::query()
             ->where('is_active', true)
             ->whereIn('type', ['central', 'return'])

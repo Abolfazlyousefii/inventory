@@ -102,7 +102,7 @@ class SalesQuotaApprovalTest extends TestCase
     }
 
 
-    public function test_absolute_weekly_ceiling_is_reported_before_generic_no_exception_message(): void
+    public function test_special_sale_without_executive_context_is_blocked_with_item_name(): void
     {
         $service = (new \ReflectionClass(SalesQuotaApprovalService::class))->newInstanceWithoutConstructor();
         $method = new \ReflectionMethod(SalesQuotaApprovalService::class, 'assertRequestable');
@@ -118,7 +118,7 @@ class SalesQuotaApprovalTest extends TestCase
             $this->fail('An absolute weekly limit must block an exception request.');
         } catch (ValidationException $exception) {
             $message = $exception->errors()['request'][0] ?? '';
-            $this->assertStringContainsString('سقف قطعی ۵۰٪', $message);
+            $this->assertStringContainsString('بیش از ۵۰٪ به تأیید مدیر اجرایی', $message);
             $this->assertStringContainsString('PVD MAGSAFE · A17', $message);
             $this->assertStringNotContainsString('نیازی به درخواست استثنا ندارد', $message);
         }

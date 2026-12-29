@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -22,7 +23,7 @@ class FinanceReapprovalChangesService
                 ->whereIn('revisions.invoice_id', $ids)
                 ->orderBy('revisions.invoice_id')
                 ->orderBy('revisions.revision_number')
-                ->get(['revisions.*', 'actors.name as actor_name'])
+                ->get(['revisions.*', DB::raw(ArchivedUsers::nameSql('actors.id', 'actors.name').' AS actor_name')])
             : collect();
 
         $items = $revisions->isNotEmpty() && Schema::hasTable('invoice_collection_revision_items')

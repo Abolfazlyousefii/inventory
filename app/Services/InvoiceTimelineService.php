@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use App\Models\{ActivityLog, Invoice, InvoiceItem, InvoiceNote, InvoicePayment};
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -72,7 +73,7 @@ class InvoiceTimelineService
         }
         if ($invoice->exists && Schema::hasTable('invoice_collection_revisions') && Schema::hasTable('invoice_collection_revision_items')) {
             $revisions = DB::table('invoice_collection_revisions as r')->leftJoin('users as u', 'u.id', '=', 'r.changed_by')
-                ->where('r.invoice_id', $invoice->id)->select('r.*', 'u.name as actor')->get();
+                ->where('r.invoice_id', $invoice->id)->select('r.*', DB::raw(ArchivedUsers::nameSql('u.id', 'u.name').' AS actor'))->get();
             $items = DB::table('invoice_collection_revision_items')->whereIn('invoice_collection_revision_id', $revisions->pluck('id'))->get()->groupBy('invoice_collection_revision_id');
             foreach ($revisions as $revision) {
                 $details = array_filter([$revision->reason_note]);

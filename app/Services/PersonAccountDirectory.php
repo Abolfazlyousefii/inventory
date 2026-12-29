@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use App\Models\Supplier;
 use Illuminate\Database\Eloquent\Builder as Customers;
 use Illuminate\Database\Query\Builder;
@@ -54,13 +55,14 @@ final class PersonAccountDirectory
             $fullName = DB::getDriverName() === 'sqlite'
                 ? "TRIM(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, ''))"
                 : "TRIM(CONCAT(COALESCE(c.first_name, ''), ' ', COALESCE(c.last_name, '')))";
+            $sellerName = ArchivedUsers::nameSql('u.id', 'u.name');
             $books['customer'] = DB::query()->fromSub($customers->toBase(), 'c')
                 ->leftJoin('customer_assignments as a', 'a.customer_id', '=', 'c.id')
                 ->leftJoin('users as u', 'u.id', '=', 'a.seller_id')
                 ->leftJoin('cities as city', 'city.id', '=', 'c.city_id')
                 ->when($filters['seller_id'] ?? null, fn ($q, $id) => $q->where('a.seller_id', $id))
                 ->selectRaw("c.id, COALESCE(NULLIF(c.name, ''), NULLIF({$fullName}, ''), c.mobile) AS display_name,
-                    c.mobile, 'customer' AS account_role, u.name AS seller_name, city.name AS city, COALESCE(c.opening_balance, 0) AS initial_balance");
+                    c.mobile, 'customer' AS account_role, {$sellerName} AS seller_name, city.name AS city, COALESCE(c.opening_balance, 0) AS initial_balance");
         }
         if ($role !== 'customer') {
             $supplierSource = Supplier::query()

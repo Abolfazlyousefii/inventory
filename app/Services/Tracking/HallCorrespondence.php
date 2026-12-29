@@ -3,6 +3,7 @@
 namespace App\Services\Tracking;
 
 use App\Models\Letter;
+use App\Support\ArchivedUsers;
 use App\Support\JalaliDate;
 use App\Support\ProductFinderSearchNormalizer;
 use Carbon\Carbon;
@@ -17,10 +18,10 @@ final class HallCorrespondence
             ->whereColumn('m.user_id', '!=', 'owner.sender_id')->groupBy('m.letter_id')
             ->selectRaw("m.letter_id, SUM(CASE WHEN m.status='pending' THEN 1 ELSE 0 END) pending, SUM(CASE WHEN m.status='reviewing' THEN 1 ELSE 0 END) reviewing, SUM(CASE WHEN m.status='answered' THEN 1 ELSE 0 END) answered, SUM(CASE WHEN m.status='completed' THEN 1 ELSE 0 END) completed");
         $referrals = DB::table('letter_referrals')->groupBy('letter_id')->selectRaw("letter_id, SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) pending, SUM(CASE WHEN status='reviewing' THEN 1 ELSE 0 END) reviewing, SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) answered, SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) completed, SUM(CASE WHEN status IN ('pending','reviewing') AND due_at < ? THEN 1 ELSE 0 END) late", [now()]);
-        $query = DB::table('letters as l')->leftJoin('users as sender', 'sender.id', '=', 'l.sender_id')
+        $query = DB::table('letters as l')->leftJoinSub(ArchivedUsers::names(), 'sender', 'sender.id', '=', 'l.sender_id')
             ->leftJoinSub($mail, 'm', 'm.letter_id', '=', 'l.id')->leftJoinSub($referrals, 'r', 'r.letter_id', '=', 'l.id')
             ->leftJoin('letter_events as e', fn ($j) => $j->on('e.letter_id', '=', 'l.id')->whereRaw('e.id = (SELECT le.id FROM letter_events le WHERE le.letter_id=l.id ORDER BY le.created_at DESC, le.id DESC LIMIT 1)'))
-            ->leftJoin('users as actor', 'actor.id', '=', 'e.user_id')->whereNotNull('l.sent_at')
+            ->leftJoinSub(ArchivedUsers::names(), 'actor', 'actor.id', '=', 'e.user_id')->whereNotNull('l.sent_at')
             ->select('l.id', 'l.number', 'l.subject', 'l.priority', 'l.due_at', 'l.sent_at', 'l.closed_at', 'l.sender_id', 'sender.name as sender', 'e.type as event_type', 'actor.name as event_actor')
             ->selectRaw("COALESCE(e.created_at,l.sent_at) activity_at, CASE WHEN l.closed_at IS NOT NULL THEN 'closed' WHEN COALESCE(m.pending,0)+COALESCE(r.pending,0)>0 THEN 'pending' WHEN COALESCE(m.reviewing,0)+COALESCE(r.reviewing,0)>0 THEN 'reviewing' WHEN COALESCE(m.answered,0)+COALESCE(r.answered,0)>0 THEN 'answered' WHEN COALESCE(m.completed,0)+COALESCE(r.completed,0)>0 THEN 'completed' ELSE 'sent' END state")
             ->selectRaw('CASE WHEN l.closed_at IS NULL AND (COALESCE(r.late,0)>0 OR (l.due_at < ? AND COALESCE(m.pending,0)+COALESCE(m.reviewing,0)+COALESCE(r.pending,0)+COALESCE(r.reviewing,0)>0)) THEN 1 ELSE 0 END overdue', [now()]);
@@ -53,7 +54,7 @@ final class HallCorrespondence
                     foreach (ProductFinderSearchNormalizer::databaseVariants($word) as $term) {
                         $like = '%'.$term.'%';
                         $q->orWhere('subject', 'like', $like)->orWhere('number', 'like', $like)->orWhere('sender', 'like', $like)
-                            ->orWhereExists(fn ($p) => $p->selectRaw('1')->from('letter_mailboxes as pm')->join('users as pu', 'pu.id', '=', 'pm.user_id')->whereColumn('pm.letter_id', 'flow.id')->where('pu.name', 'like', $like));
+                            ->orWhereExists(fn ($p) => $p->selectRaw('1')->from('letter_mailboxes as pm')->joinSub(ArchivedUsers::names(), 'pu', 'pu.id', '=', 'pm.user_id')->whereColumn('pm.letter_id', 'flow.id')->where('pu.name', 'like', $like));
                     }
                 });
             }
@@ -68,8 +69,8 @@ final class HallCorrespondence
     private function present($rows): array
     {
         $ids = $rows->pluck('id');
-        $people = DB::table('letter_mailboxes as m')->leftJoin('users as u', 'u.id', '=', 'm.user_id')->whereIn('m.letter_id', $ids)->orderBy('m.id')->get(['m.letter_id', 'm.user_id', 'm.status', 'u.name'])->groupBy('letter_id');
-        $assigned = DB::table('letter_referrals as r')->leftJoin('users as u', 'u.id', '=', 'r.to_user_id')->whereIn('r.letter_id', $ids)->whereIn('r.status', ['pending', 'reviewing'])->orderBy('r.id')->get(['r.letter_id', 'r.to_user_id as user_id', 'u.name'])->groupBy('letter_id');
+        $people = DB::table('letter_mailboxes as m')->leftJoinSub(ArchivedUsers::names(), 'u', 'u.id', '=', 'm.user_id')->whereIn('m.letter_id', $ids)->orderBy('m.id')->get(['m.letter_id', 'm.user_id', 'm.status', 'u.name'])->groupBy('letter_id');
+        $assigned = DB::table('letter_referrals as r')->leftJoinSub(ArchivedUsers::names(), 'u', 'u.id', '=', 'r.to_user_id')->whereIn('r.letter_id', $ids)->whereIn('r.status', ['pending', 'reviewing'])->orderBy('r.id')->get(['r.letter_id', 'r.to_user_id as user_id', 'u.name'])->groupBy('letter_id');
 
         return $rows->map(function ($row) use ($people, $assigned) {
             $participants = $people->get($row->id, collect());
@@ -105,8 +106,8 @@ final class HallCorrespondence
     {
         $distribution = $this->flow()->groupBy('state')->select('state')->selectRaw('COUNT(*) count')->get()
             ->map(fn ($r) => ['state' => $r->state, 'label' => Letter::STATUSES[$r->state] ?? 'ارسال شده', 'count' => (int) $r->count])->all();
-        $owners = DB::query()->fromSub($this->assignments(), 'work')->leftJoin('users as u', 'u.id', '=', 'work.user_id')
-            ->groupBy('work.user_id', 'u.name')->select('work.user_id as id', 'u.name')->selectRaw('COUNT(*) count, SUM(work.late) overdue')
+        $owners = DB::query()->fromSub($this->assignments(), 'work')->leftJoinSub(ArchivedUsers::names(), 'u', 'u.id', '=', 'work.user_id')
+            ->whereNotIn('work.user_id', ArchivedUsers::ids())->groupBy('work.user_id', 'u.name')->select('work.user_id as id', 'u.name')->selectRaw('COUNT(*) count, SUM(work.late) overdue')
             ->orderByDesc('count')->orderByDesc('overdue')->orderBy('work.user_id')->limit(8)->get()
             ->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name ?: 'کاربر حذف‌شده', 'count' => (int) $r->count, 'overdue' => (int) $r->overdue])->all();
         $attentionRows = $this->flow()->whereIn('state', ['pending', 'reviewing'])->orderByDesc('overdue')
@@ -116,7 +117,7 @@ final class HallCorrespondence
         $attention = $attentionRows->values()->map(fn ($r, $i) => ['letter' => $letters[$i],
             'age_days' => max(0, (int) Carbon::parse($r->sent_at)->diffInDays(now(), false))])->all();
         $events = DB::table('letter_events as e')->join('letters as l', 'l.id', '=', 'e.letter_id')
-            ->leftJoin('users as u', 'u.id', '=', 'e.user_id')->whereNotNull('l.sent_at')
+            ->leftJoinSub(ArchivedUsers::names(), 'u', 'u.id', '=', 'e.user_id')->whereNotNull('l.sent_at')
             ->whereIn('e.type', ['sent', 'referred', 'referral_status', 'reply', 'status', 'closed'])
             ->orderByDesc('e.created_at')->orderByDesc('e.id')->limit(6)->get(['e.letter_id', 'e.type', 'e.created_at', 'u.name']);
         $recentLetters = collect($this->present($this->flow()->whereIn('id', $events->pluck('letter_id')->unique())->get()))->keyBy('id');
@@ -129,11 +130,11 @@ final class HallCorrespondence
     public function history(int $id, int $page): array
     {
         abort_unless(DB::table('letters')->where('id', $id)->whereNotNull('sent_at')->exists(), 404);
-        $events = DB::table('letter_events as e')->leftJoin('users as u', 'u.id', '=', 'e.user_id')->where('e.letter_id', $id)
+        $events = DB::table('letter_events as e')->leftJoinSub(ArchivedUsers::names(), 'u', 'u.id', '=', 'e.user_id')->where('e.letter_id', $id)
             ->orderByDesc('e.created_at')->orderByDesc('e.id')->select('e.id', 'e.type', 'e.data', 'e.created_at', 'u.name')->paginate(20, ['*'], 'page', $page);
         $data = $events->getCollection()->mapWithKeys(fn ($e) => [$e->id => json_decode($e->data ?? '{}', true) ?: []]);
-        $targets = DB::table('users')->whereIn('id', $data->pluck('target_id')->filter()->all())->pluck('name', 'id');
-        $referrals = DB::table('letter_referrals as r')->leftJoin('users as u', 'u.id', '=', 'r.to_user_id')->where('r.letter_id', $id)
+        $targets = DB::query()->fromSub(ArchivedUsers::names(), 'staff')->whereIn('id', $data->pluck('target_id')->filter()->all())->pluck('name', 'id');
+        $referrals = DB::table('letter_referrals as r')->leftJoinSub(ArchivedUsers::names(), 'u', 'u.id', '=', 'r.to_user_id')->where('r.letter_id', $id)
             ->whereIn('r.id', $data->pluck('referral_id')->filter()->all())->pluck('u.name', 'r.id');
 
         return ['items' => $events->getCollection()->map(function ($e) use ($data, $targets, $referrals) {

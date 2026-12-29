@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ArchivedUsers;
 use Illuminate\Database\Eloquent\Model;
 
 class WarehouseTransfer extends Model
@@ -105,7 +106,7 @@ class WarehouseTransfer extends Model
 
     public function receiverDisplayName(): string
     {
-        return $this->receiver_name_snapshot
+        return ArchivedUsers::display($this->receiver_user_id, $this->receiver_name_snapshot)
             ?: ($this->receiverUser?->name
                 ?: ($this->beneficiary_name
                     ?: ($this->toWarehouse?->personnel_name

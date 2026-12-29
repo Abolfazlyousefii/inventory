@@ -63,7 +63,11 @@ class LoginRequest extends FormRequest
 
         $this->ensureIsNotRateLimited();
 
-        if ($login === '' || ! Auth::guard('web')->attempt([$loginColumn => $login, 'password' => $this->string('password')->toString(), 'is_active' => true, 'can_access_erp' => true], $this->boolean('remember'))) {
+        if ($login === '' || ! Auth::guard('web')->attempt([
+            $loginColumn => $login,
+            'password' => $this->string('password')->toString(),
+            static fn ($query) => $query->activeErpUsers(),
+        ], $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([

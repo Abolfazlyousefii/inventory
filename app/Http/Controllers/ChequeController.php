@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\ArchivedUsers;
 use App\Models\ActivityLog;
 use App\Models\Cheque;
 use App\Models\Customer;
@@ -71,7 +72,7 @@ class ChequeController extends Controller
                 ->where('src.invoice_payment_id', $payment->id)
                 ->where(fn ($q) => $q->whereNull('r.replacement_id')->orWhere('dest.invoice_payment_id', $payment->id))
                 ->orderByDesc('r.id')->get(['r.*', 'src.cheque_number as original_number',
-                    'dest.cheque_number as new_number', 'u.name as operator']);
+                    'dest.cheque_number as new_number', DB::raw(ArchivedUsers::nameSql('u.id', 'u.name').' AS operator')]);
             if ($resolutions->contains('kind', 'split') && ChequeReceiptParts::supported()) {
                 $divisions = DB::table('cheque_resolution_parts as cp')
                     ->leftJoin('cheques as part', 'part.id', '=', 'cp.cheque_id')

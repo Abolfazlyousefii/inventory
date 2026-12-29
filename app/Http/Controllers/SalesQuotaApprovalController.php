@@ -46,9 +46,10 @@ class SalesQuotaApprovalController extends Controller
             'document_version' => ['required_with:products', 'string', 'size:64'],
             'reason' => ['required', 'string', 'min:5', 'max:1500'],
             'request_key' => ['required', 'uuid'],
+            'auto_submit' => ['sometimes', 'boolean'],
         ]);
         $approval = $service->request($request->user(), $data['draft_uuid'], $data['reason'], $data['request_key'],
-            Arr::only($data, ['products', 'customer_id', 'document_version']));
+            Arr::only($data, ['products', 'customer_id', 'document_version', 'auto_submit']));
         return $this->sellerResponse($approval, $approval->wasRecentlyCreated);
     }
 
@@ -70,6 +71,7 @@ class SalesQuotaApprovalController extends Controller
         $status = (string) ($approval->display_status ?? $approval->status);
         $blocker = $approval->review_blocker ?? null;
         $message = $created ? 'درخواست سهمیه برای مدیر فروش ارسال شد.' : $this->statusMessage($status);
+        if ($status === 'pending' && $approval->executive_id) $message = 'در انتظار تصمیم مهندس دست‌آموز.';
         return $this->json([
             'ok' => true,
             'request_id' => (int) $approval->id,
@@ -78,6 +80,11 @@ class SalesQuotaApprovalController extends Controller
             'server_time' => now()->toIso8601String(),
             'status' => $status,
             'review_blocker' => $blocker,
+            'requires_executive' => $approval->requiresExecutive(),
+            'stage' => $approval->executive_id ? 'executive' : 'manager',
+            'submitted_to_manager' => $status === 'consumed' && $approval->auto_submitted_at
+                && $approval->order && !SalesQuotaDocument::editableStage($approval->order),
+            'reason' => $approval->reason,
             'can_cancel' => $status !== 'expired' && in_array($approval->status, ['pending', 'approved'], true),
             'proposed_only' => $proposal !== null,
             'proposed_lines' => array_map(fn ($line) => [
@@ -104,7 +111,7 @@ class SalesQuotaApprovalController extends Controller
 
     public function pendingCount(Request $request, SalesQuotaAccess $access, SalesQuotaApprovalService $service): JsonResponse
     {
-        abort_unless($access->canApprove($request->user()), 403);
+        abort_unless($access->canApprove($request->user()) || $access->isExecutive($request->user()), 403);
         return $this->json(['ok' => true, 'count' => $service->pendingCount($request->user()), 'server_time' => now()->toIso8601String()]);
     }
 
@@ -185,7 +192,8 @@ class SalesQuotaApprovalController extends Controller
         return $this->json([
             'ok' => true, 'request_id' => (int) $approval->id, 'version' => (int) $approval->version,
             'status' => $approval->status, 'server_time' => now()->toIso8601String(),
-            'message' => 'درخواست سهمیه تأیید شد. فروشنده باید همان پیش‌فاکتور را ثبت نهایی کند.',
+            'message' => $approval->auto_submitted_at ? 'سهمیه تأیید شد و سفارش به صف مدیر فروش رفت.'
+                : 'درخواست سهمیه تأیید شد. فروشنده باید همان پیش‌فاکتور را ثبت نهایی کند.',
         ]);
     }
 

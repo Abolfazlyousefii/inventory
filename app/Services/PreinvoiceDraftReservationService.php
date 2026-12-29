@@ -259,9 +259,9 @@ class PreinvoiceDraftReservationService
         });
     }
 
-    public function releaseTokenReservations(string $token, int $userId, string $reason, ?string $note = null): array
+    public function releaseTokenReservations(string $token, int $userId, string $reason, ?string $note = null, ?int $releasedBy = null): array
     {
-        return ReservationSideEffects::transaction(function () use ($token, $userId, $reason, $note) {
+        return ReservationSideEffects::transaction(function () use ($token, $userId, $reason, $note, $releasedBy) {
             User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
             $rows = $this->activeRowsQuery($token, $userId)
                 ->lockForUpdate()
@@ -271,7 +271,7 @@ class PreinvoiceDraftReservationService
             foreach ($rows as $row) {
                 $quantity = (int) $row->quantity;
                 $this->releaseVariantDelta((int) $row->product_id, (int) $row->variant_id, $quantity, $row->source_warehouse_id);
-                $this->markReleasedOrDelete($row, $userId, $reason, $note);
+                $this->markReleasedOrDelete($row, $releasedBy ?? $userId, $reason, $note);
                 ReservationSideEffects::touchProduct((int) $row->product_id);
                 $released[] = [
                     'product_id' => (int) $row->product_id,

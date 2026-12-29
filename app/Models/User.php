@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use App\Support\ArchivedUsers;
 use App\Support\PermissionCatalog;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -135,7 +136,42 @@ class User extends Authenticatable
 
     public function scopeActiveErpUsers($query)
     {
-        return $query->where('is_active', true)->where('can_access_erp', true);
+        return $query->withoutArchived()->where('is_active', true)->where('can_access_erp', true);
+    }
+
+    public function scopeWithoutArchived($query)
+    {
+        $ids = ArchivedUsers::ids();
+
+        return $ids ? $query->whereNotIn($this->qualifyColumn('id'), $ids) : $query;
+    }
+
+    /** For presentation outside GET requests, e.g. POST print previews. */
+    public function displayStaffName(): ?string
+    {
+        return ArchivedUsers::display($this->getKey(), $this->name);
+    }
+
+    // Keep historical relations intact, even for projections loading only id and name.
+    // Write workflows and imports must still read the original account attributes.
+    public function getAttributeValue($key)
+    {
+        if (in_array($key, ['name', 'username', 'phone', 'email', 'avatar', 'personnel_code', 'profile_contact_phone', 'profile_national_code'], true)
+            && ArchivedUsers::contains($this->attributes['id'] ?? null)
+            && ArchivedUsers::isWebRead()) {
+            return $key === 'name' ? ArchivedUsers::LABEL : null;
+        }
+
+        return parent::getAttributeValue($key);
+    }
+
+    public function attributesToArray(): array
+    {
+        if (ArchivedUsers::contains($this->attributes['id'] ?? null) && ArchivedUsers::isWebRead()) {
+            return ['id' => $this->getKey(), 'name' => ArchivedUsers::LABEL];
+        }
+
+        return parent::attributesToArray();
     }
 
     public function permissions(): BelongsToMany

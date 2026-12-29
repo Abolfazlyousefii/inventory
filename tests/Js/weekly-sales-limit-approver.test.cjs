@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, '../../public/js/warehouse-sales-limits.js'), 'utf8');
 
-async function app(settings = {}, state = {}) {
+async function app(settings = {}, state = {}, row = {}) {
     const nodes = new Map();
     function node(selector) {
         if (!nodes.has(selector)) nodes.set(selector, {
@@ -23,10 +23,10 @@ async function app(settings = {}, state = {}) {
         });
         return nodes.get(selector);
     }
-    node('#sales-limits-boot').textContent = JSON.stringify({base: '/limits', categories: [], csrf: 'csrf-token'});
+    node('#sales-limits-boot').textContent = JSON.stringify({base: '/limits', categories: [], csrf: 'csrf-token', weeklyThreshold: 5});
     node('#weekly-approver').options = [{value: '', textContent: 'انتخاب'}, {value: '160', textContent: 'مدیر <فروش>'}];
-    const rows = [{key: '1:2', product: 'کالا', variant: 'مدل', stock: 98, limit: 29, absolute_limit: 49}];
-    const summary = {count: 1, limit: 29, stock: 98, remaining: 29, rows};
+    const rows = [{key: '1:2', product: 'کالا', variant: 'مدل', stock: 98, limit: 29, absolute_limit: 49, ...row}];
+    const summary = {count: 1, limit: rows[0].limit, stock: rows[0].stock, remaining: rows[0].limit, rows};
     const rule = {
         id: 10, version: 1, target_name: 'هفتگی', summary, snapshot: summary, ...state,
         settings: {
@@ -59,6 +59,7 @@ test('saved weekly rule shows the assigned manager and escapes names in the deta
     await node('inspect').onclick();
     const html = node('#history-content').innerHTML;
     assert.match(html, /مدیر &lt;فروش&gt; \(شناسه ۱۶۰\)/);
+    assert.match(html, /۵۰٪.*ارجاع.*مهندس دست‌آموز/);
     assert.doesNotMatch(html, /OTP|مدیر <فروش>/);
 });
 
@@ -81,6 +82,7 @@ test('weekly preview identifies the manager and simulation respects prior spendi
     for (const enabled of [true, false]) {
         const node = await app();
         node('#level').value = 'all_variants';
+        node('#level').onchange();
         node('#weekly-override-enabled').checked = enabled;
         node('#weekly-approver').value = '160';
         await node('#wizard-next').onclick();
@@ -96,11 +98,64 @@ test('weekly preview identifies the manager and simulation respects prior spendi
         };
         check('۲۰', 'test-result ok', /مجاز است/);
         if (enabled) {
+            assert.match(node('#preview-note').textContent, /۵۰٪.*ارجاع.*مهندس دست‌آموز/);
+            assert.match(node('#preview-items').innerHTML, /سقف تأیید مدیر فروش/);
             check('۴۰', 'preview-note', /درخواست استثنا ثبت کند/);
-            check('۴۱', 'test-result bad', /حداکثر ۴۰/);
+            assert.doesNotMatch(node('#test-result').textContent, /مهندس دست‌آموز/);
+            check('۴۱', 'preview-note', /ارجاع.*تأیید نهایی مهندس دست‌آموز/);
+            check('۹۸', 'preview-note', /ارجاع.*تأیید نهایی مهندس دست‌آموز/);
+            check('۹۹', 'test-result bad', /موجودی کافی نیست/);
         } else {
+            assert.doesNotMatch(node('#preview-note').textContent, /مهندس دست‌آموز/);
             check('۴۰', 'test-result bad', /غیرفعال است. حداکثر ۲۰/);
+            check('۴۱', 'test-result bad', /غیرفعال است. حداکثر ۲۰/);
         }
+    }
+});
+
+test('weekly low-stock exemption respects available stock regardless of prior spending or exception settings', async () => {
+    for (const enabled of [true, false]) {
+        const node = await app({}, {}, {stock: 4, limit: 4, absolute_limit: 4, low_stock_exempt: true});
+        node('#level').value = 'all_variants';
+        node('#level').onchange();
+        node('#weekly-override-enabled').checked = enabled;
+        node('#weekly-approver').value = '160';
+        await node('#wizard-next').onclick();
+        await node('#wizard-next').onclick();
+        assert.match(node('#preview-note').textContent, /۱ تا ۴/);
+        assert.match(node('#weekly-override-help').textContent, /موجودی ۵ عدد و بیشتر/);
+        assert.match(node('#rule-sentence').textContent, /موجودی ۵ عدد و بیشتر/);
+        assert.match(node('#preview-items').innerHTML, /معاف از سهمیه هفتگی/);
+        assert.doesNotMatch(node('#preview-items').innerHTML, /۵۰٪/);
+        node('#test-item').value = '1:2';
+        node('#test-spent').value = '۱۰۰';
+        node('#test-quantity').value = '۴';
+        node('#test-order').onclick();
+        assert.equal(node('#test-result').className, 'test-result ok');
+        assert.match(node('#test-result').textContent, /معاف است.*۰ عدد/);
+        node('#test-quantity').value = '۵';
+        node('#test-order').onclick();
+        assert.equal(node('#test-result').className, 'test-result bad');
+        assert.match(node('#test-result').textContent, /موجودی کافی نیست.*۴ عدد/);
+    }
+});
+
+test('a weekly preview needs an explicit exemption flag, including historical data and stock of five', async () => {
+    for (const row of [{stock: 4, limit: 1, absolute_limit: 2}, {stock: 5, limit: 1, absolute_limit: 2, low_stock_exempt: false}]) {
+        const node = await app({}, {}, row);
+        node('#level').value = 'all_variants';
+        node('#level').onchange();
+        node('#weekly-override-enabled').checked = true;
+        node('#weekly-approver').value = '160';
+        await node('#wizard-next').onclick();
+        await node('#wizard-next').onclick();
+        assert.doesNotMatch(node('#preview-items').innerHTML, /معاف/);
+        node('#test-item').value = '1:2';
+        node('#test-spent').value = '۱';
+        node('#test-quantity').value = String(row.limit);
+        node('#test-order').onclick();
+        assert.equal(node('#test-result').className, 'preview-note');
+        assert.match(node('#test-result').textContent, /درخواست استثنا ثبت کند/);
     }
 });
 
@@ -129,6 +184,7 @@ test('resume preselects only an eligible approver, requires selection, and leave
         const node = await app({override_enabled: false, override_approver_user_id: id}, {enabled: true});
         await node('exceptions').onclick();
         const field = node('#exception-approver');
+        assert.match(node('#history-content').innerHTML, /۵۰٪.*ارجاع.*مهندس دست‌آموز/);
         assert.equal(field.value, expected);
         assert.match(node('#history-content').innerHTML, /مدیر &lt;فروش&gt;/);
         field.value = '';

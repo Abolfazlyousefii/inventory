@@ -8,6 +8,11 @@ class CustomerSatisfaction extends Model
 {
     protected $guarded = ['id'];
 
+    public function getCreatorNameAttribute(?string $value): ?string
+    {
+        return \App\Support\ArchivedUsers::display($this->attributes['created_by'] ?? null, $value);
+    }
+
     public function followup()
     {
         return $this->belongsTo(CustomerFollowup::class);

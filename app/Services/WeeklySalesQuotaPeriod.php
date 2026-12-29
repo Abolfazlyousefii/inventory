@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\WeeklyQuotaSnapshotConflict;
+use App\Models\PreinvoiceOrder;
 use App\Models\WarehouseSalesLimitRule;
 use App\Models\User;
 use App\Support\ActivityLogger;
@@ -18,7 +19,9 @@ final class WeeklySalesQuotaPeriod
 {
     public const LEVEL = 'all_variants';
     public const NORMAL_BPS = 3000;
+    // The existing absolute_* fields describe the sales manager's approval ceiling.
     public const ABSOLUTE_BPS = 5000;
+    public const LOW_STOCK_THRESHOLD = 5;
     public const TIMEZONE = 'Asia/Tehran';
     private const PERIODS = 'warehouse_sales_limit_periods';
     private const ITEMS = 'warehouse_sales_limit_period_items';
@@ -33,18 +36,26 @@ final class WeeklySalesQuotaPeriod
         return Schema::hasTable(self::PERIODS) && Schema::hasTable(self::ITEMS);
     }
 
+    /** Use free central stock plus this order's existing holds, before its requested quantity. */
+    public static function lowStockExempt(int $available): bool
+    {
+        return $available > 0 && $available < self::LOW_STOCK_THRESHOLD;
+    }
+
     /** The only weekly cap calculation, used by the guard and review UI. */
     public static function evaluate(int $base, int $used, int $quantity, int $available): array
     {
         if (min($base, $used, $available) < 0 || $quantity <= 0) {
             throw new \InvalidArgumentException('Invalid weekly quota quantities.');
         }
-        $normal = self::cap($base);
-        $absolute = self::cap($base, true);
+        $exempt = self::lowStockExempt($available);
+        $normal = $exempt ? $available : self::cap($base);
+        $absolute = $exempt ? $available : self::cap($base, true);
         $projected = $used + $quantity;
-        $remaining = max(0, $normal - $used);
-        $absoluteRemaining = max(0, $absolute - $used);
+        $remaining = $exempt ? $available : max(0, $normal - $used);
+        $absoluteRemaining = $exempt ? $available : max(0, $absolute - $used);
         return [
+            'low_stock_exempt' => $exempt,
             'base_quantity' => $base, 'used' => $used, 'requested' => $quantity,
             'available_stock' => $available, 'normal_cap' => $normal, 'absolute_cap' => $absolute,
             'normal_remaining' => $remaining, 'absolute_remaining' => $absoluteRemaining,
@@ -52,6 +63,7 @@ final class WeeklySalesQuotaPeriod
             'projected_usage' => $projected, 'excess' => max(0, $quantity - $remaining),
             'result' => match (true) {
                 $quantity > $available => 'stock',
+                $exempt => 'normal',
                 $projected > $absolute => 'absolute_limit',
                 $projected > $normal => 'approval_required',
                 default => 'normal',
@@ -462,13 +474,21 @@ final class WeeklySalesQuotaPeriod
     }
 
     /** Review-stage restriction: an existing official document cannot bypass the submission guard by adding stock. */
-    public function assertOfficialIncreaseAllowed(int $variantId, ?int $warehouseId, bool $external): void
+    public function assertOfficialIncreaseAllowed(int $variantId, ?int $warehouseId, bool $external, ?PreinvoiceOrder $order = null, bool $lock = true): void
     {
         if (!$variantId || $external || !self::available() || !Schema::hasColumn('warehouse_sales_limit_rules', 'enabled_at')) return;
-        $rules = WarehouseSalesLimitRule::query()->whereNotNull('enabled_at')->whereNull('archived_at')->where('settings->level', self::LEVEL)->get();
-        if (!$rules->contains(fn ($rule) => self::hasStarted($rule->settings))) return;
-        $catalogue = app(WarehouseSalesLimits::class)->weeklyRows([$variantId]);
+        $rule = WarehouseSalesLimitRule::query()->whereNotNull('enabled_at')->whereNull('archived_at')
+            ->where('settings->level', self::LEVEL)->get(['id', 'settings'])
+            ->first(fn ($rule) => self::hasStarted($rule->settings));
+        if (!$rule) return;
+        $limits = app(WarehouseSalesLimits::class);
+        $catalogue = $limits->weeklyRows([$variantId]);
         if (!$catalogue['rows'] || ($warehouseId && $catalogue['warehouse_id'] && $warehouseId !== $catalogue['warehouse_id'])) return;
+        if ($order && $catalogue['warehouse_id']) {
+            $row = $limits->withCurrentStock($rule->settings, $catalogue, $lock)['rows'][0];
+            $held = SalesLimitGuard::officialHolds($order, $lock, $catalogue['warehouse_id']);
+            if (self::lowStockExempt($row['stock'] + ($held[$row['key']] ?? 0))) return;
+        }
         throw ValidationException::withMessages(['items' => 'افزایش تعداد در سند رسمی مشمول سهمیه هفتگی از این مسیر مجاز نیست؛ برای تعداد بیشتر باید پیش‌فاکتور جدید از مسیر کنترل‌شده سهمیه ثبت شود.']);
     }
 
@@ -488,7 +508,7 @@ final class WeeklySalesQuotaPeriod
                 throw ValidationException::withMessages(['preinvoice' => 'مبنای معتبر سهمیه این تنوع ثبت نشده است: '.$row['product'].' · '.$row['variant']]);
             }
             $row['base_quantity'] = (int) $basis->base_quantity;
-            $row['limit'] = self::cap($row['base_quantity']);
+            $row['limit'] = self::lowStockExempt($row['stock']) ? $row['stock'] : self::cap($row['base_quantity']);
         }
         unset($row);
         $settings = array_replace($rule->settings, ['period_starts_at' => $period->starts_at, 'period_ends_at' => $period->ends_at]);

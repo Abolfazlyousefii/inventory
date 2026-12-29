@@ -149,8 +149,10 @@ class WarehouseSalesLimits
             }
             $rows = $catalogue['rows'];
             foreach ($rows as &$row) {
-                $row['limit'] = WeeklySalesQuotaPeriod::cap($row['stock']);
-                $row['absolute_limit'] = WeeklySalesQuotaPeriod::cap($row['stock'], true);
+                $exempt = WeeklySalesQuotaPeriod::lowStockExempt($row['stock']);
+                if ($exempt) $row['low_stock_exempt'] = true;
+                $row['limit'] = $exempt ? $row['stock'] : WeeklySalesQuotaPeriod::cap($row['stock']);
+                $row['absolute_limit'] = $exempt ? $row['stock'] : WeeklySalesQuotaPeriod::cap($row['stock'], true);
                 $row['remaining'] = $row['limit'];
             }
             unset($row);

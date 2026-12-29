@@ -1698,7 +1698,7 @@ class InvoiceController extends Controller
                 });
             })
             ->when($filters['status'] !== '', fn( $q ) => $q->where('status', $filters['status']))
-            ->when($filters['seller'] !== '', fn( $q ) => $q->whereHas('preinvoiceOrder.creator', fn( $userQ ) => $userQ->where('name', 'like', '%' . $filters['seller'] . '%')))
+            ->when($filters['seller'] !== '', fn( $q ) => $q->whereHas('preinvoiceOrder.creator', fn( $userQ ) => $userQ->withoutArchived()->where('name', 'like', '%' . $filters['seller'] . '%')))
             ->when($filters['has_cheque'] === '1', fn ($q) => $q->where(function ($matches) {
                 $matches->whereHas('payments.cheque');
                 if (\App\Models\InvoicePayment::supportsAllocations()) $matches->orWhereHas('sharedPayments.cheque');

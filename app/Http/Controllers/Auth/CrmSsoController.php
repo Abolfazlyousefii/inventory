@@ -83,7 +83,7 @@ class CrmSsoController extends Controller
             $result = $this->users->syncOnePayload($payload);
             $user = $result['user'];
 
-            if (! $user->is_active || ! $user->can_access_erp) {
+            if (! $user->is_active || ! $user->can_access_erp || \App\Support\ArchivedUsers::contains($user->getKey())) {
                 return $this->failed(
                     $requestId,
                     'erp_access_denied',

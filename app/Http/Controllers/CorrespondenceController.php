@@ -81,7 +81,7 @@ class CorrespondenceController extends Controller
         foreach (['number','subject'] as $field) {
             if (!empty($filters[$field])) $query->where($field,'like','%'.$filters[$field].'%');
         }
-        if (!empty($filters['sender'])) $query->whereHas('sender',fn ($q)=>$q->where('name','like','%'.$filters['sender'].'%'));
+        if (!empty($filters['sender'])) $query->whereHas('sender',fn ($q)=>$q->withoutArchived()->where('name','like','%'.$filters['sender'].'%'));
         if (!empty($filters['priority'])) $query->where('priority',$filters['priority']);
         if (!empty($filters['status'])) {
             $status=$filters['status'];

@@ -16,6 +16,9 @@
             <div class="col-md-6"><label for="staffLevel" class="form-label">جایگاه سازمانی</label><select id="staffLevel" class="form-select" name="organization_level" @disabled(!$canEditPermissions)><option value="">تعیین نشده</option>@foreach(\App\Services\Personnel\OrganizationHierarchy::LEVELS as $level=>$label)<option value="{{ $level }}" @selected(old('organization_level',$selectedUser->organization_level)===$level)>{{ $label }}</option>@endforeach</select></div>
             <div class="col-md-6"><label for="staffManager" class="form-label">مدیر مستقیم</label>
                 <select id="staffManager" name="manager_id" class="form-select" @disabled(!$canEditPermissions)>
+                    @if(\App\Support\ArchivedUsers::contains($selectedUser->manager_id))
+                        <option value="unchanged" @selected((string)old('manager_id', $selectedUser->manager_id)===(string)$selectedUser->manager_id)>بدون تغییر</option>
+                    @endif
                     <option value="">بدون مدیر — رأس سازمان یا حساب مستقل</option>
                     @foreach($users as $manager)
                         @if($manager->id !== $selectedUser->id && (($manager->is_active && $manager->can_access_erp && $manager->show_in_organization_chart) || $manager->id === $selectedUser->manager_id))

@@ -425,6 +425,7 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
     Route::get('/warehouse/shipping/{invoice:uuid}/inspect', [WarehouseShippingController::class, 'inspect'])->name('warehouse.shipping.inspect');
     Route::get('/warehouse/shipping/{invoice:uuid}/receipt', [WarehouseShippingController::class, 'receipt'])->name('warehouse.shipping.receipt');
     Route::get('/warehouse/shipping/{invoice:uuid}/sheet', [WarehouseShippingController::class, 'sheet'])->name('warehouse.shipping.sheet');
+    Route::get('/warehouse/shipping/{invoice:uuid}/customer-print', [WarehouseShippingController::class, 'customerPrint'])->name('warehouse.shipping.customer-print');
     Route::post('/warehouse/shipping/{invoice:uuid}/ship', [WarehouseShippingController::class, 'ship'])->name('warehouse.shipping.ship');
     Route::post('/warehouse/shipping/{uuid}/return', [WarehouseShippingController::class, 'returnToCollection'])->name('warehouse.shipping.return');
     Route::post('/warehouse/shipping/{uuid}/review', [WarehouseShippingController::class, 'referToFinance'])->name('warehouse.shipping.review');
@@ -1065,6 +1066,14 @@ require __DIR__."/messenger.php";
 require __DIR__.'/personnel-attendance-demo.php';
 
 
+
+Route::middleware(['auth', \App\Http\Middleware\ProtectSalesCsrf::class])
+    ->prefix('commercial/special-sales')->name('commercial.special-sales.')
+    ->controller(\App\Http\Controllers\SpecialSalesController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/{uuid}', 'decide')->whereUuid('uuid')->middleware('throttle:15,1,special-sales-decision')->name('decide');
+    });
 
 Route::middleware(['auth', \App\Http\Middleware\ProtectSalesCsrf::class])
     ->prefix('commercial/sales-activity/quota-requests')

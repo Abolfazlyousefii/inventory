@@ -38,7 +38,7 @@ class AssetDocumentController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        $personnel = AssetPersonnel::query()->where('is_active', true)->orderBy('full_name')->get(['id', 'full_name']);
+        $personnel = AssetPersonnel::withoutArchived()->where('is_active', true)->orderBy('full_name')->get(['id', 'full_name']);
         $statusLabels = AssetDocument::statusLabels();
 
         return view('asset.documents.index', compact('documents', 'personnel', 'status', 'personnelId', 'documentNo', 'statusLabels'));
@@ -46,7 +46,7 @@ class AssetDocumentController extends Controller
 
     public function create()
     {
-        $personnel = AssetPersonnel::query()->where('is_active', true)->orderBy('full_name')->get();
+        $personnel = AssetPersonnel::withoutArchived()->where('is_active', true)->orderBy('full_name')->get();
         $trusteeUsers = $this->selectableTrusteeUsers();
         $itemNameSuggestions = AssetDocumentItem::query()
             ->select('item_name')
@@ -275,7 +275,7 @@ class AssetDocumentController extends Controller
 
     private function selectableTrusteeUsers()
     {
-        return User::query()
+        return User::withoutArchived()
             ->where('is_active', true)
             ->whereIn('id', AssetPersonnel::query()
                 ->where('is_active', true)
@@ -295,7 +295,7 @@ class AssetDocumentController extends Controller
 
     private function findActiveAssetPersonnelForUser(int $userId): AssetPersonnel
     {
-        return AssetPersonnel::query()
+        return AssetPersonnel::withoutArchived()
             ->with('user')
             ->where('user_id', $userId)
             ->where('is_active', true)

@@ -104,9 +104,9 @@ class PersonnelWorkflowController extends Controller
         if (filled($filters['q'] ?? null)) {
             $term = '%'.$filters['q'].'%';
             $query->where(function ($query) use ($kind, $term) {
-                $query->where('title', 'like', $term)->orWhereHas('user', fn ($user) => $user->where('name', 'like', $term));
+                $query->where('title', 'like', $term)->orWhereHas('user', fn ($user) => $user->withoutArchived()->where('name', 'like', $term));
                 if ($kind === 'payment' || isset(PersonnelEntry::PAYMENT_REQUESTS[$kind])) {
-                    $query->orWhere('description', 'like', $term)->orWhere('payload->beneficiary', 'like', $term);
+                    $query->orWhere('description', 'like', $term)->orWhere(fn ($entry) => $entry->whereBeneficiaryLike($term));
                 }
             });
         }

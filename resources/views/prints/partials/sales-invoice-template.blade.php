@@ -25,11 +25,11 @@
 <div class="no-print">
     <a class="btn" href="{{ $printData['backUrl'] }}">بازگشت</a>
     <div>
-        @unless($printData['customerWorkspace'] ?? false)
-        <a class="btn" href="?mode=customer">نسخه مشتری</a>
-        <a class="btn" href="?mode=warehouse">نسخه انبار</a>
+        @unless(($printData['customerWorkspace'] ?? false) || ($printData['dispatchCustomerCopy'] ?? false))
+            <a class="btn" href="?mode=customer">نسخه مشتری</a>
+            <a class="btn" href="?mode=warehouse">نسخه انبار</a>
         @endunless
-        <button class="btn btn-primary" onclick="window.print()">چاپ</button>
+        <button class="btn btn-primary" onclick="window.print()">{{ ($printData['dispatchCustomerCopy'] ?? false) ? 'چاپ نسخه مشتری' : 'چاپ' }}</button>
     </div>
 </div>
 @endif

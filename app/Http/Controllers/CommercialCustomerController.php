@@ -53,7 +53,7 @@ class CommercialCustomerController extends Controller
             $query->where(fn ($q) => $q->where('name', 'like', "%{$term}%")->orWhereRaw("{$fullName} LIKE ?", ["%{$term}%"])->orWhere('mobile', 'like', "%{$term}%")->orWhere('crm_customer_id', 'like', "%{$term}%"));
         }
         $customers = $query->orderByDesc('id')->paginate(20)->withQueryString();
-        $sellers = $transfers ? User::where('is_active', true)->where('can_access_erp', true)->orderBy('name')->get(['id', 'name']) : collect();
+        $sellers = $transfers ? User::activeErpUsers()->orderBy('name')->get(['id', 'name']) : collect();
 
         return response()->view($request->ajax() ? 'commercial.customers.list' : 'commercial.customers.index', compact('customers', 'sellers', 'transfers'))->header('Cache-Control', 'private, no-store');
     }
@@ -62,7 +62,7 @@ class CommercialCustomerController extends Controller
     {
         abort_unless($this->ownership->canManage($request->user()), 403);
         $data = $request->validate(['seller_id' => 'required|integer|exists:users,id', 'version' => 'required|integer|min:0', 'reason' => 'required|string|max:1000']);
-        $this->ownership->transfer($customer, User::findOrFail($data['seller_id']), $request->user(), (int) $data['version'], $data['reason']);
+        $this->ownership->transfer($customer, User::withoutArchived()->findOrFail($data['seller_id']), $request->user(), (int) $data['version'], $data['reason']);
 
         return response()->json(['ok' => true, 'message' => 'مسئول مشتری تغییر کرد؛ فاکتورهای قبلی حفظ شدند.']);
     }

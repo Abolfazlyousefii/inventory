@@ -1,6 +1,7 @@
 <?php
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use App\Models\Cheque;
 use App\Models\InvoicePayment;
 use Illuminate\Support\Collection;
@@ -125,7 +126,7 @@ class PaymentReportService
             ? 'CASE WHEN cq.by_instrument = 1 AND '.self::SPLIT.' THEN
                 (SELECT rp.offset_rial FROM cheque_resolution_parts AS rp WHERE rp.cheque_id = c.id AND rp.invoice_payment_id = p.id) END'
             : 'NULL';
-        return $q->select(['p.id','p.invoice_id','p.method','p.payment_identifier','c.cheque_number','c.status','i.uuid as invoice_uuid','u.name as creator'])
+        return $q->select(['p.id','p.invoice_id','p.method','p.payment_identifier','c.cheque_number','c.status','i.uuid as invoice_uuid',DB::raw(ArchivedUsers::nameSql('u.id', 'u.name').' AS creator')])
             ->selectRaw(self::AMOUNT." AS amount, $offset AS split_offset")
             ->selectRaw(ChequeDate::sql()." AS due_date, CASE WHEN c.id <= ? AND ($state) = 'unknown' THEN 'legacy_unknown' ELSE $state END AS collection_status", [$boundary])
             ->selectRaw($this->dateSql().' as received_at, COALESCE(NULLIF(c.bank_name,\'\'),p.bank_name) as bank')

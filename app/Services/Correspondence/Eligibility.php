@@ -14,6 +14,7 @@ final class Eligibility
 
     public static function allows(?User $user): bool
     {
-        return $user !== null && $user->is_active && $user->can_access_erp;
+        return $user !== null && $user->is_active && $user->can_access_erp
+            && ! \App\Support\ArchivedUsers::contains($user->getKey());
     }
 }

@@ -50,7 +50,7 @@ class PhoneTokenLoginController extends Controller {
             ->first();
 
         if ( $user ) {
-            if ( !$user->is_active || !$user->can_access_erp ) {
+            if ( ! $user->is_active || ! $user->can_access_erp || \App\Support\ArchivedUsers::contains($user->getKey())) {
                 throw ValidationException::withMessages([
                     'phone' => 'حساب کاربری شما غیرفعال است.',
                 ]);

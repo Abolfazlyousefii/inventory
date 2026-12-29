@@ -129,11 +129,12 @@
                 @php
                     $requested = (int) ($item['requested'] ?? 0);
                     $used = (int) ($item['used'] ?? 0);
+                    $lowStockExempt = ($item['low_stock_exempt'] ?? false) === true;
                     $normalRemaining = (int) ($item['normal_remaining'] ?? 0);
                     $excess = max(0, $requested - $normalRemaining);
                     $resultLabels = [
                         'approval_required' => 'نیازمند تأیید مدیر',
-                        'absolute_limit' => 'بالاتر از سقف قطعی',
+                        'absolute_limit' => 'نیازمند تأیید مدیر اجرایی',
                         'stock' => 'موجودی ناکافی',
                         'normal' => 'در محدوده عادی',
                     ];
@@ -152,10 +153,16 @@
                         <div><dt>مبنای هفتگی</dt><dd>{{ $faNumber($item['base_quantity'] ?? 0) }}</dd></div>
                         <div><dt>مصرف قبلی</dt><dd>{{ $faNumber($used) }}</dd></div>
                         <div><dt>تعداد درخواستی</dt><dd>{{ $faNumber($requested) }}</dd></div>
-                        <div><dt>مازاد بر سهمیه عادی</dt><dd>{{ $faNumber($excess) }}</dd></div>
+                        @if($lowStockExempt)
+                            <div><dt>سهمیه هفتگی</dt><dd>معاف به دلیل موجودی کم هنگام بررسی</dd></div>
+                        @else
+                            <div><dt>مازاد بر سهمیه عادی</dt><dd>{{ $faNumber($excess) }}</dd></div>
+                        @endif
                         <div><dt>مصرف پس از درخواست</dt><dd>{{ $faNumber($used + $requested) }}</dd></div>
-                        <div><dt>سقف عادی</dt><dd>{{ $faNumber($item['normal_cap'] ?? 0) }}</dd></div>
-                        <div><dt>سقف قطعی ۵۰٪</dt><dd>{{ $faNumber($item['absolute_cap'] ?? 0) }}</dd></div>
+                        @unless($lowStockExempt)
+                            <div><dt>سقف عادی</dt><dd>{{ $faNumber($item['normal_cap'] ?? 0) }}</dd></div>
+                            <div><dt>سقف مدیر فروش ۵۰٪</dt><dd>{{ $faNumber($item['absolute_cap'] ?? 0) }}</dd></div>
+                        @endunless
                         <div class="is-stock"><dt>{{ $liveAssessment ? 'موجودی فعلی قابل فروش' : 'موجودی قابل فروش زمان درخواست' }}</dt><dd>{{ $faNumber($item['available_stock'] ?? 0) }}</dd></div>
                     </dl>
                 </article>
@@ -247,7 +254,13 @@
         @endif
     </section>
 
-    @if($displayStatus === 'pending')
+    @if($displayStatus === 'pending' && $approval->requiresExecutive())
+        @if($approval->executive_id)
+            <p class="sf-quota-muted">در انتظار تصمیم مهندس دست‌آموز</p>
+        @else
+            <a class="sf-button sf-primary" href="{{ route('commercial.special-sales.index', ['request'=>$approval->uuid]) }}">بررسی و ارجاع فروش ویژه</a>
+        @endif
+    @elseif($displayStatus === 'pending')
         <div class="sf-quota-actions" data-sq-actions>
             <section class="sf-quota-otp-box">
                 <h4>تأیید با کد پیامکی</h4>

@@ -36,7 +36,7 @@ class SalesPrintDocumentService
             'registeredAt' => $invoice->display_document_date,
             'issuedAt' => $invoice->display_document_date,
             'status' => $isCancelled ? 'لغوشده' : $this->statusLabel($invoice->status),
-            'seller' => $invoice->effectiveSeller()?->name,
+            'seller' => $invoice->effectiveSeller()?->displayStaffName(),
             'customer' => [
                 'name' => $invoice->customer_name ?: $invoice->customer?->display_name,
                 'mobile' => $invoice->customer_mobile ?: $invoice->customer?->mobile,
@@ -94,7 +94,7 @@ class SalesPrintDocumentService
             'registeredAt' => $order->display_document_date,
             'issuedAt' => null,
             'status' => $order->sales_stage ? $order->status_label : $this->statusLabel($order->status),
-            'seller' => $order->seller?->name ?? $order->creator?->name,
+            'seller' => $order->seller?->displayStaffName() ?? $order->creator?->displayStaffName(),
             'customer' => [
                 'name' => $order->customer_name ?: $order->customer?->display_name,
                 'mobile' => $order->customer_mobile ?: $order->customer?->mobile,

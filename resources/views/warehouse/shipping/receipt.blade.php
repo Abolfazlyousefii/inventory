@@ -47,10 +47,12 @@
             <div>
                 <strong>{{ $collect ? 'پس‌کرایه' : 'کرایهٔ ارسال' }}</strong>
                 @if($receipt?->charged > 0)
-                    <p>به مبلغ فاکتور اضافه شد.</p>
+                    <p>به مبلغ فاکتور و بدهی مشتری اضافه شد.</p>
                 @elseif($receipt)
-                    @if($collect)
+                    @if($collect && $freight > 0)
                         <p>پرداخت به باربری با گیرنده است. مبلغی به فاکتور اضافه نشد.</p>
+                    @elseif($freight > 0)
+                        <p>هزینه با شرکت است. بدهی مشتری تغییر نکرد.</p>
                     @endif
                     <p>فقط در سوابق ارسال ثبت شد.</p>
                 @endif
@@ -63,7 +65,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1"/></svg>
             چاپ رسید
         </button>
-        <a class="cw-btn" href="{{ route('warehouse.shipping.sheet', ['invoice' => $invoice->uuid] + $context) }}" target="_blank" rel="noopener">چاپ انبار</a>
+        <a class="cw-btn" href="{{ route('warehouse.shipping.sheet', ['invoice' => $invoice->uuid] + $context) }}" target="_blank" rel="noopener">چاپ نسخه مشتری</a>
         <a class="cw-btn cw-back" href="{{ route('warehouse.shipping.index', $context) }}">بازگشت به صف ارسال</a>
     </div>
 </section>

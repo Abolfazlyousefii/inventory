@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\ArchivedUsers;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\CustomerLedger;
@@ -311,10 +312,12 @@ class VoucherController extends Controller
                         $inner->orWhere('id', (int) $term);
                     }
                     $inner->orWhere('reference', 'like', $like)
-                        ->orWhere('beneficiary_name', 'like', $like)
-                        ->orWhere('receiver_name_snapshot', 'like', $like)
-                        ->orWhereHas('receiverUser', fn($user) => $user->where('name', 'like', $like)->orWhere('phone', 'like', $like)->orWhere('email', 'like', $like)->orWhere('personnel_code', 'like', $like))
-                        ->orWhereHas('user', fn($user) => $user->where('name', 'like', $like))
+                        ->orWhereRaw(ArchivedUsers::nameSql('receiver_user_id', 'beneficiary_name').' LIKE ?', [$like])
+                        ->orWhereRaw(ArchivedUsers::nameSql('receiver_user_id', 'receiver_name_snapshot').' LIKE ?', [$like])
+                        ->orWhereHas('receiverUser', fn($user) => $user->withoutArchived()->where(fn($fields) => $fields
+                            ->where('name', 'like', $like)->orWhere('phone', 'like', $like)
+                            ->orWhere('email', 'like', $like)->orWhere('personnel_code', 'like', $like)))
+                        ->orWhereHas('user', fn($user) => $user->withoutArchived()->where('name', 'like', $like))
                         ->orWhereHas('fromWarehouse', fn($warehouse) => $warehouse->where('name', 'like', $like))
                         ->orWhereHas('toWarehouse', fn($warehouse) => $warehouse->where('name', 'like', $like)->orWhere('personnel_name', 'like', $like))
                         ->orWhereHas('items', function ($items) use ($like) {
@@ -336,7 +339,7 @@ class VoucherController extends Controller
             ->when($voucherType === WarehouseTransfer::TYPE_PERSONNEL_ASSET && $personnelFilters['receiver_user_id'] > 0, fn($q) => $q->where('receiver_user_id', $personnelFilters['receiver_user_id']))
             ->when($voucherType === WarehouseTransfer::TYPE_PERSONNEL_ASSET && $personnelFilters['user_q'] !== '', function ($q) use ($personnelFilters) {
                 $term = $personnelFilters['user_q'];
-                $q->whereHas('user', fn($user) => $user->where('name', 'like', "%{$term}%"));
+                $q->whereHas('user', fn($user) => $user->withoutArchived()->where('name', 'like', "%{$term}%"));
             })
             ->when($voucherType === WarehouseTransfer::TYPE_CUSTOMER_RETURN && $warehouseId > 0, fn($q) => $q->where(function ($w) use ($warehouseId) {
                 $w->where('to_warehouse_id', $warehouseId)->orWhereHas('items', fn($i) => $i->where('destination_warehouse_id', $warehouseId));
@@ -1342,7 +1345,7 @@ class VoucherController extends Controller
             ->when($filters['from_warehouse_id'] > 0, fn($q) => $q->where('from_warehouse_id', $filters['from_warehouse_id']))
             ->when($filters['user_q'] !== '', function ($q) use ($filters) {
                 $term = $filters['user_q'];
-                $q->whereHas('user', fn($u) => $u->where('name', 'like', "%{$term}%"));
+                $q->whereHas('user', fn($u) => $u->withoutArchived()->where('name', 'like', "%{$term}%"));
             })
             ->when($filters['destination'] !== '', function ($q) use ($filters) {
                 $term = $filters['destination'];
@@ -1350,7 +1353,7 @@ class VoucherController extends Controller
                     $inner->whereHas('toWarehouse', fn($w) => $w->where('name', 'like', "%{$term}%"))
                         ->orWhereHas('customer', fn($c) => $c->where('first_name', 'like', "%{$term}%")->orWhere('last_name', 'like', "%{$term}%"))
                         ->orWhereHas('relatedInvoice', fn($i) => $i->where('customer_name', 'like', "%{$term}%"))
-                        ->orWhere('beneficiary_name', 'like', "%{$term}%");
+                        ->orWhereRaw(ArchivedUsers::nameSql('receiver_user_id', 'beneficiary_name').' LIKE ?', ["%{$term}%"]);
                 });
             });
 
@@ -2590,7 +2593,7 @@ class VoucherController extends Controller
     {
         $customerName = trim((string) ($voucher->customer?->first_name ?? '') . ' ' . (string) ($voucher->customer?->last_name ?? ''));
         $invoiceCustomer = trim((string) ($voucher->relatedInvoice?->customer_name ?? ''));
-        $beneficiary = trim((string) ($voucher->beneficiary_name ?? ''));
+        $beneficiary = trim((string) ArchivedUsers::display($voucher->receiver_user_id, $voucher->beneficiary_name));
 
         return match ($voucher->voucher_type) {
             WarehouseTransfer::TYPE_BETWEEN_WAREHOUSES
@@ -2691,7 +2694,7 @@ class VoucherController extends Controller
             })
             ->when($filters['user_q'] !== '', function ($q) use ($filters) {
                 $term = $filters['user_q'];
-                $q->whereHas('user', fn($u) => $u->where('name', 'like', "%{$term}%"));
+                $q->whereHas('user', fn($u) => $u->withoutArchived()->where('name', 'like', "%{$term}%"));
             });
     }
 

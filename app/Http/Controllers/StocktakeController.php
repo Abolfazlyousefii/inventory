@@ -40,7 +40,7 @@ class StocktakeController extends Controller
                 $search->where('document_number', 'like', $term)
                     ->orWhereRaw("REPLACE(REPLACE(description, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$term])
                     ->orWhereHas('product', fn ($q) => $q->whereRaw("REPLACE(REPLACE(name, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$term]))
-                    ->orWhereHas('creator', fn ($q) => $q->whereRaw("REPLACE(REPLACE(name, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$term]));
+                    ->orWhereHas('creator', fn ($q) => $q->withoutArchived()->whereRaw("REPLACE(REPLACE(name, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$term]));
             });
         }
         $dates = [];

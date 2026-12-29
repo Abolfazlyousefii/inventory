@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\ArchivedUsers;
 use App\Http\Requests\WarehouseSalesLimitRequest;
 use App\Models\WarehouseSalesLimitRule;
 use App\Services\WarehouseSalesLimits;
@@ -62,7 +63,7 @@ class WarehouseSalesLimitController extends Controller
     public function show(Request $request, WarehouseSalesLimitRule $rule, WarehouseSalesLimits $service)
     {
         $history=DB::table('warehouse_sales_limit_revisions as r')->leftJoin('users as u','u.id','=','r.actor_id')->where('r.rule_id',$rule->id)
-            ->orderByDesc('r.version')->limit(30)->get(['r.version','r.action','r.created_at','u.name']);
+            ->orderByDesc('r.version')->limit(30)->get(['r.version','r.action','r.created_at',DB::raw(ArchivedUsers::nameSql('u.id', 'u.name').' AS name')]);
         $data = $service->payload($rule, true);
         if ($request->boolean('current')) {
             $current = WeeklySalesQuotaPeriod::isWeekly($rule->settings)

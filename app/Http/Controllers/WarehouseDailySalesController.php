@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\ArchivedUsers;
 use App\Models\{Invoice, PreinvoiceOrder, Purchase, SalesReturnDocument, SalesReturnDocumentItem, StockCountDocument, WarehouseInboundReceipt, WarehouseInboundReceiptItem};
 use App\Services\{SalesDocumentAccessService, WarehouseDailySalesService};
 use App\Support\{JalaliDate, PageAccessCatalog};
@@ -73,7 +74,7 @@ class WarehouseDailySalesController extends Controller
         } else {
             $rows = $service->movements($day, $service->warehouseId())->where('m.product_id', $data['product_id'])
                 ->where('m.product_variant_id', $variant ?: null)->where('m.type', $data['type'] === 'incoming' ? 'in' : 'out')
-                ->leftJoin('users as u', 'u.id', '=', 'm.user_id')->select('m.*', 'u.name as actor')->orderByDesc('m.created_at')->orderByDesc('m.id')->paginate(20);
+                ->leftJoin('users as u', 'u.id', '=', 'm.user_id')->select('m.*', DB::raw(ArchivedUsers::nameSql('u.id', 'u.name').' AS actor'))->orderByDesc('m.created_at')->orderByDesc('m.id')->paginate(20);
             $rows->getCollection()->transform(fn ($row) => ['quantity' => (int) $row->quantity, 'label' => $row->reference ?: 'گردش #'.$row->id,
                 'reason' => $row->note ?: $this->reasonLabel($row->reason), 'time' => JalaliDate::dateTime($row->created_at), 'actor' => $row->actor,
                 'url' => $this->sourceUrl($row, $request)]);

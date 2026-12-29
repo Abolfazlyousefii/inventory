@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use App\Models\{Invoice, Purchase, StockMovement, WarehouseTransfer};
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -254,7 +255,7 @@ class ProductStockHistoryService
     {
         $variants=DB::table('product_variants')->whereIn('id',$rows->pluck('product_variant_id')->filter()->unique())->get(['id','variant_name','variant_code'])->keyBy('id');
         $warehouses=DB::table('warehouses')->whereIn('id',$rows->pluck('warehouse_id')->filter()->unique())->get(['id','name'])->keyBy('id');
-        $users=DB::table('users')->whereIn('id',$rows->pluck('user_id')->filter()->unique())->get(['id','name'])->keyBy('id');
+        $users=DB::table('users')->whereIn('id',$rows->pluck('user_id')->filter()->unique())->get(['id',DB::raw(ArchivedUsers::nameSql('id','name').' AS name')])->keyBy('id');
         foreach($rows as $row) if(!($row instanceof StockMovement)) { $row->variant=$variants->get($row->product_variant_id); $row->warehouse=$warehouses->get($row->warehouse_id); $row->user=$users->get($row->user_id); }
     }
 

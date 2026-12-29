@@ -65,25 +65,28 @@ class WarehouseShippingController extends Controller
         ]);
     }
 
-    public function sheet(string $uuid, DispatchQueue $queue, SalesPrintDocumentService $print)
+    private function printableInvoice(string $uuid): Invoice
     {
-        $invoice = Invoice::query()->where('uuid', $uuid)->whereNull('cancelled_at')
+        return Invoice::query()->where('uuid', $uuid)->whereNull('cancelled_at')
             ->where(fn ($q) => $q
                 ->where(fn ($ready) => $ready->where('status', Invoice::STATUS_READY_TO_SHIP)->whereNull('shipped_at'))
                 ->orWhere(fn ($sent) => $sent->where('status', Invoice::STATUS_SHIPPED)->whereNotNull('shipped_at')))
             ->with('dispatchReceipt')->firstOrFail();
-        $printData = $print->invoiceData($invoice, 'warehouse');
-        $printData['warehouseSlip'] = true;
+    }
+
+    public function customerPrint(string $uuid, DispatchQueue $queue, SalesPrintDocumentService $print)
+    {
+        $invoice = $this->printableInvoice($uuid);
+        $printData = $print->invoiceData($invoice, 'customer');
         $printData['backUrl'] = route('warehouse.shipping.index', $queue->context());
-        $printData['shipping']['method'] = $invoice->dispatchReceipt?->method_name
-            ?? $invoice->dispatchShippingMethod?->name ?? $printData['shipping']['method'];
-        if (!$invoice->dispatchReceipt && blank($invoice->customer_address)) {
-            $printData['customer']['address'] = $invoice->shipped_at ? 'در سند ارسال ثبت نشده'
-                : (filled($invoice->display_customer_address)
-                    ? 'پیشنهاد از پرونده، نیازمند تأیید — '.$invoice->display_customer_address
-                    : 'نیازمند تعیین مقصد');
-        }
-        return response()->view('prints.warehouse-sheet', compact('printData'))->header('Cache-Control', 'private, no-store');
+        $printData['dispatchCustomerCopy'] = true;
+
+        return response()->view('prints.invoice', compact('printData'))->header('Cache-Control', 'private, no-store');
+    }
+
+    public function sheet(string $uuid, DispatchQueue $queue, SalesPrintDocumentService $print)
+    {
+        return $this->customerPrint($uuid, $queue, $print);
     }
 
     public function incoming(Request $request): \Illuminate\Http\JsonResponse
@@ -166,12 +169,12 @@ class WarehouseShippingController extends Controller
             $before = (int) $invoice->total;
             $cost = (int) $validated['shipping_cost'];
             app(DispatchReview::class)->assertReceipts($invoice);
-            app(DispatchFreight::class)->check($invoice, true);
+            $charged = app(DispatchFreight::class)->apply($invoice, $type, $cost);
             $actor = $request->user();
             $sentAt = now();
             $invoice->forceFill([
                 'shipping_method_id' => $method->id,
-                // New sales keep all freight on the dispatch receipt. Preserve legacy cost reporting.
+                // Legacy company expenses use shipping_cost. Customer charges use shipping_price only.
                 ...($invoice->usesDispatchFreight() ? [] : ['shipping_cost' => $type === 'collect' ? 0 : $cost]),
                 'shipping_note' => $validated['shipping_note'] ?? null,
                 'shipped_at' => $sentAt, 'shipped_by' => $actor->id,
@@ -182,13 +185,13 @@ class WarehouseShippingController extends Controller
                 'mobile' => $invoice->customer_mobile ?: $invoice->customer?->mobile,
                 'address' => $address, 'address_source' => $source,
                 'method_name' => $method->name, 'method_type' => $type,
-                'freight' => $cost, 'charged' => 0, 'packages' => $validated['packages'],
+                'freight' => $cost, 'charged' => $charged, 'packages' => $validated['packages'],
                 'tracking_code' => $validated['tracking_code'] ?? null,
                 'operator_id' => $actor->id, 'operator_name' => (string) $actor->name, 'dispatched_at' => $sentAt,
             ]);
             $invoice->setRelation('dispatchReceipt', $receipt);
             $description = 'ارسال فاکتور ثبت شد. '.$method->name.'، '.$receipt->packages.' بسته';
-            if ($type === 'collect') $description .= '، پس‌کرایه با گیرنده';
+            if ($charged > 0) $description .= '، پس‌کرایه افزوده به بدهی مشتری '.SalesActivityFormat::fa(number_format($charged)).' ریال';
             if ($invoice->shipping_note) $description .= ' — '.$invoice->shipping_note;
             app(SalesHavalehHistoryService::class)->log($invoice, 'invoice_shipped', 'status',
                 Invoice::STATUS_READY_TO_SHIP, Invoice::STATUS_SHIPPED, $description, $actor->id);
@@ -299,7 +302,7 @@ class WarehouseShippingController extends Controller
                 (int) $sellerId,
                 'invoice_shipped',
                 'فاکتور مشتری شما ارسال شد',
-                SalesActivityFormat::fa('فاکتور شماره «' . $invoice->uuid . '» برای مشتری «' . ($invoice->customer_name ?: '---') . '» ارسال شد. روش ارسال ' . $shippingMethod->name . ($invoice->dispatchReceipt->method_type === 'collect' ? ' با پس‌کرایهٔ گیرنده ' : ' با کرایهٔ ') . number_format($invoice->dispatchReceipt->freight) . ' ریال.'),
+                SalesActivityFormat::fa('فاکتور شماره «' . $invoice->uuid . '» برای مشتری «' . ($invoice->customer_name ?: '---') . '» ارسال شد. روش ارسال ' . $shippingMethod->name . ($invoice->dispatchReceipt->charged > 0 ? '، پس‌کرایه افزوده به بدهی مشتری ' : '، کرایه ثبت‌شده بدون تغییر بدهی مشتری ') . number_format($invoice->dispatchReceipt->freight) . ' ریال.'),
                 route('vouchers.sales.show', $invoice->uuid),
                 ['level' => 'success', 'priority' => 'important', 'data' => ['document_type' => 'فاکتور', 'shipping_method' => $shippingMethod->name, 'shipping_cost' => $invoice->dispatchReceipt->freight, 'freight_charged' => $invoice->dispatchReceipt->charged], 'notifiable_type' => Invoice::class, 'notifiable_id' => $invoice->id, 'unique_key' => 'invoice_shipped:' . $invoice->id]
             );

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Exports\TopProductsExport;
 use App\Models\Invoice;
 use App\Services\SalesDocumentAccessService;
@@ -123,7 +124,7 @@ class TopProductsReportController extends Controller
 
         return view('finance.top-products.index', compact('filters', 'report', 'rows', 'chart') + [
             'categories' => $categories,
-            'sellers' => DB::table('users')->orderBy('name')->get(['id', 'name'])]);
+            'sellers' => User::query()->withoutArchived()->orderBy('name')->get(['id', 'name'])]);
     }
 
     public function detail(Request $request, TopProductsReportService $service)
@@ -159,7 +160,7 @@ class TopProductsReportController extends Controller
         $filters += $this->historyInfo($report);
         $report['rows'] = $this->selection($report, $filters);
         $filters['category_name'] = $filters['category_id'] ? DB::table('categories')->where('id', $filters['category_id'])->value('name') : 'همه';
-        $filters['seller_name'] = $filters['seller_id'] ? DB::table('users')->where('id', $filters['seller_id'])->value('name') : 'همه';
+        $filters['seller_name'] = $filters['seller_id'] ? User::find($filters['seller_id'], ['id', 'name'])?->name : 'همه';
         $filters['undated_invoices'] = $report['undated_invoices'];
         if ($request->format === 'print') {
             return view('finance.top-products.print', compact('filters', 'report'));

@@ -168,11 +168,12 @@ class CustomerSurveyDeskController extends Controller
         $this->access($r);
         $data = $r->validate(['page' => 'nullable|integer|min:1', 'q' => 'nullable|string|max:100']);
         $term = PersonnelDates::digits($data['q'] ?? '');
-        $forms = DB::table('customer_satisfactions')->selectRaw("id as survey_id, NULL as call_id, customer_name as name, customer_phone as phone, created_at as sort_date, submitted_at as date, 'answered' as result, purchase_status as purchase, creator_name as creator, answers, NULL as note, followup_id");
+        $creator = \App\Support\ArchivedUsers::nameSql('created_by', 'creator_name');
+        $forms = DB::table('customer_satisfactions')->selectRaw("id as survey_id, NULL as call_id, customer_name as name, customer_phone as phone, created_at as sort_date, submitted_at as date, 'answered' as result, purchase_status as purchase, {$creator} as creator, answers, NULL as note, followup_id");
         if ($term !== '') {
             $forms->where(fn ($q) => $q->where('customer_name', 'like', '%'.$term.'%')->orWhere('customer_phone', 'like', '%'.$term.'%'));
         }
-        $calls = DB::table('customer_survey_calls as call')->join('customers as c', 'c.id', '=', 'call.customer_id')->join('users as u', 'u.id', '=', 'call.operator_id')->where('call.result', '!=', 'answered')->selectRaw('NULL as survey_id, call.id as call_id, COALESCE(c.name,c.first_name) as name, c.mobile as phone, call.created_at as sort_date, call.created_at as date, call.result, NULL as purchase, u.name as creator, NULL as answers, call.note, call.followup_id');
+        $calls = DB::table('customer_survey_calls as call')->join('customers as c', 'c.id', '=', 'call.customer_id')->joinSub(\App\Support\ArchivedUsers::names(), 'u', 'u.id', '=', 'call.operator_id')->where('call.result', '!=', 'answered')->selectRaw('NULL as survey_id, call.id as call_id, COALESCE(c.name,c.first_name) as name, c.mobile as phone, call.created_at as sort_date, call.created_at as date, call.result, NULL as purchase, u.name as creator, NULL as answers, call.note, call.followup_id');
         if ($term !== '') {
             $calls->where(fn ($q) => $q->where('c.name', 'like', '%'.$term.'%')->orWhere('c.mobile', 'like', '%'.$term.'%'));
         }

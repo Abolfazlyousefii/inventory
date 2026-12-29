@@ -18,7 +18,7 @@
 
     $reviewingReceipts = $isRoute('sales-workflow.show') && request()->route('order')?->sales_stage === 'finance';
     $reviewingTerms = $isRoute('sales-workflow.*') && ! $reviewingReceipts;
-    $salesActive = $reviewingTerms || $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.sales-activity.*', 'commercial.satisfaction.*');
+    $salesActive = $reviewingTerms || $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.sales-activity.*', 'commercial.special-sales.*', 'commercial.satisfaction.*');
     $financeOperationsActive = $isRoute('finance.operations.*', 'finance.reports.payment-calculator.*', 'finance.saeidian-cheques.*');
     $financeReportsActive = $isRoute('finance.reports.*') && ! $financeOperationsActive;
     $financeActive = $reviewingReceipts || $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
@@ -36,7 +36,8 @@
     $correspondenceCountText = strtr((string) $correspondenceCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $correspondenceBadgeText = $correspondenceCount > 99 ? '۹۹+' : $correspondenceCountText;
     $quotaApproverVisible = $correspondenceUser instanceof \App\Models\User && app(\App\Services\SalesQuotaAccess::class)->canApprove($correspondenceUser);
-    $quotaPendingCount = $quotaApproverVisible ? app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($correspondenceUser) : 0;
+    $specialSalesVisible = $quotaApproverVisible || ($correspondenceUser instanceof \App\Models\User && app(\App\Services\SalesQuotaAccess::class)->isExecutive($correspondenceUser));
+    $quotaPendingCount = $specialSalesVisible ? app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($correspondenceUser) : 0;
     $quotaPendingBadge = $quotaPendingCount > 99 ? '۹۹+' : strtr((string) $quotaPendingCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $leaveMenuVisible = $correspondenceUser instanceof \App\Models\User && (
         \App\Support\PermissionCatalog::userHasPermission($correspondenceUser, 'personnel.leaves.use')
@@ -295,7 +296,12 @@
                         @endcanAnyPermission
                         @if(\App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'commercial.sales_activity.view') || $quotaApproverVisible)
                             <a class="sidebar-sublink {{ $is('commercial.sales-activity.index') }}" href="{{ route('commercial.sales-activity.index', $quotaApproverVisible && !\App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'commercial.sales_activity.view') ? ['tab'=>'quota_requests'] : []) }}">
-                                مدیریت فعالیت فروش @if($quotaApproverVisible)<span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-sales-quota-badge data-sales-quota-pending-count data-endpoint="{{ route('commercial.sales-activity.quota-requests.pending-count') }}" @if($quotaPendingCount === 0) hidden @endif>{{ $quotaPendingBadge }}</span>@endif
+                                مدیریت فعالیت فروش
+                            </a>
+                        @endif
+                        @if($specialSalesVisible)
+                            <a class="sidebar-sublink {{ $is('commercial.special-sales.*') }}" href="{{ route('commercial.special-sales.index') }}">
+                                فروش ویژه <span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-sales-quota-badge data-sales-quota-pending-count data-endpoint="{{ route('commercial.sales-activity.quota-requests.pending-count') }}" @if($quotaPendingCount === 0) hidden @endif>{{ $quotaPendingBadge }}</span>
                             </a>
                         @endif
                         @canPermission('commercial.satisfaction.manage')

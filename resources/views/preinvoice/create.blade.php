@@ -1467,8 +1467,8 @@ if ($salesWorkflow) {
                 <div id="salesQuotaRequestItems" tabindex="0" aria-label="جزئیات سهمیه هر تنوع" hidden></div>
                 <div id="salesQuotaRequestFields" hidden>
                     <label for="salesQuotaRequestReason">دلیل درخواست افزایش سهمیه</label>
-                    <textarea id="salesQuotaRequestReason" rows="3" minlength="5" maxlength="1500" required placeholder="نیاز مشتری را در حداقل ۵ نویسه توضیح دهید."></textarea>
-                    <p>پس از تأیید سهمیه، همین پیش‌فاکتور را ثبت نهایی کنید. تأیید سهمیه به‌تنهایی موجودی را رزرو نمی‌کند.</p>
+                    <textarea id="salesQuotaRequestReason" rows="3" minlength="5" maxlength="1500" required aria-describedby="salesQuotaRequestHelp" placeholder="نیاز مشتری را در حداقل ۵ نویسه توضیح دهید."></textarea>
+                    <p id="salesQuotaRequestHelp"></p>
                 </div>
                 <div class="sales-quota-request-dialog__actions">
                     <button type="button" class="btn btn-light border" id="salesQuotaRequestClose">بازگشت و اصلاح تعداد</button>
@@ -1622,9 +1622,11 @@ if ($salesWorkflow) {
                 <div role="status" aria-live="polite">
                     <strong data-sales-quota-title>سهمیه هفتگی مشتری</strong>
                     <p data-sales-quota-status></p>
+                    <p data-sales-quota-reason hidden></p>
                     <p data-sales-quota-connection hidden></p>
                 </div>
                 <div class="sales-quota-request-actions">
+                    <a href="{{ route('preinvoice.my.index') }}" class="btn btn-success" id="salesQuotaRequestFollowUp" hidden>پیگیری در پیش‌فاکتورهای من</a>
                     <button type="button" class="btn btn-warning" id="salesQuotaRequestOpen" hidden>بررسی سهمیه</button>
                     <button type="button" class="btn btn-light" id="salesQuotaRequestRefresh">بررسی وضعیت</button>
                     <button type="button" class="btn btn-outline-secondary" id="salesQuotaRequestCancel" hidden>لغو درخواست</button>
@@ -2377,7 +2379,7 @@ if ($salesWorkflow) {
 		function saveDbAutosaveNow() {
 			// Returned/expired documents must retain their status until an explicit form submit.
 			// The server autosave endpoint only accepts ordinary drafts.
-			if (!ENABLE_SERVER_AUTOSAVE) return Promise.resolve();
+			if (!ENABLE_SERVER_AUTOSAVE || window.PreinvoiceQuota?.isSubmitted()) return Promise.resolve();
 			const pending = autosaveQueue.then(persistDbAutosave);
 			autosaveQueue = pending.catch(() => {});
 			return pending;
@@ -2487,7 +2489,7 @@ if ($salesWorkflow) {
 		}
 
 		function saveLocalDraftNow() {
-			if (isBootingPage || isHydratingLocalDraft || isSubmittingProgrammatically) return;
+			if (isBootingPage || isHydratingLocalDraft || isSubmittingProgrammatically || window.PreinvoiceQuota?.isSubmitted()) return;
 
 			if (IS_EDIT) {
 				scheduleDbAutosave(0);
@@ -2745,7 +2747,7 @@ if ($salesWorkflow) {
 		}
 
 		async function refreshCollaborativeDraft(resolveConflicts = false) {
-			if (!currentAutosaveUuid || IS_EDIT || isHydratingLocalDraft || isSubmittingProgrammatically || collaborativeBusy) return;
+			if (!currentAutosaveUuid || IS_EDIT || isHydratingLocalDraft || isSubmittingProgrammatically || collaborativeBusy || window.PreinvoiceQuota?.isSubmitted()) return;
 			collaborativeBusy = true;
 			try {
 				const remoteDraft = await fetchFreshDbAutosaveDraft(currentAutosaveUuid);
@@ -2885,7 +2887,7 @@ if ($salesWorkflow) {
 		}
 
 		function releaseTokenWithBeacon() {
-			if (isSubmittingProgrammatically) return;
+			if (isSubmittingProgrammatically || window.PreinvoiceQuota?.isSubmitted()) return;
 			const token = normalize(document.getElementById('reservation_token')?.value) || normalize(localStorage.getItem(RESERVATION_TOKEN_KEY));
 			if (!token || !navigator.sendBeacon) return;
 			const payload = new FormData();
@@ -3621,9 +3623,14 @@ if ($salesWorkflow) {
 			const customerMobile = normalize(document.getElementById('customer_mobile')?.value);
 			const hasProducts = document.querySelectorAll('#groupProductsInputs input[name$="[quantity]"]').length > 0;
 			const ok = !!customerName && !!customerMobile && hasProducts;
-			if (btn) btn.disabled = !ok;
-			if (draftBtn) draftBtn.disabled = !ok;
-			if (ok) {
+            const submitted = window.PreinvoiceQuota?.isSubmitted();
+            const pending = window.PreinvoiceQuota?.isPending();
+			if (btn) btn.disabled = !ok || submitted || pending;
+			if (draftBtn) draftBtn.disabled = !ok || submitted;
+			if (submitted || pending) {
+                hint.textContent = submitted ? 'پیش‌فاکتور به مدیر فروش ارسال شد.' : 'درخواست سهمیه در حال بررسی است.';
+                hint.style.color = '';
+            } else if (ok) {
 				hint.textContent = 'آماده ذخیره یا ثبت نهایی.';
 				hint.style.color = '#178c63';
 			} else {
@@ -3731,7 +3738,7 @@ if ($salesWorkflow) {
 		async function submitGuard(e) {
 			if (isSubmittingProgrammatically) return true;
 			e.preventDefault();
-			if (submitGuardActive) return false;
+			if (submitGuardActive || window.PreinvoiceQuota?.isSubmitted()) return false;
 			submitGuardActive = true;
 			const submitter = e.submitter || document.activeElement;
 			const intent = submitter?.value === 'draft' ? 'draft' : 'submit';
@@ -3984,6 +3991,20 @@ if ($salesWorkflow) {
 
 			setTimeout(() => document.getElementById('motherCodeInput')?.focus(), 200);
             window.PreinvoiceQuotaBridge = {
+                canAutoSubmit: () => SALES_WORKFLOW && ENABLE_SERVER_AUTOSAVE && !!document.getElementById('sales_note')?.value.trim(),
+                onStateChange: () => {
+                    const submitted = window.PreinvoiceQuota.isSubmitted();
+                    document.querySelectorAll('#orderForm > .soft-card, #orderForm > .soft-card-lg').forEach(section => {
+                        section.inert = submitted;
+                    });
+                    if (submitted) {
+                        clearTimeout(autosaveTimer);
+                        clearTimeout(localDraftSaveTimer);
+                        autosaveDirty = false;
+                        updateLocalDraftStatus('به مدیر فروش ارسال شد', true);
+                    }
+                    updateSubmitState();
+                },
                 ensureSaved: async () => {
                     if (isHydratingLocalDraft || isSubmittingProgrammatically) throw new Error('ابتدا منتظر پایان ذخیره پیش‌نویس بمانید.');
                     if (ENABLE_SERVER_AUTOSAVE) {

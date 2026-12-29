@@ -34,6 +34,17 @@ class AssetPersonnel extends Model
         return $this->hasMany(AssetDocument::class, 'personnel_id');
     }
 
+    public function scopeWithoutArchived($query)
+    {
+        return $query->where(fn ($q) => $q->whereNull('user_id')
+            ->orWhereNotIn('user_id', \App\Support\ArchivedUsers::ids()));
+    }
+
+    public function resolveRouteBindingQuery($query, $value, $field = null)
+    {
+        return parent::resolveRouteBindingQuery($query, $value, $field)->withoutArchived();
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');

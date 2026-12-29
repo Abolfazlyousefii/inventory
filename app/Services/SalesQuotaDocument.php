@@ -7,11 +7,24 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SalesQuotaApproval;
 use App\Models\Warehouse;
+use App\Support\SalesWorkflow;
 use Illuminate\Validation\ValidationException;
 
 /** Order identity for quota purposes. Prices, row IDs and notes are deliberately excluded. */
 final class SalesQuotaDocument
 {
+    public static function isLiveReferral(PreinvoiceOrder $order): bool
+    {
+        return $order->status === PreinvoiceOrder::STATUS_PENDING_FINANCE && $order->sales_stage === 'returned'
+            && SalesWorkflow::enabled() && !$order->stock_released_at && $order->stock_frozen_until?->isFuture();
+    }
+
+    public static function editableStage(PreinvoiceOrder $order): bool
+    {
+        return in_array($order->status, [PreinvoiceOrder::STATUS_DRAFT, PreinvoiceOrder::STATUS_RETURNED_TO_SALES,
+            PreinvoiceOrder::STATUS_RESERVATION_EXPIRED], true) || self::isLiveReferral($order);
+    }
+
     public static function saved(PreinvoiceOrder $order): array
     {
         return self::canonical($order->items()->get(['product_id','variant_id','source_warehouse_id','quantity'])->toArray());
@@ -63,7 +76,7 @@ final class SalesQuotaDocument
             ], $input['products']));
         }
         $proposed = $saved !== $lines;
-        if ($proposed && !in_array($order->status, [PreinvoiceOrder::STATUS_RETURNED_TO_SALES, PreinvoiceOrder::STATUS_RESERVATION_EXPIRED], true)) {
+        if ($proposed && ($order->status === PreinvoiceOrder::STATUS_DRAFT || !self::editableStage($order))) {
             abort(409, 'اقلام فرم با نسخه ذخیره‌شده یکسان نیست. پس از پایان ذخیره پیش‌نویس دوباره بررسی کنید.');
         }
         // A returned document stays untouched. Only the server-resolved proposal is shown to the manager.

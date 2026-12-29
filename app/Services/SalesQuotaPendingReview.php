@@ -32,10 +32,13 @@ final class SalesQuotaPendingReview
         $requesters = User::whereKey($requests->pluck('requester_id')->unique()->all())
             ->with(['permissions', 'roles.permissions'])->get()->filter(fn ($user) => $this->access->canRequest($user))->keyBy('id');
         $orders = PreinvoiceOrder::whereKey($requests->pluck('preinvoice_order_id')->unique()->all())
-            ->whereIn('status', [PreinvoiceOrder::STATUS_DRAFT, PreinvoiceOrder::STATUS_RETURNED_TO_SALES, PreinvoiceOrder::STATUS_RESERVATION_EXPIRED])
+            ->whereIn('status', [PreinvoiceOrder::STATUS_DRAFT, PreinvoiceOrder::STATUS_RETURNED_TO_SALES,
+                PreinvoiceOrder::STATUS_RESERVATION_EXPIRED, PreinvoiceOrder::STATUS_PENDING_FINANCE])
             ->whereDoesntHave('invoice')
             ->with('items:preinvoice_order_id,product_id,variant_id,source_warehouse_id,quantity')
-            ->get(['id', 'uuid', 'status', 'external_order_id', 'created_by', 'seller_id', 'customer_id', 'draft_token'])->keyBy('id');
+            ->get(['id', 'uuid', 'status', 'external_order_id', 'created_by', 'seller_id', 'customer_id', 'draft_token',
+                'sales_stage', 'stock_released_at', 'stock_frozen_until'])
+            ->filter(fn ($order) => SalesQuotaDocument::editableStage($order))->keyBy('id');
         $sources = Warehouse::pluck('type', 'id')->all();
 
         foreach ($requests->groupBy('rule_id') as $ruleId => $group) {
@@ -56,6 +59,19 @@ final class SalesQuotaPendingReview
                 }
                 if ($proposal !== null && !hash_equals((string) $approval->document_version, SalesQuotaDocument::version($order, $saved))) continue;
                 $lines = $proposal ?? $saved;
+                // A referred order still has its original commitment. Exclude only that order
+                // from this customer's usage, exactly as the final locked submission does.
+                if (SalesQuotaDocument::isLiveReferral($order)) {
+                    try {
+                        $assessment = app(SalesLimitGuard::class)->assessWeeklyOrder(
+                            $order, $rule, true, SalesQuotaDocument::centralQuantities($lines), false
+                        );
+                    } catch (ValidationException) {
+                        continue;
+                    }
+                    if ($assessment['results']) yield [$approval, $order, $rule, $assessment, $lines];
+                    continue;
+                }
                 foreach ($lines as $line) {
                     if (!$line['source_warehouse_id'] && $line['variant_id']) $variants[$line['variant_id']] = true;
                 }

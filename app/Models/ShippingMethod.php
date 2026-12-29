@@ -21,7 +21,7 @@ class ShippingMethod extends Model
 
     public const DISPATCH_TYPES = [
         'prepaid' => 'پیش‌کرایه',
-        'collect' => 'پس‌کرایه (پرداخت به باربری)',
+        'collect' => 'پس‌کرایه (به حساب مشتری)',
         'pickup' => 'تحویل حضوری',
     ];
 

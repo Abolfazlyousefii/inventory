@@ -51,6 +51,21 @@ class HallCorrespondenceTest extends TestCase
 
     private User $recipient;
 
+    public function test_archived_participants_are_masked_in_the_dashboard_and_events_without_dropping_letters(): void
+    {
+        $letter = $this->letter();
+        $before = $this->fingerprint();
+        config(['personnel.archived_user_ids'=>[$this->sender->id, $this->recipient->id]]);
+        $this->unlock()->getJson('/hall/correspondence')->assertOk()
+            ->assertJsonPath('summary.total', 1)->assertJsonCount(0, 'overview.owners')
+            ->assertJsonPath('items.0.sender', 'همکار سابق')
+            ->assertJsonPath('items.0.waiting_on.0', 'همکار سابق')
+            ->assertJsonPath('overview.recent.0.actor', 'همکار سابق');
+        $this->getJson('/hall/correspondence/'.$letter->id.'/history')->assertOk()
+            ->assertJsonPath('items.0.actor', 'همکار سابق');
+        $this->assertSame($before, $this->fingerprint());
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

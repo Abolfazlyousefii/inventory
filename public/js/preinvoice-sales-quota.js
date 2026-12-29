@@ -13,11 +13,14 @@
     const retry = byId('salesQuotaReviewRetry');
     const refresh = byId('salesQuotaRequestRefresh');
     const reason = byId('salesQuotaRequestReason');
+    const help = byId('salesQuotaRequestHelp');
     const fields = byId('salesQuotaRequestFields');
     const feedback = byId('salesQuotaRequestFeedback');
     const items = byId('salesQuotaRequestItems');
     const heading = panel.querySelector('[data-sales-quota-title]');
     const status = panel.querySelector('[data-sales-quota-status]');
+    const submittedReason = panel.querySelector('[data-sales-quota-reason]');
+    const followUp = byId('salesQuotaRequestFollowUp');
     const connection = panel.querySelector('[data-sales-quota-connection]');
     const bridge = () => window.PreinvoiceQuotaBridge;
     const fa = value => new Intl.NumberFormat('fa-IR').format(Number(value));
@@ -41,6 +44,18 @@
     let dirty = false;
     let hasRequestHistory = false;
     let offerKey = '';
+
+    const submitted = data => data?.status === 'consumed' && data.submitted_to_manager === true;
+    const isSubmitted = () => submitted(active);
+    const isPending = () => active?.status === 'pending' && !proposalMismatch(active);
+    function setActive(data) {
+        const wasSubmitted = isSubmitted();
+        const wasPending = active?.status === 'pending';
+        active = data;
+        if (wasSubmitted !== isSubmitted() || wasPending !== (active?.status === 'pending')) {
+            bridge().onStateChange?.();
+        }
+    }
 
     // Ignore prices, notes and line ordering. The server independently checks the saved document.
     function lineKey(rows) {
@@ -108,6 +123,7 @@
         panel.dataset.tone = tone;
         heading.textContent = title;
         status.textContent = message;
+        submittedReason.hidden = followUp.hidden = true;
         connection.hidden = true;
         open.hidden = cancel.hidden = true;
     }
@@ -148,7 +164,7 @@
         note('');
         hasRequestHistory = data.status !== 'none';
         if (data.status === 'none') {
-            active = null;
+            setActive(null);
             panel.hidden = true;
             if (panel.dataset.errorCode === 'SALES_QUOTA_APPROVAL_REQUIRED' || (offerKey && offerKey === currentKey())) {
                 panelMessage('بررسی سهمیه هفتگی', 'برای ارسال درخواست، ابتدا تعداد و مانده سهمیه را بررسی کنید.');
@@ -157,13 +173,29 @@
             return;
         }
         offerKey = '';
-        active = data;
+        setActive(data);
         const mismatch = proposalMismatch(data);
         const number = data.request_id ? ' · درخواست ' + fa(data.request_id) : '';
         const approved = data.status === 'approved';
         const pending = data.status === 'pending';
+        const executive = data.stage === 'executive';
+        let label = labels[data.status];
         let message = text(data.message, labels[data.status]);
-        if (pending) message = 'درخواست در کارتابل مدیر فروش است. نیازی به ارسال مجدد نیست. پس از تصمیم مدیر، وضعیت همین‌جا به‌روز می‌شود.';
+        if (pending) {
+            if (executive) {
+                label = 'در انتظار تأیید مهندس دست‌آموز';
+                message = 'مدیر فروش درخواست را تأیید کرد. درخواست برای تأیید نهایی سهمیه به مهندس دست‌آموز ارسال شد.';
+            } else {
+                message = data.requires_executive
+                    ? 'پس از تأیید مدیر فروش، درخواست برای مهندس دست‌آموز ارسال می‌شود.'
+                    : 'درخواست سهمیه در کارتابل مدیر فروش است.';
+            }
+            message += ' نیازی به ارسال مجدد نیست. وضعیت همین‌جا به‌روز می‌شود.';
+        }
+        if (isSubmitted()) {
+            label = 'سهمیه تأیید و پیش‌فاکتور ارسال شد';
+            message = 'پیش‌فاکتور برای بررسی شرایط فروش به مدیر فروش ارسال شد. نیازی به ارسال مجدد نیست.';
+        }
         if (approved) {
             message = 'همین پیش‌فاکتور را بدون تغییر اقلام به ' + destination + ' ارسال کنید.';
             const until = Date.parse(data.approval_expires_at);
@@ -176,7 +208,9 @@
         }
         const teamBlocked = data.review_blocker === 'team';
         const retryable = ['rejected','cancelled','expired','stale'].includes(data.status);
-        if (data.status === 'rejected' && data.decision_reason) message = 'دلیل مدیر فروش: ' + data.decision_reason;
+        if (data.status === 'rejected' && data.decision_reason) {
+            message = (executive ? 'دلیل رد از سوی مهندس دست‌آموز: ' : 'دلیل رد از سوی مدیر فروش: ') + data.decision_reason;
+        }
         if (retryable && !teamBlocked) {
             if (data.status === 'stale') message = 'درخواست قبلی در حال حاضر معتبر نیست.';
             message += ' برای همین پیش‌فاکتور «بررسی و درخواست مجدد» را بزنید. پس از بررسی سهمیه، دلیل را بنویسید و درخواست تازه را ارسال کنید.';
@@ -185,9 +219,14 @@
             message = 'اقلام فعلی با درخواست ثبت‌شده یکسان نیستند. پیش از ارسال، تعدادها را بررسی کنید.';
         }
         const title = teamBlocked ? 'عضویت در تیم فروش باید بررسی شود'
-            : mismatch && (pending || approved) ? 'اقلام پیش‌فاکتور تغییر کرده‌اند' : labels[data.status];
+            : mismatch && (pending || approved) ? 'اقلام پیش‌فاکتور تغییر کرده‌اند' : label;
         panelMessage(title + number,
-            message, approved && !mismatch ? 'approved' : 'warning');
+            message, isSubmitted() || (approved && !mismatch) ? 'approved' : 'warning');
+        followUp.hidden = !isSubmitted();
+        if (pending && data.reason) {
+            submittedReason.textContent = 'دلیل درخواست شما: ' + data.reason;
+            submittedReason.hidden = false;
+        }
         cancel.hidden = !(data.can_cancel ?? (pending || approved)) || !data.uuid;
         if (teamBlocked) showReviewButton('بررسی دوباره سهمیه');
         else if (retryable) showReviewButton('بررسی و درخواست مجدد');
@@ -234,18 +273,24 @@
             card.append(element('h4', name));
             if (row.code) card.append(element('small', 'کد تنوع ' + row.code));
             const metrics = document.createElement('dl');
-            for (const [label, value] of [
+            if (row.low_stock_exempt === true) card.append(element('small', 'این تنوع از سهمیه هفتگی معاف است.'));
+            const details = row.low_stock_exempt === true ? [
+                ['تعداد درخواستی',row.requested], ['قابل رزرو',row.available_stock],
+            ] : [
                 ['تعداد درخواستی',row.requested], ['مازاد بر سهمیه',row.excess], ['مصرف پس از ثبت',row.projected_usage],
                 ['مصرف این هفته',row.used], ['سقف عادی',row.normal_cap], ['مانده عادی',row.normal_remaining],
-                ['موجودی مبنا',row.base_quantity], ['قابل رزرو',row.available_stock], ['سقف قطعی',row.absolute_cap],
-            ]) {
+                ['موجودی مبنا',row.base_quantity], ['قابل رزرو',row.available_stock], ['سقف با تأیید مدیر',row.absolute_cap],
+            ];
+            for (const [label, value] of details) {
                 const metric = document.createElement('div');
                 metric.append(element('dt', label), element('dd', value == null ? '—' : fa(value)));
                 metrics.append(metric);
             }
             card.append(metrics);
-            if (['absolute_limit','stock'].includes(row.result)) {
-                const maximum = row.absolute_available ?? Math.min(row.available_stock, row.absolute_remaining);
+            if (row.result === 'absolute_limit') {
+                card.append(element('p', 'بیش از ۵۰٪ موجودی مبنا · نیازمند تأیید مدیر فروش و مهندس دست‌آموز'));
+            } else if (row.result === 'stock') {
+                const maximum = row.available_stock;
                 if (Number.isFinite(Number(maximum))) card.append(element('strong', 'حداکثر تعداد قابل ثبت: ' + fa(maximum) + ' عدد'));
             }
             items.append(card);
@@ -253,13 +298,15 @@
         items.hidden = !items.childElementCount;
     }
     function changed() {
+        if (isSubmitted()) return;
         const key = currentKey();
         if (signature === key) return;
         signature = key;
         offerKey = '';
         stopReading();
         if (!active && !review && panel.hidden && !dialog.open) return;
-        active = review = null;
+        review = null;
+        setActive(null);
         dirty = true;
         panelMessage('اقلام یا مشتری تغییر کرده‌اند', 'برای اطلاع از سهمیه فعلی، پیش‌فاکتور را دوباره بررسی کنید.');
         showReviewButton();
@@ -271,10 +318,10 @@
         }
     }
 
-    // Only the seller's explicit finance click may continue to the existing submit path.
+    // Only an explicit seller click may continue to the existing submit path.
     // Preview failures never authorize a sale. The transaction always runs SalesLimitGuard.
     async function check(beforeSubmit = false) {
-        if (busy) return false;
+        if (busy || isSubmitted()) return false;
         stopReading();
         lock(true);
         review = null;
@@ -287,6 +334,7 @@
             dialogMessage('در حال بررسی اقلام و سهمیه مشتری…');
         }
         let key;
+        let previewReceived = false;
         try {
             if (!beforeSubmit) await bridge().ensureSaved();
             const snapshot = bridge().snapshot();
@@ -296,35 +344,42 @@
             }
             key = signature = keyOf(snapshot);
             const result = await api(panel.dataset.previewUrl, snapshot);
+            previewReceived = true;
             if (key !== currentKey() || String(result.draft_uuid) !== String(snapshot.draft_uuid)) {
                 throw Object.assign(new Error('اقلام یا پیش‌فاکتور تغییر کرده است. دوباره بررسی کنید.'), {status:409});
             }
             dirty = false;
             offerKey = '';
-            if (result.status === 'normal' && beforeSubmit) return true;
             if (!['blocked','normal','approval_required'].includes(result.status)) throw new Error('بررسی سهمیه امکان‌پذیر نیست.');
             const required = result.status === 'approval_required';
             const blocked = result.status === 'blocked';
             const rows = Array.isArray(result.items) ? result.items : [];
-            if (required && (!result.document_version || !rows.some(row => row.result === 'approval_required'))) {
-                throw new Error('جزئیات سهمیه کامل نیست. دوباره بررسی کنید.');
+            const needsExecutive = result.requires_executive === true || rows.some(row => row.result === 'absolute_limit');
+            if (required && (!result.document_version || !rows.some(row => ['approval_required','absolute_limit'].includes(row.result))
+                || rows.some(row => row.result === 'stock'))) {
+                throw Object.assign(new Error('جزئیات سهمیه کامل نیست. دوباره بررسی کنید.'), {status:409});
             }
-            if (result.active_request_status || (required && active?.status === 'pending')) {
+            if (result.active_request_status || isPending()) {
                 const fresh = await api(statusUrl(snapshot.draft_uuid));
                 if (key !== currentKey()) throw Object.assign(new Error('اقلام تغییر کرده‌اند. دوباره بررسی کنید.'), {status:409});
                 const current = ['pending','approved'].includes(fresh.status) && !proposalMismatch(fresh);
-                if (current || result.active_request_status) {
+                if (current || submitted(fresh) || result.active_request_status) {
                     if (dialog.open) dialog.close();
                     updateStatus(fresh);
                     panel.scrollIntoView({block:'center'});
                     return beforeSubmit && current && fresh.status === 'approved';
                 }
             }
-            active = null;
-            const hardLimit = blocked && rows.some(row => ['stock','absolute_limit'].includes(row.result));
-            const title = required ? (hasRequestHistory ? 'درخواست مجدد افزایش سهمیه' : 'درخواست افزایش سهمیه')
+            setActive(null);
+            if (result.status === 'normal' && beforeSubmit) return true;
+            const hardLimit = blocked && rows.some(row => row.result === 'stock');
+            const requestType = needsExecutive ? 'فروش ویژه' : 'افزایش سهمیه';
+            const title = required ? (hasRequestHistory ? 'درخواست مجدد ' : 'درخواست ') + requestType
                 : hardLimit ? 'اصلاح تعداد اقلام' : 'بررسی سهمیه';
-            const message = text(result.message, required ? 'برای تعداد بیشتر، تأیید مدیر فروش لازم است.' :
+            const guidance = needsExecutive
+                ? 'مصرف هفتگی مشتری از ۵۰٪ موجودی مبنا بیشتر می‌شود. درخواست ابتدا به مدیر فروش و پس از تأیید او به مهندس دست‌آموز می‌رسد.'
+                : 'مصرف هفتگی مشتری از ۳۰٪ موجودی مبنا بیشتر می‌شود. برای افزایش سهمیه تا ۵۰٪، تأیید مدیر فروش کافی است.';
+            const message = required ? guidance : text(result.message,
                 blocked ? 'شرایط ثبت این اقلام فراهم نیست. تعدادها را بررسی کنید.' : 'می‌توانید پیش‌فاکتور را به ' + destination + ' ارسال کنید.');
             panelMessage(title, message, hardLimit ? 'blocked' : required || blocked ? 'warning' : 'approved');
             if (required) {
@@ -340,12 +395,19 @@
             showItems(rows);
             if (required) {
                 review = {key, payload: {...snapshot, document_version: String(result.document_version), request_key: requestKey()}};
-                send.textContent = hasRequestHistory ? 'ارسال درخواست جدید برای مدیر فروش' : 'ارسال درخواست برای مدیر فروش';
+                const autoSubmit = bridge().canAutoSubmit?.() && !result.proposed_only;
+                if (autoSubmit) review.payload.auto_submit = 1;
+                help.textContent = autoSubmit
+                    ? 'پس از تأیید سهمیه، در صورت امکان پیش‌فاکتور خودکار برای بررسی شرایط فروش به مدیر فروش ارسال می‌شود. اگر ارسال انجام نشد، همین‌جا راهنمای ارسال دستی را می‌بینید.'
+                    : 'پس از تأیید سهمیه، همین پیش‌فاکتور را به ' + destination + ' ارسال کنید. درخواست سهمیه به‌تنهایی موجودی را رزرو نمی‌کند.';
+                send.textContent = needsExecutive ? 'ارسال درخواست فروش ویژه به مدیر فروش'
+                    : hasRequestHistory ? 'ارسال درخواست جدید برای مدیر فروش' : 'ارسال درخواست برای مدیر فروش';
                 allowRequest(true);
             }
             return false;
         } catch (error) {
-            if (beforeSubmit && (!key || key === currentKey()) &&
+            // A failed status lookup must not override a preview that has already identified a pending request.
+            if (beforeSubmit && !previewReceived && !isPending() && (!key || key === currentKey()) &&
                 (active?.status === 'approved' || (!error.session && error.status !== 409))) return true;
             if (!dialog.open) dialog.showModal();
             dialogMessage(text(error.message, 'بررسی سهمیه انجام نشد. ارتباط را بررسی و دوباره تلاش کنید.'));
@@ -418,7 +480,8 @@
         stopReading();
         dirty = false;
         signature = currentKey();
-        active = review = null;
+        review = null;
+        setActive(null);
         hasRequestHistory = false;
         offerKey = '';
         reason.value = '';
@@ -435,6 +498,6 @@
     window.addEventListener('focus', refreshStatus);
     window.addEventListener('preinvoice:quota-draft-ready', restored);
     window.addEventListener('pagehide', stopReading);
-    window.PreinvoiceQuota = {beforeSubmit: () => check(true), changed};
+    window.PreinvoiceQuota = {beforeSubmit: () => check(true), changed, isPending, isSubmitted};
     Promise.resolve(window.PreinvoiceQuotaReady).then(restored);
 })();

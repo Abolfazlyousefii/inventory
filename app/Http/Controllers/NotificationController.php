@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\SystemNotification;
 use App\Models\User;
+use App\Services\ArchivedNoticeNames;
 use App\Services\MessengerNotificationService;
 use App\Services\Personnel\LeaveDecisionActions;
 use App\Services\Correspondence\UnreadCorrespondence;
@@ -22,6 +23,7 @@ class NotificationController extends Controller
         $user = $request->user();
         $filter = $this->filter($request);
         $notifications = $this->listing($user, $filter)->paginate(20)->withQueryString();
+        ArchivedNoticeNames::mask($notifications->getCollection(), $user);
         $notifications->getCollection()->each(fn (SystemNotification $notice) => $this->present($notice, $user));
         $unreadCount = $this->countFor($user);
 
@@ -39,6 +41,7 @@ class NotificationController extends Controller
             $notifications = $this->listing($user, $filter)->paginate($perPage, ['*'], 'page', $notifications->lastPage());
         }
 
+        ArchivedNoticeNames::mask($notifications->getCollection(), $user);
         $personnelNotifications = $notifications->getCollection()
             ->where('type', 'personnel.workflow')->where('user_id', $user->id);
         $decisions = $personnelNotifications->isEmpty() ? []

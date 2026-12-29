@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\ArchivedUsers;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class PersonnelEntry extends Model
@@ -40,6 +42,21 @@ class PersonnelEntry extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    // Advances copy the employee's name into the payload. Expense payees are independent.
+    public function displayBeneficiary(): ?string
+    {
+        $name = $this->payload['beneficiary'] ?? null;
+
+        return $this->kind === 'advance' ? ArchivedUsers::display($this->user_id, $name) : $name;
+    }
+
+    public function scopeWhereBeneficiaryLike(Builder $query, string $term): Builder
+    {
+        return $query->where('payload->beneficiary', 'like', $term)
+            ->where(fn (Builder $q) => $q->where('kind', '!=', 'advance')
+                ->orWhereNotIn('user_id', ArchivedUsers::ids()));
     }
 
     public function advanceDocument(): \Illuminate\Database\Eloquent\Relations\HasOne

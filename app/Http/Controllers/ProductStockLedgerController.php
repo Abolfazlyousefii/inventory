@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Support\ArchivedUsers;
 use App\Models\{Product, ProductVariant, StockMovement, Invoice, Purchase};
 use App\Services\AutomaticBundleAvailabilityService;
 use App\Support\AutomaticBundlePlan;
@@ -110,7 +111,7 @@ class ProductStockLedgerController extends Controller
             ->leftJoin('users as u', 'u.id', '=', 'e.actor_id')
             ->whereIn('e.bundle_variant_id', $ids)
             ->orderByDesc('e.created_at')->orderByDesc('e.id')
-            ->paginate(15, ['e.id','e.event_id','e.action','e.reason','e.details','e.created_at', 'u.name as actor_name'], 'bundle_events_page')
+            ->paginate(15, ['e.id','e.event_id','e.action','e.reason','e.details','e.created_at', DB::raw(ArchivedUsers::nameSql('u.id', 'u.name').' AS actor_name')], 'bundle_events_page')
             ->withQueryString();
         // One lookup for all variants referenced by the visible audit page.
         $decoded = $events->getCollection()->mapWithKeys(fn ($event) => [$event->id => json_decode($event->details, true) ?: []]);

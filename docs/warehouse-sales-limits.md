@@ -65,6 +65,31 @@ drafts, expired or released commitments, cancelled invoices, external orders
 and showroom lines do not count. A resubmission excludes itself. No sales
 return credit is applied to usage.
 
+## Weekly customer quota for all variants
+
+The weekly rule starts at its configured activation time, which can be the
+following Saturday. It does not retroactively revoke a submitted order.
+For each covered central variant, the ordinary allowance is 30% of that
+week's fixed basis per customer. When exceptions are enabled, the sales
+manager can authorize cumulative usage up to 50% of the basis. Both
+percentages round down. Above 50%, the sales manager must forward the
+request for final approval by the assigned executive. Even with both
+approvals, the order cannot exceed the currently sellable stock.
+Approval to increase quota is separate from the manager's sales-terms review.
+
+When only 1–4 units of the variant are sellable immediately before this
+order, all remaining units can be sold without a weekly quota approval.
+Reconstruct that quantity by including this order's own valid holds once.
+Other orders' holds stay excluded. Do not subtract the requested quantity
+before deciding the exemption. At 5 units or more the weekly limits apply
+again, including earlier commitments in the same week. Nothing may exceed
+physical availability. Independent rules, such as a separate daily limit,
+remain in effect. Recheck at submission and on quantity increases.
+
+An unexpired referral to the seller retains its original hold. When proposing
+revised quantities, exclude that order's own prior usage from the weekly
+total during preview, manager review, and final resubmission.
+
 ## Access and integrity
 
 The existing `page.warehouse.sales_limits` permission covers all configuration

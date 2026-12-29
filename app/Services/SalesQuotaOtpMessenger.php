@@ -47,7 +47,7 @@ final class SalesQuotaOtpMessenger
 
     public function send(User $manager, string $preinvoiceNumber, string $code): void
     {
-        $phone = $this->access->approverPhone($manager);
+        $phone = $this->access->reviewPhone($manager);
         if (!$phone) throw new RuntimeException('شماره همراه مدیر فروش معتبر نیست.');
 
         $this->assertConfigured();

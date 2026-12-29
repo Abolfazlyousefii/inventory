@@ -5,7 +5,8 @@ namespace Tests\Feature;
 use App\Models\{Cheque, Customer, CustomerLedger, Invoice, InvoicePayment, PreinvoiceOrder, ShippingMethod, User};
 use App\Services\{CustomerLedgerService, PaymentRegistrationService, ReceivedChequeCollection};
 use App\Services\SalesWorkflow\DispatchReview;
-use App\Support\JalaliDate;
+use App\Support\{JalaliDate, SalesDocumentTotals};
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -53,7 +54,7 @@ final class DispatchReviewTest extends TestCase
         ], $customer->id, $this->actor->id);
         $order->forceFill(['sales_stage'=>'completed', 'sales_terms'=>[
             'shipping_at_dispatch'=>true,
-            'plan'=>['total'=>90_000, 'increase'=>0, 'cash'=>20_000, 'open_account'=>true, 'open_amount'=>10_000,
+            'plan'=>['total'=>90_000, 'net'=>90_000, 'increase'=>0, 'cash'=>20_000, 'open_account'=>true, 'open_amount'=>10_000,
                 'cheques'=>[['amount'=>60_000, 'due_date'=>JalaliDate::date($date)]]],
             'approved_receipts'=>[
                 ['id'=>$this->cash->id, 'method'=>'cash', 'amount'=>20_000, 'due_date'=>null],
@@ -63,10 +64,17 @@ final class DispatchReviewTest extends TestCase
         $this->payload = ['shipping_cost'=>0, 'shipping_method_id'=>ShippingMethod::create(['name'=>'پیک', 'price'=>0])->id];
     }
 
-    private function snapshot(): array
+    private function snapshot(?int $changingDebitId = null): array
     {
         return collect(['warehouse_stocks','customer_ledgers','invoice_payments','invoice_payment_allocations','cheques','invoice_items'])
-            ->mapWithKeys(fn ($table) => [$table=>DB::table($table)->get()->toJson()])->all();
+            ->mapWithKeys(function ($table) use ($changingDebitId) {
+                $rows = DB::table($table)->get();
+                if ($table === 'customer_ledgers' && $changingDebitId !== null) {
+                    $debit = $rows->sole('id', $changingDebitId);
+                    unset($debit->amount, $debit->updated_at);
+                }
+                return [$table=>$rows->toJson()];
+            })->all();
     }
 
     private function ship()
@@ -123,12 +131,15 @@ final class DispatchReviewTest extends TestCase
         $this->assertSame($before, $this->snapshot());
     }
 
-    public function test_collect_fee_is_only_on_receipt_and_never_part_of_approved_debt_even_on_retry(): void
+    public function test_collect_charges_the_original_invoice_debit_once_without_changing_the_payment_agreement(): void
     {
         $method = ShippingMethod::create(['name'=>'داخل استان (پس‌کرایه)', 'price'=>700_000]);
         $customer = $this->invoice->customer;
         $customer->update(['address'=>'نشانی پرونده']);
-        $before = $this->snapshot();
+        $debit = app(CustomerLedgerService::class)->invoiceDebits($this->invoice)->sole();
+        $debit->update(['note'=>'یادداشت مالی هنگام صدور']);
+        $before = $this->snapshot($debit->id);
+        $terms = $this->invoice->preinvoiceOrder->sales_terms;
         $balance = $customer->fresh()->balance;
         $uuid = $this->invoice->uuid;
         $view = $this->get(route('warehouse.shipping.inspect', $uuid))->assertOk()
@@ -142,54 +153,220 @@ final class DispatchReviewTest extends TestCase
         $receiptUrl = route('warehouse.shipping.receipt', $uuid);
         $this->post($url, $post)->assertRedirect($receiptUrl)->assertSessionHasNoErrors();
         $this->postJson($url, $post)->assertUnprocessable();
-        $this->assertSame($before, $this->snapshot());
-        $this->assertSame($balance, $customer->fresh()->balance);
+        $this->assertSame($before, $this->snapshot($debit->id));
+        $this->assertSame(890_000, (int) $debit->fresh()->amount);
+        $this->assertSame($balance + 800_000, $customer->fresh()->balance);
         $invoice = $this->invoice->fresh();
-        $this->assertSame([90_000, 0, 0], [(int)$invoice->total, $invoice->dispatchFreightAmount(), (int)$invoice->shipping_cost]);
+        $this->assertSame([890_000, 800_000, 800_000, 0], [(int)$invoice->total, (int)$invoice->shipping_price,
+            $invoice->dispatchFreightAmount(), (int)$invoice->shipping_cost]);
+        $this->assertSame(810_000, $invoice->remaining_amount);
+        $this->assertSame(800_000, $invoice->discount_breakdown['shipping']);
+        $this->assertSame([], SalesDocumentTotals::integrityIssues($invoice));
+        $this->assertSame($terms, $invoice->preinvoiceOrder->sales_terms);
+        $this->assertSame(90_000, (int) $invoice->preinvoiceOrder->total_price);
         $this->assertSame('نشانی پرونده', $customer->fresh()->address);
         $this->assertDatabaseCount('dispatch_receipts', 1);
         $this->assertDatabaseHas('dispatch_receipts', ['invoice_id'=>$invoice->id, 'method_type'=>'collect',
-            'freight'=>800_000, 'charged'=>0, 'tracking_code'=>'00128', 'packages'=>2, 'address_source'=>'manual']);
+            'freight'=>800_000, 'charged'=>800_000, 'tracking_code'=>'00128', 'packages'=>2, 'address_source'=>'manual']);
         $method->update(['name'=>'نام جدید']);
         $customer->update(['address'=>'نشانی بعدی']);
-        $this->get($receiptUrl)->assertOk()->assertSee('پس‌کرایه')->assertSee('۸۰۰٬۰۰۰')->assertSee('۰۰۱۲۸')
-            ->assertSee('داخل استان')->assertSee('گرگان، کوچه نمونه')->assertDontSee('نشانی بعدی')->assertDontSee('نام جدید');
-        $this->get(route('warehouse.shipping.sheet', ['invoice'=>$uuid, 'mode'=>'customer']))->assertOk()
-            ->assertSee('گرگان، کوچه نمونه')->assertDontSee('ریال')->assertDontSee('۸۰۰٬۰۰۰');
+        $customerPrint = route('warehouse.shipping.sheet', $uuid);
+        $this->get($receiptUrl)->assertOk()->assertSee($customerPrint)->assertDontSee('چاپ انبار')->assertSee('چاپ رسید')->assertSee('پس‌کرایه')->assertSee('۸۰۰٬۰۰۰')->assertSee('۰۰۱۲۸')
+            ->assertSee('داخل استان')->assertSee('گرگان، کوچه نمونه')->assertDontSee('نشانی بعدی')->assertDontSee('نام جدید')
+            ->assertSee('به مبلغ فاکتور و بدهی مشتری اضافه شد')->assertDontSee('پرداخت به باربری با گیرنده است')
+            ->assertDontSee('مبلغی به فاکتور اضافه نشد');
+        $this->get(route('warehouse.shipping.sheet', ['invoice'=>$uuid, 'mode'=>'warehouse']))->assertOk()
+            ->assertSee('گرگان، کوچه نمونه')->assertSee('ریال')->assertSee('۸۰۰٬۰۰۰')->assertDontSee('نسخه انبار');
+        $this->get($customerPrint)->assertOk()->assertSee('گرگان، کوچه نمونه')->assertDontSee('نشانی بعدی')
+            ->assertSee('مبلغ نهایی فاکتور')->assertSee('۸۹۰٬۰۰۰')->assertSee('۸۰۰٬۰۰۰')
+            ->assertSee('مانده بدهکاری مشتری')->assertSee('۸۱۰٬۰۰۰');
         $doc = app(\App\Services\SalesPrintDocumentService::class)->invoiceData($invoice, 'customer');
-        $this->assertSame(0, $doc['shipping']['cost']);
+        $this->assertSame(800_000, $doc['shipping']['cost']);
+        $this->assertSame(890_000, $doc['totals']['total']);
+        $this->assertSame(810_000, $doc['totals']['remaining']);
+        $this->assertSame($terms['plan'], $doc['workflow']['plan']);
         $this->assertSame('گرگان، کوچه نمونه', $doc['customer']['address']);
         foreach (['today','archive'] as $bucket) {
             $this->get(route('warehouse.shipping.index', ['bucket'=>$bucket, 'q'=>'۰۰۱۲۸']))->assertOk()
+                ->assertSee($customerPrint.'?bucket='.$bucket)
                 ->assertSee('data-invoice-uuid="09240"', false)->assertSee('۰۰۱۲۸')->assertDontSee('نشانی بعدی');
         }
         $this->get(route('warehouse.shipping.index'))->assertOk()->assertDontSee('data-invoice-uuid="09240"', false);
     }
 
+    public static function unchargedFreightCases(): array
+    {
+        return [
+            'prepaid' => ['prepaid', 800_000],
+            'pickup with packaging cost' => ['pickup', 800_000],
+            'free collect' => ['collect', 0],
+        ];
+    }
+
+    #[DataProvider('unchargedFreightCases')]
+    public function test_freight_with_no_customer_share_only_records_the_actual_cost(string $type, int $cost): void
+    {
+        $method = ShippingMethod::create(['name'=>'روش نمونه', 'dispatch_type'=>$type, 'price'=>50_000]);
+        $this->payload = ['shipping_cost'=>$cost, 'shipping_method_id'=>$method->id, 'dispatch_type'=>'collect'];
+        $before = $this->snapshot();
+        $balance = $this->invoice->customer->balance;
+        $terms = $this->invoice->preinvoiceOrder->sales_terms;
+        $this->ship()->assertRedirect(route('warehouse.shipping.receipt', $this->invoice->uuid));
+        $invoice = $this->invoice->fresh();
+        $this->assertSame(Invoice::STATUS_SHIPPED, $invoice->status);
+        $this->assertSame(90_000, (int) $invoice->total);
+        $this->assertSame(0, (int) $invoice->shipping_price);
+        $this->assertSame(10_000, $invoice->remaining_amount);
+        $this->assertSame($balance, $invoice->customer->balance);
+        $this->assertSame($terms, $invoice->preinvoiceOrder->sales_terms);
+        $this->assertSame($before, $this->snapshot());
+        $this->assertDatabaseHas('dispatch_receipts', [
+            'invoice_id'=>$invoice->id, 'method_type'=>$type, 'freight'=>$cost, 'charged'=>0,
+        ]);
+        $receipt = $this->get(route('warehouse.shipping.receipt', $invoice->uuid))->assertOk()
+            ->assertDontSee('به مبلغ فاکتور و بدهی مشتری اضافه شد');
+        if ($cost > 0) $receipt->assertSee('هزینه با شرکت است')->assertSee('۸۰۰٬۰۰۰');
+        $this->get(route('warehouse.shipping.customer-print', $invoice->uuid))->assertOk()
+            ->assertSee('۹۰٬۰۰۰')->assertDontSee('۸۰۰٬۰۰۰');
+    }
+
+    public function test_historical_collect_receipt_without_a_charge_is_not_relabelled_or_repriced(): void
+    {
+        $sentAt = now()->subDays(10);
+        $this->invoice->update(['status'=>Invoice::STATUS_SHIPPED, 'shipped_at'=>$sentAt, 'shipped_by'=>$this->actor->id]);
+        $this->invoice->dispatchReceipt()->create([
+            'method_name'=>'باربری قدیمی', 'method_type'=>'collect', 'freight'=>800_000, 'charged'=>0,
+            'packages'=>1, 'address_source'=>'manual', 'address'=>'گرگان', 'operator_id'=>$this->actor->id,
+            'operator_name'=>$this->actor->name, 'dispatched_at'=>$sentAt,
+        ]);
+        $before = $this->snapshot();
+        $this->get(route('warehouse.shipping.receipt', $this->invoice->uuid))->assertOk()
+            ->assertSee('باربری قدیمی')->assertSee('۸۰۰٬۰۰۰')->assertSee('مبلغی به فاکتور اضافه نشد');
+        $this->get(route('warehouse.shipping.customer-print', $this->invoice->uuid))->assertOk()
+            ->assertSee('۹۰٬۰۰۰')->assertDontSee('۸۰۰٬۰۰۰');
+        $this->assertSame(90_000, (int) $this->invoice->fresh()->total);
+        $this->assertSame(0, $this->invoice->dispatchReceipt->charged);
+        $this->assertSame($before, $this->snapshot());
+    }
+
     public static function legacyFreightCases(): array
     {
-        return ['prepaid' => ['prepaid', 800_000], 'collect' => ['collect', 0]];
+        return ['prepaid' => ['prepaid', 800_000, 0], 'collect' => ['collect', 0, 800_000]];
     }
 
     #[DataProvider('legacyFreightCases')]
-    public function test_legacy_dispatch_keeps_cost_reporting_without_repricing_the_sale(string $type, int $legacyCost): void
+    public function test_legacy_dispatch_with_an_existing_customer_charges_only_collect(string $type, int $legacyCost, int $charged): void
     {
         $this->invoice->preinvoiceOrder->forceFill(['sales_stage'=>null, 'sales_terms'=>null])->save();
         $this->assertFalse($this->invoice->refresh()->hasApprovedSalesTerms());
-        $before = $this->snapshot();
+        $debit = app(CustomerLedgerService::class)->invoiceDebits($this->invoice)->sole();
+        $before = $this->snapshot($charged ? $debit->id : null);
         $balance = $this->invoice->customer->balance;
         $method = ShippingMethod::create(['name'=>'باربری', 'dispatch_type'=>$type, 'price'=>800_000]);
         $this->payload = ['shipping_cost'=>800_000, 'shipping_method_id'=>$method->id];
         $this->ship()->assertSessionHasNoErrors()->assertRedirect(route('warehouse.shipping.receipt', $this->invoice->uuid));
         $this->assertSame(Invoice::STATUS_SHIPPED, $this->invoice->refresh()->status);
         $this->assertSame($legacyCost, (int) $this->invoice->shipping_cost);
-        $this->assertSame(0, (int) $this->invoice->shipping_price);
-        $this->assertSame(90_000, (int) $this->invoice->total);
-        $this->assertSame($balance, $this->invoice->customer->balance);
-        $this->assertSame($before, $this->snapshot());
+        $this->assertSame($charged, (int) $this->invoice->shipping_price);
+        $this->assertSame(90_000 + $charged, (int) $this->invoice->total);
+        $this->assertSame(90_000 + $charged, (int) $debit->fresh()->amount);
+        $this->assertSame($balance + $charged, $this->invoice->customer->balance);
+        $this->assertSame($before, $this->snapshot($charged ? $debit->id : null));
         $this->assertDatabaseHas('dispatch_receipts', [
-            'invoice_id'=>$this->invoice->id, 'method_type'=>$type, 'freight'=>800_000, 'charged'=>0,
+            'invoice_id'=>$this->invoice->id, 'method_type'=>$type, 'freight'=>800_000, 'charged'=>$charged,
         ]);
+    }
+
+    public function test_cancel_and_restore_keep_a_single_collect_charge_and_the_original_receipts(): void
+    {
+        $method = ShippingMethod::create(['name'=>'پس‌کرایه', 'price'=>10_000]);
+        $this->payload = ['shipping_cost'=>10_000, 'shipping_method_id'=>$method->id];
+        $this->ship()->assertRedirect(route('warehouse.shipping.receipt', $this->invoice->uuid));
+        $invoice = $this->invoice->refresh();
+        $balance = $invoice->customer->balance;
+        $before = $this->snapshot();
+        $receiptId = $invoice->dispatchReceipt->id;
+        $sales = app(\App\Services\SalesHavalehService::class);
+        $sales->cancelAndRestore($invoice, 'آزمون لغو', $this->actor->id);
+        $this->assertSame($balance - 100_000, $invoice->customer->fresh()->balance);
+        $restored = $sales->undoCancelAndReserve($invoice, 'آزمون بازگردانی', $this->actor->id);
+        $this->assertSame(Invoice::STATUS_SHIPPED, $restored->status);
+        $this->assertSame($balance, $restored->customer->balance);
+        $this->assertSame(20_000, $restored->remaining_amount);
+        $this->assertSame($receiptId, $restored->dispatchReceipt->id);
+        $this->assertSame(10_000, $restored->dispatchReceipt->charged);
+        $this->assertSame($before, $this->snapshot());
+        $this->ship()->assertUnprocessable();
+        $this->assertDatabaseCount('dispatch_receipts', 1);
+    }
+
+    public function test_failed_receipt_insert_rolls_back_collect_charge_and_shipping_status(): void
+    {
+        $method = ShippingMethod::create(['name'=>'پس‌کرایه', 'price'=>800_000]);
+        $this->payload = ['shipping_cost'=>800_000, 'shipping_method_id'=>$method->id];
+        $before = $this->snapshot();
+        $invoiceBefore = $this->invoice->fresh()->getAttributes();
+        DB::statement("CREATE TEMP TRIGGER fail_dispatch_receipt BEFORE INSERT ON dispatch_receipts
+            BEGIN SELECT RAISE(ABORT, 'dispatch receipt failure'); END");
+        try {
+            $this->withoutExceptionHandling();
+            $this->ship();
+            $this->fail('Expected the simulated receipt insert to fail.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('dispatch receipt failure', $e->getMessage());
+        } finally {
+            DB::statement('DROP TRIGGER fail_dispatch_receipt');
+        }
+        $this->assertSame($invoiceBefore, $this->invoice->fresh()->getAttributes());
+        $this->assertSame($before, $this->snapshot());
+        $this->assertDatabaseCount('dispatch_receipts', 0);
+    }
+
+    public static function unsafeCollectCases(): array
+    {
+        return [
+            'no customer account' => [['customer_id'=>null]],
+            'website settlement' => [['external_order_id'=>214, 'stock_deduction_status'=>Invoice::STOCK_DEDUCTED]],
+            'existing freight already billed' => [['shipping_price'=>2_000, 'total'=>92_000,
+                'discount_breakdown'=>['shipping'=>2_000, 'grand_total'=>92_000]]],
+        ];
+    }
+
+    #[DataProvider('unsafeCollectCases')]
+    public function test_unsafe_legacy_collect_is_blocked_without_mutating_the_invoice_or_account(array $attributes): void
+    {
+        $this->invoice->preinvoiceOrder->forceFill(['sales_stage'=>null, 'sales_terms'=>null])->save();
+        $this->invoice->forceFill($attributes)->save();
+        if (isset($attributes['shipping_price'])) app(CustomerLedgerService::class)->syncInvoiceDebit($this->invoice);
+        $method = ShippingMethod::create(['name'=>'پس‌کرایه', 'price'=>10_000]);
+        $preview = $this->get(route('warehouse.shipping.inspect', $this->invoice->uuid))->assertOk();
+        $this->assertNotEmpty($preview->viewData('collectWarning'));
+        $this->assertNull($preview->viewData('dispatchWarning'));
+        $this->payload = ['shipping_cost'=>10_000, 'shipping_method_id'=>$method->id];
+        $before = $this->snapshot();
+        $invoiceBefore = $this->invoice->fresh()->getAttributes();
+        $this->ship()->assertUnprocessable()->assertJsonValidationErrors('shipping_cost');
+        $this->assertSame($invoiceBefore, $this->invoice->fresh()->getAttributes());
+        $this->assertSame($before, $this->snapshot());
+        $this->assertDatabaseCount('dispatch_receipts', 0);
+    }
+
+    public function test_approved_older_sale_with_no_agreed_freight_keeps_its_payment_plan_on_collect(): void
+    {
+        $order = $this->invoice->preinvoiceOrder;
+        $terms = $order->sales_terms;
+        unset($terms['shipping_at_dispatch']);
+        $order->forceFill(['sales_terms'=>$terms])->save();
+        $method = ShippingMethod::create(['name'=>'پس‌کرایه', 'price'=>10_000]);
+        $this->payload = ['shipping_cost'=>10_000, 'shipping_method_id'=>$method->id];
+        $this->ship()->assertRedirect(route('warehouse.shipping.receipt', $this->invoice->uuid));
+        $invoice = $this->invoice->fresh();
+        $this->assertSame(10_000, $invoice->dispatchFreightAmount());
+        $this->assertSame(100_000, (int) $invoice->total);
+        $this->assertSame($terms, $invoice->preinvoiceOrder->sales_terms);
+        $copy = $this->get(route('warehouse.shipping.customer-print', $invoice->uuid))->assertOk()->viewData('printData');
+        $this->assertSame($terms['plan'], $copy['workflow']['plan']);
+        $this->assertSame(100_000, $copy['totals']['total']);
     }
 
     public function test_collect_freight_does_not_skip_checking_for_changed_receipts_or_changed_ledger(): void
@@ -242,13 +419,62 @@ final class DispatchReviewTest extends TestCase
         $this->assertDatabaseCount('dispatch_receipts', 0);
     }
 
+    public function test_dispatcher_can_only_print_the_customer_copy_without_general_invoice_access_or_financial_changes(): void
+    {
+        $dispatcher = User::factory()->create(['is_active'=>true, 'can_access_erp'=>true]);
+        $dispatcher->givePermissionTo(Permission::where('key', 'page.warehouse.shipping')->firstOrFail());
+        $uuid = $this->invoice->uuid;
+        $context = ['q'=>$uuid];
+        $params = ['invoice'=>$uuid] + $context;
+        $queue = route('warehouse.shipping.index', $context);
+        $customer = route('warehouse.shipping.customer-print', $params);
+        $sheet = route('warehouse.shipping.sheet', $params);
+        $this->actingAs($dispatcher);
+        $before = $this->snapshot();
+        $this->get($queue)->assertOk()->assertSee($sheet)->assertSee('چاپ نسخه مشتری')->assertDontSee('چاپ انبار');
+        $this->get(route('warehouse.shipping.inspect', $params))->assertOk()
+            ->assertSee($sheet)->assertSee('چاپ نسخه مشتری')->assertDontSee('چاپ انبار');
+        $this->get($customer)->assertOk()->assertViewIs('prints.invoice')->assertSee('چاپ نسخه مشتری')->assertDontSee('نسخه انبار');
+        $copy = $this->get($sheet)->assertOk()->assertViewIs('prints.invoice')
+            ->assertSee($queue)->assertSee('چاپ نسخه مشتری')->assertDontSee('نسخه انبار')->assertDontSee('?mode=warehouse')
+            ->assertSee('مبلغ نهایی فاکتور')->assertSee('۹۰٬۰۰۰')->assertSee('ریال');
+        $this->assertTrue($copy->headers->hasCacheControlDirective('no-store'));
+        $this->assertSame('customer', $copy->viewData('printData')['mode']);
+        $this->getJson(route('invoices.print', $uuid))->assertForbidden();
+        config(['sales_workflow.separate_queues'=>true, 'sales_workflow.queue_assignments'=>[],
+            'sales_workflow.queue_supervisors'=>[]]);
+        $this->get($customer)->assertOk();
+        $this->get($sheet)->assertOk();
+        $this->actingAs($this->actor)->getJson($customer)->assertForbidden();
+        $this->getJson($sheet)->assertForbidden();
+        $this->assertSame($before, $this->snapshot());
+        $this->assertSame(Invoice::STATUS_READY_TO_SHIP, $this->invoice->fresh()->status);
+    }
+
+    public function test_customer_print_is_not_available_for_orders_outside_dispatch(): void
+    {
+        $url = route('warehouse.shipping.customer-print', $this->invoice->uuid);
+        foreach ([
+            [Invoice::STATUS_PENDING_COLLECTION, null, null],
+            [Invoice::STATUS_PENDING_FINANCE_REAPPROVAL, null, null],
+            [Invoice::STATUS_READY_TO_SHIP, null, now()],
+            [Invoice::STATUS_READY_TO_SHIP, now(), null],
+            [Invoice::STATUS_SHIPPED, null, null],
+            [Invoice::STATUS_SHIPPED, now(), now()],
+        ] as [$status, $shipped, $cancelled]) {
+            $this->invoice->forceFill(['status'=>$status, 'shipped_at'=>$shipped, 'cancelled_at'=>$cancelled])->saveQuietly();
+            $this->get($url)->assertNotFound();
+            $this->get(route('warehouse.shipping.sheet', $this->invoice->uuid))->assertNotFound();
+        }
+    }
+
     public function test_warehouse_endpoints_require_shipping_access_and_names_support_existing_variants(): void
     {
         foreach (['پس كرايه', 'داخل شهر (پس‌کرایه)', 'پسکرایه', 'پَس کرایه'] as $label) {
             $this->assertSame('collect', (new ShippingMethod(['name'=>$label]))->dispatchType(), $label);
         }
         $this->actingAs(User::factory()->create(['is_active'=>true,'can_access_erp'=>true]));
-        foreach (['inspect','sheet','receipt'] as $action) {
+        foreach (['inspect','sheet','customer-print','receipt'] as $action) {
             $this->getJson(route('warehouse.shipping.'.$action, $this->invoice->uuid))->assertForbidden();
         }
     }

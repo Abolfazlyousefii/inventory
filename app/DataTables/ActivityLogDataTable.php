@@ -3,6 +3,8 @@
 namespace App\DataTables;
 
 use App\Models\ActivityLog;
+use App\Models\User;
+use App\Support\ArchivedUsers;
 use Yajra\DataTables\Facades\DataTables;
 
 class ActivityLogDataTable
@@ -78,7 +80,7 @@ class ActivityLogDataTable
 
             ->addColumn('user', function (ActivityLog $log) {
 
-                return $log->user?->name ?? 'سیستم';
+                return ArchivedUsers::display($log->user_id, $log->user?->name) ?? 'سیستم';
 
             })
             ->addColumn('action_badge', function (ActivityLog $log) {
@@ -138,6 +140,10 @@ class ActivityLogDataTable
             })
 
             ->addColumn('record', function (ActivityLog $log) {
+
+                if ($log->subject_type === User::class && ArchivedUsers::contains($log->subject_id)) {
+                    return ArchivedUsers::LABEL;
+                }
 
                 $record = class_basename($log->subject_type);
 

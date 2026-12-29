@@ -18,7 +18,8 @@ class UserPermissionController extends Controller
 
     public function index(Request $request): View
     {
-        $users = User::with(['roles' => fn ($query) => $query->where('guard_name', PermissionCatalog::guardName())])
+        $users = User::query()->withoutArchived()
+            ->with(['roles' => fn ($query) => $query->where('guard_name', PermissionCatalog::guardName())])
             ->orderBy('name')
             ->get();
         $users->each(function (User $user): void {
@@ -30,12 +31,10 @@ class UserPermissionController extends Controller
 
         $requestedUserMissing = false;
         if ($request->has('user_id')) {
-            $selectedUser = User::with(['permissions', 'roles'])->find($request->integer('user_id'));
+            $selectedUser = User::query()->withoutArchived()->with(['permissions', 'roles'])->find($request->integer('user_id'));
             $requestedUserMissing = $selectedUser === null;
         } else {
-            $selectedUser = $users->first()
-                ? User::with(['permissions', 'roles'])->find($users->first()->id)
-                : null;
+            $selectedUser = $users->first()?->load('permissions');
         }
 
         $oldDirectPermissions = null;
@@ -123,7 +122,7 @@ class UserPermissionController extends Controller
             : $user->roles()->where('guard_name', PermissionCatalog::guardName())->pluck('name')->all();
 
         $changed = \Illuminate\Support\Facades\DB::transaction(function () use ($request,$user,$data,$roles,$actor,$changePermissions,$changeRoles) {
-            $locked=User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $locked=User::query()->withoutArchived()->whereKey($user->id)->lockForUpdate()->firstOrFail();
             if ($request->expectsJson() && !hash_equals(\App\Services\Personnel\PersonnelAccessSnapshot::version($locked),$data['access_version'])) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['access_version'=>'نقش یا دسترسی این فرد تغییر کرده است؛ پنجره را ببندید و دوباره باز کنید.']);
             }

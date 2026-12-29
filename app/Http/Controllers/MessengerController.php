@@ -359,7 +359,7 @@ class MessengerController extends Controller
     {
         $me = $this->actor($request); $member = Groups::membership($group, $me);
         $members = DB::table('messenger_group_members')->where('group_id', $group)->get()->keyBy('user_id');
-        $users = User::with('messengerProfile')->whereIn('id', $members->keys())->orderBy('name')->get();
+        $users = User::withoutArchived()->with('messengerProfile')->whereIn('id', $members->keys())->orderBy('name')->get();
         return $this->json(['group' => $this->groupPerson($member), 'members' => $users->map(fn ($u) => $this->person($u) + ['admin' => (bool) $members[$u->id]->is_admin, 'self' => (int) $u->id === $me, 'active' => MessengerAccess::allows($u)])->values()]);
     }
 
@@ -548,7 +548,7 @@ class MessengerController extends Controller
         $previews = [];
         if ($count <= 2) {
             $rows = $query->where('id', '<=', $summary->latest_id)->orderByDesc('id')->limit(2)->get()->sortBy('id');
-            $senders = $group ? User::whereIn('id', $rows->pluck('sender_id'))->pluck('name', 'id') : collect();
+            $senders = $group ? User::whereIn('id', $rows->pluck('sender_id'))->get(['id', 'name'])->pluck('name', 'id') : collect();
             foreach ($rows as $row) {
                 $body = Str::squish((string) $row->body);
                 $previews[] = ['sender' => $group ? ($senders->get($row->sender_id) ?? 'کاربر') : $person['name'],

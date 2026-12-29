@@ -547,6 +547,7 @@ class WarehouseSalesLimitsTest extends TestCase
     public function test_weekly_rule_captures_fixed_basis_and_does_not_reset_on_reactivation(): void
     {
         $this->travelTo(Carbon::parse('2026-12-24 10:00:00', 'Asia/Tehran'));
+        $this->get($this->base)->assertOk()->assertSee('"weeklyThreshold":5', false);
         PermissionCatalog::syncToDatabase();
         $approver = User::factory()->create(['is_active'=>true,'can_access_erp'=>true,'phone'=>'09120000000']);
         $approver->permissions()->attach(AccessPermission::whereIn('key', [
@@ -559,7 +560,19 @@ class WarehouseSalesLimitsTest extends TestCase
         ];
         $this->postJson($this->base.'/preview', $body)->assertOk()
             ->assertJsonPath('stock', 118)->assertJsonPath('count', 4)
-            ->assertJsonPath('limit', 35)->assertJsonPath('zero_count', 1);
+            // 26 of 87, 7 of 24, 2 of 7 and none of the empty variant.
+            ->assertJsonPath('limit', 35)->assertJsonPath('zero_count', 1)
+            ->assertJsonMissingPath('rows.2.low_stock_exempt')
+            ->assertJsonPath('rows.2.limit', 2)->assertJsonPath('rows.2.absolute_limit', 3);
+        foreach ([1 => 5, 2 => 4] as $index => $stock) {
+            DB::table('warehouse_stocks')->where('warehouse_id', $this->central)
+                ->where('product_variant_id', $this->variants[$index])->update(['quantity' => $stock]);
+        }
+        $this->postJson($this->base.'/preview', $body)->assertOk()
+            ->assertJsonMissingPath('rows.1.low_stock_exempt')
+            ->assertJsonPath('rows.1.limit', 1)->assertJsonPath('rows.1.absolute_limit', 2)
+            ->assertJsonPath('rows.2.low_stock_exempt', true)
+            ->assertJsonPath('rows.2.limit', 4)->assertJsonPath('rows.2.absolute_limit', 4);
         $this->postJson($this->base.'/preview', array_replace($body, ['percent'=>'31']))->assertUnprocessable();
         $this->postJson($this->base.'/preview', $body + ['target_id'=>123])->assertUnprocessable();
         $rule = $this->postJson($this->base.'/rules', $body + ['request_key'=>(string) Str::uuid()])

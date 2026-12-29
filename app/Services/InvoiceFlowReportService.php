@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use App\Models\Invoice;
 use App\Support\JalaliDate;
 use Carbon\CarbonImmutable;
@@ -50,7 +51,7 @@ final class InvoiceFlowReportService
             throw ValidationException::withMessages(['date_from'=>'بیش از ۲۰٬۰۰۰ فاکتور در این بازه وجود دارد؛ بازه یا فیلترها را محدود کنید.']);
         }
         $rows = []; $options = ['sellers'=>[], 'customers'=>[], 'actors'=>[]];
-        $base->select(['i.id','i.uuid','i.customer_id','i.customer_name','i.status','i.total','entry.entered_at','seller.name as seller_name'])
+        $base->select(['i.id','i.uuid','i.customer_id','i.customer_name','i.status','i.total','entry.entered_at',DB::raw(ArchivedUsers::nameSql('seller.id', 'seller.name').' AS seller_name')])
             ->selectRaw(Invoice::effectiveSellerSql('i', 'p').' AS seller_id')->orderBy('i.id')
             ->chunkById(250, function ($batch) use (&$rows, &$options, $f, $asOf) {
                 $ids = $batch->pluck('id');
@@ -59,7 +60,8 @@ final class InvoiceFlowReportService
                 $revisions = Schema::hasTable('invoice_collection_revisions') ? DB::table('invoice_collection_revisions')->whereIn('invoice_id', $ids)->where('created_at', '<=', $asOf)->orderBy('revision_number')->get()->groupBy('invoice_id') : collect();
                 $revisionIds = $revisions->flatten(1)->pluck('id');
                 $items = $revisionIds->isNotEmpty() ? DB::table('invoice_collection_revision_items')->whereIn('invoice_collection_revision_id', $revisionIds)->get()->groupBy('invoice_collection_revision_id') : collect();
-                $actors = DB::table('users')->whereIn('id', $history->flatten(1)->pluck('done_by')->merge($revisions->flatten(1)->pluck('changed_by'))->filter()->unique())->pluck('name', 'id');
+                $actors = DB::table('users')->whereIn('id', $history->flatten(1)->pluck('done_by')->merge($revisions->flatten(1)->pluck('changed_by'))->filter()->unique())->pluck('name', 'id')
+                    ->map(fn ($name, $id) => ArchivedUsers::display($id, $name));
                 foreach ($batch as $invoice) {
                     $events = [];
                     foreach ($history->get($invoice->id, collect()) as $event) {
@@ -84,9 +86,9 @@ final class InvoiceFlowReportService
                         $matches = array_values(array_filter($row['revisions'], fn ($r) => (int)$r['actor_id'] === (int)$event['actor_id'] && abs(strtotime($r['at'])-strtotime($event['at'])) <= 2));
                         $event['reason'] = count($matches) === 1 ? $matches[0]['reason'] : 'unrecorded';
                         $event['reason_note'] = count($matches) === 1 ? $matches[0]['note'] : $event['note'];
-                        if ($event['actor_id']) $options['actors'][$event['actor_id']] = $event['actor'];
+                        if ($event['actor_id'] && !ArchivedUsers::contains($event['actor_id'])) $options['actors'][$event['actor_id']] = $event['actor'];
                     } unset($event);
-                    if ($row['seller_id']) $options['sellers'][$row['seller_id']] = $row['seller_name'];
+                    if ($row['seller_id'] && !ArchivedUsers::contains($row['seller_id'])) $options['sellers'][$row['seller_id']] = $row['seller_name'];
                     if ($row['customer_id']) $options['customers'][$row['customer_id']] = $row['customer_name'];
                     // Both filters must match ONE event; preserve full history of the selected invoice.
                     if (($f['reason'] ?? '') || ($f['actor_id'] ?? null)) {

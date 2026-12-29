@@ -1,6 +1,7 @@
 <?php
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use App\Models\{Category, PreinvoiceOrder, User};
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -25,9 +26,9 @@ class PreinvoiceReservationReportService
             $term='%'.addcslashes(trim($filters['q']),'%_\\').'%';
             $query->where(function($q)use($term){foreach(['o.uuid','o.customer_name','o.customer_mobile','p.name','v.variant_name','v.variant_code']as$c)$q->orWhere($c,'like',$term);});
         }
-        return $query->select(['o.id as order_id','o.uuid','o.customer_name','o.customer_mobile','o.status','o.stock_frozen_until','r.product_id','r.variant_id','p.name as product_name','v.variant_name','v.variant_code','u.name as seller_name'])
+        return $query->select(['o.id as order_id','o.uuid','o.customer_name','o.customer_mobile','o.status','o.stock_frozen_until','r.product_id','r.variant_id','p.name as product_name','v.variant_name','v.variant_code',DB::raw(ArchivedUsers::nameSql('u.id', 'u.name').' AS seller_name')])
             ->selectRaw('COALESCE(o.seller_id,o.created_by) seller_id, SUM(r.quantity) quantity, MIN(r.created_at) reserved_at, MIN(r.expires_at) expires_at')
-            ->groupBy('o.id','o.uuid','o.customer_name','o.customer_mobile','o.status','o.stock_frozen_until','o.seller_id','o.created_by','r.product_id','r.variant_id','p.name','v.variant_name','v.variant_code','u.name');
+            ->groupBy('o.id','o.uuid','o.customer_name','o.customer_mobile','o.status','o.stock_frozen_until','o.seller_id','o.created_by','r.product_id','r.variant_id','p.name','v.variant_name','v.variant_code','u.id','u.name');
     }
 
     public function summary(Builder $rows): object

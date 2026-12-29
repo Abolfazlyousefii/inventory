@@ -22,6 +22,7 @@
 		\Illuminate\Support\Facades\Schema::hasTable('invoice_collection_revisions')
 		&& \Illuminate\Support\Facades\Schema::hasTable('invoice_collection_revision_items')
 	) {
+		$changerNameColumn = \Illuminate\Support\Facades\DB::raw(\App\Support\ArchivedUsers::nameSql('changer.id', 'changer.name').' AS changed_by_name');
 		$baseRevisionQuery = \Illuminate\Support\Facades\DB::table('invoice_collection_revision_items as revision_item')
 			->join('invoice_collection_revisions as revision', 'revision.id', '=', 'revision_item.invoice_collection_revision_id')
 			->leftJoin('users as changer', 'changer.id', '=', 'revision.changed_by')
@@ -45,7 +46,7 @@
 				'revision.reason_note',
 				'revision.changed_by',
 				'revision.created_at as changed_at',
-				'changer.name as changed_by_name',
+				$changerNameColumn,
 			])
 			->orderBy('revision.revision_number')
 			->orderBy('revision_item.id')
@@ -71,7 +72,7 @@
 				'revision.reason_note',
 				'revision.changed_by',
 				'revision.created_at as changed_at',
-				'changer.name as changed_by_name',
+				$changerNameColumn,
 			])
 			->orderBy('revision.revision_number')
 			->orderBy('revision_item.id')

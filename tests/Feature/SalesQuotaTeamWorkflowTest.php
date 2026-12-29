@@ -95,6 +95,94 @@ class SalesQuotaTeamWorkflowTest extends TestCase
         $this->service = app(SalesQuotaApprovalService::class);
     }
 
+    private function specialOrder(int $quantity = 196): array
+    {
+        $exec = User::factory()->create(['phone'=>'09121110003', 'profile_contact_phone'=>'09121119999',
+            'can_access_erp'=>true, 'is_active'=>true]);
+        $exec->permissions()->attach(AccessPermission::where('key', ActivityAccess::VIEW)->firstOrFail()->id);
+        config(['sales-quota.executive_user_id'=>$exec->id,
+            'sales-quota.all_sellers_approver_id'=>$this->manager->id,
+            'sales-quota.all_sellers_approver_phone'=>$this->manager->phone]);
+        $this->order->items()->update(['quantity'=>$quantity]);
+        $approval = $this->requestException();
+        return [$exec->fresh(), $approval, route('commercial.special-sales.index', ['request'=>$approval->uuid]),
+            route('commercial.special-sales.decide', $approval->uuid)];
+    }
+
+    public function test_two_stage_page_enforces_referral_and_one_time_otp_and_real_stock(): void
+    {
+        [$exec, $approval, $detail, $post] = $this->specialOrder();
+        $this->assertTrue($approval->requiresExecutive());
+        $this->get($detail)->assertForbidden();
+        $this->actingAs($exec)->get($detail)->assertNotFound();
+        $this->post($post, ['action'=>'otp', 'version'=>1])->assertNotFound();
+        $this->actingAs($this->manager)->get(route('commercial.special-sales.index'))->assertOk()->assertSee('نیاز به ارجاع');
+        $this->get($detail)->assertOk()->assertSee('ارجاع به مهندس دست‌آموز')->assertDontSee('دریافت کد تأیید');
+        $this->postJson(route('commercial.sales-activity.quota-requests.otp', $approval->uuid), ['version'=>1])
+            ->assertUnprocessable()->assertJsonValidationErrors('request');
+        $this->post($post, ['action'=>'forward','version'=>1,'reason'=>'فروش یکجای موجودی'])->assertRedirect();
+        $this->post($post, ['action'=>'forward','version'=>1])->assertStatus(409);
+        $this->post($post, ['action'=>'reject','version'=>2,'reason'=>'عدم موافقت'])->assertNotFound();
+        $this->assertSame(0, $this->service->pendingCount($this->manager));
+        $this->assertSame(1, $this->service->pendingCount($exec));
+        $this->assertSame(1, app(SalesQuotaOutboxService::class)->dispatch()['sent']);
+        $this->assertSame($exec->phone, $this->messages[0]['to']);
+        $this->actingAs($this->requester)->getJson(route('preinvoice.quota-requests.status', '03100'))
+            ->assertOk()->assertJsonPath('stage','executive')->assertJsonPath('requires_executive',true);
+        $this->assertValidationError('sales_quota', fn () => DB::transaction(fn () => $this->checkSubmission()));
+        $this->actingAs($exec)->get($detail)->assertOk()->assertSee('فروش یکجای موجودی')->assertSee('دریافت کد تأیید');
+        $this->post($post, ['action'=>'otp','version'=>2])->assertRedirect($detail);
+        $this->assertSame($exec->phone, $this->messages[1]['to']);
+        // Keep the same browser session across OTP POST, redirect and final decision.
+        $this->withCookie(config('session.cookie'), app('session')->getId());
+        $this->get($detail)->assertOk()->assertSee('تأیید فروش ویژه');
+        $code = $this->messages[1]['args'][1];
+        $this->post($post, ['action'=>'approve','version'=>2,'code'=>$code])->assertRedirect();
+        $this->assertSame('approved',$approval->refresh()->status);
+        $this->assertSame($exec->id,(int)$approval->approved_by);
+        $this->post($post, ['action'=>'approve','version'=>2,'code'=>$code])->assertStatus(409);
+        $this->actingAs($this->requester);
+        DB::transaction(fn () => $this->checkSubmission());
+        $this->assertSame('consumed', $approval->refresh()->status);
+        $this->assertValidationError('sales_quota', fn () => DB::transaction(fn () => $this->checkSubmission()));
+    }
+
+    public function test_executive_rejection_and_seller_retry_keep_original_draft(): void
+    {
+        [$exec,$approval,$detail,$post] = $this->specialOrder(99);
+        $this->actingAs($this->manager)->post($post,['action'=>'forward','version'=>1])->assertRedirect();
+        $this->actingAs($exec)->postJson($post,['action'=>'reject','version'=>2])->assertUnprocessable();
+        $this->post($post,['action'=>'reject','version'=>2,'reason'=>'تعداد کاهش یابد'])->assertRedirect();
+        $this->actingAs($this->requester)->getJson(route('preinvoice.quota-requests.status','03100'))
+            ->assertOk()->assertJsonPath('status','rejected')->assertJsonPath('decision_reason','تعداد کاهش یابد');
+        $this->assertSame(PreinvoiceOrder::STATUS_DRAFT, $this->order->fresh()->status);
+        $this->assertFreshRequestOnSameDraft($approval,'rejected',99);
+    }
+
+    public function test_half_does_not_escalate_and_manager_still_can_decide(): void
+    {
+        [$exec, $approval, $detail, $post] = $this->specialOrder(98);
+        $this->assertFalse($approval->requiresExecutive());
+        $this->actingAs($this->manager)->get($detail)->assertOk()->assertSee('دریافت کد تأیید');
+        $this->post($post,['action'=>'forward','version'=>1])->assertStatus(409);
+        $this->assertSame('approved',$this->approve($approval)->status);
+        $this->assertSame(0,$this->service->pendingCount($exec));
+    }
+
+    public function test_special_sale_blocked_if_stock_is_short_or_order_changes_after_referral(): void
+    {
+        [$exec,$approval,$detail,$post] = $this->specialOrder(150);
+        $this->actingAs($this->manager)->post($post,['action'=>'forward','version'=>1])->assertRedirect();
+        $this->order->items()->update(['quantity'=>151]);
+        $this->actingAs($exec)->postJson($post,['action'=>'otp','version'=>2])->assertUnprocessable();
+        $this->assertSame('stale',$approval->fresh()->status);
+        $this->order->items()->update(['quantity'=>197]);
+        $this->actingAs($this->requester);
+        $preview=$this->service->preview($this->requester, ['draft_uuid'=>'03100']);
+        $this->assertSame('stock',$preview['items'][0]['result']);
+        $this->assertSame('blocked',$preview['status']);
+    }
+
     private function requestException(array $input = []): SalesQuotaApproval
     {
         $input['draft_uuid'] = $this->order->uuid;
@@ -647,6 +735,42 @@ class SalesQuotaTeamWorkflowTest extends TestCase
         $this->actingAs($this->requester);
         $this->assertValidationError('sales_quota', fn () => DB::transaction(fn () => $this->checkSubmission()));
         $this->assertSame('approved', $approved->fresh()->status);
+    }
+
+    public function test_live_sales_referral_excludes_its_own_reservation_and_accepts_a_manager_approved_proposal(): void
+    {
+        config(['sales_workflow.enabled' => true]);
+        $deadline = now()->addHours(3);
+        $this->order->forceFill([
+            'status' => PreinvoiceOrder::STATUS_PENDING_FINANCE, 'sales_stage' => 'returned',
+            'stock_frozen_until' => $deadline, 'stock_released_at' => null, 'sales_limit_submitted_at' => now(),
+        ])->save();
+        $this->order->items()->update(['quantity' => 50]);
+        WarehouseStockService::set(WarehouseStockService::centralWarehouseId(), $this->row['id'], $this->row['variety_id'], 146);
+        DB::table('preinvoice_draft_reservations')->insert([
+            'preinvoice_order_id' => $this->order->id, 'token' => (string) Str::uuid(),
+            'product_id' => $this->row['id'], 'variant_id' => $this->row['variety_id'], 'quantity' => 50,
+            'reservation_scope' => 'official', 'expires_at' => $deadline, 'created_at' => now(),
+        ]);
+        $pending = $this->requestException(['products' => [[
+            'id' => $this->row['id'], 'variety_id' => $this->row['variety_id'], 'quantity' => 98,
+        ]]]);
+        $this->assertSame(0, $pending->items_snapshot[0]['used']);
+        $this->assertSame(196, $pending->items_snapshot[0]['available_stock']);
+        $this->assertSame(1, $this->service->pendingCount($this->manager));
+        $this->order->forceFill(['sales_stage' => 'finance'])->save();
+        $this->assertSame(0, $this->service->pendingCount($this->manager));
+        $this->assertSame('stale', $this->service->displayStatus($pending));
+        $this->order->forceFill(['sales_stage' => 'returned', 'stock_frozen_until' => now()->subMinute()])->save();
+        $this->assertSame(0, $this->service->pendingCount($this->manager));
+        $this->order->forceFill(['stock_frozen_until' => $deadline])->save();
+        $approved = $this->approve($pending);
+        $this->assertSame(50, (int) $this->order->items()->sole()->quantity);
+        $this->actingAs($this->requester);
+        $this->order->items()->update(['quantity' => 98]);
+        DB::transaction(fn () => $this->checkSubmission());
+        $this->assertSame('consumed', $approved->fresh()->status);
+        $this->assertTrue($deadline->equalTo($this->order->fresh()->stock_frozen_until));
     }
 
     public function test_a_missing_otp_template_does_not_spend_a_send_or_create_a_challenge(): void

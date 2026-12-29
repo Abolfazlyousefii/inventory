@@ -32,6 +32,53 @@ class PersonnelWorkspaceTest extends TestCase
         $this->assertSame($manager->id,$staff->fresh()->manager_id);
     }
 
+    public function test_archived_accounts_are_not_listed_even_in_inactive_results_and_their_staff_remain_visible(): void
+    {
+        $this->actingAs($this->admin());
+        $archived = User::factory()->create(['name'=>'مدیر بایگانی شده', 'is_active'=>false, 'can_access_erp'=>false]);
+        $outside = User::factory()->create(['name'=>'حساب قدیمی خارج چارت', 'is_active'=>false, 'can_access_erp'=>false, 'show_in_organization_chart'=>false]);
+        $staff = User::factory()->create(['name'=>'نیروی فعال مدیر قبلی', 'manager_id'=>$archived->id]);
+        $inactive = User::factory()->create(['name'=>'غیرفعال موقت', 'is_active'=>false]);
+        config(['personnel.archived_user_ids'=>[$archived->id, $outside->id]]);
+
+        $this->get('/users?show_inactive=1')->assertOk()->assertSee($staff->name)->assertSee($inactive->name)
+            ->assertDontSee('مدیر بایگانی شده')->assertDontSee('data-staff-node="'.$archived->id.'"', false);
+        $this->get('/users?directory_tab=accounts&status=inactive', ['X-Requested-With'=>'XMLHttpRequest'])
+            ->assertOk()->assertDontSee('حساب قدیمی خارج چارت')->assertSee('data-account-count="0"', false);
+        $this->getJson('/users?draw=1&length=25&start=0')->assertOk()
+            ->assertJsonMissing(['id'=>$archived->id])->assertJsonMissing(['id'=>$outside->id])
+            ->assertJsonFragment(['name'=>$staff->name])->assertJsonMissing(['manager_name'=>'مدیر بایگانی شده']);
+        $this->get('/admin/permissions?user_id='.$archived->id)->assertOk()
+            ->assertViewHas('requestedUserMissing', true)->assertDontSee('مدیر بایگانی شده')->assertDontSee('حساب قدیمی خارج چارت');
+        $this->get('/admin/permissions?panel=1&user_id='.$outside->id)->assertOk()->assertDontSee('data-staff-editor', false);
+        $this->get('/admin/permissions?panel=1&user_id='.$staff->id)->assertOk()
+            ->assertDontSee('مدیر بایگانی شده')->assertSee('value="unchanged"', false);
+        $this->putJson(route('admin.personnel.organization.update', $staff), [
+            'manager_id'=>'unchanged', 'department'=>'انبار',
+            'organization_version'=>\App\Services\Personnel\OrganizationManagement::version($staff),
+        ])->assertOk();
+        $this->assertSame($archived->id, $staff->fresh()->manager_id);
+    }
+
+    public function test_archived_accounts_cannot_be_reactivated_or_edited_from_saved_links(): void
+    {
+        $this->actingAs($this->admin()->fresh());
+        $target = User::factory()->create(['name'=>'نام ثبتی اولیه', 'is_active'=>false, 'can_access_erp'=>false]);
+        config(['personnel.archived_user_ids'=>[$target->id]]);
+        $this->putJson(route('admin.personnel.accounts.status', $target), [
+            'is_active'=>1, 'account_version'=>\App\Services\Personnel\PersonnelAccounts::version($target),
+        ])->assertNotFound();
+        $this->putJson(route('admin.personnel.organization.update', $target), [
+            'name'=>'تغییر غیرمجاز', 'organization_version'=>\App\Services\Personnel\OrganizationManagement::version($target),
+        ])->assertNotFound();
+        $this->putJson(route('admin.permissions.update', $target), [
+            'user_id'=>$target->id, 'roles_changed'=>1, 'roles'=>['Admin'], 'direct_permissions_changed'=>0,
+            'access_version'=>\App\Services\Personnel\PersonnelAccessSnapshot::version($target),
+        ])->assertNotFound();
+        $this->assertDatabaseHas('users', ['id'=>$target->id, 'name'=>'نام ثبتی اولیه', 'is_active'=>false, 'can_access_erp'=>false]);
+        $this->assertFalse($target->fresh()->isAdministrator());
+    }
+
     public function test_ajax_tree_retains_ancestors_and_every_member_of_a_legacy_cycle(): void
     {
         $admin=$this->admin();$manager=User::factory()->create(['name'=>'مدیر آزمایشی']);

@@ -47,6 +47,10 @@ function readDate(input){
   }
   return null;
 }
+const weeklyStockLabel='موجودی '+num(boot.weeklyThreshold)+' عدد و بیشتر';
+const lowStockHelp='اگر پیش از این سفارش، موجودی قابل فروش یک تنوع ۱ تا '+num(boot.weeklyThreshold-1)+' عدد باشد، فروش کل آن از سهمیه هفتگی معاف است. سایر قوانین فروش همچنان اعمال می‌شوند.';
+const weeklyApprovalHelp='تا ۵۰٪ مبنای هفتگی، تأیید پیامکی مدیر فروش کافی است. بیش از ۵۰٪ تا حد موجودی قابل فروش، به ارجاع مدیر فروش و تأیید نهایی مهندس دست‌آموز نیاز دارد.';
+function weeklyExempt(s,row){return s.period==='week'&&row.low_stock_exempt===true;}
 function explainPeriod(){
   if(weekly()){$('#period-group').hidden=false;$('#period-help').textContent='هر مشتری، مستقل برای هر تنوع، از شنبه تا جمعه به وقت تهران.';$('#period-summary').textContent='موجودی مبنا پس از ثبت مثبت در هفته ثابت می‌ماند.';return;}
   const scope=$('#scope').value, doc=scope==='document', range=!doc&&$('#period').value==='range';
@@ -81,15 +85,19 @@ function configure(){
   $('#percent').disabled=$('#minimum').disabled=all;
   root.querySelectorAll('[data-mode]').forEach(b=>b.disabled=all);
   $('#allocation').disabled=all||single;
-  if(all){$('#scope').value='customer';$('#period').value='week';$('#allocation').value='each';mode='percent';$('#percent').value='۳۰';$('#minimum').value='۰';$('#date-from').value=$('#date-to').value='';$('#weekly-approver').disabled=!$('#weekly-override-enabled').checked;$('#weekly-approver').required=$('#weekly-override-enabled').checked;$('#weekly-approver-field').hidden=!$('#weekly-override-enabled').checked;$('#weekly-override-help').textContent=$('#weekly-override-enabled').checked?'سهمیه عادی ۳۰٪ اعمال می‌شود؛ عبور از آن فقط با درخواست فروشنده و تأیید مدیر منتخب با کد پیامکی ممکن است.':'درخواست استثنا غیرفعال است؛ سقف عادی ۳۰٪ همچنان به‌صورت اجباری اعمال می‌شود.';}
+  if(all){$('#scope').value='customer';$('#period').value='week';$('#allocation').value='each';mode='percent';$('#percent').value='۳۰';$('#minimum').value='۰';$('#date-from').value=$('#date-to').value='';$('#weekly-approver').disabled=!$('#weekly-override-enabled').checked;$('#weekly-approver').required=$('#weekly-override-enabled').checked;$('#weekly-approver-field').hidden=!$('#weekly-override-enabled').checked;
+    $('#weekly-override-help').textContent=$('#weekly-override-enabled').checked
+      ?'برای '+weeklyStockLabel+'، سهمیه عادی ۳۰٪ است. '+weeklyApprovalHelp
+      :'درخواست استثنا غیرفعال است. سقف عادی ۳۰٪ برای '+weeklyStockLabel+' برقرار است.';
+  }
   else if($('#period').value==='week')$('#period').value='day';
   if(single)$('#allocation').value='each';
-  $('#basis-explanation').textContent=all?'موجودی آزاد ثبت‌شده در ابتدای دوره ملاک است و شارژ مجدد یا فروش بعدی آن را تغییر نمی‌دهد.':'برای سقف درصدی، موجودی آزاد انبار مرکزی هنگام ارسال پیش‌فاکتور ملاک است. مثلاً اگر موجودی ۲٬۰۰۰ عدد، سهمیه ۱۰٪ و مصرف قبلی ۶۰ عدد باشد، ۱۴۰ عدد دیگر مجاز است. بسته‌های خودکار مشمول نیستند.';
+  $('#basis-explanation').textContent=all?'مبنای درصدها در هفته ثابت می‌ماند. برای بررسی معافیت، رزرو معتبر همین سفارش را به موجودی آزاد اضافه می‌کنیم. رزرو سفارش‌های دیگر در این عدد حساب نمی‌شود.':'برای سقف درصدی، موجودی آزاد انبار مرکزی هنگام ارسال پیش‌فاکتور ملاک است. مثلاً اگر موجودی ۲٬۰۰۰ عدد، سهمیه ۱۰٪ و مصرف قبلی ۶۰ عدد باشد، ۱۴۰ عدد دیگر مجاز است. بسته‌های خودکار مشمول نیستند.';
   $('#percent-field').hidden=mode==='count';
   $('#count-field').hidden=mode==='percent';
   root.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
   $('#allocation-help').textContent=$('#allocation').value==='each'?'هر تنوع سهمیهٔ مستقل دارد.':'تمام اقلام انتخابی از یک سهمیهٔ مشترک استفاده می‌کنند.';
-  $('#cap-help').textContent=all?($('#weekly-override-enabled').checked?'سقف عادی ۳۰٪ مبنای ثابت است. با تأیید مدیر، مجموع خرید هفتگی می‌تواند به ۵۰٪ برسد.':'سقف هفتگی هر مشتری برای هر تنوع ۳۰٪ مبنای ثابت است.'):mode==='hybrid'?'هر بار، عدد کوچک‌تر بین درصد موجودی آزاد و تعداد ثابت ملاک است.':mode==='count'?'تعداد ثابت است. موجودی آزاد انبار هم هنگام ارسال بررسی می‌شود.':'درصد ثابت می‌ماند. سقف با موجودی آزادِ لحظهٔ ارسال محاسبه و به پایین گرد می‌شود.';
+  $('#cap-help').textContent=all?lowStockHelp:mode==='hybrid'?'هر بار، عدد کوچک‌تر بین درصد موجودی آزاد و تعداد ثابت ملاک است.':mode==='count'?'تعداد ثابت است. موجودی آزاد انبار هم هنگام ارسال بررسی می‌شود.':'درصد ثابت می‌ماند. سقف با موجودی آزادِ لحظهٔ ارسال محاسبه و به پایین گرد می‌شود.';
   $('#spent-field').hidden=$('#scope').value==='document';
   explainPeriod();
 }
@@ -101,7 +109,7 @@ async function refresh(){clearTimeout(previewTimer);previewController?.abort();p
  catch(e){if(e.name!=='AbortError'){error(e);clearPreview('برای ادامه، مقدارهای قانون و اتصال را بررسی کنید.');}}
  finally{if(controller===previewController){$('#loading-status').hidden=true;$('#preview-items').removeAttribute('aria-busy');}}
 }
-function capText(s){return s.mode==='count'?num(Number(s.fixed))+' عدد':s.mode==='hybrid'?num(Number(s.percent))+'٪ موجودی، حداکثر '+num(Number(s.fixed))+' عدد':num(Number(s.percent))+'٪ موجودی';}
+function capText(s){if(s.period==='week')return '۳۰٪ مبنای هفتگی برای '+weeklyStockLabel;return s.mode==='count'?num(Number(s.fixed))+' عدد':s.mode==='hybrid'?num(Number(s.percent))+'٪ موجودی، حداکثر '+num(Number(s.fixed))+' عدد':num(Number(s.percent))+'٪ موجودی';}
 function sentence(s,name){
   const who=scopes[s.scope]+(s.scope==='document'?'':s.period==='range'?' در کل بازه':s.period==='week'?' در هر هفته':' در هر روز');
   const dates=[s.date_from&&'از '+fa(s.date_from),s.date_to&&'تا '+fa(s.date_to)].filter(Boolean).join(' ');
@@ -116,9 +124,13 @@ function weeklyApproverText(s){
   return option.textContent.trim()+' (شناسه '+fa(id)+')';
 }
 function paint(){if(!snapshot)return;const s=settings(),r=snapshot;$('#rule-sentence').textContent=sentence(s,r.target_name);$('#affected-count').textContent=num(r.count)+' قلم'+(s.period==='week'?' · '+num(r.zero_count||0)+' بدون موجودی':'');$('#stock-total').textContent=num(r.stock);$('#limit-total').textContent=num(r.limit);$('#remaining-total').textContent=num(r.remaining);$('#limit-caption').textContent=s.allocation==='shared'?'سقف مشترک محدوده':'مجموع سقف‌های مستقل';$('#usage-caption').textContent='ظرفیت پیش‌نمایش؛ بدون مصرف';$('#basis-date').textContent=r.warehouse+' · '+fa(r.captured_label)+' · این اعداد پیش‌نمایش‌اند. برای اجرا، قانون را پس از ذخیره فعال کنید.';$('#preview-note').textContent=s.allocation==='shared'?'سقف مشترک است؛ سقف‌های ردیف‌ها را با هم جمع نکنید. این تعداد ظرفیت قابل درخواست از یک سهمیه مشترک است.':'سقف هر تنوع مستقل است؛ سهمیه یک تنوع به تنوع دیگر منتقل نمی‌شود. ';
- if(s.period==='week')$('#preview-note').textContent='مبنای هفتگی در زمان شروع ثبت می‌شود. سقف عادی ۳۰٪ است. '+(s.override_enabled?'تا سقف ۵۰٪ با تأیید مدیر از طریق کد پیامکی. مدیر تأییدکننده: ':'')+weeklyApproverText(s)+' · '+(s.start_mode==='now'?'شروع هنگام فعال‌سازی':'شروع شنبه هفته بعد')+'.';
+ if(s.period==='week')$('#preview-note').textContent=lowStockHelp+' سقف عادی سایر تنوع‌ها ۳۰٪ مبنای هفتگی است. '+
+   (s.override_enabled?weeklyApprovalHelp+' مدیر فروش منتخب «'+weeklyApproverText(s)+'»':weeklyApproverText(s))+
+   ' · '+(s.start_mode==='now'?'شروع هنگام فعال‌سازی':'شروع شنبه هفته بعد')+'.';
  const q=norm($('#preview-search').value).toLowerCase(),matches=r.rows.filter(i=>norm(i.product+' '+i.variant+' '+i.code).toLowerCase().includes(q));
- $('#preview-items').innerHTML=matches.slice(0,shown).map(i=>{let text='ظرفیت پیش‌نمایش',tone='';if(!i.stock){text='بدون موجودی';tone='warn';}else if(Number(s.minimum)>i.limit){text='حداقل بیشتر از سقف';tone='error';}else if(!i.limit){text='سقف گرد‌شده: صفر';tone='warn';}return `<article class="preview-row"><div class="row-top"><div><strong>${esc(fa(i.variant))}</strong><small>${esc(fa(i.product))} · ${esc(fa(i.code))}</small></div><div class="row-numbers"><span aria-label="موجودی مبنا">${num(i.stock)}</span><b class="limit" aria-label="سقف">${num(i.limit)}</b><b class="remaining" aria-label="${s.period==='week'?'سقف قطعی ۵۰٪':'ظرفیت'}" title="${s.period==='week'?'سقف قطعی ۵۰٪':'ظرفیت'}">${num(s.period==='week'?i.absolute_limit:i.remaining)}</b></div></div><div class="row-meter"><div class="meter"><i style="width:${i.stock?i.limit/i.stock*100:0}%"></i></div><span class="row-status ${tone}">${text}</span></div></article>`;}).join('')||'<p class="empty">قلمی در این محدوده پیدا نشد.</p>';
+ $('#preview-items').innerHTML=matches.slice(0,shown).map(i=>{
+   const exempt=weeklyExempt(s,i),capacityLabel=exempt?'موجودی قابل فروش':s.period==='week'?'سقف تأیید مدیر فروش (۵۰٪)':'ظرفیت';
+   let text='ظرفیت پیش‌نمایش',tone='';if(!i.stock){text='بدون موجودی';tone='warn';}else if(exempt){text='معاف از سهمیه هفتگی';}else if(Number(s.minimum)>i.limit){text='حداقل بیشتر از سقف';tone='error';}else if(!i.limit){text='سقف گرد‌شده: صفر';tone='warn';}return `<article class="preview-row"><div class="row-top"><div><strong>${esc(fa(i.variant))}</strong><small>${esc(fa(i.product))} · ${esc(fa(i.code))}</small></div><div class="row-numbers"><span aria-label="موجودی مبنا">${num(i.stock)}</span><b class="limit" aria-label="سقف">${num(i.limit)}</b><b class="remaining" aria-label="${capacityLabel}" title="${capacityLabel}">${num(s.period==='week'?i.absolute_limit:i.remaining)}</b></div></div><div class="row-meter"><div class="meter"><i style="width:${i.stock?i.limit/i.stock*100:0}%"></i></div><span class="row-status ${tone}">${text}</span></div></article>`;}).join('')||'<p class="empty">قلمی در این محدوده پیدا نشد.</p>';
  $('#preview-more').hidden=shown>=matches.length;$('#preview-more').textContent='نمایش بیشتر · '+num(Math.min(shown,matches.length))+' از '+num(matches.length);
  if($('#test-item').snapshot!==r){$('#test-item').snapshot=r;const previous=$('#test-item').value;$('#test-item').innerHTML=r.rows.map(i=>`<option value="${esc(i.key)}">${esc(fa(i.product+' · '+i.variant))}</option>`).join('');if(r.rows.some(i=>i.key===previous))$('#test-item').value=previous;}
  $('#save-rule').disabled=saving||!!r.conflicts||!r.count||!same(s);$('#test-order').disabled=!r.count||!same(s);$('#test-result').className='test-result';$('#test-result').textContent='مصرف قبلی را به‌صورت فرضی وارد کنید. این بررسی اثری روی سفارش‌ها ندارد.';}
@@ -192,10 +204,10 @@ async function manageWeekly(id,kind){
         '<label class="checkbox"><input type="checkbox" id="recovery-confirm" required>تأیید می‌کنم که دوره از همین لحظه شروع شود.</label>';
     }else if(resume){
       const options=Array.from($('#weekly-approver').options,o=>'<option value="'+esc(o.value)+'">'+esc(o.textContent)+'</option>');
-      fields='<p>سقف عادی ۳۰٪ حفظ می‌شود. فروشنده می‌تواند برای فروش تا سقف ۵۰٪ از مدیر منتخب تأیید پیامکی بگیرد. درخواست‌ها و تأییدهای قبلی دوباره معتبر نمی‌شوند.</p>'+
+      fields='<p>برای '+weeklyStockLabel+'، سقف عادی ۳۰٪ حفظ می‌شود. '+weeklyApprovalHelp+' درخواست‌ها و تأییدهای قبلی دوباره معتبر نمی‌شوند.</p>'+
         '<label class="field">مدیر تأییدکننده استثنا<select required id="exception-approver">'+options.join('')+'</select></label>';
     }else{
-      fields='<p>سقف عادی ۳۰٪ و مبنای هفتگی حفظ می‌شوند. درخواست‌های در انتظار و تأییدهای استفاده‌نشده اعتبار خود را از دست می‌دهند. تا فعال‌سازی مجدد، ثبت درخواست استثنا ممکن نیست.</p>';
+      fields='<p>برای '+weeklyStockLabel+'، سقف عادی ۳۰٪ و مبنای هفتگی حفظ می‌شوند. درخواست‌های در انتظار و تأییدهای استفاده‌نشده اعتبار خود را از دست می‌دهند. تا فعال‌سازی مجدد، ثبت درخواست استثنا ممکن نیست.</p>';
     }
     box.innerHTML='<div class="history-row"><strong>'+esc(fa(r.target_name))+' · نسخهٔ '+num(r.version)+'</strong>'+fields+
       '<p id="weekly-action-error" role="alert" class="test-result bad" hidden></p></div>';
@@ -265,7 +277,8 @@ async function inspectRule(id,change){
         lines.push(['مبنای هفتگی ثابت',p?'وضعیت: '+({ready:'آماده',failed:'ناموفق',building:'در حال تشکیل'}[p.status]||'نامشخص')+' · شروع '+formatPeriodDate(p.starts_at)+' · پایان '+formatPeriodDate(p.ends_at)+' · برداشت '+formatPeriodDate(p.captured_at,p.capture_reason==='manual_recovery'):'دوره هنوز تشکیل نشده است.']);
         if(p?.capture_reason==='manual_recovery')lines.push(['دورهٔ بازیابی‌شده','پیش‌فاکتورهای ارسال‌شده پیش از '+formatPeriodDate(p.starts_at,true)+' در مصرف این دوره محاسبه نمی‌شوند.']);
         lines.push(['مدیر تأییدکننده',weeklyApproverText(s)]);
-        lines.push(['مبنای فهرست','سهمیه واقعی از موجودی ثبت‌شده در دوره محاسبه می‌شود. فهرست جاری فقط برای پیش‌نمایش است.']);
+        if(s.override_enabled)lines.push(['مراحل تأیید استثنا',weeklyApprovalHelp]);
+        lines.push(['مبنای فهرست',lowStockHelp+' فهرست جاری فقط برای پیش‌نمایش است.']);
       }
       else if(s.mode!=='count')lines.push(['سقف با موجودی آزاد تغییر می‌کند.','ملاک، موجودی لحظهٔ ارسال پیش‌فاکتور است. درصد قانون ثابت می‌ماند.']);
     }
@@ -335,24 +348,30 @@ $('#test-order').onclick=()=>{
   if(!i)return;
   const qty=Number(norm($('#test-quantity').value)), spent=s.scope==='document'?0:Number(norm($('#test-spent').value));
   const cap=s.mode==='count'?Number(s.fixed):(s.allocation==='shared'?snapshot.limit:i.limit);
-  const available=Math.max(0,Math.min(i.stock,cap-spent));
+  const exempt=weeklyExempt(s,i);
+  const available=exempt?i.stock:Math.max(0,Math.min(i.stock,cap-spent));
   let message='',needsApproval=false;
   if(!Number.isSafeInteger(qty)||qty<1)message='تعداد درخواست باید عدد صحیح و حداقل یک باشد.';
   else if(!Number.isSafeInteger(spent)||spent<0)message='مصرف قبلی باید عدد صحیح و نامنفی باشد.';
   else if(qty<Number(s.minimum))message='حداقل سفارش '+num(Number(s.minimum))+' عدد است.';
   else if(s.period==='week'&&qty>i.stock)message='موجودی کافی نیست. فقط '+num(i.stock)+' عدد موجود است.';
   else if(s.period==='week'&&qty>available){
-    const maximum=Math.max(0,Math.min(i.stock,i.absolute_limit-spent));
+    const managerAvailable=Math.max(0,Math.min(i.stock,i.absolute_limit-spent));
     if(!s.override_enabled)message='درخواست استثنا غیرفعال است. حداکثر '+num(available)+' عدد قابل سفارش است.';
-    else if(qty>maximum)message='سقف قطعی هفتگی رد می‌شود. حتی با تأیید مدیر، حداکثر '+num(maximum)+' عدد قابل سفارش است.';
+    else if(qty>managerAvailable){
+      needsApproval=true;
+      message='مصرف هفتگی مشتری از ۵۰٪ مبنا بیشتر می‌شود. فروشنده باید درخواست استثنا ثبت کند. این سفارش به ارجاع مدیر فروش و تأیید نهایی مهندس دست‌آموز نیاز دارد.';
+    }
     else{
       needsApproval=true;
-      message='تعداد درخواستی از سهمیه عادی بیشتر است. فروشنده باید درخواست استثنا ثبت کند. مدیر تأییدکننده: '+weeklyApproverText(s);
+      message='تعداد درخواستی از سهمیه عادی بیشتر است. فروشنده باید درخواست استثنا ثبت کند. تأیید مدیر فروش «'+weeklyApproverText(s)+'» کافی است.';
     }
   }
   else if(qty>available)message='سفارش بیش از سهمیه است. امکان درخواست '+num(available)+' عدد وجود دارد.';
   $('#test-result').className=needsApproval?'preview-note':'test-result '+(message?'bad':'ok');
-  $('#test-result').textContent=message||'درخواست مجاز است. با فرض ثبات موجودی، ماندهٔ سهمیه '+num(Math.max(0,cap-spent-qty))+' عدد خواهد بود.';
+  $('#test-result').textContent=message||(exempt
+    ?'درخواست مجاز است. این تنوع از سهمیه هفتگی معاف است. موجودی پس از سفارش '+num(i.stock-qty)+' عدد خواهد بود.'
+    :'درخواست مجاز است. با فرض ثبات موجودی، ماندهٔ سهمیه '+num(Math.max(0,cap-spent-qty))+' عدد خواهد بود.');
 };
 
 $('#rule-form').onsubmit=e=>e.preventDefault();

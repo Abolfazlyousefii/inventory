@@ -2034,7 +2034,7 @@ class PreinvoiceController extends Controller
         if ($errors !== []) throw ValidationException::withMessages($errors);
     }
 
-    private function assertDraftItemsSellableForSubmission(array $rows): void
+    public function assertDraftItemsSellableForSubmission(array $rows): void
     {
         // Match the product-status writer's product -> variant lock order, so a
         // concurrent deactivation or price change cannot bypass validation.

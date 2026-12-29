@@ -49,7 +49,7 @@
         <div class="cw-links">
             <a class="cw-btn" href="{{ route('warehouse.shipping.sheet', ['invoice' => $invoice->uuid] + $context) }}" target="_blank" rel="noopener">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1"/></svg>
-                چاپ انبار
+                چاپ نسخه مشتری
             </a>
             <a class="cw-btn cw-back" href="{{ route('warehouse.shipping.index', $context) }}">
                 بازگشت به صف
@@ -155,7 +155,7 @@
                             <button type="button" class="di-link" id="dispatch-method-price"></button>
                         </div>
                     </div>
-                    <p class="di-effect" id="dispatch-effect" role="status">ابتدا روش ارسال را انتخاب کنید.</p>
+                    <p class="di-effect" id="dispatch-effect" role="status" data-collect-warning="{{ $collectWarning ?? '' }}">ابتدا روش ارسال را انتخاب کنید.</p>
                     <details id="dispatch-notes" @if($field('shipping_note') !== '' || $errors->has('shipping_note')) open @endif>
                         <summary>توضیحات ارسال <small>(اختیاری)</small></summary>
                         <textarea id="dispatch-note" name="shipping_note" aria-label="توضیحات ارسال" maxlength="2000"
@@ -163,7 +163,7 @@
                     </details>
                     <div class="di-summary">
                         <div><span>کرایه در رسید ارسال</span><bdi id="dispatch-recorded">—</bdi></div>
-                        <div class="di-final"><strong>مبلغ فاکتور</strong><output id="dispatch-total">{{ $money($invoice->total) }}</output></div>
+                        <div class="di-final"><strong>مبلغ فاکتور</strong><output id="dispatch-total" data-base="{{ (int) $invoice->total }}">{{ $money($invoice->total) }}</output></div>
                     </div>
                     <button class="cw-btn" type="submit" id="dispatch-submit" disabled>
                         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg>

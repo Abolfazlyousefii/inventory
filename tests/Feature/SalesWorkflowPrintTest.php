@@ -61,6 +61,21 @@ final class SalesWorkflowPrintTest extends TestCase
         }
     }
 
+    public function test_post_preview_shows_former_staff_without_changing_original_seller_or_customer(): void
+    {
+        $seller = \App\Models\User::factory()->create(['name' => 'فروشندهٔ بایگانی‌شده']);
+        config(['personnel.archived_user_ids' => [$seller->id]]);
+        request()->setMethod('POST');
+        $this->order->setRelation('seller', $seller);
+        $this->invoice->setRelation('seller', $seller);
+        foreach ([$this->service->preinvoiceData($this->order, 'customer', true), $this->service->invoiceData($this->invoice, 'customer')] as $data) {
+            $this->assertSame('همکار سابق', $data['seller']);
+            $this->assertSame('خریدار آزمایشی', $data['customer']['name']);
+            $this->assertStringNotContainsString('فروشندهٔ بایگانی‌شده', $this->render($data));
+        }
+        $this->assertSame('فروشندهٔ بایگانی‌شده', $seller->name);
+    }
+
     private function render(array $data): string
     {
         return view('prints.partials.sales-invoice-template', ['printData' => $data])->render();

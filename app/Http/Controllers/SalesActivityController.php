@@ -67,6 +67,8 @@ class SalesActivityController extends Controller
         $range=Dashboard::range($filters);
         $canViewActivity = true;
         $data=compact('filters','members','range','team','pageRoute','allCompany','quotaPendingCount','canViewQuotaRequests','canViewActivity');
+        // Keep the full set in historical counts, not in the staff picker.
+        $data['members'] = $members->reject(fn ($member) => \App\Support\ArchivedUsers::contains($member->id))->values();
         if ($filters['tab']==='overview') $data+=$this->dashboard->overview($ids,$members,$range,$filters['mode'],$filters['sort']);
         elseif ($filters['tab']==='queue') $data+=$this->queue($ids,$range,$filters,true);
         else $data['calendarData']=Calendar::data($this->dashboard->tasks($ids),$this->anchor($filters),$filters['calendar'], $ids);

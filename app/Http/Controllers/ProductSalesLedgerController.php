@@ -117,7 +117,7 @@ class ProductSalesLedgerController extends Controller
                 ->get(['id', 'name', 'first_name', 'last_name', 'mobile', 'crm_customer_id'])
             : collect();
 
-        $creators = User::query()->orderBy('name')->get(['id', 'name']);
+        $creators = User::query()->withoutArchived()->orderBy('name')->get(['id', 'name']);
         $variants = $product->variants()->orderBy('variant_code')->get(['id', 'variant_name', 'variant_code']);
 
         return view('products.sales-ledger', compact(

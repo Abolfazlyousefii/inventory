@@ -47,7 +47,7 @@ class WarehouseReviewController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        $users = User::query()->orderBy('name')->get(['id', 'name']);
+        $users = User::query()->withoutArchived()->orderBy('name')->get(['id', 'name']);
         $statusLabels = PreinvoiceOrder::statusLabels();
 
         return view('warehouse-reviews.index', compact('orders', 'filters', 'users', 'statusLabels'));

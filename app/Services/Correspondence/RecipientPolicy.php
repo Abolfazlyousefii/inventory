@@ -4,6 +4,7 @@ namespace App\Services\Correspondence;
 
 use App\Models\User;
 use App\Services\Personnel\OrganizationHierarchy;
+use App\Support\ArchivedUsers;
 use Illuminate\Support\Collection;
 
 /**
@@ -55,7 +56,8 @@ final class RecipientPolicy
         }
 
         return $people
-            ->filter(fn (User $recipient) => $this->allowsFromSnapshot($sender, $recipient, $people))
+            ->filter(fn (User $recipient) => ! ArchivedUsers::contains($recipient->id)
+                && $this->allowsFromSnapshot($sender, $recipient, $people))
             ->sortBy('name')
             ->values();
     }
@@ -75,7 +77,7 @@ final class RecipientPolicy
         foreach (array_values(array_unique(array_map('intval', $recipientIds))) as $id) {
             $recipient = $people->get($id);
             if (! $sender || ! $recipient || ! $this->allowsFromSnapshot($sender, $recipient, $people)) {
-                $invalid[] = $recipient?->name ?: 'شناسه '.$id;
+                $invalid[] = ArchivedUsers::display($id, $recipient?->name) ?: 'شناسه '.$id;
             }
         }
 

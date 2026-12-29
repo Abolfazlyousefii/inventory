@@ -7,10 +7,10 @@ use Yajra\DataTables\Facades\DataTables;
 
 class UserDataTable {
     public function ajax() {
-        $query = User::query()
+        $query = User::query()->withoutArchived()
             ->with([
                 'roles',
-                'manager:id,name',
+                'manager' => fn ($manager) => $manager->withoutArchived()->select('id', 'name'),
             ]);
 
         if ( request()->filled('status') ) {
@@ -80,6 +80,10 @@ class UserDataTable {
             ->rawColumns([
                 'source_badge',
                 'status_badge',
+            ])
+            ->only([
+                'id', 'crm_id', 'name', 'phone', 'email', 'username', 'manager_name',
+                'roles_list', 'source_badge', 'status_badge', 'synced_at',
             ])
             ->toJson();
     }

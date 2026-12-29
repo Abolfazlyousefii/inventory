@@ -22,7 +22,7 @@ final class CnyPricingSettingsController extends Controller
         $todayRuns=DB::table('cny_pricing_runs')->where('scheduled_minute','like',$tehran->toDateString().'%')->get(['scheduled_key','scheduled_minute']);
         $next=$this->settings->next($settings,$tehran,$todayRuns->pluck('scheduled_key')->all(),$todayRuns->pluck('scheduled_minute')->all());
         $pending=$this->runner->pending($settings);
-        $runs=DB::table('cny_pricing_runs')->leftJoin('users','users.id','=','cny_pricing_runs.actor_id')
+        $runs=DB::table('cny_pricing_runs')->leftJoinSub(\App\Support\ArchivedUsers::names(),'users','users.id','=','cny_pricing_runs.actor_id')
             ->select('cny_pricing_runs.*','users.name as actor_name')->orderByDesc('cny_pricing_runs.id')->paginate(15,['*'],'runs')->withQueryString();
         $site=DB::table('cny_price_revisions')->whereIn('run_id',$runs->pluck('id'))->selectRaw('run_id, site_sync_status, COUNT(*) as total')
             ->groupBy('run_id','site_sync_status')->get()->groupBy('run_id');
@@ -32,7 +32,7 @@ final class CnyPricingSettingsController extends Controller
             ->whereNotNull('latest_revisions.site_sync_status')
             ->selectRaw('latest_revisions.site_sync_status as site_sync_status, COUNT(*) as total')
             ->groupBy('latest_revisions.site_sync_status')->pluck('total','site_sync_status');
-        $history=DB::table('cny_pricing_settings')->leftJoin('users','users.id','=','cny_pricing_settings.activated_by')
+        $history=DB::table('cny_pricing_settings')->leftJoinSub(\App\Support\ArchivedUsers::names(),'users','users.id','=','cny_pricing_settings.activated_by')
             ->select('cny_pricing_settings.*','users.name as actor_name')->orderByDesc('cny_pricing_settings.id')->paginate(10,['*'],'history')->withQueryString();
         $lastFetch=DB::table('cny_pricing_runs')->whereNotNull('fetched_at')->orderByDesc('fetched_at')->value('fetched_at');
         if (!$lastFetch) $lastFetch=CnyExchangeRate::query()->whereNotNull('fetched_at')->orderByDesc('fetched_at')->value('fetched_at');

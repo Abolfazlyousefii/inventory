@@ -124,7 +124,7 @@ class CommissionReportService
 
         $missingSellerIds = $financialEvents->keys()->diff($rows->pluck('seller_id'));
         if ($missingSellerIds->isNotEmpty()) {
-            $users = User::query()->whereIn('id', $missingSellerIds)->pluck('name', 'id');
+            $users = User::query()->whereIn('id', $missingSellerIds)->get(['id', 'name'])->pluck('name', 'id');
             foreach ($missingSellerIds as $missingSellerId) {
                 $rows->push((object) ['seller_id' => $missingSellerId, 'seller_name' => $users[$missingSellerId] ?? '#'.$missingSellerId,
                     'invoice_count' => 0, 'item_count' => 0, 'net_sales' => 0, 'base_commission' => 0, 'campaign_commission' => 0,
@@ -133,6 +133,7 @@ class CommissionReportService
         }
 
         return $rows->map(function ($row) use ($financialEvents) {
+            $row->seller_name = \App\Support\ArchivedUsers::display($row->seller_id, $row->seller_name);
             $sellerCorrections = $financialEvents->get($row->seller_id, collect());
             $row->sales_commission = (int) $row->total_commission;
             $row->return_reversal = (int) $sellerCorrections->whereIn('event_type', ['return_reversal', 'return_reversal_cancelled'])->sum('amount');

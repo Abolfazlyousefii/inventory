@@ -67,7 +67,7 @@ class FinanceReportController extends Controller
             ->get();
 
         $users = $this->usersForFilter();
-        $userNames = User::query()->whereIn('id', $rows->pluck('effective_seller_id')->filter()->unique())->pluck('name', 'id');
+        $userNames = User::query()->whereIn('id', $rows->pluck('effective_seller_id')->filter()->unique())->get(['id', 'name'])->pluck('name', 'id');
 
         $rows = $rows->map(function ($row) use ($userNames) {
             $totalSales = (int) $row->total_sales;
@@ -345,7 +345,7 @@ class FinanceReportController extends Controller
             ->whereNotNull(DB::raw($effectiveSeller))
             ->pluck('effective_seller_id');
 
-        return User::query()
+        return User::query()->withoutArchived()
             ->where(function (Builder $query) use ($historicalIds): void {
                 $query->activeSellers()->orWhereIn('id', $historicalIds);
             })

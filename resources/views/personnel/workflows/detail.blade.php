@@ -9,7 +9,7 @@
 <dl class="hr-payment-summary">
     <div><dt>مبلغ درخواستی</dt><dd>{{ number_format((int) $entry->payload['amount_rial']) }} ریال</dd></div>
     <div><dt>تاریخ پیشنهادی پرداخت</dt><dd>{{ \App\Services\Personnel\PersonnelDates::display($entry->start_date) }}</dd></div>
-    <div><dt>در وجه</dt><dd>{{ $entry->payload['beneficiary'] }}</dd></div>
+    <div><dt>در وجه</dt><dd>{{ $entry->displayBeneficiary() }}</dd></div>
     @if($kind === 'advance' && $entry->status === 'paid')
         <div class="hr-payment-purpose">
             <dt>گردش حساب مساعده</dt>
@@ -82,7 +82,7 @@
         <label class="hr-field">توضیح یا شماره پیگیری (اختیاری)<textarea name="body" rows="2" maxlength="4000"></textarea></label>
         <label class="hr-payout-check">
             <input type="checkbox" name="payment_confirmed" value="1" required>
-            <span>تأیید می‌کنم مبلغ {{ number_format((int) $entry->payload['amount_rial']) }} ریال در وجه {{ $entry->payload['beneficiary'] }} واریز شده است.</span>
+            <span>تأیید می‌کنم مبلغ {{ number_format((int) $entry->payload['amount_rial']) }} ریال در وجه {{ $entry->displayBeneficiary() }} واریز شده است.</span>
         </label>
         <p class="hr-help">{{ $kind === 'advance' ? 'این دکمه وجهی منتقل نمی‌کند. برای واریز جدید، سند بدهکار را دوباره دستی ثبت نکنید.' : 'این ثبت فقط انجام واریز را تأیید می‌کند و وجهی منتقل نمی‌کند.' }}</p>
         <div class="hr-form-actions"><button type="submit" class="hr-button" name="action" value="paid">ثبت واریز و بایگانی</button></div>

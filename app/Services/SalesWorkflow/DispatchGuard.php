@@ -26,6 +26,7 @@ final class DispatchGuard
     public function version(Invoice $invoice, ?Collection $methods = null): string
     {
         return hash('sha256', json_encode([
+            'dispatch-collect-debit-v1', // Require a fresh preview under the current billing policy.
             $this->warehouse->collectionVersion($invoice),
             $invoice->only(['customer_name','customer_mobile','customer_address','collection_note','collected_at','collected_by']),
             $invoice->customer?->only(['mobile','address','province_id','city_id','city']),
@@ -83,6 +84,15 @@ final class DispatchGuard
                     : 'اصل سند با تأیید مالی تطابق ندارد. ارسال متوقف است. شمارهٔ فاکتور را برای بررسی سند به واحد مالی اعلام کنید.';
             }
         }
-        return compact('dispatchWarning', 'canReferPayment');
+        // A legacy order may allow company-paid delivery but not another customer charge.
+        $collectWarning = null;
+        if (! $dispatchWarning && ! $invoice->usesDispatchFreight()) {
+            try {
+                $this->freight->check($invoice, charging: true);
+            } catch (ValidationException $e) {
+                $collectWarning = $e->errors()['shipping_cost'][0];
+            }
+        }
+        return compact('dispatchWarning', 'canReferPayment', 'collectWarning');
     }
 }

@@ -35,7 +35,8 @@
         body { margin:0;background:#edf1f4;color:#202b33;font:9.5pt/1.5 Slip,Tahoma,sans-serif;font-variant-numeric:tabular-nums }
         .warehouse-sheet,.toolbar { margin:4mm auto;width:min(210mm,100%);background:#fff }
         .warehouse-sheet { padding:9mm 10mm 12mm;box-shadow:0 2px 10px #18394a10 }
-        .toolbar { background:transparent;display:flex;align-items:center;justify-content:space-between;font-size:10pt }
+        .toolbar { background:transparent;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:10pt }
+        .toolbar .customer-copy { margin-inline-start:auto }
         .toolbar a,.toolbar button { font:inherit;text-decoration:none;padding:2mm 5mm;border-radius:1.6mm;color:#163c51;border:1px solid #bbcad2;background:#fff;cursor:pointer }
         .toolbar button { color:#fff;background:#174762;border-color:#174762 }
         header,.identity,.ref,.stats,footer { display:flex;align-items:center;gap:3mm }
@@ -99,6 +100,9 @@
 <body>
 <nav class="toolbar" aria-label="عملیات برگه">
     <a href="{{ $printData['backUrl'] }}">بازگشت</a>
+    @isset($printData['customerPrintUrl'])
+        <a class="customer-copy" href="{{ $printData['customerPrintUrl'] }}">نسخه مشتری</a>
+    @endisset
     <button type="button" onclick="window.print()">چاپ برگه انبار</button>
 </nav>
 <main class="warehouse-sheet">

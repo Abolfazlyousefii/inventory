@@ -39,6 +39,7 @@
 		\Illuminate\Support\Facades\Schema::hasTable('invoice_collection_revisions')
 		&& \Illuminate\Support\Facades\Schema::hasTable('invoice_collection_revision_items')
 	) {
+		$changerNameColumn = \Illuminate\Support\Facades\DB::raw(\App\Support\ArchivedUsers::nameSql('changer.id', 'changer.name').' AS changed_by_name');
 		$baseRevisionQuery = \Illuminate\Support\Facades\DB::table('invoice_collection_revision_items as revision_item')
 			->join('invoice_collection_revisions as revision', 'revision.id', '=', 'revision_item.invoice_collection_revision_id')
 			->leftJoin('users as changer', 'changer.id', '=', 'revision.changed_by')
@@ -51,7 +52,7 @@
 				'revision_item.product_name_snapshot','revision_item.variant_name_snapshot','revision_item.sku_snapshot',
 				'revision_item.old_quantity','revision_item.old_price','revision_item.old_discount','revision_item.old_line_total',
 				'revision.revision_number','revision.reason_type','revision.reason_note','revision.changed_by',
-				'revision.created_at as changed_at','changer.name as changed_by_name',
+				'revision.created_at as changed_at',$changerNameColumn,
 			])
 			->orderBy('revision.revision_number')->orderBy('revision_item.id')->get();
 
@@ -63,7 +64,7 @@
 				'revision_item.old_quantity','revision_item.new_quantity','revision_item.old_price','revision_item.new_price',
 				'revision_item.old_discount','revision_item.new_discount','revision_item.old_line_total','revision_item.new_line_total',
 				'revision.revision_number','revision.reason_type','revision.reason_note','revision.changed_by',
-				'revision.created_at as changed_at','changer.name as changed_by_name',
+				'revision.created_at as changed_at',$changerNameColumn,
 			])
 			->orderBy('revision.revision_number')->orderBy('revision_item.id')->get()->groupBy('invoice_item_id');
 	}
@@ -134,7 +135,7 @@
 			@if($hasShippingInfo)
 				<div class="invoice-meta-list">
 					<div class="invoice-meta-row"><span>روش ارسال</span><span>{{ $shippingMethod ?: '—' }}</span></div>
-					<div class="invoice-meta-row"><span>{{ $dispatch?->method_type === 'collect' ? 'پس‌کرایه با گیرنده' : 'هزینه ارسال' }}</span><span>{{ $money($shippingCost) }}</span></div>
+					<div class="invoice-meta-row"><span>{{ $dispatch?->method_type === 'collect' ? ($dispatch->charged > 0 ? 'پس‌کرایه در فاکتور' : 'پس‌کرایه خارج از فاکتور') : 'هزینه ارسال' }}</span><span>{{ $money($shippingCost) }}</span></div>
 					@if($dispatch)
 						<div class="invoice-meta-row"><span>تعداد بسته</span><span>{{ \App\Support\SalesActivityFormat::number($dispatch->packages) }}</span></div>
 						@if($dispatch->tracking_code !== null)

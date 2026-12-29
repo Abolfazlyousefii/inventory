@@ -76,9 +76,9 @@ class MailboxPayments
         if (!empty($filters['subject'])) {
             $term = '%'.$filters['subject'].'%';
             $query->where(fn (Builder $match) => $match->where('description', 'like', $term)
-                ->orWhere('payload->beneficiary', 'like', $term)
+                ->orWhere(fn (Builder $entry) => $entry->whereBeneficiaryLike($term))
                 ->orWhere('title', 'like', $term)
-                ->orWhereHas('user', fn (Builder $user) => $user->where('name', 'like', $term)));
+                ->orWhereHas('user', fn (Builder $user) => $user->withoutArchived()->where('name', 'like', $term)));
         }
         if (!empty($filters['number'])) {
             $number = PersonnelDates::digits($filters['number']);
@@ -88,7 +88,7 @@ class MailboxPayments
             $query->whereKey($number);
         }
         if (!empty($filters['sender'])) {
-            $query->whereHas('user', fn (Builder $user) => $user->where('name', 'like', '%'.$filters['sender'].'%'));
+            $query->whereHas('user', fn (Builder $user) => $user->withoutArchived()->where('name', 'like', '%'.$filters['sender'].'%'));
         }
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status'] === 'sent' ? 'submitted' : $filters['status']);

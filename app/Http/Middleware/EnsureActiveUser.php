@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\ArchivedUsers;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -12,7 +13,7 @@ class EnsureActiveUser
     public function handle(Request $request, Closure $next): Response
     {
         $user = Auth::guard('web')->user();
-        if ($user && ($user->is_active === false || $user->can_access_erp === false)) {
+        if ($user && ($user->is_active === false || $user->can_access_erp === false || ArchivedUsers::contains($user->getKey()))) {
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

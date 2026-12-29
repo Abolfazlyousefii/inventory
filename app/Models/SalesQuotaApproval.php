@@ -12,7 +12,7 @@ class SalesQuotaApproval extends Model
 
     protected $hidden = [
         'otp_hash', 'otp_challenge_id', 'otp_session_hash', 'otp_recipient_hash',
-        'fingerprint', 'document_version', 'request_key',
+        'fingerprint', 'document_version', 'request_key', 'submit_version',
     ];
 
     protected $casts = [
@@ -24,6 +24,8 @@ class SalesQuotaApproval extends Model
         'decided_at' => 'datetime',
         'approval_expires_at' => 'datetime',
         'consumed_at' => 'datetime',
+        'forwarded_at' => 'datetime',
+        'auto_submitted_at' => 'datetime',
         'otp_expires_at' => 'datetime',
         'otp_sent_at' => 'datetime',
         'otp_verified_at' => 'datetime',
@@ -33,6 +35,16 @@ class SalesQuotaApproval extends Model
         'otp_attempts' => 'integer',
         'otp_send_count' => 'integer',
     ];
+
+    public function requiresExecutive(): bool
+    {
+        return in_array('absolute_limit', array_column($this->items_snapshot ?? [], 'result'), true);
+    }
+
+    public function currentReviewerId(): int
+    {
+        return (int) ($this->executive_id ?: $this->approver_id);
+    }
 
     public function order()
     {

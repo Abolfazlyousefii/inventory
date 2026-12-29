@@ -69,6 +69,8 @@
     const zero = get('zero');
     const suggestion = get('method-price');
     const effect = get('effect');
+    const total = get('total');
+    const base = BigInt(total.dataset.base);
     const type = () => method.selectedOptions[0]?.dataset.type;
     const raw = () => window.RialInput.raw(cost.value);
     const suggested = () => {
@@ -84,10 +86,18 @@
         const value = raw();
         const valid = mode && /^\d{1,15}$/.test(value);
         get('recorded').textContent = valid ? money(value) : '—';
-        effect.dataset.mode = mode ? 'record' : '';
+        const charge = mode === 'collect' && valid ? BigInt(value) : 0n;
+        const blocked = charge > 0n && effect.dataset.collectWarning;
+        get('submit').disabled = method.options.length < 2 || Boolean(blocked);
+        total.textContent = money(blocked ? base : base + charge);
+        effect.dataset.mode = charge > 0n ? 'charge' : mode ? 'record' : '';
         if (!mode) effect.textContent = 'ابتدا روش ارسال را انتخاب کنید.';
-        else if (mode === 'collect') effect.textContent = 'پس‌کرایه را گیرنده به باربری می‌پردازد. بدهی مشتری تغییر نمی‌کند.';
-        else effect.textContent = 'کرایه فقط در سوابق ارسال ثبت می‌شود. مبلغ فاکتور و بدهی مشتری تغییر نمی‌کند.';
+        else if (blocked) effect.textContent = blocked;
+        else if (charge > 0n) effect.textContent = money(charge) + ' پس‌کرایه به مبلغ فاکتور و بدهی مشتری اضافه می‌شود.';
+        else if (mode === 'collect') effect.textContent = valid
+            ? 'بدون کرایه. بدهی مشتری تغییر نمی‌کند.'
+            : 'مبلغ پس‌کرایه را وارد کنید. این مبلغ به بدهی مشتری اضافه می‌شود.';
+        else effect.textContent = 'کرایه با شرکت است و فقط در سوابق ارسال ثبت می‌شود. بدهی مشتری تغییر نمی‌کند.';
         const price = suggested();
         get('change').hidden = !(methodChanged && manual && mode && price !== value);
         suggestion.textContent = price ? 'اعمال نرخ روش، ' + money(price) : 'ورود کرایه جدید';
@@ -154,5 +164,5 @@
     });
     checkPackages();
     onMethod();
-    get('submit').disabled = method.options.length < 2;
+    window.addEventListener('pageshow', event => { if (event.persisted) summary(); });
 })();

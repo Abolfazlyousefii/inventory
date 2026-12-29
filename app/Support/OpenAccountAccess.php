@@ -31,7 +31,7 @@ final class OpenAccountAccess
     public static function history(Customer $customer): Collection
     {
         $decisions = self::decisions($customer->id)->limit(5)->get();
-        $names = User::whereKey($decisions->pluck('changed_by'))->pluck('name', 'id');
+        $names = User::whereKey($decisions->pluck('changed_by'))->get(['id', 'name'])->pluck('name', 'id');
 
         return $decisions->each(function ($decision) use ($names) {
             $decision->actor = $names->get($decision->changed_by);

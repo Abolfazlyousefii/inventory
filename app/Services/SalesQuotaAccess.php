@@ -48,6 +48,51 @@ final class SalesQuotaAccess
             && $user->hasPermission(ActivityAccess::VIEW);
     }
 
+    public function isExecutive(?User $user): bool
+    {
+        return $user && $user->is_active && $user->can_access_erp
+            && (int) $user->id > 0 && (string) $user->id === (string) config('sales-quota.executive_user_id')
+            && $user->hasPermission(ActivityAccess::VIEW) && $this->executivePhone($user) !== null;
+    }
+
+    public function executiveFor(int $requesterId, int $sellerId, int $managerId): ?User
+    {
+        $id = (int) config('sales-quota.executive_user_id');
+        if (!$id || in_array($id, [$requesterId, $sellerId, $managerId], true)) return null;
+        $user = User::query()->activeErpUsers()->find($id);
+        return $this->isExecutive($user) ? $user : null;
+    }
+
+    // An editable contact number must never redirect an executive approval code.
+    private function executivePhone(User $user): ?string
+    {
+        $phone = PhoneNormalizer::normalize((string) $user->phone);
+        return preg_match('/^09[0-9]{9}$/D', $phone) ? $phone : null;
+    }
+
+    public function reviewPhone(User $user): ?string
+    {
+        return $this->isExecutive($user) ? $this->executivePhone($user) : $this->approverPhone($user);
+    }
+
+    public function canAct(User $user, SalesQuotaApproval $approval): bool
+    {
+        if (!$approval->executive_id) return $this->canReviewRequest($user, $approval);
+        return $this->isExecutive($user) && $approval->requiresExecutive()
+            && (int) $approval->executive_id === (int) $user->id
+            && $approval->forwarded_at && (int) $approval->forwarded_by === (int) $approval->approver_id
+            && !in_array((int) $user->id, [(int) $approval->approver_id, (int) $approval->requester_id, (int) $approval->seller_id], true);
+    }
+
+    public function reviewQueue(User $user): Builder
+    {
+        if (!$this->isExecutive($user)) return $this->assignedRequests($user)->whereNull('executive_id');
+        return SalesQuotaApproval::query()->where('executive_id', $user->id)
+            ->whereNotNull('forwarded_at')->whereColumn('forwarded_by', 'approver_id')
+            ->where('approver_id', '!=', $user->id)->where('requester_id', '!=', $user->id)
+            ->where(fn ($q) => $q->whereNull('seller_id')->orWhere('seller_id', '!=', $user->id));
+    }
+
     public function canRequest(User $actor): bool
     {
         return $actor->is_active && $actor->can_access_erp
@@ -117,7 +162,7 @@ final class SalesQuotaAccess
     public function inboxSellers(User $manager): Collection
     {
         // Only disclose names that occur in the manager's own quota inbox.
-        return User::query()->whereIn('id', $this->assignedRequests($manager)
+        return User::query()->withoutArchived()->whereIn('id', $this->assignedRequests($manager)
             ->selectRaw('COALESCE(seller_id, requester_id)'))->orderBy('name')->get(['id', 'name']);
     }
 
@@ -135,6 +180,15 @@ final class SalesQuotaAccess
             $hasAssignments = SalesQuotaApproval::query()->where('approver_id', $user->id)->exists();
             $own = SalesQuotaApproval::query()->where('requester_id', $user->id);
             $hasRequests = $own->exists();
+            if ($this->isExecutive($user)) {
+                $active = $user->fresh();
+                if ($this->isExecutive($active)) {
+                    $scope->orWhere(fn (Builder $notice) => $notice
+                        ->where('notifications.user_id', $user->id)->where('notifications.type', 'sales_quota_request')
+                        ->where('notifications.notifiable_type', SalesQuotaApproval::class)
+                        ->whereIn('notifications.notifiable_id', $this->reviewQueue($active)->select('id')));
+                }
+            }
             if (!$hasAssignments && !$hasRequests) return;
 
             $viewer = $user->fresh();

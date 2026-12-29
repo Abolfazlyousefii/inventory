@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\ArchivedUsers;
 use App\Models\CommercialTransferDocument;
 use App\Models\Customer;
 use App\Models\CustomerAssignment;
@@ -35,11 +36,14 @@ class CommercialTransferController extends Controller
         }
         if ($q = trim($data['q'] ?? '')) {
             $q = PersonnelDates::digits($q);
-            $base->where(fn ($b) => $b->where('number', 'like', "%{$q}%")->orWhere('from_name', 'like', "%{$q}%")->orWhere('to_name', 'like', "%{$q}%")->orWhereHas('items', fn ($i) => $i->where('label', 'like', "%{$q}%")));
+            $base->where(fn ($b) => $b->where('number', 'like', "%{$q}%")
+                ->orWhereRaw(ArchivedUsers::nameSql('from_id', 'from_name').' LIKE ?', ["%{$q}%"])
+                ->orWhereRaw(ArchivedUsers::nameSql('to_id', 'to_name').' LIKE ?', ["%{$q}%"])
+                ->orWhereHas('items', fn ($i) => $i->where('label', 'like', "%{$q}%")));
         }
         $documents = $base->withCount('items')->latest('number')->paginate(10)->withQueryString();
         $sellers = User::query()->activeErpUsers()->orderBy('name')->get(['id', 'name', 'is_active', 'can_access_erp']);
-        $sourceSellers = User::query()->orderBy('name')->get(['id', 'name', 'is_active', 'can_access_erp']);
+        $sourceSellers = User::query()->withoutArchived()->orderBy('name')->get(['id', 'name', 'is_active', 'can_access_erp']);
 
         return response()->view($request->ajax() ? 'commercial.transfers.list' : 'commercial.transfers.index', compact('documents', 'summary', 'sellers', 'sourceSellers', 'kinds'))->header('Cache-Control', 'private, no-store');
     }

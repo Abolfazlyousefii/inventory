@@ -140,11 +140,11 @@ class SalesQuotaOutboxService
     {
         $status = match ($row->event_type) {
             'request' => 'pending',
-            'decision_approved' => 'approved',
+            'decision_approved' => $approval->auto_submitted_at ? 'consumed' : 'approved',
             'decision_rejected' => 'rejected',
             default => null,
         };
-        $recipient = $row->event_type === 'request' ? $approval->approver_id : $approval->requester_id;
+        $recipient = $row->event_type === 'request' ? $approval->currentReviewerId() : $approval->requester_id;
         if (!$status || $approval->status !== $status || (int) $recipient !== (int) $row->recipient_user_id) {
             return false;
         }
@@ -167,10 +167,11 @@ class SalesQuotaOutboxService
         $recipient = User::query()->activeErpUsers()->whereKey($row->recipient_user_id)->first();
         if (!$recipient) return false;
         $canReceive = $row->event_type === 'request'
-            ? $this->access->canReviewRequest($recipient, $approval)
+            ? $this->access->canAct($recipient, $approval)
             : $this->access->canRequest($recipient);
         if (!$canReceive) return false;
-        $phone = $this->access->normalizedPhone($recipient);
+        $phone = $row->event_type === 'request'
+            ? $this->access->reviewPhone($recipient) : $this->access->normalizedPhone($recipient);
         if (!$phone) throw new RuntimeException('Recipient phone is unavailable.');
 
         $number = (string) ($approval->preinvoice_uuid ?: $approval->order?->uuid);

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\DataTables\UserDataTable;
 use App\Services\CrmUserService;
+use App\Support\ArchivedUsers;
 use Illuminate\Http\Request;
 use App\Models\User;
 
@@ -20,7 +21,8 @@ class UserController extends Controller
         $filters = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'show_inactive' => ['nullable', 'boolean'], 'status' => ['nullable', 'in:active,inactive'], 'manager' => ['nullable', 'integer', 'exists:users,id'], 'unassigned' => ['nullable', 'boolean'], 'directory_tab' => ['nullable', 'in:organization,accounts']]);
         $directoryTab = $filters['directory_tab'] ?? 'organization';
         $showInactive = $request->boolean('show_inactive') || ($filters['status'] ?? null) === 'inactive';
-        $query = User::query()
+        abort_if(ArchivedUsers::contains($request->integer('manager')), 404);
+        $query = User::query()->withoutArchived()
             ->when(filled($filters['q'] ?? null), fn ($query) => $query->where(function ($query) use ($filters) {
                 foreach (['name', 'phone', 'username', 'personnel_code', 'department'] as $field) $query->orWhere($field, 'like', '%'.$filters['q'].'%');
             }))
@@ -30,7 +32,9 @@ class UserController extends Controller
             ->when($request->boolean('unassigned'), fn ($q) => $q->whereNull('manager_id'))
             ->orderBy('name');
         $matches=(clone $query)->where('show_in_organization_chart', $directoryTab === 'organization')->pluck('id');
-        $users=User::with(['manager:id,name','roles'])->withCount('directReports')->orderBy('name')->get();
+        $users = User::query()->withoutArchived()->with('roles')
+            ->withCount(['directReports' => fn ($reports) => $reports->withoutArchived()])
+            ->orderBy('name')->get();
         $accounts=$directoryTab === 'accounts' ? $users->whereIn('id',$matches) : collect();
         $rows=$directoryTab === 'organization' ? app(\App\Services\Personnel\PersonnelTree::class)->rows($users,$matches,$showInactive) : [];
         $children=collect($rows)->groupBy(fn($row)=>$row['parent'] ?? 'root');
@@ -68,6 +72,7 @@ class UserController extends Controller
 
     public function updateStatus(Request $request, User $user)
     {
+        abort_if(ArchivedUsers::contains($user->id), 404);
         $data = $request->validate([
             'is_active' => ['required', 'boolean'],
         ]);

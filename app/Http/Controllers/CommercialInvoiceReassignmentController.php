@@ -89,9 +89,9 @@ class CommercialInvoiceReassignmentController extends Controller
                             ->orWhere('last_name', 'like', $likeTerm)
                             ->orWhere('mobile', 'like', $likeNormalized);
                     })
-                    ->orWhereHas('seller', fn ($sellerQuery) => $sellerQuery->where('name', 'like', $likeTerm))
-                    ->orWhereHas('preinvoiceOrder.seller', fn ($sellerQuery) => $sellerQuery->where('name', 'like', $likeTerm))
-                    ->orWhereHas('preinvoiceOrder.creator', fn ($creatorQuery) => $creatorQuery->where('name', 'like', $likeTerm));
+                    ->orWhereHas('seller', fn ($sellerQuery) => $sellerQuery->withoutArchived()->where('name', 'like', $likeTerm))
+                    ->orWhereHas('preinvoiceOrder.seller', fn ($sellerQuery) => $sellerQuery->withoutArchived()->where('name', 'like', $likeTerm))
+                    ->orWhereHas('preinvoiceOrder.creator', fn ($creatorQuery) => $creatorQuery->withoutArchived()->where('name', 'like', $likeTerm));
             });
         }
 

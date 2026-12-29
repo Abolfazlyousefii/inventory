@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use App\Models\Customer;
 use App\Support\IranLocations;
 use App\Support\PhoneNormalizer;
@@ -209,6 +210,7 @@ class PersonDirectoryService
         $customerKey = "CASE WHEN customers.normalized_phone <> '' AND COALESCE(customer_phone_counts.phone_count, 0) <= 1 AND COALESCE(supplier_phone_counts.phone_count, 0) <= 1 THEN customers.normalized_phone ELSE {$concatCustomer} END";
         $supplierKey = "CASE WHEN suppliers.normalized_phone <> '' AND COALESCE(customer_phone_counts.phone_count, 0) <= 1 AND COALESCE(supplier_phone_counts.phone_count, 0) <= 1 THEN suppliers.normalized_phone ELSE {$concatSupplier} END";
 
+        $sellerName = ArchivedUsers::nameSql('customer_sellers.id', 'customer_sellers.name');
         $customerRows = DB::query()
             ->fromSub(clone $customerBase, 'customers')
             ->leftJoin('customer_assignments', 'customer_assignments.customer_id', '=', 'customers.id')
@@ -246,7 +248,7 @@ class PersonDirectoryService
                 suppliers.city AS supplier_city,
                 customers.is_active AS customer_is_active,
                 customer_assignments.seller_id AS seller_id,
-                customer_sellers.name AS seller_name,
+                {$sellerName} AS seller_name,
                 1 AS is_customer,
                 CASE WHEN suppliers.id IS NULL THEN 0 ELSE 1 END AS is_supplier,
                 customers.normalized_phone AS normalized_phone,

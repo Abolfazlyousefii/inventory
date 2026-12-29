@@ -19,9 +19,35 @@ foreach ([[100, 0, 30, 'normal'], [100, 0, 31, 'approval_required'], [100, 20, 1
 $assert(100, WeeklySalesQuotaPeriod::evaluate(1000, 200, 100, 800)['normal_remaining']);
 $assert(10, WeeklySalesQuotaPeriod::evaluate(100, 0, 10, 10)['normal_available']);
 $assert('stock', WeeklySalesQuotaPeriod::evaluate(100, 0, 31, 30)['result']);
-$assert(0, WeeklySalesQuotaPeriod::evaluate(3, 0, 1, 3)['normal_cap']);
-$assert(4, WeeklySalesQuotaPeriod::evaluate(9, 0, 4, 9)['absolute_cap']);
-$assert(2, WeeklySalesQuotaPeriod::evaluate(9, 0, 2, 9)['normal_cap']);
+foreach ([1, 2, 3, 4] as $available) {
+    foreach ([[$available, 0], [100, 50], [100, 60]] as [$base, $used]) {
+        $low = WeeklySalesQuotaPeriod::evaluate($base, $used, $available, $available);
+        $assert(true, $low['low_stock_exempt']);
+        $assert('normal', $low['result']);
+        $assert($available, $low['normal_available']);
+        $assert($available, $low['absolute_available']);
+        $assert(0, $low['excess']);
+        $assert($used + $available, $low['projected_usage']);
+        $assert('stock', WeeklySalesQuotaPeriod::evaluate($base, $used, $available + 1, $available)['result']);
+    }
+}
+$assert('stock', WeeklySalesQuotaPeriod::evaluate(0, 0, 1, 0)['result']);
+$assert(false, WeeklySalesQuotaPeriod::lowStockExempt(0));
+foreach (range(5, 9) as $available) {
+    foreach ([3 => 'normal', 4 => 'approval_required', 5 => 'approval_required', 6 => $available < 6 ? 'stock' : 'absolute_limit'] as $quantity => $expected) {
+        $result = WeeklySalesQuotaPeriod::evaluate(10, 0, $quantity, $available);
+        $assert(false, $result['low_stock_exempt']);
+        $assert($expected, $result['result']);
+    }
+}
+foreach ([3 => 'normal', 4 => 'approval_required', 5 => 'approval_required', 6 => 'absolute_limit', 10 => 'absolute_limit'] as $quantity => $expected) {
+    $result = WeeklySalesQuotaPeriod::evaluate(10, 0, $quantity, 10);
+    $assert(false, $result['low_stock_exempt']);
+    $assert($expected, $result['result']);
+}
+// A replenishment ends the exemption without resetting the original weekly basis or usage.
+$assert('absolute_limit', WeeklySalesQuotaPeriod::evaluate(100, 50, 1, 5)['result']);
+$assert('approval_required', WeeklySalesQuotaPeriod::evaluate(9, 0, 3, 5)['result']);
 $boundary98 = WeeklySalesQuotaPeriod::evaluate(196, 0, 98, 196);
 $assert(58, $boundary98['normal_cap']);
 $assert(98, $boundary98['absolute_cap']);

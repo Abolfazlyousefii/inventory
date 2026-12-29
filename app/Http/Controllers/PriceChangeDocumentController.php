@@ -58,7 +58,7 @@ class PriceChangeDocumentController extends Controller
             $query->where(function ($search) use ($term, $q, $categories, $normalize) {
                 foreach (['code', 'title', 'note'] as $field) $search->orWhereRaw("REPLACE(REPLACE($field, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$term]);
                 $search->orWhereHas('items', fn ($items) => $items->whereRaw("REPLACE(REPLACE(product_name_snapshot, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$term]));
-                $search->orWhereHas('createdBy', fn ($users) => $users->whereRaw("REPLACE(REPLACE(name, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$term]));
+                $search->orWhereHas('createdBy', fn ($users) => $users->withoutArchived()->whereRaw("REPLACE(REPLACE(name, 'ي', 'ی'), 'ك', 'ک') LIKE ?", [$term]));
                 $matched = $categories->filter(fn ($c) => str_contains($normalize($c->name), $normalize($q)))->keys()->all();
                 if ($matched) $search->orWhereIn('scope_payload->category_id', $matched)->orWhereIn('scope_payload->root_category_id', $matched);
             });

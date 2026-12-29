@@ -55,6 +55,10 @@ class AssetDocument extends Model
 
     public function trusteeDisplayName(): string
     {
+        if (\App\Support\ArchivedUsers::contains($this->trustee_user_id ?? $this->personnel?->user_id)) {
+            return \App\Support\ArchivedUsers::LABEL;
+        }
+
         return $this->trustee_name_snapshot
             ?: ($this->trusteeUser?->name
                 ?: ($this->personnel?->full_name ?: '—'));

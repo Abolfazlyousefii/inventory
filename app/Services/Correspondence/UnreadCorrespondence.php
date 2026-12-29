@@ -5,6 +5,7 @@ namespace App\Services\Correspondence;
 use App\Models\Letter;
 use App\Models\SystemNotification;
 use App\Models\User;
+use App\Services\ArchivedNoticeNames;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -66,10 +67,12 @@ final class UnreadCorrespondence
         $items = $letters->select('letters.id', 'letters.subject', 'letters.number', 'letters.sent_at', 'letters.updated_at', 'letters.relation_type')
             ->selectSub((clone $latestNotice)->select('notifications.id')->limit(1), 'latest_notice_id')
             ->selectSub((clone $latestNotice)->select('notifications.title')->limit(1), 'notice_title')
+            ->selectSub((clone $latestNotice)->select('notifications.unique_key')->limit(1), 'notice_key')
             ->selectSub((clone $latestNotice)->select('notifications.created_at')->limit(1), 'notice_created_at')
             ->withCasts(['notice_created_at' => 'datetime'])
             ->orderByDesc('latest_notice_id')->orderByDesc('letters.id')->limit(5)->get();
 
+        ArchivedNoticeNames::maskPopup($items, $user);
         $latestNoticeId = (int) $items->max('latest_notice_id');
         $paymentCount = $latestPaymentEventId = 0;
         if ($this->mailbox->canList($user, 'search')) {

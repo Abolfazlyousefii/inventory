@@ -252,7 +252,16 @@ class Invoice extends Model
     /** The part of the invoice added after the cash and cheque plan was agreed. */
     public function dispatchFreightAmount(): int
     {
-        return $this->usesDispatchFreight() ? (int) $this->shipping_price : 0;
+        if ($this->usesDispatchFreight()) {
+            return (int) $this->shipping_price;
+        }
+
+        // Older agreements without a freight clause may now be shipped with a new collect charge.
+        if ($this->shipped_at && $this->shipping_price > 0 && $this->dispatchReceipt?->method_type === 'collect') {
+            return (int) $this->dispatchReceipt->charged;
+        }
+
+        return 0;
     }
     public function statusChangedByUser() { return $this->belongsTo(User::class, 'status_changed_by'); }
     public function canceller() { return $this->belongsTo(User::class, 'cancelled_by'); }

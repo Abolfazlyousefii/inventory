@@ -58,7 +58,7 @@
                     <p class="field-help" id="period-help"></p>
                     <div id="weekly-settings" hidden>
                         <label class="field">زمان شروع<select id="weekly-start"><option value="next_week">شنبه هفته بعد</option><option value="now">شروع همین حالا (دوره اول کوتاه)</option></select></label>
-                        <label class="field weekly-override-toggle"><input id="weekly-override-enabled" type="checkbox" checked> اجازه درخواست استثنا تا سقف قطعی ۵۰٪</label>
+                        <label class="field weekly-override-toggle"><input id="weekly-override-enabled" type="checkbox" checked> اجازه درخواست استثنا برای فروش بیش از سهمیه عادی</label>
                         <label class="field" id="weekly-approver-field">مدیر تأییدکننده استثنا
                             <select id="weekly-approver">
                                 <option value="">انتخاب مدیر دارای مجوز مستقیم</option>
@@ -67,7 +67,7 @@
                                 @endforeach
                             </select>
                         </label>
-                        <p class="field-help" id="weekly-override-help">سهمیه عادی ۳۰٪ همیشه اعمال می‌شود. در صورت فعال بودن این گزینه، عبور از ۳۰٪ فقط با درخواست فروشنده و تأیید همین مدیر از طریق OTP ممکن است. مدیر باید مجوز مستقیم و شماره همراه معتبر داشته باشد.</p>
+                        <p class="field-help" id="weekly-override-help"></p>
                     </div>
                     <div class="fields two validity">
                         <label>از تاریخ شمسی<input id="date-from" data-jdp data-jdp-only-date placeholder="شروع بازه" autocomplete="off" dir="ltr"></label>
@@ -119,7 +119,7 @@
     <div id="history-content"></div>
     <div class="sl-confirm" hidden><button type="button" class="button primary" id="confirm-rule">تأیید</button></div>
 </dialog>
-<script type="application/json" id="sales-limits-boot">{!! json_encode(['today'=>now('Asia/Tehran')->toDateString(),'categories'=>$categories,'base'=>route('warehouse.sales-limits.index'),'csrf'=>csrf_token()],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE) !!}</script>
+<script type="application/json" id="sales-limits-boot">{!! json_encode(['today'=>now('Asia/Tehran')->toDateString(),'categories'=>$categories,'base'=>route('warehouse.sales-limits.index'),'csrf'=>csrf_token(),'weeklyThreshold'=>\App\Services\WeeklySalesQuotaPeriod::LOW_STOCK_THRESHOLD],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE) !!}</script>
 </div>
 @push('scripts')
     @foreach (['sales-limit-picker', 'warehouse-sales-limits'] as $script)

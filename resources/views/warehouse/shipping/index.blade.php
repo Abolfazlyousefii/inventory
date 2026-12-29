@@ -203,7 +203,7 @@
                                         @else
                                             <a data-dispatch-inspect class="cq-primary" href="{{ route('warehouse.shipping.inspect', $params) }}">بررسی و ارسال</a>
                                         @endif
-                                        <a class="cq-icon" href="{{ route('warehouse.shipping.sheet', $params) }}" target="_blank" rel="noopener" title="چاپ انبار" aria-label="چاپ انبار">
+                                        <a class="cq-icon" href="{{ route('warehouse.shipping.sheet', $params) }}" target="_blank" rel="noopener" data-dispatch-print title="چاپ نسخه مشتری" aria-label="چاپ نسخه مشتری فاکتور {{ Fmt::fa($invoice->uuid) }}">
                                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M6 14h12v7H6zM18 12h1"/></svg>
                                         </a>
                                     </div>

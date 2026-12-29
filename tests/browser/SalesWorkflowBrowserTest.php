@@ -226,7 +226,8 @@ final class SalesWorkflowBrowserTest extends TestCase
         $this->assertSame($collect ? 'collect' : 'prepaid', $invoice->dispatchReceipt->method_type);
         $this->assertSame($collect ? 'داخل شهر (پس کرایه)' : 'پیک', $invoice->dispatchReceipt->method_name);
         $this->assertSame(850_000, $invoice->dispatchReceipt->freight);
-        $this->assertSame(0, $invoice->dispatchReceipt->charged);
+        $charge = $collect ? 850_000 : 0;
+        $this->assertSame($charge, $invoice->dispatchReceipt->charged);
         $this->assertSame(2, (int) $invoice->dispatchReceipt->packages);
         $this->assertSame('گرگان، خیابان نمونه، پلاک ۱۲', $invoice->dispatchReceipt->address);
         $this->assertSame('001208', $invoice->dispatchReceipt->tracking_code);
@@ -234,7 +235,7 @@ final class SalesWorkflowBrowserTest extends TestCase
         $this->assertSame(28, (int) $invoice->items->sum('quantity'));
         $this->assertSame(2_000_000, (int) $invoice->discount_amount);
         $this->assertSame(1_757_100, (int) $invoice->sales_increase);
-        $this->assertSame(54_757_100, (int) CustomerLedger::where('type', 'debit')->sole()->amount);
+        $this->assertSame(54_757_100 + $charge, (int) CustomerLedger::where('type', 'debit')->sole()->amount);
         $this->assertSame(54_757_100, (int) CustomerLedger::where('type', 'credit')->sum('amount'));
         $this->assertSame(14_000_000, (int) $invoice->payments->where('method', 'cash')->sole()->amount);
         $order = PreinvoiceOrder::sole();
@@ -247,12 +248,12 @@ final class SalesWorkflowBrowserTest extends TestCase
             $this->assertSame($invoice->id, $item->payment->invoice_id);
         }
         Http::assertNothingSent();
-        $this->assertSame(54_757_100, $invoice->total);
+        $this->assertSame(54_757_100 + $charge, $invoice->total);
         $this->assertSame(0, (int) $invoice->shipping_cost);
-        $this->assertSame(0, (int) $invoice->shipping_price);
-        $this->assertSame(0, $invoice->dispatchFreightAmount());
-        $this->assertSame(0, (int) $invoice->remaining_amount);
-        $this->assertSame(0, (int) $customer->fresh()->balance);
+        $this->assertSame($charge, (int) $invoice->shipping_price);
+        $this->assertSame($charge, $invoice->dispatchFreightAmount());
+        $this->assertSame($charge, (int) $invoice->remaining_amount);
+        $this->assertSame($charge, (int) $customer->fresh()->balance);
         $this->assertSame(54757100, (int) InvoicePayment::sum('amount'));
         $this->assertSame('0089541', InvoicePayment::where('method', 'cash')->sole()->payment_identifier);
         $this->assertDatabaseCount('cheques', 2);

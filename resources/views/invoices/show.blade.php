@@ -75,6 +75,7 @@
       \Illuminate\Support\Facades\Schema::hasTable('invoice_collection_revisions')
       && \Illuminate\Support\Facades\Schema::hasTable('invoice_collection_revision_items')
   ) {
+      $changerNameColumn = \Illuminate\Support\Facades\DB::raw(\App\Support\ArchivedUsers::nameSql('changer.id', 'changer.name').' AS changed_by_name');
       $baseRevisionQuery = \Illuminate\Support\Facades\DB::table('invoice_collection_revision_items as revision_item')
           ->join('invoice_collection_revisions as revision', 'revision.id', '=', 'revision_item.invoice_collection_revision_id')
           ->leftJoin('users as changer', 'changer.id', '=', 'revision.changed_by')
@@ -98,7 +99,7 @@
               'revision.reason_note',
               'revision.changed_by',
               'revision.created_at as changed_at',
-              'changer.name as changed_by_name',
+              $changerNameColumn,
           ])
           ->orderBy('revision.revision_number')
           ->orderBy('revision_item.id')
@@ -124,7 +125,7 @@
               'revision.reason_note',
               'revision.changed_by',
               'revision.created_at as changed_at',
-              'changer.name as changed_by_name',
+              $changerNameColumn,
           ])
           ->orderBy('revision.revision_number')
           ->orderBy('revision_item.id')
@@ -202,7 +203,7 @@
 					@else
 						<div class="money-row"><span>جمع جزء</span><strong>{{ $rial($invoice->subtotal ?? $itemsTotal) }}</strong></div>
 						<div class="money-row"><span>تخفیف</span><strong>{{ $rial($invoice->discount_amount ?? 0) }}</strong></div>
-						<div class="money-row"><span>هزینه ارسال</span><strong>{{ $rial($invoice->shipping_cost ?? $invoice->shippingMethod?->price ?? 0) }}</strong></div>
+						<div class="money-row"><span>هزینه ارسال</span><strong>{{ $rial($invoice->shipped_at && $invoice->dispatchReceipt ? $invoice->shipping_price : ($invoice->shipping_cost ?? $invoice->shippingMethod?->price ?? 0)) }}</strong></div>
 						<div class="money-row"><span>مبلغ کل</span><strong>{{ $rial($invoice->total) }}</strong></div>
 					@endif
 					@if($showReceipts)
@@ -300,6 +301,7 @@
 						@endif
 					@elseif($planMatches)
 						<strong>توافق مدیر فروش هنگام صدور</strong>
+						@if($freight > 0)<span class="d-inline-block mx-2">مبلغ مصوب پیش از کرایه {{ $rial($plan['total']) }}</span>@endif
 						@if($openAtIssue)
 							<span class="d-inline-block mx-2">مبلغ حساب‌باز هنگام صدور {{ $rial($openAtIssue) }}</span>
 						@endif
@@ -378,7 +380,7 @@
 		<div class="row g-3 mt-1">
 			<div class="col-lg-6"><div class="card invoice-card h-100"><div class="card-header">ارسال</div><div class="card-body">
 						@if($invoice->shipping_status || $invoice->shipped_at || $invoice->shippingMethod || $invoice->shipping_note)
-							<div class="row g-3"><div class="col-sm-6"><div class="info-label">روش ارسال</div><div class="info-value">{{ $invoice->dispatchShippingMethod?->name ?? $invoice->shippingMethod?->name ?? '—' }}</div></div><div class="col-sm-6"><div class="info-label">زمان ارسال</div><div class="info-value">{{ $display($invoice->shipped_at ? Jalalian::fromDateTime($invoice->shipped_at)->format('Y/m/d H:i') : '—') }}</div></div><div class="col-sm-6"><div class="info-label">ارسال‌کننده</div><div class="info-value">{{ $invoice->shippedBy?->name ?? '—' }}</div></div><div class="col-12"><div class="info-label">توضیح ارسال</div><div class="info-value">{{ $display($invoice->shipping_note ?: '—') }}</div></div></div>
+							<div class="row g-3"><div class="col-sm-6"><div class="info-label">روش ارسال</div><div class="info-value">{{ $invoice->dispatchReceipt?->method_name ?? $invoice->dispatchShippingMethod?->name ?? $invoice->shippingMethod?->name ?? '—' }}</div></div><div class="col-sm-6"><div class="info-label">زمان ارسال</div><div class="info-value">{{ $display($invoice->shipped_at ? Jalalian::fromDateTime($invoice->shipped_at)->format('Y/m/d H:i') : '—') }}</div></div><div class="col-sm-6"><div class="info-label">ارسال‌کننده</div><div class="info-value">{{ $invoice->shippedBy?->name ?? '—' }}</div></div><div class="col-12"><div class="info-label">توضیح ارسال</div><div class="info-value">{{ $display($invoice->shipping_note ?: '—') }}</div></div></div>
 						@else <div class="text-muted">اطلاعات ارسال هنوز ثبت نشده است.</div>@endif
 					</div></div></div>
 			<div class="col-lg-6"><div class="card invoice-card h-100"><div class="card-header">یادداشت‌ها (فقط خواندنی)</div><div class="card-body vstack gap-2">

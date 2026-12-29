@@ -763,6 +763,8 @@ class PermissionCatalog
             // Dashboard shortcut is visible only to users with the sales-team monitoring grant.
             'commercial.sales-activity.index' => 'commercial.sales_activity.view',
             'commercial.sales-activity.quota-requests.pending-count' => 'commercial.sales_activity.view',
+            'commercial.special-sales.index' => 'commercial.sales_activity.view',
+            'commercial.special-sales.decide' => 'commercial.sales_activity.view',
             'commercial.sales-activity.quota-requests.show' => 'commercial.sales_activity.view',
             'commercial.sales-activity.quota-requests.otp' => 'commercial.sales_activity.view',
             'commercial.sales-activity.quota-requests.approve' => 'commercial.sales_activity.view',
@@ -825,6 +827,7 @@ class PermissionCatalog
             'warehouse.shipping.inspect' => 'warehouse.shipping.view',
             'warehouse.shipping.receipt' => 'warehouse.shipping.view',
             'warehouse.shipping.sheet' => 'warehouse.shipping.view',
+            'warehouse.shipping.customer-print' => 'warehouse.shipping.view',
             'warehouse.shipping.ship' => 'warehouse.shipping.ship',
             'sales-returns.index' => 'sales_returns.view',
             'sales-returns.create' => 'sales_returns.create',

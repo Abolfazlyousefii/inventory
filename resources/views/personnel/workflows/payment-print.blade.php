@@ -32,7 +32,7 @@
     <p>به استحضار می‌رساند پرداخت مبلغ <strong>{{ number_format((int) $entry->payload['amount_rial']) }} ریال</strong> در تاریخ
         <strong>{{ \App\Services\Personnel\PersonnelDates::display($entry->start_date) }}</strong>
         بابت <strong class="purpose">{{ $entry->description }}</strong>
-        در وجه <strong>{{ $entry->payload['beneficiary'] }}</strong> درخواست می‌شود.</p>
+        در وجه <strong>{{ $entry->displayBeneficiary() }}</strong> درخواست می‌شود.</p>
     <p>با تشکر</p>
     <div class="signature">
         @php($approver = $entry->steps->where('status', 'approved')->last())

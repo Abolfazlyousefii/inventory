@@ -129,12 +129,17 @@ class NotificationService
             }
 
             // The existing unique index makes retries and concurrent inserts idempotent.
-            $record['unique_key'] = 'notification:v2:'.hash('sha256', json_encode([$recipient, $eventKey], JSON_THROW_ON_ERROR));
+            $record['unique_key'] = self::scopedEventKey($recipient, $eventKey);
             return SystemNotification::firstOrCreate(['unique_key' => $record['unique_key']], $record);
         }
 
         $record['unique_key'] = null;
         return SystemNotification::create($record);
+    }
+
+    public static function scopedEventKey(string $recipient, string $eventKey): string
+    {
+        return 'notification:v2:'.hash('sha256', json_encode([$recipient, $eventKey], JSON_THROW_ON_ERROR));
     }
 
     private function legacyNotification(array $target, string $eventKey): ?SystemNotification

@@ -92,6 +92,22 @@ it('denies inactive users and users without ERP access', function (array $attrib
     'ERP access disabled' => [['can_access_erp' => false]],
 ]);
 
+it('denies archived logins and existing sessions even when legacy active flags are set', function (): void {
+    $user = phoneTokenUser(['password' => bcrypt('archive-test-only')]);
+    $phone = $user->phone;
+    config(['personnel.archived_user_ids' => [$user->id]]);
+
+    $this->post(route('login'), ['phone' => $phone, 'password' => 'archive-test-only'])
+        ->assertSessionHasErrors('phone');
+    $this->assertGuest();
+    $this->get(route('auth.phone.verify', ['phone' => $phone, 'token' => validPhoneToken($phone)]))
+        ->assertRedirect()->assertSessionHasErrors('phone');
+    $this->assertGuest();
+    $this->actingAs($user)->get(route('users.index'))->assertRedirect(route('login'));
+    $this->assertGuest();
+    $this->assertDatabaseHas('users', ['id' => $user->id, 'is_active' => 1, 'can_access_erp' => 1]);
+});
+
 it('logs in an active ERP user, regenerates the session, and creates no remember login', function (): void {
     Carbon::setTestNow('2026-08-16 12:00:00');
     $userA = phoneTokenUser(['phone' => '09120000001']);

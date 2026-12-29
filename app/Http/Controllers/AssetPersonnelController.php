@@ -14,10 +14,10 @@ class AssetPersonnelController extends Controller
     {
         $q = trim((string) $request->query('q', ''));
 
-        $personnel = AssetPersonnel::query()
+        $personnel = AssetPersonnel::withoutArchived()
             ->when($q !== '', function ($query) use ($q) {
-                $query->where('full_name', 'like', "%{$q}%")
-                    ->orWhere('personnel_code', 'like', "%{$q}%");
+                $query->where(fn ($matches) => $matches->where('full_name', 'like', "%{$q}%")
+                    ->orWhere('personnel_code', 'like', "%{$q}%"));
             })
             ->orderByDesc('id')
             ->paginate(20)

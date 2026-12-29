@@ -149,7 +149,7 @@ final class SalesWorkflowController extends Controller
             'credit' => $projection, 'credit_issue' => $creditIssue,
             'open_allowed' => $openAllowed, 'open_unavailable' => $openUnavailable,
             'version' => SalesWorkflow::version($order), 'stage' => $order->sales_stage,
-            'number' => $order->uuid, 'issuer' => $order->creator?->name ?: $order->seller?->name,
+            'number' => $order->uuid, 'issuer' => $order->creator?->displayStaffName() ?: $order->seller?->displayStaffName(),
             'now' => now()->timestamp, 'expires_at' => $order->stock_frozen_until->timestamp,
             'day' => JalaliDate::date($base), 'description' => $order->description,
             'firstDue' => JalaliDate::date($base->copy()->addDays(30)),
@@ -283,7 +283,7 @@ final class SalesWorkflowController extends Controller
         }
         $forward = $action === 'approve';
         $message = $forward ? 'پیش‌فاکتور به مالی ارسال شد.' : ($manager
-            ? 'پیش‌فاکتور برای اصلاح به '.($order->creator?->name ?: 'ثبت‌کنندهٔ اصلی').' ارجاع شد. مهلت رزرو تغییر نکرد.'
+            ? 'پیش‌فاکتور برای اصلاح به '.($order->creator?->displayStaffName() ?: 'ثبت‌کنندهٔ اصلی').' ارجاع شد. مهلت رزرو تغییر نکرد.'
             : 'پیش‌فاکتور به مدیر فروش ارجاع شد. مهلت رزرو تغییر نکرد.');
         if (($forward && SalesWorkflow::canReview($actor, 'finance')) || (! $manager && SalesWorkflow::canReview($actor, 'manager'))) {
             return redirect()->route('sales-workflow.show', $order)->with('success', $message);

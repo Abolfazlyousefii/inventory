@@ -51,7 +51,7 @@ final class SalesLimitGuard
                 continue;
             }
             // Returned sales orders still own official holds. Temporary holds have already been released.
-            $ownHolds ??= $order->sales_stage ? $this->officialHolds($order, true) : [];
+            $ownHolds ??= $order->sales_stage ? self::officialHolds($order, true) : [];
             $this->checkIndependentRule($order, $rule, $quantities, $instant, true, $ownHolds);
         }
 
@@ -75,7 +75,7 @@ final class SalesLimitGuard
             foreach ($order->items as $item) {
                 if ((int) ($proposed[$item->id] ?? 0) > $item->quantity) {
                     app(WeeklySalesQuotaPeriod::class)->assertOfficialIncreaseAllowed(
-                        (int) $item->variant_id, $item->source_warehouse_id, (bool) $order->external_order_id
+                        (int) $item->variant_id, $item->source_warehouse_id, (bool) $order->external_order_id, $order, $lock
                     );
                 }
             }
@@ -119,12 +119,14 @@ final class SalesLimitGuard
 
         foreach ($rules as $rule) {
             if (WeeklySalesQuotaPeriod::isWeekly($rule->settings)) {
-                // The manager may reduce these lines, but an increase requires a new submission.
+                // Increases outside the low-stock exemption require a new submission.
                 if ($this->rules->enforced($rule) && WeeklySalesQuotaPeriod::available()) {
                     $variants = $order->items->pluck('variant_id')->filter()->unique()->values()->all();
                     if ($variants) {
+                        $ownHolds ??= self::officialHolds($order, $lock);
                         foreach ($this->rules->weeklyRows($variants)['rows'] as $row) {
                             $key = $row['key'];
+                            if (WeeklySalesQuotaPeriod::lowStockExempt($row['stock'] + ($ownHolds[$key] ?? 0))) continue;
                             if (isset($quantities[$key])) $remaining[$key] = min($remaining[$key] ?? 0, 0);
                         }
                     }
@@ -136,7 +138,7 @@ final class SalesLimitGuard
             $instants = $issued && !$issued->isSameDay($now) ? [$now, $issued] : [$now];
             foreach ($instants as $instant) {
                 if (!$this->rules->enforced($rule, $instant->toDateString())) continue;
-                $ownHolds ??= $this->officialHolds($order, $lock);
+                $ownHolds ??= self::officialHolds($order, $lock);
                 $slack = $this->checkIndependentRule($order, $rule, $quantities, $instant, $lock, $ownHolds, $original, $proposed === null);
                 foreach ($slack as $key => $value) {
                     $remaining[$key] = min($remaining[$key] ?? PHP_INT_MAX, $value);
@@ -157,7 +159,7 @@ final class SalesLimitGuard
             if ($ownHolds === null) {
                 $ownHolds = $this->ownTemporaryHolds($order, $lock);
                 if ($order->sales_stage) {
-                    foreach ($this->officialHolds($order, $lock) as $key => $qty) {
+                    foreach (self::officialHolds($order, $lock) as $key => $qty) {
                         $ownHolds[$key] = ($ownHolds[$key] ?? 0) + $qty;
                     }
                 }
@@ -232,7 +234,8 @@ final class SalesLimitGuard
 
         foreach ($results as $result) {
             if ($result['result'] === 'normal') continue;
-            if ($result['result'] === 'approval_required') {
+            if ($result['result'] === 'approval_required'
+                || ($result['result'] === 'absolute_limit' && config('sales-quota.executive_user_id'))) {
                 $approvalRequired = true;
                 continue;
             }
@@ -263,10 +266,13 @@ final class SalesLimitGuard
         }
 
         if ($approvalRequired && !$this->approvals->consumeForSubmission($order, $rule, $assessment)) {
-            $first = collect($results)->first(fn ($result) => $result['result'] === 'approval_required');
+            $special = collect($results)->firstWhere('result', 'absolute_limit');
+            $first = $special ?: collect($results)->firstWhere('result', 'approval_required');
             $name = self::displayItemName($first);
             $message = 'تعداد انتخاب‌شده از سهمیه عادی هفتگی بیشتر است. برای ادامه، درخواست افزایش سهمیه را ارسال کنید تا مدیر فروش آن را بررسی کند.';
-            $message .= ' '.$name.'؛ مصرف قبلی: '.$first['used'].'، مانده عادی: '.$first['normal_available'].'، حداکثر قابل درخواست با تأیید: '.$first['absolute_available'].'، تعداد انتخاب‌شده: '.$first['requested'];
+            if ($special) {
+                $message = 'برای فروش بیش از ۵۰٪ «'.$name.'» درخواست فروش ویژه را به مدیر فروش بفرستید. تأیید نهایی با مهندس دست‌آموز است.';
+            } else $message .= ' '.$name.'؛ مصرف قبلی: '.$first['used'].'، مانده عادی: '.$first['normal_available'].'، حداکثر قابل درخواست با تأیید: '.$first['absolute_available'].'، تعداد انتخاب‌شده: '.$first['requested'];
             throw ValidationException::withMessages([
                 'preinvoice' => strtr($message, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']),
                 'sales_quota' => 'SALES_QUOTA_APPROVAL_REQUIRED',
@@ -305,7 +311,7 @@ final class SalesLimitGuard
 
         // The stock projection performs the existing ordered locking read for central stock rows.
         $rows = $this->rules->withCurrentStock($rule->settings, ['rows' => $rows], $lock)['rows'];
-        $official = $this->officialHolds($order, $lock, $catalogue['warehouse_id']);
+        $official = self::officialHolds($order, $lock, $catalogue['warehouse_id']);
         $temporary = $includeOwnTemporaryHolds ? $this->ownTemporaryHolds($order, $lock) : [];
 
         foreach ($rows as &$row) {
@@ -345,7 +351,7 @@ final class SalesLimitGuard
             ->map(fn ($items) => (int) $items->sum('quantity'))->all();
     }
 
-    private function officialHolds(PreinvoiceOrder $order, bool $lock, ?int $central = null): array
+    public static function officialHolds(PreinvoiceOrder $order, bool $lock, ?int $central = null): array
     {
         $central ??= DB::table('warehouses')->where('type', 'central')->value('id');
         $officialQuery = PreinvoiceDraftReservation::query()->where('preinvoice_order_id', $order->id)

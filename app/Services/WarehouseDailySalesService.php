@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ArchivedUsers;
 use App\Models\Invoice;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -67,7 +68,8 @@ class WarehouseDailySalesService
             });
         }
         $current = "CASE WHEN p.id IS NULL OR (k.variant_id > 0 AND v.id IS NULL) OR (k.variant_id = 0 AND hv.product_id IS NOT NULL) THEN NULL ELSE COALESCE(w.stock, 0) END";
-        $rows->selectRaw("k.product_id, k.variant_id, COALESCE(p.name, n.product_name) name, COALESCE(v.variant_name, n.variant_name, 'بدون تنوع') variant_name, COALESCE(v.variant_code, n.code, p.code, p.sku) code, COALESCE(s.sales, 0) sales, COALESCE(f.incoming, 0) incoming, COALESCE(f.outgoing, 0) outgoing, $current current_stock, n.physical_quantity, n.stock_snapshot, n.note, COALESCE(n.version, 0) version, n.updated_at counted_at, u.name counted_by")
+        $counterName = ArchivedUsers::nameSql('u.id', 'u.name');
+        $rows->selectRaw("k.product_id, k.variant_id, COALESCE(p.name, n.product_name) name, COALESCE(v.variant_name, n.variant_name, 'بدون تنوع') variant_name, COALESCE(v.variant_code, n.code, p.code, p.sku) code, COALESCE(s.sales, 0) sales, COALESCE(f.incoming, 0) incoming, COALESCE(f.outgoing, 0) outgoing, $current current_stock, n.physical_quantity, n.stock_snapshot, n.note, COALESCE(n.version, 0) version, n.updated_at counted_at, {$counterName} counted_by")
             ->leftJoin('users as u', 'u.id', '=', 'n.updated_by');
         if ($search !== '') {
             $rows->where(function ($q) use ($search) {
