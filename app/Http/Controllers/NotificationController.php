@@ -68,6 +68,7 @@ class NotificationController extends Controller
             'correspondence_count' => app(UnreadCorrespondence::class)->count($user),
             'sales_quota_pending_count' => app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($user),
             'unseen_leave_count' => app(LeaveDecisionActions::class)->unseenCount($user),
+            'call_tasks' => app(\App\Services\CallReferrals::class)->reminders($user),
             'total' => $notifications->total(),
             'page' => $notifications->currentPage(),
             'last_page' => $notifications->lastPage(),
@@ -83,6 +84,7 @@ class NotificationController extends Controller
             'correspondence_count' => app(UnreadCorrespondence::class)->count($user),
             'sales_quota_pending_count' => app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($user),
             'unseen_leave_count' => app(LeaveDecisionActions::class)->unseenCount($user),
+            'call_tasks' => app(\App\Services\CallReferrals::class)->reminders($user),
         ]);
     }
 

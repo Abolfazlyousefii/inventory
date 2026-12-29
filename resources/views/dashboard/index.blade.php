@@ -9,9 +9,32 @@
     $fa = static fn ($value) => strtr((string) $value, array_combine(range(0, 9), preg_split('//u', '۰۱۲۳۴۵۶۷۸۹', -1, PREG_SPLIT_NO_EMPTY)));
     $cardsByRoute = collect($workspaceCards)->keyBy('route');
     $personalCards = collect($workspaceLayout['selected'])->map(fn ($id) => $cardsByRoute->get($id))->filter();
+    $mainAction = collect($mobileWorkNav ?? [])->firstWhere('primary', true);
 @endphp
 <div class="workspace workspace-personal" id="personal-workspace" data-preferences-url="{{ route('dashboard.preferences.update') }}">
-    <header class="workspace-heading"><div><h1>سلام، {{ $userName }}</h1></div><time>{{ $fa($todayDateLabel) }}</time></header>
+    <header class="workspace-heading">
+        <div class="wp-welcome">
+            <h1>سلام، <bdi>{{ $userName }}</bdi></h1>
+            <time datetime="{{ today()->toDateString() }}">
+                @include('dashboard.partials.workspace-icon', ['icon' => 'calendar'])
+                {{ $fa($todayDateLabel) }}
+            </time>
+        </div>
+        <div class="wp-head-actions">
+            <button type="button" class="wp-button" data-wp-open="tools">
+                @include('dashboard.partials.workspace-icon', ['icon' => 'tools'])
+                همهٔ ابزارها
+            </button>
+            @if($mainAction)
+                <a class="wp-button wp-primary wp-main-action" href="{{ $mainAction['url'] }}">
+                    @include('dashboard.partials.workspace-icon', ['icon' => $mainAction['icon']])
+                    {{ $mainAction['label'] }}
+                </a>
+            @endif
+        </div>
+    </header>
+    <div class="wp-layout">
+    <div class="wp-agenda">
     @include('dashboard.partials.correspondence-popup', ['popup' => $correspondencePopup])
     @if(isset($siteFollowUps) && ($siteFollowUps->isNotEmpty() || $siteFollowUps->previousPageUrl()))
         <details class="wp-sales" id="site-follow-ups" @if($siteFollowUps->currentPage() > 1) open @endif>
@@ -32,17 +55,53 @@
         </details>
     @endif
     @if(count($workspaceAttention))
-    <section class="workspace-attention" aria-label="کارهای نیازمند اقدام"><strong>نیازمند اقدام</strong>@foreach($workspaceAttention as $item)<a href="{{ $item['url'] }}">{{ $item['title'] }} <b>{{ $fa(number_format($item['count'])) }}</b><span aria-hidden="true">←</span></a>@endforeach</section>
+        <section class="wp-attention" aria-label="کارهای نیازمند اقدام">
+            @foreach($workspaceAttention as $item)
+                <a href="{{ $item['url'] }}">
+                    @include('dashboard.partials.workspace-icon', ['icon' => 'attention'])
+                    <b>{{ $fa(number_format($item['count'])) }}</b>
+                    <span>{{ $item['title'] }}</span>
+                    @include('dashboard.partials.workspace-icon', ['icon' => 'arrow'])
+                </a>
+            @endforeach
+        </section>
     @endif
-    <section class="wp-shortcuts"><div class="wp-section-heading"><div><span>برای کارهای هر روز شما</span><h2>دسترسی‌های سریع من <small id="wp-count">{{ $fa($personalCards->count()) }}</small></h2></div><button type="button" class="wp-button" data-wp-open="edit"><span aria-hidden="true">☷</span> شخصی‌سازی</button></div>
-    <nav class="workspace-grid" id="wp-grid" aria-label="دسترسی‌های من">@foreach($personalCards as $card)@include('dashboard.partials.workspace-card', ['card' => $card])@endforeach</nav>
-    <div class="wp-empty" id="wp-empty" @if($personalCards->isNotEmpty()) hidden @endif><p>میانبرهای دلخواهتان را برای این میز کار انتخاب کنید.</p><button type="button" class="wp-button" data-wp-open="edit">افزودن میانبر</button></div>
-    <div class="wp-section-foot"><span>میز کار شما، با چیدمان دلخواه شما</span><button type="button" class="wp-text-button" data-wp-open="tools">مشاهدهٔ همهٔ ابزارها ←</button></div></section>
+    @if(isset($callTasks))
+        @include('dashboard.partials.call-tasks')
+    @endif
+    </div>
+    <section class="wp-shortcuts" aria-labelledby="wp-shortcut-heading">
+        <div class="wp-section-heading">
+            <h2 id="wp-shortcut-heading">میانبرهای من <small id="wp-count">{{ $fa($personalCards->count()) }}</small></h2>
+            <button type="button" class="wp-text-button" data-wp-open="edit">
+                @include('dashboard.partials.workspace-icon', ['icon' => 'customize'])
+                شخصی‌سازی
+            </button>
+        </div>
+        <nav class="workspace-grid" id="wp-grid" aria-label="دسترسی‌های من">
+            @foreach($personalCards as $card)
+                @include('dashboard.partials.workspace-card', ['card' => $card])
+            @endforeach
+        </nav>
+        <div class="wp-empty" id="wp-empty" @if($personalCards->isNotEmpty()) hidden @endif>
+            <button type="button" class="wp-button" data-wp-open="edit">افزودن میانبر</button>
+        </div>
+    </section>
+    <div class="wp-extras">
     @if($sellerMonthSummary)
-    <details class="wp-sales"><summary>عملکرد فروش من <span>نمایش جزئیات</span></summary>@include('dashboard.partials.seller-monthly-sales')</details>
+        <details class="wp-sales">
+            <summary>
+                @include('dashboard.partials.workspace-icon', ['icon' => 'chart'])
+                عملکرد فروش من
+                <span>{{ $sellerMonthSummary['month_label'] }}</span>
+                @include('dashboard.partials.workspace-icon', ['icon' => 'chevron'])
+            </summary>
+            @include('dashboard.partials.seller-monthly-sales')
+        </details>
     @endif
     @include('stock-thresholds.widget')
-    <footer class="wp-foot">آریا گستر · میز کار شخصی</footer>
+    </div>
+    </div>
     <template id="wp-card-templates">@foreach($workspaceCards as $card)@include('dashboard.partials.workspace-card', ['card' => $card])@endforeach</template>
     <script id="wp-data" type="application/json">{!! json_encode(['catalog' => $workspaceCards, 'selected' => $workspaceLayout['selected'], 'defaults' => $workspaceLayout['defaults']], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!}</script>
     <dialog id="wp-drawer" class="wp-drawer" aria-labelledby="wp-drawer-title"><header class="wp-drawer-head"><div><small>میز کار، به سلیقهٔ شما</small><h2 id="wp-drawer-title">شخصی‌سازی میانبرها</h2></div><button type="button" class="wp-icon-button" id="wp-close" aria-label="بستن بدون ذخیره" autofocus>×</button></header>

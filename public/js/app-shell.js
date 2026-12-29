@@ -29,11 +29,37 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         initSidebar();
+        initMobileWorkNav();
         initBackButton();
         initNotifications();
         initMoneyInputs();
         initJalaliDatepickers();
     });
+
+    function initMobileWorkNav() {
+        const nav = document.getElementById('mobile-work-nav');
+        if (!nav) return;
+        const tasks = nav.querySelector('[data-mobile-key="tasks"]');
+        if (!tasks) return;
+        const badge = tasks.querySelector('[data-mobile-task-count]');
+        document.addEventListener('call-tasks:counts', ({ detail }) => {
+            const count = detail.open_count;
+            badge.hidden = count < 1;
+            badge.classList.toggle('is-late', detail.overdue_count > 0);
+            badge.textContent = new Intl.NumberFormat('fa-IR').format(Math.min(count, 99)) + (count > 99 ? '+' : '');
+            tasks.setAttribute('aria-label', count ? 'کارهای من، ' + badge.textContent + ' کار باز' : 'کارهای من');
+        });
+        const home = nav.querySelector('[data-mobile-key="home"]');
+        if (!home || !document.getElementById('wp-call-tasks')) return;
+        const sync = () => {
+            const inTasks = location.hash === '#wp-call-tasks';
+            (inTasks ? home : tasks).removeAttribute('aria-current');
+            (inTasks ? tasks : home).setAttribute('aria-current', inTasks ? 'location' : 'page');
+        };
+        window.addEventListener('hashchange', sync);
+        window.addEventListener('pageshow', sync);
+        sync();
+    }
 
     function initSidebar() {
         const sidebar = document.getElementById('appSidebar');
@@ -304,6 +330,25 @@
                 if (badge.hidden !== (count === 0)) badge.hidden = count === 0;
             });
         };
+        const updateTasks = tasks => {
+            if (!Number.isSafeInteger(tasks?.open_count) || !Number.isSafeInteger(tasks.overdue_count)) return;
+            const count = tasks.open_count, late = tasks.overdue_count;
+            const summary = faNumber(count) + ' کار باز' + (late ? ' · ' + faNumber(late) + ' عقب‌افتاده' : '');
+            const dot = bell.querySelector('[data-call-dot]');
+            if (dot) {
+                dot.hidden = count === 0;
+                dot.classList.toggle('is-late', late > 0);
+                bell.setAttribute('aria-label', 'اعلان‌ها، ' + faNumber(state.count) + ' خوانده‌نشده' + (count ? '، ' + summary : ''));
+            }
+            document.querySelectorAll('[data-call-reminder]').forEach(link => {
+                link.hidden = count === 0;
+                link.title = summary;
+                link.classList.toggle('is-late', late > 0);
+                link.querySelector('b').textContent = panel.contains(link) ? summary : faNumber(count);
+            });
+            document.dispatchEvent(new CustomEvent('call-tasks:counts', {detail: tasks}));
+        };
+        document.addEventListener('call-tasks:updated', event => updateTasks(event.detail));
         const updateNotificationCount = count => {
             if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid unread count');
             state.count = count;
@@ -450,6 +495,7 @@
                     const data = await request(countUrl, { signal: controller.signal });
                     if (current()) {
                         updateNotificationCount(data.count);
+                        updateTasks(data.call_tasks);
                         updateCorrespondenceCount(data.correspondence_count);
                         updateSalesQuotaCount(data.sales_quota_pending_count);
                         updatePersonnelLeaveCount(data.unseen_leave_count);
@@ -467,6 +513,7 @@
                     if (!current()) return;
                     // Preserve the server-rendered full page when a legacy API cannot paginate it.
                     updateNotificationCount(data.count);
+                    updateTasks(data.call_tasks);
                     updateCorrespondenceCount(data.correspondence_count);
                     updateSalesQuotaCount(data.sales_quota_pending_count);
                     updatePersonnelLeaveCount(data.unseen_leave_count);
@@ -577,6 +624,7 @@
             }, document.hidden ? 60000 : 30000);
         };
         bell.addEventListener('click', () => setPanelOpen(!panel.classList.contains('is-open')));
+        panel.querySelector('[data-call-reminder]')?.addEventListener('click', () => setPanelOpen(false));
         document.getElementById('notifCloseBtn')?.addEventListener('click', () => setPanelOpen(false));
         backdrop?.addEventListener('click', () => setPanelOpen(false));
         document.addEventListener('click', event => {

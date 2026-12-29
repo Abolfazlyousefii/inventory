@@ -20,7 +20,14 @@ class CustomerWorkspace
 
     public function authorize(User $user): void
     {
-        abort_unless($user->is_active && $user->can_access_erp && ($user->isAdministrator() || $user->hasPermission('preinvoices.create') || $user->hasPermission('preinvoices.own.view') || $this->ownership->canManage($user)), 403);
+        abort_unless($this->canAccess($user), 403);
+    }
+
+    public function canAccess(User $user): bool
+    {
+        return $user->is_active && $user->can_access_erp && ($user->isAdministrator()
+            || $user->hasPermission('preinvoices.create') || $user->hasPermission('preinvoices.own.view')
+            || $this->ownership->canManage($user));
     }
 
     public function customer(User $user, int $id): Customer

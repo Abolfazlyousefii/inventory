@@ -6,6 +6,12 @@
 @endpush
 
 @section('content')
+@php
+    $referrals = app(\App\Services\CallReferrals::class);
+    $canRefer = $referrals->canCreate(auth()->user());
+    $recipients = $canRefer ? $referrals->recipients(auth()->user()) : collect();
+    $suggestions = $recipients->isNotEmpty() ? $referrals->suggestions(auth()->user(), $recipients) : [];
+@endphp
 <div class="survey-desk" dir="rtl">
     <div class="sd-top">
         <nav aria-label="میز تماس و پیگیری فروش">
@@ -14,9 +20,40 @@
             <button type="button" data-tab="records" aria-pressed="false">سوابق تماس</button>
             <button type="button" data-tab="reports" aria-pressed="false">گزارش‌ها</button>
         </nav>
-        <small id="todayLabel"></small>
+        <div class="sd-between">
+            <small id="todayLabel"></small>
+            @if($canRefer)
+                <button type="button" class="sd-new-lead" id="newLead" aria-haspopup="dialog">
+                    <span aria-hidden="true">＋</span> فرصت فروش جدید
+                </button>
+            @endif
+        </div>
     </div>
     <div id="deskError" role="alert" hidden></div>
+    @if($canRefer)
+        <dialog id="leadDialog" class="sd-box sd-pad" aria-labelledby="leadTitle">
+            <h2 id="leadTitle">فرصت فروش جدید</h2>
+            <small>برای مدیر فروش ارسال می‌شود و پروندهٔ مشتری ایجاد نمی‌کند.</small>
+            <form id="leadForm" action="{{ route('commercial.satisfaction.leads.store', [], false) }}" autocomplete="off" method="post">
+                <div class="sd-questions">
+                    <label>نام یا فروشگاه
+                        <input name="name" maxlength="100" required autofocus>
+                    </label>
+                    <label>شماره همراه
+                        <input name="phone" type="tel" dir="ltr" inputmode="tel" placeholder="۰۹۱۲۱۲۳۴۵۶۷" maxlength="20" required>
+                    </label>
+                </div>
+                <label class="sd-note">درخواست مشتری
+                    <textarea name="note" rows="3" maxlength="2000" placeholder="مثلاً برای خرید عمدهٔ قاب آیفون قیمت می‌خواهد." required></textarea>
+                </label>
+                <div id="leadError" role="alert" hidden></div>
+                <div class="sd-actions">
+                    <button class="sd-primary" id="leadSubmit" type="submit">ارسال به مدیر فروش</button>
+                    <button type="button" id="cancelLead">انصراف</button>
+                </div>
+            </form>
+        </dialog>
+    @endif
 
     <section id="desk" aria-label="تماس با مشتری">
         <div class="sd-stats" id="planStats">
@@ -30,6 +67,15 @@
             <div class="sd-warning"><span>پیگیری‌های موعددار</span><strong id="due">—</strong><small id="retry"></small></div>
         </div>
 
+        @if($canRefer)
+            <details id="sentReferrals" class="sd-box" data-url="{{ route('commercial.satisfaction.referrals.sent', [], false) }}">
+                <summary>پیگیری ارجاع‌های من</summary>
+                <div id="sentList" aria-live="polite"></div>
+                <div class="sd-pages" id="sentPages" hidden>
+                    <button id="sentPrev" type="button">قبلی</button><small id="sentPage"></small><button id="sentNext" type="button">بعدی</button>
+                </div>
+            </details>
+        @endif
         <div class="sd-layout">
             <aside class="sd-box sd-queue">
                 <div class="sd-list-head">
@@ -137,6 +183,47 @@
                         <label class="sd-note">یادداشت تماس
                             <textarea name="description" rows="2" maxlength="5000" placeholder="نیاز مشتری، کالای مدنظر یا نتیجهٔ گفت‌وگو"></textarea>
                         </label>
+                        @if($canRefer)
+                            <div id="referralOptions" hidden>
+                                <div class="sd-referral-choices">
+                                    <label id="leadChoice">
+                                        <input type="checkbox" id="salesLead"> فرصت فروش برای مدیر فروش
+                                    </label>
+                                    @if($recipients->isNotEmpty())
+                                        <label><input type="checkbox" id="referToColleague"> ارجاع به همکار</label>
+                                    @endif
+                                </div>
+                                <small id="leadHint" hidden>درخواست خرید با ثبت تماس برای مدیر فروش ارسال می‌شود.</small>
+                                @if($recipients->isNotEmpty())
+                                    <fieldset class="sd-questions" id="referralFields" disabled hidden>
+                                        @if($suggestions)
+                                            <label>موضوع ارجاع
+                                                <select name="referral_category">
+                                                    <option value="">انتخاب دستی</option>
+                                                    @foreach($suggestions as $key => $suggestion)
+                                                        <option value="{{ $key }}" data-recipient="{{ $suggestion['id'] }}">{{ $suggestion['label'] }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </label>
+                                        @endif
+                                        <label>گیرنده
+                                            <select name="referral_to" required>
+                                                <option value="">انتخاب همکار</option>
+                                                @foreach($recipients as $recipient)
+                                                    <option value="{{ $recipient->id }}">{{ $recipient->name }}@if($recipient->department) · {{ $recipient->department }}@endif</option>
+                                                @endforeach
+                                            </select>
+                                        </label>
+                                        <label>مهلت انجام
+                                            <input name="referral_due" type="text" data-jdp data-jdp-only-date data-jdp-min-date="today" dir="ltr" inputmode="numeric" placeholder="سال/ماه/روز" maxlength="10" required>
+                                        </label>
+                                        <label class="sd-wide">متن ارجاع برای همکار
+                                            <textarea name="referral_note" rows="2" maxlength="1000" placeholder="مثلاً کد رهگیری سفارش را به مشتری اعلام کنید." required></textarea>
+                                        </label>
+                                    </fieldset>
+                                @endif
+                            </div>
+                        @endif
                         <div id="followOptions" hidden>
                             <label><input type="checkbox" id="schedule"> تعیین زمان تماس بعدی</label>
                             <small id="followHint"></small>

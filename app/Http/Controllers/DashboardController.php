@@ -15,7 +15,9 @@ use App\Models\SalesHavalehHistory;
 use App\Models\StockCountDocument;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\CallReferrals;
 use App\Services\Correspondence\UnreadCorrespondence;
+use App\Services\MobileWorkspaceNavigation;
 use App\Support\Currency;
 use App\Support\PageAccessCatalog;
 use App\Support\PermissionCatalog;
@@ -33,15 +35,18 @@ class DashboardController extends Controller
         $user = $request->user();
         $workspace = app(\App\Services\DashboardWorkspaceService::class);
         $catalog = $workspace->catalog($user);
-        $layout = $workspace->layout($user, $catalog);
+        $mobileWorkNav = app(MobileWorkspaceNavigation::class)->forUser($user);
+        $layout = $workspace->layout($user, $catalog, $mobileWorkNav);
         $correspondence = $this->correspondencePopup($request, $user);
 
         return view('dashboard.index', [
             'userName' => $user->name,
-            'todayDateLabel' => Jalalian::fromDateTime(now())->format('Y/m/d'),
+            'todayDateLabel' => Jalalian::fromDateTime(now())->format('l، j F Y'),
+            'mobileWorkNav' => $mobileWorkNav,
             'workspaceCards' => $catalog,
             'workspaceLayout' => $layout,
             'workspaceAttention' => $workspace->attention($user),
+            'callTasks' => app(CallReferrals::class)->myTasks($user),
             'correspondencePopup' => $correspondence,
             'siteFollowUps' => Invoice::query()->underSiteResponsibility((int) $user->id)
                 ->active()->whereNull('cancelled_at')->latest('id')

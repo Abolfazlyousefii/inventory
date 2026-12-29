@@ -228,6 +228,33 @@
 .survey-desk .sd-questions :is(label, legend), .survey-desk .sd-note, .survey-desk #followOptions { font-size: .85rem; font-weight: 600; }
 .survey-desk label :is(select, textarea, input:not([type="checkbox"], [type="radio"])) { margin-top: 5px; font-weight: 400; }
 .survey-desk .sd-note { display: block; margin-top: 16px; }
+.survey-desk .sd-new-lead { color: var(--sd-blue); font-size: .85rem; }
+.survey-desk #leadDialog {
+    width: min(520px, calc(100% - 24px));
+    max-height: calc(100dvh - 40px);
+    color: var(--sd-ink);
+    margin: auto;
+    box-shadow: var(--app-shadow-lg);
+}
+.survey-desk #leadDialog::backdrop { background: rgb(10 28 46 / .38); }
+.survey-desk #sentReferrals { margin-bottom: 16px; scroll-margin-top: 85px; }
+.survey-desk #sentReferrals > summary { width: 100%; padding: 10px 16px; }
+.survey-desk #sentList > :is(small, button) { display: inline-block; margin: 0 16px 12px; }
+.survey-desk .sd-sent-row { border-top: 1px solid var(--sd-border); padding: 12px 16px; overflow-wrap: anywhere; }
+.survey-desk .sd-sent-row p { margin-top: 5px; font-size: .84rem; white-space: pre-line; }
+.survey-desk .sd-overdue { --tone: var(--app-danger); }
+.survey-desk .sd-sent-result { color: var(--sd-green); font-weight: 600; }
+.survey-desk .sd-sent-history { margin-top: 6px; }
+.survey-desk .sd-sent-history p { color: var(--sd-muted); border-inline-start: 2px solid var(--sd-border); padding-inline-start: 10px; }
+.survey-desk #referralOptions { margin-block-start: 10px; }
+.survey-desk .sd-referral-choices { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.survey-desk .sd-referral-choices label { display: flex; align-items: center; gap: 7px; padding-block: 6px; font-size: .85rem; font-weight: 600; }
+.survey-desk .sd-referral-choices input { width: 16px; height: 16px; }
+.survey-desk .sd-referral-choices label:has(:checked) { color: var(--sd-blue); }
+.survey-desk #referralFields { padding: 14px; border-radius: 10px; background: var(--sd-soft); gap: 10px 14px; }
+@container (min-width: 1000px) {
+    .survey-desk #referralFields:has([name="referral_category"]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); }
+}
 .survey-desk #followOptions { margin-top: 12px; }
 .survey-desk #followHint { margin-inline-start: 6px; font-weight: 400; }
 .survey-desk .sd-actions { margin-top: 16px; }
@@ -254,8 +281,8 @@
 .survey-desk .sd-donut > div { width: 112px; height: 112px; border-radius: 50%; display: grid; place-content: center; background: var(--sd-surface); text-align: center; }
 .survey-desk #avg { font-size: 1.5rem; }
 .survey-desk #scoreCaption { text-align: center; color: var(--sd-muted); }
-.survey-desk :is(#deskError, #formError) { background: var(--app-danger-soft); color: var(--app-danger); padding: 12px; border-radius: 10px; margin-block: 12px; }
-.survey-desk #toast { position: fixed; bottom: 20px; left: 20px; z-index: 1060; background: var(--sd-action); color: var(--sd-on-action); border-radius: 10px; padding: 12px 20px; }
+.survey-desk :is(#deskError, #formError, #leadError) { background: var(--app-danger-soft); color: var(--app-danger); padding: 12px; border-radius: 10px; margin-block: 12px; }
+.survey-desk #toast { position: fixed; bottom: 20px; left: 20px; z-index: 1060; background: var(--sd-action); color: var(--sd-on-action); border-radius: 10px; padding: 12px 20px; max-width: calc(100vw - 40px); pointer-events: none; }
 
 @container (max-width: 990px) {
     .survey-desk .sd-layout { grid-template-columns: 310px minmax(0, 1fr); gap: 12px; }
@@ -305,7 +332,7 @@
     .survey-desk .sd-filters label { width: 100%; max-width: none; }
 }
 @media print {
-    .survey-desk :is(nav, button, .sd-queue, .sd-filters, #surveyForm, #toast) { display: none; }
+    .survey-desk :is(nav, button, .sd-queue, .sd-filters, #surveyForm, #toast, #sentReferrals, #leadDialog) { display: none; }
     .survey-desk .sd-layout { display: block; }
     .survey-desk .sd-box { break-inside: avoid; }
 }

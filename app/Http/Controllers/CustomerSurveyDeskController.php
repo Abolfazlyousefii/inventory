@@ -10,6 +10,7 @@ use App\Models\CustomerSatisfaction;
 use App\Models\Invoice;
 use App\Models\SalesReturnDocument;
 use App\Models\User;
+use App\Services\CallReferrals;
 use App\Services\CustomerCallPlan;
 use App\Services\Personnel\PersonnelDates;
 use App\Support\PhoneNormalizer;
@@ -69,17 +70,9 @@ class CustomerSurveyDeskController extends Controller
         return $this->json(['id' => $c->id, 'name' => $c->display_name, 'phone' => PhoneNormalizer::normalize((string) $c->mobile), 'seller' => $c->assignment?->seller?->name ?? 'بدون مسئول', 'bought' => (clone $q)->exists(), 'count' => (clone $q)->count(), 'total' => number_format((clone $q)->sum('total')), 'last' => $last ? PersonnelDates::display($last->document_date ?? $last->created_at) : '—', 'history' => implode("\n", $history) ?: 'خرید نهایی ثبت نشده است.', 'note' => implode("\n", array_merge($notes, $forms)) ?: 'سابقه تماس یا نظرسنجی ندارد.', 'returns' => SalesReturnDocument::where('customer_id', $customer)->where('status', SalesReturnDocument::STATUS_APPLIED)->count()]);
     }
 
-    private const OUTCOMES = [
-        'answered' => 'نظرسنجی تکمیل شد',
-        'interested' => 'علاقه‌مند به خرید',
-        'not_now' => 'فعلاً نیاز ندارد',
-        'no_answer' => 'پاسخ نداد',
-        'retry' => 'تماس مجدد',
-        'wrong' => 'شماره اشتباه',
-        'do_not_call' => 'درخواست عدم تماس',
-    ];
+    private const OUTCOMES = CustomerCallPlan::OUTCOMES;
 
-    public function store(Request $r, CustomerCallPlan $plan)
+    public function store(Request $r, CustomerCallPlan $plan, CallReferrals $referrals)
     {
         $this->access($r);
         $data = $r->validate([
@@ -90,9 +83,9 @@ class CustomerSurveyDeskController extends Controller
             'description' => 'nullable|string|max:5000',
             'due_date' => 'nullable|required_with:due_time|required_if:result,retry|prohibited_if:result,wrong,do_not_call,not_now|string|max:10',
             'due_time' => 'nullable|required_with:due_date|required_if:result,retry|date_format:H:i',
-        ]);
+        ] + CallReferrals::CALL_RULES);
         $hash = hash('sha256', json_encode(collect($r->except('_token'))->sortKeys()->all(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-        $saved = DB::transaction(function () use ($r, $data, $hash, $plan) {
+        $saved = DB::transaction(function () use ($r, $data, $hash, $plan, $referrals) {
             $operator = (int) $r->user()->id;
             User::whereKey($operator)->lockForUpdate()->firstOrFail();
             $old = DB::table('customer_survey_calls')->where('request_key', $data['request_key'])->first();
@@ -145,6 +138,7 @@ class CustomerSurveyDeskController extends Controller
                 'customer_id' => $customer->id, 'satisfaction_id' => $survey?->id, 'followup_id' => $followup,
                 'result' => $result, 'note' => $data['description'] ?? null, 'created_at' => now(), 'updated_at' => now(),
             ]);
+            $referrals->fromCall($r->user(), $customer, $id, $data, $survey?->answers);
             if (! $entry && $followup && $due?->isToday()) {
                 $plan->scheduleManualCallback($operator, $customer, $followup);
             } else {

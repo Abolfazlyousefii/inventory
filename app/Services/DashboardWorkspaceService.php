@@ -26,7 +26,15 @@ class DashboardWorkspaceService
                 $cards[] = compact('route', 'title', 'group', 'icon') + ['url' => route($route), 'primary' => false];
             }
         }
-        // These two modules use their own authorization, rather than page ownership.
+        // These modules use their own authorization, rather than page ownership.
+        if (Route::has('commercial.customers.index') && app(CustomerWorkspace::class)->canAccess($user)) {
+            $cards[] = ['route' => 'commercial.customers.index', 'title' => 'مشتریان من',
+                'group' => 'فروش', 'icon' => 'people', 'primary' => false, 'url' => route('commercial.customers.index')];
+        }
+        if (Route::has('commercial.satisfaction.index') && $user->hasPermission('commercial.satisfaction.manage')) {
+            $cards[] = ['route' => 'commercial.satisfaction.index', 'title' => 'میز تماس',
+                'group' => 'فروش', 'icon' => 'calls', 'primary' => false, 'url' => route('commercial.satisfaction.index')];
+        }
         if (Route::has('finance.saeidian-cheques.index')
             && ($user->hasAnyRole(['admin', 'finance']) || $user->can('finance.approve'))) {
             $cards[] = ['route' => 'finance.saeidian-cheques.index', 'title' => 'تقویم مالی آریا',
@@ -46,10 +54,16 @@ class DashboardWorkspaceService
         }, $cards);
     }
 
-    public function layout(User $user, ?array $catalog = null): array
+    public function layout(User $user, ?array $catalog = null, ?array $navigation = null): array
     {
         $catalog ??= $this->catalog($user);
-        $defaults = array_values(array_column(array_filter($catalog, fn ($card) => $card['primary']), 'route'));
+        $navigation ??= app(MobileWorkspaceNavigation::class)->forUser($user);
+        $allowed = array_column($catalog, 'route');
+        // Only rank the defaults. An explicit selection (including an empty one) always wins.
+        $priorities = collect($navigation)->sortByDesc('primary')->pluck('route')
+            ->intersect($allowed)->reject(fn ($route) => $route === 'correspondence.index')->all();
+        $primary = array_column(array_filter($catalog, fn ($card) => $card['primary']), 'route');
+        $defaults = array_values(array_unique(array_merge($priorities, $primary)));
         $stored = DB::table('user_dashboard_preferences')->where('user_id', $user->id)->value('shortcuts');
         $selection = $stored === null ? $defaults : json_decode($stored, true);
         if (is_array($selection)) {
@@ -58,8 +72,6 @@ class DashboardWorkspaceService
                 $selection
             );
         }
-        $allowed = array_column($catalog, 'route');
-
         return ['selected' => array_values(array_unique(array_filter(is_array($selection) ? $selection : $defaults,
             fn ($id) => is_string($id) && in_array($id, $allowed, true)))), 'defaults' => $defaults];
     }

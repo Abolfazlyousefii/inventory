@@ -15,7 +15,16 @@ use Illuminate\Validation\ValidationException;
 final class CustomerCallPlan
 {
     private const TABLE = 'customer_call_plan_entries';
-    private const TARGET = 50;
+    public const TARGET = 50;
+    public const OUTCOMES = [
+        'answered' => 'نظرسنجی تکمیل شد',
+        'interested' => 'علاقه‌مند به خرید',
+        'not_now' => 'فعلاً نیاز ندارد',
+        'no_answer' => 'پاسخ نداد',
+        'retry' => 'تماس مجدد',
+        'wrong' => 'شماره اشتباه',
+        'do_not_call' => 'درخواست عدم تماس',
+    ];
 
     public function __construct(private readonly CustomerCallCandidates $candidates) {}
 

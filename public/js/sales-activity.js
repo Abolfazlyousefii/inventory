@@ -5,6 +5,16 @@
     const percentage = (part,total) => total>0?Math.round(part/total*1000)/10:null;
     window.SalesActivityClient = Object.freeze({positive,percentage});
     const root=document.querySelector('[data-sf-root]');if(!root)return;
+    // The lead panel is replaced on navigation. Let the body-level picker read ASCII, then restore Persian digits.
+    const leadDate = '.sf-lead-assign input[name="due_date"]';
+    const displayDate = input => { input.value = input.value.replace(/[0-9٠-٩]/g, c => '۰۱۲۳۴۵۶۷۸۹'[c.charCodeAt(0) & 15]); };
+    root.addEventListener('focusin', ({target}) => {
+        if (!target.matches(leadDate)) return;
+        target.value = target.value.replace(/[۰-۹٠-٩]/g, c => String(c.charCodeAt(0) & 15));
+        window.jalaliDatepicker?.updateOptions({persianDigits: true});
+        requestAnimationFrame(() => displayDate(target));
+    });
+    root.addEventListener('change', ({target}) => { if (target.matches(leadDate)) displayDate(target); });
     const $=id=>document.getElementById(id);
     const n=value=>new Intl.NumberFormat('fa-IR').format(value);
     const drawer=$('sf-drawer'),body=$('sf-drawer-body'),tip=$('sf-tooltip');
@@ -58,16 +68,20 @@
         return content;
     }
     function markOffline(text){const fresh=$('sf-freshness'),panel=$('sf-panel');if(fresh&&panel){fresh.dataset.offline='';fresh.textContent='آخرین دریافت موفق: '+(panel.dataset.sfFetched||'—')+(text?' · '+text:'');}}
+    // Keep an open report or assignment draft intact while the dashboard polls.
+    const pausePolling = panel => document.hidden || drawer?.open || dirtyFilter
+        || (panel.contains(document.activeElement) && document.activeElement.closest('form'))
+        || panel.querySelector('.sf-leads details[open], .sf-leads form[data-busy="true"]');
     async function navigate(url,{push=false,automatic=false}={}){
         const panel=$('sf-panel');if(!panel)return;
-        if(automatic&&(document.hidden||drawer.open||dirtyFilter||panel.contains(document.activeElement)&&document.activeElement.closest('form')||refreshPending))return;
+        if(automatic&&(pausePolling(panel)||refreshPending))return;
         if(navigator.onLine===false){markOffline('قطع ارتباط');return;}
         panelController?.abort();panelController=new AbortController();const seq=++panelSeq;refreshPending=true;
         if(!automatic)panel.setAttribute('aria-busy','true');
         try{
             const next=await fragment(url,'#sf-panel',panelController.signal);
             if(seq!==panelSeq||!panel.isConnected)return;
-            if(automatic&&(document.hidden||drawer.open||dirtyFilter||panel.contains(document.activeElement)&&document.activeElement.closest('form')))return;
+            if(automatic&&pausePolling(panel))return;
             const opened=panel.querySelector('.sf-guide[open]'),scroll=panel.querySelector('.sf-plot-scroll')?.scrollLeft;
             const active=document.activeElement,focusHref=active instanceof Element&&panel.contains(active)&&active.matches('a[href]')?active.getAttribute('href'):null;
             hideTooltip();panel.replaceWith(next);dirtyFilter=false;

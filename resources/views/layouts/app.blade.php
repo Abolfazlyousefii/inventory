@@ -63,7 +63,7 @@
     <link rel="stylesheet" href="{{ asset('css/admin-theme.css') }}">
     <link rel="stylesheet" href="{{ asset('css/admin.css') }}">
 
-    <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v=20261129-notif8">
+    <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v={{ filemtime(public_path('css/app-shell.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261225-sidebar-icons-v2">
     <link rel="stylesheet" href="{{ asset('css/cheque-follow-up.css') }}?v=20261227">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -75,6 +75,7 @@
     @endif
     <link rel="stylesheet" href="{{ asset('css/rial-inputs.css') }}?v=20261027a">
     <link id="app-theme-tokens" rel="stylesheet" href="{{ asset('css/app-theme.css') }}?v=20261025d">
+    <link rel="stylesheet" href="{{ asset('css/mobile-work-nav.css') }}?v={{ filemtime(public_path('css/mobile-work-nav.css')) }}" media="screen and (max-width: 991.98px)">
     @if(\App\Support\OtpPasswordSetup::requiresSetup(request()))
         <link rel="stylesheet" href="{{ asset('css/erp-auth.css') }}?v={{ filemtime(public_path('css/erp-auth.css')) }}">
     @endif
@@ -85,6 +86,9 @@
         ? route('dashboard')
         : url('/');
     $authenticatedUser = auth()->user();
+    $mobileWorkNav ??= $authenticatedUser
+        ? app(\App\Services\MobileWorkspaceNavigation::class)->forUser($authenticatedUser)
+        : [];
     $userName = trim((string) ($authenticatedUser?->name ?: 'کاربر'));
     $userInitial = mb_substr($userName, 0, 1) ?: 'ک';
     $userRole = $authenticatedUser && method_exists($authenticatedUser, 'getRoleNames')
@@ -136,6 +140,9 @@
             </div>
 
             <div class="app-topbar__actions">
+                <a class="app-task-link" data-call-reminder hidden href="{{ route('dashboard', [], false) }}#wp-call-tasks">
+                    کارهای من <b></b>
+                </a>
                 @include('layouts.theme-toggle')
                 <button class="app-icon-btn app-notification-btn"
                         type="button"
@@ -147,6 +154,7 @@
                         <path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
                     <span id="notifBadge" class="app-notification-badge d-none">0</span>
+                    <span data-call-dot hidden aria-hidden="true"></span>
                 </button>
 
                 <button type="button"
@@ -249,6 +257,9 @@
         </main>
     </div>
 </div>
+@if($mobileWorkNav)
+    @include('layouts.mobile-work-nav')
+@endif
 
 <div id="notificationBackdrop" class="notification-backdrop" aria-hidden="true" hidden></div>
 <section id="notifPanel" class="notif-panel" role="dialog" aria-modal="true" aria-hidden="true"
@@ -265,6 +276,9 @@
             </svg>
         </button>
     </div>
+    <a class="app-task-link" data-call-reminder hidden href="{{ route('dashboard', [], false) }}#wp-call-tasks">
+        کارهای من <b></b>
+    </a>
     <div class="notif-panel__tools">
         <form action="{{ route('notifications.read-all', [], false) }}" method="POST" data-notification-read-all>
             @csrf

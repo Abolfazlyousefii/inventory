@@ -37,8 +37,9 @@
     const drafts = new Map();
     const requestKeys = new Map();
 
-    async function api(path, body) {
-        const response = await fetch('/commercial/satisfaction/desk' + path, {
+    const api = (path, body) => request('/commercial/satisfaction/desk' + path, body);
+    async function request(url, body) {
+        const response = await fetch(url, {
             method: body ? 'POST' : 'GET',
             credentials: 'same-origin',
             headers: {
@@ -99,7 +100,10 @@
             if (!field.name || (field.type === 'radio' && !field.checked)) continue;
             values[field.name] = field.value;
         }
-        drafts.set(selected, {values, schedule: $('schedule').checked});
+        drafts.set(selected, {
+            values, schedule: $('schedule').checked,
+            lead: $('salesLead')?.checked, referral: $('referToColleague')?.checked,
+        });
     }
 
     function setPanelMessage(message) {
@@ -145,6 +149,10 @@
                 $('queuePages').hidden = data.last_page <= 1;
             } else {
                 updateStats(data.stats);
+                if (!createPlan && isSentLink() && !data.stats.planned && !customers.length) {
+                    offerRefresh('برای دریافت برنامهٔ تماس، «برنامهٔ امروز» را انتخاب کنید.', true);
+                    return;
+                }
             }
             renderList(data.total);
         } catch (error) {
@@ -249,6 +257,8 @@
         if (draft) {
             for (const [name, value] of Object.entries(draft.values)) fields.namedItem(name).value = value;
             $('schedule').checked = draft.schedule;
+            if ($('salesLead')) $('salesLead').checked = draft.lead;
+            if ($('referToColleague')) $('referToColleague').checked = draft.referral;
         }
         updateForm();
     }
@@ -258,7 +268,7 @@
         $(id).disabled = !enabled;
     }
 
-    function updateForm() {
+    function updateForm(changed = '') {
         const result = fields.result.value;
         const survey = result === 'answered';
         const buyer = fields.purchase_status.value === 'purchased';
@@ -266,6 +276,21 @@
         enableGroup('surveyArea', survey);
         enableGroup('buyerFields', survey && buyer);
         enableGroup('nonBuyerFields', survey && !buyer);
+        if ($('salesLead')) {
+            const canOffer = survey || result === 'interested';
+            const suggestLead = result === 'interested' || (survey && !buyer && fields.purchase_timing.value === 'seller_call');
+            if (['result', 'purchase_timing', 'purchase_status'].includes(changed)) {
+                $('salesLead').checked = suggestLead;
+            }
+            $('leadChoice').hidden = !canOffer;
+            $('leadHint').hidden = !canOffer || !$('salesLead').checked;
+            $('referralOptions').hidden = !result || (!canOffer && !$('referToColleague'));
+            if ($('referToColleague')) {
+                const refer = Boolean(result && $('referToColleague').checked);
+                enableGroup('referralFields', refer);
+                if (refer && !fields.referral_due.value) fields.referral_due.value = persian(tehranNow().slice(0, 10));
+            }
+        }
         $('followOptions').hidden = !timed;
         $('schedule').parentElement.hidden = result === 'retry';
         enableGroup('followFields', timed && (result === 'retry' || $('schedule').checked));
@@ -297,6 +322,22 @@
         data.customer_id = row.id;
         data.plan_id = row.plan_id ?? null;
         data.description = data.description.trim();
+        if ($('salesLead')?.checked && !$('leadChoice').hidden) {
+            if (!data.description && !data.purchase_needs?.trim()) {
+                throw new Error('برای ارسال فرصت فروش، درخواست مشتری را در یادداشت تماس بنویسید.');
+            }
+            data.sales_lead = true;
+        }
+        if (!data.referral_category) delete data.referral_category;
+        if (data.referral_to) {
+            data.referral_to = Number(data.referral_to);
+            data.referral_note = data.referral_note.trim();
+            if (!data.referral_note) throw new Error('متن ارجاع به همکار را بنویسید.');
+            data.referral_due = latin(data.referral_due);
+            if (!/^1[34]\d\d\/\d\d\/\d\d$/.test(data.referral_due) || data.referral_due < tehranNow().slice(0, 10)) {
+                throw new Error('مهلت انجام باید امروز یا یک تاریخ شمسی در آینده باشد.');
+            }
+        }
         if (data.due_date) {
             data.due_date = latin(data.due_date);
             data.due_time = latin(data.due_time);
@@ -324,7 +365,10 @@
             requestKeys.delete(selected);
             drafts.delete(selected);
             setPanelMessage('در حال دریافت برنامه…');
-            toast('نتیجهٔ تماس ثبت شد.');
+            if (payload.sales_lead || payload.referral_to) {
+                toast('تماس ثبت شد و ارجاع انجام شد.');
+                if ($('sentReferrals').open) loadSent();
+            } else toast('نتیجهٔ تماس ثبت شد.');
             saving = false;
             if (mode === 'search') {
                 openTab('desk', false);
@@ -338,6 +382,103 @@
             saving = false;
             updateForm();
         }
+    }
+
+    let sentRevision = 0;
+    async function loadSent(page = 1) {
+        const revision = ++sentRevision;
+        const list = $('sentList');
+        $('sentPages').hidden = true;
+        list.replaceChildren(create('small', 'در حال دریافت ارجاع‌ها…'));
+        try {
+            const response = await request($('sentReferrals').dataset.url + '?page=' + page);
+            if (revision !== sentRevision) return;
+            list.replaceChildren();
+            if (!response.data.length) list.append(create('small', 'هنوز ارجاعی ثبت نکرده‌اید.'));
+            for (const item of response.data) {
+                const row = create('article', '', 'sd-sent-row');
+                const title = create('div', '', 'sd-between');
+                const kind = item.kind === 'lead' ? 'فرصت فروش' : item.category_label || 'ارجاع';
+                const status = item.status === 'done' ? (item.closed_by_manager ? 'بسته‌شده توسط مدیر فروش' : 'انجام‌شده')
+                    : item.overdue ? 'عقب‌افتاده' : item.status === 'new' ? 'در انتظار مدیر فروش'
+                    : item.rescheduled ? 'پیگیری مجدد' : 'در انتظار نتیجه';
+                const tone = item.status === 'done' ? 'sd-success' : item.overdue ? 'sd-overdue' : '';
+                const name = create('strong', item.name);
+                if (item.demo) name.append(' ', create('span', 'دمو', 'sd-tag sd-warning'));
+                title.append(name, create('span', status, 'sd-tag ' + tone));
+                const deadline = item.rescheduled && item.status !== 'done' ? 'پیگیری بعدی ' : 'مهلت ';
+                const meta = [kind, item.recipient, item.created, item.due && !item.closed_by_manager ? deadline + item.due : ''].filter(Boolean).join(' · ');
+                row.append(title, create('small', meta), create('p', item.summary));
+                if (item.result) row.append(create('p', 'نتیجهٔ پیگیری — ' + item.result, 'sd-sent-result'));
+                if (item.history?.length) {
+                    const history = create('details', '', 'sd-sent-history');
+                    history.append(create('summary', 'سوابق پیگیری (' + fa(item.history.length) + ')'));
+                    for (const step of item.history) {
+                        const info = [step.date, step.note, step.due ? 'پیگیری بعدی ' + step.due : ''];
+                        history.append(create('p', info.filter(Boolean).join(' · ')));
+                    }
+                    row.append(history);
+                }
+                list.append(row);
+            }
+            const current = response.current_page;
+            $('sentPages').hidden = response.last_page <= 1;
+            text('sentPage', `صفحهٔ ${fa(current)} از ${fa(response.last_page)}`);
+            $('sentPrev').disabled = current <= 1;
+            $('sentNext').disabled = current >= response.last_page;
+            $('sentPrev').onclick = () => loadSent(current - 1);
+            $('sentNext').onclick = () => loadSent(current + 1);
+        } catch (error) {
+            if (revision !== sentRevision) return;
+            const retry = create('button', 'تلاش دوباره');
+            retry.onclick = () => loadSent(page);
+            list.replaceChildren(create('small', error.message), retry);
+        }
+    }
+
+    if ($('newLead')) {
+        const dialog = $('leadDialog');
+        const leadForm = $('leadForm');
+        const phone = leadForm.elements.phone;
+        let leadKey;
+        $('sentReferrals').ontoggle = () => {
+            if ($('sentReferrals').open) loadSent();
+            else clearSentAnchor();
+        };
+        $('newLead').onclick = () => {
+            if (!saving) dialog.showModal();
+        };
+        $('cancelLead').onclick = () => dialog.close();
+        dialog.oncancel = event => { if (leadForm.inert) event.preventDefault(); };
+        phone.oninput = () => { phone.value = persian(phone.value); };
+        leadForm.onsubmit = async event => {
+            event.preventDefault();
+            if (leadForm.inert || !leadForm.reportValidity()) return;
+            $('leadError').hidden = true;
+            try {
+                const payload = Object.fromEntries(new FormData(leadForm));
+                payload.name = payload.name.trim();
+                payload.note = payload.note.trim();
+                payload.phone = latin(payload.phone).replace(/[\s()-]/g, '');
+                if (!payload.name || !payload.note) throw new Error('نام و درخواست مشتری را وارد کنید.');
+                if (!/^(?:0|(?:\+|00)?98)?9\d{9}$/.test(payload.phone)) throw new Error('شمارهٔ همراه مشتری معتبر نیست.');
+                leadKey ??= crypto.randomUUID();
+                payload.request_key = leadKey;
+                leadForm.inert = true;
+                text('leadSubmit', 'در حال ثبت…');
+                await request(leadForm.action, payload);
+                leadKey = null;
+                leadForm.reset();
+                dialog.close();
+                toast('فرصت فروش به مدیر فروش ارجاع شد.');
+                if ($('sentReferrals').open) loadSent();
+            } catch (error) {
+                showError(error, 'leadError');
+            } finally {
+                leadForm.inert = false;
+                text('leadSubmit', 'ارسال به مدیر فروش');
+            }
+        };
     }
 
     async function loadRecords() {
@@ -465,8 +606,29 @@
         }
     }
 
+    function isSentLink() {
+        return location.hash === '#sentReferrals' && Boolean($('sentReferrals'));
+    }
+
+    function clearSentAnchor() {
+        if (location.hash === '#sentReferrals') history.replaceState(history.state, '', location.pathname + location.search);
+    }
+
+    function revealSent() {
+        const sent = $('sentReferrals');
+        if (!isSentLink()) return;
+        if (mode !== 'desk') openTab('desk', false);
+        if (sent.open) loadSent();
+        else sent.open = true;
+        requestAnimationFrame(() => sent.scrollIntoView({block: 'start'}));
+    }
+
     function openTab(name, createPlan = true) {
         if (saving) return;
+        if (isSentLink() && (name !== 'desk' || createPlan)) {
+            $('sentReferrals').open = false;
+            clearSentAnchor();
+        }
         remember();
         clearTimeout(searchTimer);
         ++queueRevision;
@@ -505,9 +667,14 @@
         $('resultOptions').append(choice);
     }
     form.onchange = event => {
-        if (['result', 'purchase_status'].includes(event.target.name) || event.target.id === 'schedule') {
+        if (event.target.name === 'referral_category') {
+            fields.referral_to.value = event.target.selectedOptions[0]?.dataset.recipient || '';
             $('formError').hidden = true;
-            updateForm();
+        }
+        if (['result', 'purchase_status', 'purchase_timing'].includes(event.target.name)
+            || ['schedule', 'salesLead', 'referToColleague'].includes(event.target.id)) {
+            $('formError').hidden = true;
+            updateForm(event.target.name);
         }
     };
     form.onsubmit = submit;
@@ -534,8 +701,14 @@
     $('reportFilters').onsubmit = event => { event.preventDefault(); charts(); };
     $('range').onchange = () => { $('reportFrom').value = $('reportTo').value = ''; charts(); };
 
-    for (const input of [fields.due_date, fields.due_time, $('reportFrom'), $('reportTo')]) {
+    for (const input of [fields.due_date, fields.due_time, fields.referral_due, $('reportFrom'), $('reportTo')].filter(Boolean)) {
         const time = input === fields.due_time;
+        // The shared picker reads ASCII digits synchronously on the body's focusin event.
+        if (!time) input.addEventListener('focusin', () => {
+            input.value = latin(input.value);
+            window.jalaliDatepicker?.updateOptions({persianDigits: true});
+            requestAnimationFrame(() => { input.value = persian(input.value); });
+        });
         input.oninput = () => {
             const raw = latin(input.value).replace(/\D/g, '');
             const match = raw.match(time ? /^(\d{0,2})(\d{0,2})/ : /^(\d{0,4})(\d{0,2})(\d{0,2})/);
@@ -544,5 +717,8 @@
         input.addEventListener('change', () => { input.value = persian(input.value); });
     }
     text('todayLabel', new Intl.DateTimeFormat('fa-IR-u-ca-persian', {dateStyle: 'full', timeZone: 'Asia/Tehran'}).format(new Date()));
-    openTab('desk');
+    // Reviewing the sent list should not generate or update an operator's daily plan.
+    openTab('desk', !isSentLink());
+    window.addEventListener('hashchange', revealSent);
+    revealSent();
 })();

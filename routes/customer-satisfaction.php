@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\CallReferralController;
 use App\Http\Controllers\CustomerSatisfactionController;
 use App\Http\Controllers\CustomerSurveyDeskController;
+use App\Http\Middleware\CheckPermission;
 use App\Http\Middleware\ProtectPersonnelCsrf;
 use Illuminate\Support\Facades\Route;
 
@@ -15,6 +17,17 @@ Route::middleware(['web', 'auth', ProtectPersonnelCsrf::class])->prefix('commerc
     Route::get('/desk/reports', [CustomerSurveyDeskController::class, 'reports'])->name('desk.reports');
     Route::post('/desk/calls/{call}/close', [CustomerSurveyDeskController::class, 'close'])->whereNumber('call')->middleware('throttle:30,1')->name('desk.close');
     Route::post('/desk/calls', [CustomerSurveyDeskController::class, 'store'])->middleware('throttle:30,1')->name('desk.store');
+    Route::controller(CallReferralController::class)->group(function () {
+        Route::middleware(CheckPermission::class.':dashboard.view')->group(function () {
+            Route::get('/referrals/mine', 'mine')->name('referrals.mine');
+            Route::post('/referrals/{referral}/reschedule', 'reschedule')->whereNumber('referral')->middleware('throttle:30,1')->name('referrals.reschedule');
+            Route::post('/referrals/{referral}/finish', 'finish')->whereNumber('referral')->middleware('throttle:30,1')->name('referrals.finish');
+        });
+        Route::get('/referrals/sent', 'sent')->name('referrals.sent');
+        Route::post('/leads', 'store')->middleware('throttle:30,1')->name('leads.store');
+        Route::post('/leads/{referral}/close', 'close')->whereNumber('referral')->middleware('throttle:30,1')->name('leads.close');
+        Route::post('/leads/{referral}/assign', 'assign')->whereNumber('referral')->middleware('throttle:30,1')->name('leads.assign');
+    });
     Route::get('/customers', [CustomerSatisfactionController::class, 'customers'])->name('customers');
     Route::get('/create', [CustomerSatisfactionController::class, 'create'])->name('create');
     Route::post('/', [CustomerSatisfactionController::class, 'store'])->middleware('throttle:30,1')->name('store');

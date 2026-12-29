@@ -1,0 +1,117 @@
+/* The dock belongs to the authenticated shell. Printouts and wider layouts retain the sidebar. */
+@media screen and (max-width: 991.98px) {
+    html:has(#mobile-work-nav) {
+        --work-dock-bottom: env(safe-area-inset-bottom, 0px);
+        --work-dock-space: calc(82px + var(--work-dock-bottom));
+        scroll-padding-bottom: var(--work-dock-space);
+    }
+    body.app-body:has(#mobile-work-nav) .app-main-shell > main.app-content {
+        padding-bottom: calc(22px + var(--work-dock-space));
+    }
+    #mobile-work-nav {
+        --dock-accent: #1c609f;
+        --dock-text: #526a81;
+        display: var(--work-dock-display, block);
+        position: fixed;
+        inset: auto 0 0;
+        z-index: 1010;
+        padding: 0 max(4px, env(safe-area-inset-right)) var(--work-dock-bottom) max(4px, env(safe-area-inset-left));
+        background: var(--app-surface);
+        border-top: 1px solid var(--app-border);
+        box-shadow: 0 -4px 18px rgb(22 53 89 / 5%);
+        -webkit-tap-highlight-color: transparent;
+    }
+    html[data-app-theme="dark"] #mobile-work-nav { --dock-text: #b6c8dc; --dock-accent: #95c7ff; }
+    #mobile-work-nav .work-dock {
+        display: flex;
+        max-width: 620px;
+        margin: auto;
+        justify-content: space-evenly;
+        align-items: stretch;
+    }
+    #mobile-work-nav .work-dock-link {
+        position: relative;
+        display: flex;
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 132px;
+        min-height: 65px;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 4px;
+        padding: 9px 0 6px;
+        color: var(--dock-text);
+        text-decoration: none;
+        font-size: clamp(10px, 2.85vw, 12px);
+        line-height: 1.65;
+        text-align: center;
+        font-weight: 550;
+        touch-action: manipulation;
+    }
+    #mobile-work-nav .work-dock-icon {
+        height: 25px;
+        width: 25px;
+        display: grid;
+        place-items: center;
+        position: relative;
+    }
+    #mobile-work-nav svg { width: 22px; height: 22px; }
+    #mobile-work-nav .work-dock-label { white-space: nowrap; }
+    #mobile-work-nav .work-dock-link:focus-visible { outline: 2px solid var(--dock-accent); outline-offset: -3px; border-radius: 12px; }
+    #mobile-work-nav .work-dock-link:active .work-dock-icon { transform: scale(.94); }
+    #mobile-work-nav :is(.is-primary, [aria-current]).work-dock-link { color: var(--dock-accent); font-weight: 750; }
+    #mobile-work-nav [aria-current]:not(.is-primary)::before {
+        position: absolute;
+        content: "";
+        top: -1px;
+        height: 3px;
+        width: 32px;
+        background: currentColor;
+        border-radius: 0 0 4px 4px;
+    }
+    #mobile-work-nav .is-primary .work-dock-icon {
+        --work-icon-bg: #1d609d;
+        margin-top: -22px;
+        width: 47px;
+        height: 47px;
+        border-radius: 17px;
+        color: white;
+        background: var(--work-icon-bg);
+        box-shadow: 0 0 0 4px var(--app-surface), 0 5px 13px rgb(26 74 119 / 18%);
+    }
+    #mobile-work-nav .is-primary svg { height: 25px; width: 25px; }
+    #mobile-work-nav .is-primary[aria-current] .work-dock-icon { --work-icon-bg: #134a80; }
+    #mobile-work-nav [data-mobile-task-count]:not([hidden]) {
+        position: absolute;
+        top: -5px;
+        inset-inline-end: -8px;
+        background: #2165a5;
+        box-shadow: 0 0 0 2px var(--app-surface);
+        font-weight: 700;
+        font-size: 10px;
+        line-height: 16px;
+        min-width: 16px;
+        padding-inline: 3px;
+        border-radius: 9px;
+        color: white;
+    }
+    #mobile-work-nav [data-mobile-task-count].is-late { background: #bc4439; }
+    /* Leave room for full-screen pickers, the keyboard, and existing transactional footers. */
+    body:is(.sidebar-open,.modal-open):has(#mobile-work-nav) #mobile-work-nav,
+    body:has(dialog[open],.offcanvas.show,#notifPanel.is-open,[contenteditable="true"]:focus,
+        textarea:focus,input:not([readonly],[type="checkbox"],[type="radio"],[type="button"],[type="submit"]):focus) #mobile-work-nav {
+        display: none;
+    }
+    html:has(.cw-dock, .sr-page .sr-submit-bar, .seller-correction .sticky-bar,
+        .sticky-actions, .sticky-submit, .stocktake-actions, .purchase-fast-page .summary-sticky,
+        .cny-actionbar, .pr-save, .sr-save, .permission-savebar, .seller-commission-summary,
+        #previewForm.sticky-bottom, .stocktake-category:not([hidden]) .sc-bulk-toolbar:not([hidden]),
+        .category-document .cd-toolbar, .mobile-basket:not([hidden])) {
+        --work-dock-space: 0px;
+        --work-dock-display: none;
+    }
+    .app-body:has(#mobile-work-nav) :is(.workspace-personal .wp-toast, .survey-desk #toast, .transfer-workspace .toast) {
+        bottom: calc(14px + var(--work-dock-space));
+    }
+}
