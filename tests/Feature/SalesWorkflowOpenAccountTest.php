@@ -89,6 +89,18 @@ final class SalesWorkflowOpenAccountTest extends TestCase
         $this->assertDatabaseCount('customer_ledgers', 0);
     }
 
+    public function test_open_account_keeps_its_own_rules_and_cannot_be_posted_as_a_deferred_ordinary_sale(): void
+    {
+        $this->approveOpen();
+        $this->actingAs($this->finance)->get(route('sales-workflow.show', $this->order))
+            ->assertOk()->assertDontSee('name="defer_receipts"', false);
+        $this->decision('finalize', ['defer_receipts' => 1, 'allow_early_dispatch' => 1])
+            ->assertUnprocessable()->assertJsonValidationErrors('defer_receipts');
+        $this->assertDatabaseCount('invoices', 0);
+        $this->decision('finalize', [])->assertRedirect();
+        $this->assertArrayNotHasKey('deferred_receipts', $this->order->refresh()->sales_terms);
+    }
+
     private function creditTerms(array $attributes = [], array $payment = []): array
     {
         OpenAccountAccess::setAllowed($this->customer, $this->owner, true);

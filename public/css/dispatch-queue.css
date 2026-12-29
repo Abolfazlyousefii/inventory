@@ -28,7 +28,9 @@
 .dq-destination strong { font-size: .85rem; font-weight: 700; }
 .dq-destination strong + .dq-address { font-size: .8rem; color: var(--cq-muted); }
 .dq .dq-profile { color: var(--cq-muted); font-size: .76rem; }
-.dq-missing {
+.dq-receipts { display: inline-block; margin-block-start: 4px; }
+.dq-receipts.is-approved { background: var(--app-success-soft); color: var(--cq-green); }
+.dq-missing, .dq-receipts {
     font-size: .8rem;
     font-weight: 650;
     padding: 3px 8px;

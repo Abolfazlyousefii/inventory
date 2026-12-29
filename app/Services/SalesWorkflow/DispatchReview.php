@@ -27,7 +27,13 @@ final class DispatchReview
             $this->fail();
         }
         $required = $plan['total'] - $open;
-        $actual = collect($this->reconciledReceipts($invoice, $required, $lock))->keyBy('id');
+        // A later discrepancy approval replaces the original decision and requires full reconciliation.
+        $decision = null;
+        if (array_key_exists('deferred_receipts', $terms) && ! isset($terms['dispatch_adjustment'])) {
+            $decision = DeferredReceipts::decision($invoice);
+            if (! $decision || ! isset($terms['approved_receipts'])) $this->fail();
+        }
+        $actual = collect($this->reconciledReceipts($invoice, $decision ? 0 : $required, $lock))->keyBy('id');
         if (array_key_exists('approved_receipts', $terms)) {
             if (! is_array($terms['approved_receipts'])) $this->fail();
             $confirmed = 0;
@@ -40,7 +46,17 @@ final class DispatchReview
                 }
                 $confirmed += $row['amount'];
             }
-            if ($confirmed < $required) $this->fail();
+            if ($decision) {
+                // Every originally posted receipt must still match. Only later receipts can close the gap.
+                if ($confirmed + $decision['amount'] !== $required) $this->fail();
+                if (! $decision['allow_early_dispatch'] && $actual->sum('amount') < $decision['amount']) {
+                    throw ValidationException::withMessages([
+                        'deferred_receipts' => 'تا تکمیل دریافت‌های فاکتور، فقط جمع‌آوری مجاز است.',
+                    ]);
+                }
+            } elseif ($confirmed < $required) {
+                $this->fail();
+            }
             return;
         }
 
@@ -78,6 +94,9 @@ final class DispatchReview
             ->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->get()->groupBy('invoice_payment_id');
         $parts = ChequeReceiptParts::active($ids, $lock);
         $approvedDates = collect($invoice->preinvoiceOrder?->sales_terms['approved_receipts'] ?? [])->pluck('due_date', 'id');
+        // A later receipt can also be allocated from a customer statement. Custody alone
+        // does not complete cheque registration for a collection-only approval.
+        $requireRegistration = ($invoice->preinvoiceOrder?->sales_terms['deferred_receipts']['allow_early_dispatch'] ?? null) === false;
 
         $result = [];
         foreach ($payments as $payment) {
@@ -93,7 +112,7 @@ final class DispatchReview
             $instruments = $cheques->get($id, collect());
             $due = null;
             if ($payment->method === 'cheque') {
-                $due = $this->checkCheques($payment, $instruments, $parts->get($id, collect()), $shares, $invoice->id, $approvedDates->get($id));
+                $due = $this->checkCheques($payment, $instruments, $parts->get($id, collect()), $shares, $invoice->id, $approvedDates->get($id), $requireRegistration);
             } elseif ($instruments->isNotEmpty()) {
                 $this->fail();
             }
@@ -102,7 +121,7 @@ final class DispatchReview
         return $result;
     }
 
-    private function checkCheques(InvoicePayment $payment, Collection $all, Collection $parts, array $shares, int $invoiceId, mixed $approvedDate): string
+    private function checkCheques(InvoicePayment $payment, Collection $all, Collection $parts, array $shares, int $invoiceId, mixed $approvedDate, bool $requireRegistration): string
     {
         $current = $all->reject(fn (Cheque $cheque) => $cheque->collection_state === 'replaced');
         if (! ChequeReceiptParts::valid($payment, $current, $parts)) $this->fail();
@@ -111,7 +130,9 @@ final class DispatchReview
             if ($shares && ! isset(ChequeReceiptParts::intervalShares($shares, (int) $offsets->get($cheque->id, 0), $cheque->amount)[$invoiceId])) {
                 continue;
             }
-            if (! in_array(InvoiceChequeSettlement::state($cheque), ['in_hand', 'deposited', 'cleared', 'cash_settled'], true)) {
+            $state = InvoiceChequeSettlement::state($cheque);
+            if (! in_array($state, ['in_hand', 'deposited', 'cleared', 'cash_settled'], true)
+                || ($requireRegistration && in_array($state, ['in_hand', 'deposited'], true) && $cheque->status !== 'registered')) {
                 $this->fail();
             }
         }

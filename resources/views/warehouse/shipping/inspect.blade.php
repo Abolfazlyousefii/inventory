@@ -79,7 +79,7 @@
                         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg>
                         گیرنده و مقصد
                     </h2>
-                    @if($canReturn)<span class="di-approved">تأیید مالی</span>@endif
+                    @if($canReturn)<span class="di-approved">{{ $canShipEarly ? 'ارسال با مجوز مالی' : 'تأیید مالی' }}</span>@endif
                 </div>
                 <div class="di-body">
                     <div class="di-person">
@@ -163,7 +163,9 @@
                     </details>
                     <div class="di-summary">
                         <div><span>کرایه در رسید ارسال</span><bdi id="dispatch-recorded">—</bdi></div>
-                        <div class="di-final"><strong>مبلغ فاکتور</strong><output id="dispatch-total" data-base="{{ (int) $invoice->total }}">{{ $money($invoice->total) }}</output></div>
+                        @if($canShipEarly === null)
+                            <div class="di-final"><strong>مبلغ فاکتور</strong><output id="dispatch-total" data-base="{{ (int) $invoice->total }}">{{ $money($invoice->total) }}</output></div>
+                        @endif
                     </div>
                     <button class="cw-btn" type="submit" id="dispatch-submit" disabled>
                         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg>
@@ -174,7 +176,7 @@
         </form>
     @endif
     @if($canReturn)
-        <details id="dispatch-refer" class="cw-sheet di-disclosure" @if($dispatchWarning || $field('reason') !== '' || $errors->has('reason')) open @endif>
+        <details id="dispatch-refer" class="cw-sheet di-disclosure" @if(($dispatchWarning && $canShipEarly !== false) || $field('reason') !== '' || $errors->has('reason')) open @endif>
             <summary>ارجاع برای بررسی مجدد</summary>
             <form method="post" data-page-loading action="{{ route('warehouse.shipping.return', $routeParams) }}">
                 @csrf

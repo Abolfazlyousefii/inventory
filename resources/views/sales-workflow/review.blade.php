@@ -24,6 +24,9 @@
     $allowOpen = !empty($data['open_allowed']);
     $open = $allowOpen && !empty($terms['open_account']);
     $noReceipts = !$manager && $open && empty($plan['cash']) && empty($plan['cheques']);
+    $canDefer = $data['stage'] === 'finance' && !$returnOnly && $plan
+        && !array_key_exists('open_account', $plan) && !array_key_exists('open_amount', $plan);
+    $deferred = $canDefer && (string) $field('defer_receipts') === '1';
     $schedule = is_array($terms['cheques'] ?? null) ? array_values(array_slice($terms['cheques'], 0, 40)) : [];
     $schedule = array_map(static function ($cheque) {
         $cheque = is_array($cheque) ? $cheque : [];
@@ -388,7 +391,7 @@
                     <div class="sf-progress">
                         <div class="sf-progress-title"><h3>تطبیق دریافت‌ها</h3><span id="sw-receipt-count" role="status"></span></div>
                         <progress id="sf-progress" max="{{ count($plan['cheques']) + (int) ($plan['cash'] > 0) }}" value="0" aria-label="تعداد دریافت‌های تطبیق‌یافته"></progress>
-                        <div class="sw-matching" role="status"><span>ماندهٔ تطبیق</span><strong id="sw-to-match">{{ $num($plan['total'] - ($plan['open_amount'] ?? 0)) }} ریال</strong></div>
+                        <div class="sw-matching" role="status"><span id="sf-match-label">ماندهٔ تطبیق</span><strong id="sw-to-match">{{ $num($plan['total'] - ($plan['open_amount'] ?? 0)) }} ریال</strong></div>
                         <button class="sw-link" type="button" id="sf-next" hidden></button>
                     </div>
                 @endif
@@ -434,7 +437,7 @@
 @endsection
 
 @push('scripts')
-    @if($manager)
+    @if($manager || $canDefer)
         <script defer src="{{ asset('js/finance-payment-date-utils.js') }}?v={{ filemtime(public_path('js/finance-payment-date-utils.js')) }}"></script>
     @endif
     <script defer src="{{ asset('js/sales-workflow-review.js') }}?v={{ filemtime(public_path('js/sales-workflow-review.js')) }}"></script>

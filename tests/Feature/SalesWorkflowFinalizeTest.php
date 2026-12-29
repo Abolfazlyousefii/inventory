@@ -17,6 +17,8 @@ use App\Models\ShippingMethod;
 use App\Models\User;
 use App\Services\PaymentRegistrationService;
 use App\Services\PreinvoiceTimelineService;
+use App\Services\SalesWorkflow\DeferredReceiptQueue;
+use App\Services\SalesWorkflow\DeferredReceipts;
 use App\Services\SalesWorkflow\FinalizeSale;
 use App\Services\SalesWorkflow\ManagerReview;
 use App\Services\SalesWorkflow\PaymentPlan;
@@ -306,7 +308,7 @@ final class SalesWorkflowFinalizeTest extends TestCase
         $this->assertSame(2, Cheque::count());
     }
 
-    private function readyForDispatch(bool $collecting = false): Invoice
+    private function readyForDispatch(bool $collecting = false, array $defer = []): Invoice
     {
         config(['tracking_sms.enabled' => false]);
         $this->order->forceFill(['sales_stage' => 'manager', 'sales_terms' => null, 'sales_history' => []])->save();
@@ -318,7 +320,15 @@ final class SalesWorkflowFinalizeTest extends TestCase
         ));
         $this->order->refresh();
         $this->input['cash_received'] = 29_000_000;
-        $invoice = $this->finalize();
+        if ($defer) {
+            $this->input = $defer + $this->input;
+            $this->post(route('sales-workflow.act', [$this->order, 'finalize']), $this->input + [
+                'version' => SalesWorkflow::version($this->order),
+            ])->assertSessionHasNoErrors()->assertRedirect();
+            $invoice = Invoice::sole();
+        } else {
+            $invoice = $this->finalize();
+        }
         $actions = ['receive','start-collection'];
         if (!$collecting) $actions[] = 'complete-collection';
         foreach ($actions as $action) {
@@ -329,6 +339,194 @@ final class SalesWorkflowFinalizeTest extends TestCase
         $this->assertTrue($invoice->usesDispatchFreight());
 
         return $invoice;
+    }
+
+    private function deferredInput(): array
+    {
+        return [
+            'defer_receipts' => '1', 'cash_received' => '', 'cheques' => [['defer' => '1']],
+            'note' => 'پیگیری دریافت با مشتری', 'follow_up_date' => JalaliDate::date(today()->addDay()),
+        ];
+    }
+
+    public function test_collection_only_blocks_direct_dispatch_until_all_later_receipts_are_linked(): void
+    {
+        $invoice = $this->readyForDispatch(defer: $this->deferredInput());
+        $terms = $this->order->refresh()->sales_terms;
+        $this->assertSame([], $terms['approved_receipts']);
+        $this->assertFalse($terms['deferred_receipts']['allow_early_dispatch']);
+        $this->assertSame($this->actor->id, $terms['deferred_receipts']['approved_by']);
+        $this->assertSame(29_000_000, $terms['plan']['cash']);
+        $this->assertSame((int) $invoice->total, (int) $invoice->customer->balance);
+        $this->assertSame(1, CustomerLedger::count());
+        $this->assertSame(0, InvoicePayment::count());
+        $this->assertSame(0, Cheque::count());
+        $this->assertSame((int) $invoice->total, DeferredReceiptQueue::pending()->sole()['details']['remaining']);
+        $this->get(route('warehouse.shipping.index'))->assertOk()->assertSee('منتظر تکمیل دریافت‌ها');
+        $inspect = route('warehouse.shipping.inspect', $invoice->uuid);
+        $this->get($inspect)->assertOk()->assertSee('منتظر تکمیل دریافت‌ها')->assertSee('بازگشت به جمع‌آوری')
+            ->assertDontSee('id="dispatch-form"', false)->assertDontSee('ارجاع به مالی');
+        $ship = route('warehouse.shipping.ship', $invoice->uuid);
+        $method = ShippingMethod::create(['name' => 'پیک', 'price' => 0]);
+        $shipping = ['shipping_method_id' => $method->id, 'shipping_cost' => '0'];
+        foreach ([29_000_000, $terms['plan']['cheques'][0]['amount']] as $amount) {
+            $this->postJson($ship, $shipping + $this->dispatchDetails($invoice) + ['allow_early_dispatch' => 1])
+                ->assertUnprocessable()->assertJsonValidationErrors('deferred_receipts');
+            $this->assertDatabaseCount('dispatch_receipts', 0);
+            $this->assertSame(Invoice::STATUS_READY_TO_SHIP, $invoice->refresh()->status);
+            $this->assertSame($invoice->remaining_amount, DeferredReceipts::details($invoice)['remaining']);
+            $receipt = $amount === 29_000_000 ? ['method' => 'cash'] : [
+                'method' => 'cheque', 'received_date' => JalaliDate::date(today()),
+                'cheque_number' => '12345678', 'cheque_bank_name' => 'ملی', 'cheque_status' => 'registered',
+                'due_date' => $terms['plan']['cheques'][0]['due_date'],
+            ];
+            $this->post(route('invoices.payments.store', $invoice->uuid), ['amount' => $amount] + $receipt)
+                ->assertSessionHasNoErrors()->assertRedirect();
+        }
+        $this->assertTrue(DeferredReceiptQueue::pending()->isEmpty());
+        $this->assertSame(0, (int) $invoice->customer()->first()->balance);
+        $this->get($inspect)->assertOk()->assertSee('id="dispatch-form"', false);
+        $this->post($ship, $shipping + $this->dispatchDetails($invoice))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(Invoice::STATUS_SHIPPED, $invoice->refresh()->status);
+        $this->assertSame(2, InvoicePayment::count());
+    }
+
+    public function test_an_unregistered_cheque_allocated_later_cannot_release_a_collection_only_order(): void
+    {
+        $invoice = $this->readyForDispatch(defer: $this->deferredInput());
+        $this->post(route('account-statements.payments.store', $invoice->customer), [
+            'receipt_token' => (string) Str::uuid(), 'method' => 'cheque', 'amount' => $invoice->total,
+            'received_date' => JalaliDate::date(today()), 'due_date' => JalaliDate::date(today()->addDays(60)),
+            'cheque_number' => '12345678', 'cheque_bank_name' => 'ملی', 'cheque_status' => 'unregistered',
+            'allocation_mode' => 'manual', 'allocations' => [$invoice->id => $invoice->total],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $method = ShippingMethod::create(['name' => 'پیک', 'price' => 0]);
+        $ship = route('warehouse.shipping.ship', $invoice->uuid);
+        $shipping = ['shipping_method_id' => $method->id, 'shipping_cost' => 0];
+        $this->assertSame(0, $invoice->refresh()->remaining_amount);
+        $this->postJson($ship, $shipping + $this->dispatchDetails($invoice))
+            ->assertUnprocessable()->assertJsonValidationErrors('receipts');
+        $this->assertSame(Invoice::STATUS_READY_TO_SHIP, $invoice->refresh()->status);
+        Cheque::sole()->forceFill(['status' => 'registered'])->save();
+        $this->post($ship, $shipping + $this->dispatchDetails($invoice))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(Invoice::STATUS_SHIPPED, $invoice->refresh()->status);
+        $this->assertSame(1, InvoicePayment::count());
+    }
+
+    public function test_explicit_early_dispatch_keeps_the_unpaid_balance_and_requires_original_receipt_integrity(): void
+    {
+        $invoice = $this->readyForDispatch(defer: [
+            'allow_early_dispatch' => '1', 'cash_received' => '۱۲٬۰۰۰٬۰۰۰',
+        ] + $this->deferredInput());
+        $this->assertSame(12_000_000, (int) InvoicePayment::sole()->amount);
+        $this->assertSame(0, Cheque::count());
+        $debt = (int) $invoice->total - 12_000_000;
+        $this->assertSame($debt, DeferredReceipts::details($invoice)['remaining']);
+        $this->assertSame($debt, (int) $invoice->customer->balance);
+        $this->get(route('warehouse.shipping.index'))->assertOk()->assertSee('ارسال با مجوز مالی');
+        $this->get(route('warehouse.shipping.inspect', $invoice->uuid))->assertOk()->assertSee('ارسال با مجوز مالی')
+            ->assertSee('id="dispatch-form"', false)->assertDontSee('id="dispatch-total"', false);
+        $ship = route('warehouse.shipping.ship', $invoice->uuid);
+        $method = ShippingMethod::create(['name' => 'پیک', 'price' => 0]);
+        $shipping = ['shipping_method_id' => $method->id, 'shipping_cost' => '0'];
+        $credit = CustomerLedger::where('type', 'credit')->sole();
+        $credit->update(['amount' => 1]);
+        $this->postJson($ship, $shipping + $this->dispatchDetails($invoice))
+            ->assertUnprocessable()->assertJsonValidationErrors('receipts');
+        $credit->update(['amount' => 12_000_000]);
+        $this->post($ship, $shipping + $this->dispatchDetails($invoice))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(Invoice::STATUS_SHIPPED, $invoice->refresh()->status);
+        $this->assertSame($debt, DeferredReceiptQueue::pending()->sole()['details']['remaining']);
+        $this->assertSame($debt, (int) $invoice->customer->balance);
+        $this->assertSame(1, InvoicePayment::count());
+        $this->assertSame(1, CustomerLedger::where('type', 'debit')->count());
+    }
+
+    public function test_deferred_finance_posts_only_received_cheques_and_does_not_change_the_schedule(): void
+    {
+        $this->agree(30_000_000, [30, 60]);
+        $plan = $this->order->sales_terms['plan'];
+        $this->input = ['cheques' => [$this->input['cheques'][0], ['defer' => 1]]] + $this->deferredInput() + $this->input;
+        $invoice = $this->finalize();
+        $this->assertSame($invoice->id, $this->finalize()->id);
+        $this->assertSame($plan, $this->order->refresh()->sales_terms['plan']);
+        $this->assertSame(1, Cheque::count());
+        $this->assertSame($plan['cheques'][0]['amount'], (int) InvoicePayment::sole()->amount);
+        $this->assertSame(30_000_000 + $plan['cheques'][1]['amount'], DeferredReceipts::details($invoice)['remaining']);
+    }
+
+    public function test_postpaid_freight_is_separate_from_the_sales_receipts_tracked_after_dispatch(): void
+    {
+        $invoice = $this->readyForDispatch(defer: ['allow_early_dispatch' => 1] + $this->deferredInput());
+        $original = (int) $invoice->total;
+        $method = ShippingMethod::create(['name' => 'پس‌کرایه', 'price' => 0, 'dispatch_type' => 'collect']);
+        $this->post(route('warehouse.shipping.ship', $invoice->uuid), $this->dispatchDetails($invoice) + [
+            'shipping_method_id' => $method->id, 'shipping_cost' => 450000, 'dispatch_type' => 'collect',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(450000, $invoice->refresh()->dispatchFreightAmount());
+        $this->assertSame($original, DeferredReceiptQueue::pending()->sole()['details']['remaining']);
+        $this->post(route('invoices.payments.store', $invoice->uuid), [
+            'amount' => $original, 'method' => 'cash',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertTrue(DeferredReceiptQueue::pending()->isEmpty());
+        $this->assertSame(450000, $invoice->refresh()->remaining_amount);
+        $this->assertSame(450000, (int) $invoice->customer->balance);
+    }
+
+    public function test_early_permission_cannot_be_copied_between_invoices_or_used_to_override_a_bounced_cheque(): void
+    {
+        $invoice = $this->readyForDispatch(defer: [
+            'allow_early_dispatch' => 1, 'cheques' => $this->input['cheques'],
+        ] + $this->deferredInput());
+        $terms = $this->order->refresh()->sales_terms;
+        $modified = $terms;
+        $modified['deferred_receipts']['invoice_id'] += 1;
+        $this->order->forceFill(['sales_terms' => $modified])->save();
+        $ship = route('warehouse.shipping.ship', $invoice->uuid);
+        $method = ShippingMethod::create(['name' => 'پیک', 'price' => 0]);
+        $shipping = ['shipping_method_id' => $method->id, 'shipping_cost' => '0'];
+        $this->postJson($ship, $shipping + $this->dispatchDetails($invoice))
+            ->assertUnprocessable()->assertJsonValidationErrors('receipts');
+        $this->order->forceFill(['sales_terms' => $terms])->save();
+        Cheque::sole()->forceFill(['collection_state'=>'bounced'])->save();
+        $this->postJson($ship, $shipping + $this->dispatchDetails($invoice))
+            ->assertUnprocessable()->assertJsonValidationErrors('receipts');
+        $this->assertSame(Invoice::STATUS_READY_TO_SHIP, $invoice->refresh()->status);
+    }
+
+    public function test_finance_cannot_silently_discard_receipts_or_grant_early_shipping_on_normal_approval(): void
+    {
+        $body = $this->deferredInput() + $this->input;
+        foreach ([
+            [['follow_up_date' => ''], 'follow_up_date'],
+            [['follow_up_date' => '۱۴۰۵/۱۲/۳۱'], 'follow_up_date'],
+            [['follow_up_date' => '2027/01/01'], 'follow_up_date'],
+            [['follow_up_date' => JalaliDate::date(today()->subDay())], 'follow_up_date'],
+            [['allow_early_dispatch' => 'yes'], 'allow_early_dispatch'],
+            [['note' => ''], 'note'],
+            [['cash_received' => 30_000_001], 'cash_received'],
+            [['cash_reference' => '12345'], 'cash_reference'],
+            [['inquiry' => 0], 'inquiry'],
+            [['cheques' => [['defer' => 1, 'number' => '123456']]], 'cheques.0.defer'],
+            [['cheques' => [['defer' => 1, 'amount' => 1]]], 'cheques.0'],
+            [['defer_receipts' => 0, 'allow_early_dispatch' => 1], 'allow_early_dispatch'],
+            [['defer_receipts' => 0, 'cash_received' => 30_000_000], 'cheques.0.defer'],
+            [$this->input, 'defer_receipts'],
+        ] as [$changes, $field]) {
+            try {
+                app(FinalizeSale::class)->finalize($this->order, $this->actor, $changes + $body);
+                $this->fail("Expected rejection for $field");
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey($field, $e->errors());
+            }
+        }
+        $this->assertSame(0, CustomerLedger::count());
+        $this->assertSame(0, Invoice::count());
+        $this->assertSame('finance', $this->order->refresh()->sales_stage);
+        $this->assertNotNull($this->reservation->fresh());
+        $invoice = $this->finalize();
+        $this->assertArrayNotHasKey('deferred_receipts', $this->order->refresh()->sales_terms);
+        $this->assertNull(DeferredReceipts::details($invoice));
     }
 
     private function proposeCorrection(Invoice $invoice, int $qty, int $discount): array

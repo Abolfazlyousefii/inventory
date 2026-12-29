@@ -91,6 +91,7 @@
             const value = field.hasAttribute('data-rial') ? raw(field.value) : digits(field.value);
             data.set(field.name, value || (field.hasAttribute('data-rial') ? '0' : ''));
         }
+        if (data.has('follow_up_date')) data.set('follow_up_date', digits(data.get('follow_up_date')));
     });
 
     form.addEventListener('submit', event => {
@@ -147,10 +148,16 @@
         const next = one('#sf-next');
         const match = one('#sw-to-match');
         const progress = one('#sf-progress');
+        const defer = input('defer_receipts');
+        const followUp = input('follow_up_date');
+        const earlyDispatch = input('allow_early_dispatch');
+        const cashRef = input('cash_reference');
+        const normalAction = accept.textContent;
         const receipts = all('[data-cheque-row]').map((row, i) => ({
             row, bank: one('[data-bank]', row), serial: one('[data-number]', row),
             registered: one('input[type=checkbox]', row), error: one('[data-cheque-error]', row),
             copyBank: one('[data-copy-bank]', row), summary: one('[data-summary-cheque="' + i + '"]'),
+            skip: one('[data-defer-cheque]', row), flag: one('[data-defer-value]', row), entry: one('.sf-entry', row),
             value: BigInt(row.dataset.value),
         }));
         const due = BigInt(received?.dataset.expected || 0);
@@ -178,7 +185,43 @@
             refresh();
             return;
         }
-        receipts.forEach(({row, bank, serial, registered, copyBank, error}, i) => {
+        if (defer) {
+            followUp.addEventListener('focus', () => {
+                followUp.value = digits(followUp.value);
+                try { window.jalaliDatepicker?.show(followUp); }
+                finally { followUp.value = fa(followUp.value); followUp.select(); }
+            });
+            followUp.addEventListener('jdp:change', () => {
+                followUp.value = fa(followUp.value);
+                refresh();
+            });
+            followUp.addEventListener('blur', () => refresh());
+        }
+        function validateFollowUp() {
+            const date = digits(followUp.value);
+            let message = '';
+            try {
+                if (!/^\d{4}\/\d{2}\/\d{2}$/.test(date)) message = 'تاریخ شمسی را مانند ۱۴۰۵/۰۹/۱۴ وارد کنید.';
+                else if (window.FinanceDate.toGregorianDay(date) < window.FinanceDate.toGregorianDay(followUp.dataset.today))
+                    message = 'تاریخ پیگیری باید امروز یا پس از آن باشد.';
+            } catch {
+                message = 'تاریخ شمسی معتبر نیست.';
+            }
+            followUp.setCustomValidity(message);
+            const hint = one('#sf-date-error');
+            hint.textContent = message;
+            hint.hidden = !message || !date || (date.length < 10 && document.activeElement === followUp);
+            followUp.setAttribute('aria-invalid', String(!hint.hidden));
+            return !message;
+        }
+        receipts.forEach(({row, bank, serial, registered, copyBank, error, skip, entry}, i) => {
+            skip?.addEventListener('click', () => {
+                const skipping = skip.getAttribute('aria-pressed') !== 'true';
+                if (skipping && all('input, select', entry).some(field => field.type === 'checkbox' ? field.checked : field.value.trim())
+                    && !window.confirm('برای این چک اطلاعات وارد کرده‌اید. چک بدون ثبت بماند؟')) return;
+                skip.setAttribute('aria-pressed', String(skipping));
+                refresh();
+            });
             copyBank?.addEventListener('click', () => {
                 if (bank.value.trim()) return;
                 bank.value = receipts[i - 1].bank.value.trim();
@@ -187,6 +230,8 @@
             });
             // A confirmation applies only to the details that the operator actually checked.
             row.addEventListener('input', event => {
+                // Edits made after returning to normal mode supersede a previous skip decision.
+                if (skip && !defer.checked) skip.setAttribute('aria-pressed', 'false');
                 if (event.target === registered) return;
                 registered.checked = false;
                 error.textContent = '';
@@ -194,21 +239,36 @@
             });
         });
         refresh = () => {
+            const partial = !!defer?.checked;
             const entered = received ? raw(received.value) : '';
             const validCash = /^\d{1,18}$/.test(entered);
             const cashMatched = !!received && validCash && BigInt(entered) === due;
+            const cashPaid = validCash && BigInt(entered) <= due ? BigInt(entered) : 0n;
             let matched = cashMatched ? 1 : 0;
-            let balance = cashMatched ? 0n : due;
+            let balance = partial ? due - cashPaid : cashMatched ? 0n : due;
             missing = null;
             const need = (field, label) => {
                 if (missing) return;
                 missing = field;
                 next.textContent = label;
             };
+            if (defer) {
+                const options = one('#sf-defer-options');
+                options.hidden = options.disabled = !partial;
+                if (!partial) earlyDispatch.checked = false;
+                one('#sf-dispatch-hint').textContent = earlyDispatch.checked
+                    ? 'ارسال مجاز است و مانده برای پیگیری مالی باقی می‌ماند.' : 'تا تکمیل دریافت‌ها، فقط جمع‌آوری مجاز است.';
+                one('#sf-match-label').textContent = partial ? 'ماندهٔ فاکتور' : 'ماندهٔ تطبیق';
+                accept.textContent = partial ? 'تأیید با دریافت ناقص' : normalAction;
+            }
             if (inquiry && !inquiry.checked) need(inquiry, 'بررسی استعلام مشتری');
             if (received) {
                 const hint = one('#sf-cash-hint');
-                const different = entered && !cashMatched;
+                const prior = !!input('cash_receipt')?.value;
+                const allowLess = partial && !prior;
+                received.required = !allowLess;
+                if (defer) one('#sf-cash-empty').hidden = !allowLess;
+                const different = entered && !cashMatched && (!allowLess || !validCash || BigInt(entered) > due);
                 hint.hidden = !different;
                 if (different) {
                     const delta = validCash ? BigInt(entered) - due : 0n;
@@ -219,15 +279,37 @@
                 received.setCustomValidity(different ? hint.textContent : '');
                 received.setAttribute('aria-invalid', String(!!different));
                 received.closest('[data-cash-row]').classList.toggle('is-matched', cashMatched);
-                if (!cashMatched) need(received, 'تطبیق وجه نقد');
+                if (different || (!allowLess && !cashMatched)) need(received, 'تطبیق وجه نقد');
+                const orphanReference = allowLess && !cashPaid && !different && cashRef.value.trim();
+                cashRef.setCustomValidity(orphanReference ? 'برای شناسهٔ رسید، مبلغ دریافتی را وارد کنید.' : '');
+                if (orphanReference) {
+                    hint.hidden = false;
+                    hint.textContent = cashRef.validationMessage;
+                    need(received, 'تکمیل مبلغ رسید');
+                }
             }
             const seen = new Map();
-            receipts.forEach(({row, bank, serial, registered, error, copyBank, summary, value}, i) => {
+            receipts.forEach(({row, bank, serial, registered, error, copyBank, summary, value, skip, flag, entry}, i) => {
+                if (skip) {
+                    const skipped = partial && skip.getAttribute('aria-pressed') === 'true';
+                    skip.hidden = !partial;
+                    skip.textContent = skipped ? 'دریافت نشده · بازگشت به ثبت چک' : 'چک را نگرفته‌ام';
+                    // Disabled fieldsets keep the operator's draft locally, and omit it from validation and POST.
+                    flag.disabled = !skipped;
+                    entry.disabled = entry.hidden = skipped;
+                    row.classList.toggle('is-deferred', skipped);
+                    if (skipped) {
+                        row.classList.remove('is-matched');
+                        summary?.classList.remove('is-matched');
+                        balance += value;
+                        return;
+                    }
+                }
                 const name = comparisonKey(bank.value), number = comparisonKey(serial.value);
                 const identity = JSON.stringify([name, number]);
                 const filled = name && number;
                 const duplicate = filled && seen.has(identity);
-                if (copyBank) copyBank.hidden = !!name || !comparisonKey(receipts[i - 1].bank.value);
+                if (copyBank) copyBank.hidden = !!name || receipts[i - 1].entry.disabled || !comparisonKey(receipts[i - 1].bank.value);
                 if (duplicate) {
                     error.textContent = 'بانک و شماره با چک ' + num(seen.get(identity)) + ' یکسان است.';
                     error.hidden = false;
@@ -251,12 +333,19 @@
                 }
             });
             const done = matched === count && (!inquiry || inquiry.checked);
+            if (defer) defer.disabled = !partial && (matched === count || expired || sending);
+            if (partial) {
+                if (!balance) need(defer, 'دریافت‌ها کامل است؛ تأیید عادی را انتخاب کنید.');
+                if (!validateFollowUp()) need(followUp, 'تاریخ پیگیری را ثبت کنید');
+                if (!note.value.trim()) need(note, 'علت دریافت ناقص را بنویسید');
+            }
             progress.value = matched;
             one('#sw-receipt-count').textContent = num(matched) + ' از ' + num(count) + ' مورد';
             match.closest('.sw-matching').classList.toggle('is-matched', done);
-            match.textContent = balance ? num(balance) + ' ریال' : done ? 'تکمیل شد' : 'منتظر تأیید استعلام';
+            match.closest('.sw-matching').classList.toggle('is-deferred', partial && balance > 0n);
+            match.textContent = balance || partial ? num(balance) + ' ریال' : done ? 'تکمیل شد' : 'منتظر تأیید استعلام';
             next.hidden = !missing || expired;
-            accept.disabled = expired || sending || !done;
+            accept.disabled = expired || sending || (partial ? !!missing : !done);
         };
         ready = () => { refresh(); return !accept.disabled; };
         form.addEventListener('input', refresh);

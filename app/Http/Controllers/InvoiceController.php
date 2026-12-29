@@ -19,6 +19,7 @@ use App\Services\SalesDocumentSellerReassignmentService;
 use App\Services\SalesHavalehService;
 use App\Services\SalesHavalehStatusService;
 use App\Services\SalesPrintDocumentService;
+use App\Services\SalesWorkflow\DeferredReceiptQueue;
 use App\Services\WarehouseCollectionService;
 use App\Services\WarehousePendingRefreshService;
 use App\Services\WarehouseStockService;
@@ -320,8 +321,13 @@ class InvoiceController extends Controller
             ->orderByDesc('invoices.id')
             ->cursorPaginate((int) ( $filters['limit'] ?? 40 ));
         $permissions = $this->invoiceListPermissions($request);
+        $deferred = DeferredReceiptQueue::pending($paginator->getCollection()->pluck('id')->all());
         foreach ( $paginator->items() as $invoice ) {
-            $invoice->setAttribute('live_meta', $this->invoiceLiveMeta($invoice, $permissions));
+            $meta = $this->invoiceLiveMeta($invoice, $permissions);
+            if ($deferred->has($invoice->id)) {
+                $meta['warnings'][] = ['label' => 'در انتظار تکمیل دریافت‌ها', 'tone' => 'warning'];
+            }
+            $invoice->setAttribute('live_meta', $meta);
         }
         $viewData = [ 'invoices' => collect($paginator->items()) ];
 

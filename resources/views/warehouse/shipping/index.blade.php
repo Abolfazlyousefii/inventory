@@ -120,6 +120,7 @@
                     @foreach($invoices as $invoice)
                         @php
                             $params = ['invoice' => $invoice->uuid] + $context;
+                            $canShipEarly = $earlyDispatch[$invoice->id] ?? null;
                             $receipt = $shipped ? $invoice->dispatchReceipt : null;
                             $units = (int) $invoice->units_count;
                             $showroom = (int) $invoice->showroom_units;
@@ -148,6 +149,9 @@
                                     @if($invoice->customer_mobile)<bdi dir="ltr">{{ Fmt::fa($invoice->customer_mobile) }}</bdi>@endif
                                     @if($seller)<span>فروشنده {{ Fmt::fa($seller) }}</span>@endif
                                 </small>
+                                @if($canShipEarly !== null)
+                                    <span class="dq-receipts {{ $canShipEarly ? 'is-approved' : '' }}">{{ $canShipEarly ? 'ارسال با مجوز مالی' : 'منتظر تکمیل دریافت‌ها' }}</span>
+                                @endif
                             </td>
                             <td class="dq-destination">
                                 @if($shipped)
@@ -200,6 +204,8 @@
                                     <div>
                                         @if($shipped)
                                             <a data-dispatch-receipt class="cq-primary cq-view" href="{{ route('warehouse.shipping.receipt', $params) }}">مشاهده رسید</a>
+                                        @elseif($canShipEarly === false)
+                                            <a data-dispatch-inspect class="cq-primary cq-view" href="{{ route('warehouse.shipping.inspect', $params) }}">بررسی</a>
                                         @else
                                             <a data-dispatch-inspect class="cq-primary" href="{{ route('warehouse.shipping.inspect', $params) }}">بررسی و ارسال</a>
                                         @endif

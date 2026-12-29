@@ -70,7 +70,7 @@
     const suggestion = get('method-price');
     const effect = get('effect');
     const total = get('total');
-    const base = BigInt(total.dataset.base);
+    const base = total ? BigInt(total.dataset.base) : 0n;
     const type = () => method.selectedOptions[0]?.dataset.type;
     const raw = () => window.RialInput.raw(cost.value);
     const suggested = () => {
@@ -89,7 +89,7 @@
         const charge = mode === 'collect' && valid ? BigInt(value) : 0n;
         const blocked = charge > 0n && effect.dataset.collectWarning;
         get('submit').disabled = method.options.length < 2 || Boolean(blocked);
-        total.textContent = money(blocked ? base : base + charge);
+        if (total) total.textContent = money(blocked ? base : base + charge);
         effect.dataset.mode = charge > 0n ? 'charge' : mode ? 'record' : '';
         if (!mode) effect.textContent = 'ابتدا روش ارسال را انتخاب کنید.';
         else if (blocked) effect.textContent = blocked;

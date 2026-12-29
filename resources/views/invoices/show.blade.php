@@ -13,6 +13,8 @@
 		|| ($customerReadOnly ?? false) || ($viewer && (PageAccessCatalog::userCan($viewer, 'page.sales.preinvoices')
 			|| PageAccessCatalog::userCan($viewer, 'page.sales.manager_review')));
 	$settlement = $showReceipts ? app(\App\Services\InvoiceChequeSettlement::class)->summary($invoice) : null;
+	$deferredReceipt = $showReceipts && !($customerReadOnly ?? false) && $workflow && isset($invoice->preinvoiceOrder->sales_terms['deferred_receipts'])
+		? \App\Services\SalesWorkflow\DeferredReceipts::details($invoice) : null;
 	$display = static fn ($value) => ($workflow || $settlement) ? \App\Support\SalesActivityFormat::fa($value) : $value;
 	$itemCount = number_format((int) $invoice->items->sum('quantity'));
 	$rial = fn($v) => $display(number_format((int) $v, 0, '.', ($workflow || $settlement) ? '٬' : ',')) . ' ریال';
@@ -147,6 +149,7 @@
 				<div class="d-flex gap-2 flex-wrap">
 					<span class="badge {{ $badgeStatus($invoice->status) }}">{{ $isCancelled ? 'لغوشده' : $statusFa($invoice->status) }}</span>
 					@if(!$isCancelled && $showReceipts)<span class="badge {{ $paymentBadge }}">{{ $paymentText }}</span>@endif
+					@if($deferredReceipt)<span class="badge text-bg-warning">در انتظار تکمیل دریافت‌ها · پیگیری <bdi dir="ltr">{{ \App\Support\SalesActivityFormat::date($deferredReceipt['follow_up_date']) }}</bdi></span>@endif
 					@if($showReceipts && ($openAtIssue || ($adjusted && $adjustment['open_amount'])))<span class="badge text-bg-warning">فروش حساب‌باز</span>@endif
 				</div>
 			</div>
@@ -412,6 +415,15 @@
 
 	@if($canRegisterPayments)
 		@include('payments.entry-modal', ['paymentModalId' => 'showPaymentModal', 'paymentAction' => route('invoices.payments.store', $invoice->uuid), 'paymentRemaining' => $remainingAmount])
+		@if($deferredReceipt)
+			<script>
+				document.addEventListener('DOMContentLoaded', () => {
+					if (location.hash !== '#register-payment' || !window.bootstrap?.Modal) return;
+					history.replaceState(history.state, '', location.pathname + location.search);
+					bootstrap.Modal.getOrCreateInstance(document.getElementById('showPaymentModal')).show();
+				});
+			</script>
+		@endif
 	@endif
 	@if(!$workflow && $invoice->status === \App\Models\Invoice::STATUS_PENDING_FINANCE_REAPPROVAL && $canCancelInvoice)
 		<div class="modal fade" id="cancelReapprovalInvoiceModal" tabindex="-1" aria-hidden="true" dir="rtl">

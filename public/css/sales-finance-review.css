@@ -41,6 +41,19 @@ html[data-app-theme=dark] .sw-finance {
 .sw-finance .sf-inquiry:has(:checked) label {color:var(--green)}
 .sw-finance .sw-tick {gap:9px;min-height:26px;line-height:1.85;color:var(--ink)}
 .sw-finance .sw-tick input {accent-color:var(--green);width:17px;height:17px}
+.sw-finance fieldset {border:0;min-width:0;margin:0;padding:0}
+.sw-finance .sf-defer {padding:12px 18px}
+.sw-finance .sf-defer > label {width:fit-content;color:var(--blue)}
+.sw-finance .sf-defer > label:has(:disabled) {color:var(--quiet);cursor:default}
+.sw-finance .sf-defer:has(#sf-defer:checked) {background:var(--sand);border-color:color-mix(in srgb,var(--amber) 30%,var(--paper))}
+.sw-finance .sf-defer fieldset {display:grid;gap:8px;margin-top:8px}
+.sw-finance .sf-defer-fields {display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
+.sw-finance .sf-defer-fields > div {flex:0 1 220px;min-width:0}
+.sw-finance .sf-defer-fields input[type=text] {margin-top:5px}
+.sw-finance .sf-skip {color:var(--violet);font-size:12.5px;border:1px solid currentColor;padding:4px 10px;border-radius:6px}
+.sw-finance .sw-receipt.is-deferred .sw-check-title,.sw-finance .sw-matching.is-deferred {background:var(--sand);color:var(--amber);border-radius:8px}
+.sw-finance .sf-skip[aria-pressed=true] {color:var(--amber)}
+.sw-finance #sf-cash-empty {display:block;margin-top:5px}
 html[data-app-theme=dark] .sw-finance .sw-tick input:not(:checked) {box-shadow:0 0 0 1px var(--quiet);border-radius:3px}
 .sw-finance .sw-receipt {gap:0;padding:0;border:1px solid var(--edge);scroll-margin-top:100px}
 .sw-finance .sw-receipt.is-matched {border-color:color-mix(in srgb,var(--green) 42%,var(--paper))}

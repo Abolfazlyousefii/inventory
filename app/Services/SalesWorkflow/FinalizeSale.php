@@ -58,7 +58,24 @@ final class FinalizeSale
 
             $plan = $this->approvedPlan($locked);
             $note = $this->text($input['note'] ?? null, 'note', 'توضیح تأیید مالی را وارد کنید.', 2000);
-            $receipts = $this->receipts($plan, $input, $locked->customer_id, $actor);
+            $deferred = $this->flag($input, 'defer_receipts');
+            $early = $this->flag($input, 'allow_early_dispatch');
+            if ($early && ! $deferred) {
+                $this->fail('allow_early_dispatch', 'مجوز ارسال زودتر فقط برای دریافت‌های ناتمام است.');
+            }
+            if ($deferred) {
+                if (isset($plan['open_amount']) || ! SalesWorkflow::hasMatchingSchedule($plan, $plan['total'])) {
+                    $this->fail('defer_receipts', 'ثبت بعدی دریافت‌ها فقط برای توافق عادی نقد و چک امکان‌پذیر است.');
+                }
+                $date = is_string($input['follow_up_date'] ?? null)
+                    ? PhoneNormalizer::normalizeDigits(trim($input['follow_up_date'])) : '';
+                // Use the same Jalali year range as FinanceDate in the finance desk.
+                $followUp = preg_match('~^1[2-5]\d{2}/\d{2}/\d{2}$~D', $date) ? JalaliDate::toGregorianDate($date) : null;
+                if (! $followUp || $followUp < today()->toDateString()) {
+                    $this->fail('follow_up_date', 'تاریخ شمسی پیگیری را از امروز به بعد انتخاب کنید.');
+                }
+            }
+            $receipts = $this->receipts($plan, $input, $locked->customer_id, $actor, $deferred);
             app(SalesCredit::class)->verifyForPosting($locked, $plan, $receipts);
             $invoice = $this->issue($locked, $plan, $actor);
             $this->ledger->syncInvoiceDebit($invoice);
@@ -80,21 +97,37 @@ final class FinalizeSale
                 ];
             }
 
+            $terms = $locked->sales_terms;
+            unset($terms['deferred_receipts']);
+            $terms['approved_receipts'] = $approvedReceipts;
+            if ($deferred) {
+                $terms['deferred_receipts'] = [
+                    'version' => 1, 'invoice_id' => (int) $invoice->id, 'customer_id' => (int) $invoice->customer_id,
+                    'approved_by' => (int) $actor->id, 'approved_at' => now()->toDateTimeString(),
+                    'total' => $plan['total'], 'amount' => $plan['total'] - array_sum(array_column($approvedReceipts, 'amount')),
+                    'reason' => $note, 'follow_up_date' => $followUp, 'allow_early_dispatch' => $early,
+                ];
+            }
             $this->reservations->consumeOfficialReservationsForOrder($locked, $actor);
             $locked->forceFill([
                 'sales_stage' => 'completed',
-                'sales_terms' => array_replace($locked->sales_terms, ['approved_receipts' => $approvedReceipts]),
+                'sales_terms' => $terms,
                 'status' => PreinvoiceOrder::STATUS_CONVERTED_TO_INVOICE,
                 'stock_frozen_until' => null,
                 'stock_released_at' => now(),
                 'total_price' => $invoice->total,
             ]);
-            $changes = 'فاکتور '.$invoice->uuid.' به مبلغ '.number_format($invoice->total).' ریال، نقدی '.number_format($plan['cash']).' ریال';
+            $posted = collect($approvedReceipts);
+            $changes = 'فاکتور '.$invoice->uuid.' به مبلغ '.number_format($invoice->total).' ریال، نقدی '.number_format($posted->where('method', 'cash')->sum('amount')).' ریال';
             if (isset($plan['open_amount'])) {
                 $changes .= '، ماندهٔ حساب‌باز '.number_format($plan['open_amount']).' ریال';
             }
-            if ($plan['cheques']) {
-                $changes .= ' و '.count($plan['cheques']).' چک ثبت‌شده با تأیید استعلام';
+            if ($count = $posted->where('method', 'cheque')->count()) {
+                $changes .= ' و '.$count.' چک ثبت‌شده با تأیید استعلام';
+            }
+            if ($deferred) {
+                $changes .= '، ماندهٔ دریافت '.number_format($terms['deferred_receipts']['amount']).' ریال، پیگیری '.JalaliDate::date($followUp)
+                    .($early ? '، ارسال پیش از تکمیل دریافت‌ها مجاز است' : '، فقط جمع‌آوری تا تکمیل دریافت‌ها');
             }
             if ($reused) {
                 $changes .= '، استفاده از دریافت قبلی شمارهٔ '.implode('، ', $reused);
@@ -161,12 +194,26 @@ final class FinalizeSale
         return $plan;
     }
 
-    /** Only the persisted agreement supplies cash, cheque amounts and due dates. */
-    private function receipts(array $plan, array $input, int $customerId, User $actor): array
+    private function flag(array $input, string $key): bool
+    {
+        return match ($input[$key] ?? null) {
+            null, false, 0, '0' => false,
+            true, 1, '1' => true,
+            default => $this->fail($key, 'وضعیت انتخاب معتبر نیست.'),
+        };
+    }
+
+    /** The agreement caps cash and supplies immutable cheque amounts and due dates. */
+    private function receipts(array $plan, array $input, int $customerId, User $actor, bool $deferred): array
     {
         $cash = $plan['cash'];
         $received = $input['cash_received'] ?? ($cash === 0 && isset($plan['open_amount']) ? 0 : null);
-        if ($this->rials($received) !== $cash) {
+        if ($deferred) {
+            $cash = $received === null || $received === '' ? 0 : $this->rials($received);
+            if ($cash === null || $cash > $plan['cash']) {
+                $this->fail('cash_received', 'مبلغ دریافتی باید بین صفر و مبلغ نقدی مصوب باشد.');
+            }
+        } elseif ($this->rials($received) !== $cash) {
             $this->fail('cash_received', 'مبلغ دریافتی باید با مبلغ نقدی مصوب مدیر فروش برابر باشد.');
         }
         $rows = $input['cheques'] ?? [];
@@ -190,6 +237,9 @@ final class FinalizeSale
             'payment_identifier' => $reference !== '' ? $reference : null,
         ]] : [];
         if (isset($input['cash_receipt']) && $input['cash_receipt'] !== '') {
+            if ($cash === 0 || $cash !== $plan['cash']) {
+                $this->fail('cash_receipt', 'برای انتخاب دریافت قبلی، کل مبلغ نقدی مصوب را وارد کنید.');
+            }
             if ($reference !== '') {
                 $this->fail('cash_reference', 'برای دریافت قبلی، شناسهٔ رسید جدید وارد نکنید.');
             }
@@ -201,14 +251,24 @@ final class FinalizeSale
         foreach ($plan['cheques'] as $i => $approved) {
             $row = $rows[$i];
             $key = "cheques.$i";
-            if (! is_array($row) || ! in_array($row['registered'] ?? null, [true, 1, '1'], true)) {
-                $this->fail("$key.registered", 'تا زمان دریافت و ثبت چک، ارسال به انبار امکان‌پذیر نیست.');
+            if (! is_array($row)) {
+                $this->fail($key, 'اطلاعات چک را بررسی کنید.');
             }
             if (! is_int($approved['amount'] ?? null) || $approved['amount'] < 1
                 || ! is_string($approved['due_date'] ?? null) || ! ($date = JalaliDate::toGregorianDate($approved['due_date']))
                 || (array_key_exists('amount', $row) && $this->rials($row['amount']) !== $approved['amount'])
                 || (array_key_exists('due_date', $row) && (! is_string($row['due_date']) || JalaliDate::toGregorianDate($row['due_date']) !== $date))) {
                 $this->fail($key, 'برای تغییر مبلغ یا سررسید چک، پیش‌فاکتور را به مدیر فروش برگردانید.');
+            }
+            if ($this->flag($row, 'defer')) {
+                $details = array_diff_key($row, array_flip(['defer', 'amount', 'due_date']));
+                if (! $deferred || array_filter($details, fn ($value) => filled($value))) {
+                    $this->fail("$key.defer", 'برای چک دریافت‌نشده، مشخصات یا رسید ثبت نکنید.');
+                }
+                continue;
+            }
+            if (! in_array($row['registered'] ?? null, [true, 1, '1'], true)) {
+                $this->fail("$key.registered", 'تا زمان دریافت و ثبت چک، ارسال به انبار امکان‌پذیر نیست.');
             }
             $prior = null;
             if (isset($row['receipt']) && $row['receipt'] !== '') {
@@ -240,7 +300,11 @@ final class FinalizeSale
             if ($new) $this->payments->assertNewCheques($customerId, $new);
             $receipts = array_merge($receipts, $cheques);
         }
-        if (array_sum(array_column($receipts, 'amount')) + ($plan['open_amount'] ?? 0) !== $plan['total']) {
+        $covered = array_sum(array_column($receipts, 'amount')) + ($plan['open_amount'] ?? 0);
+        if ($deferred && $covered >= $plan['total']) {
+            $this->fail('defer_receipts', 'دریافت‌ها کامل است. تأیید عادی را انتخاب کنید.');
+        }
+        if (! $deferred && $covered !== $plan['total']) {
             $this->fail('cheques', 'جمع مبالغ نقدی و چک‌ها با مبلغ فروش شرایطی برابر نیست.');
         }
 

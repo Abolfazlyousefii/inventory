@@ -32,6 +32,7 @@ use App\Services\NotificationService;
 use App\Services\PreinvoiceDraftReservationService;
 use App\Services\PreinvoiceReservationService;
 use App\Services\MySalesDocumentsService;
+use App\Services\SalesWorkflow\DeferredReceiptQueue;
 use App\Services\SalesWorkflow\SalesCredit;
 use App\Services\FinancePreinvoiceEditorService;
 use App\Services\FinanceReapprovalChangesService;
@@ -321,7 +322,8 @@ class PreinvoiceController extends Controller
     {
         $this->reservationExpiryService->releaseOverdueSalesOrders();
         $activeTab = $request->query('tab', 'preinvoices');
-        if (! in_array($activeTab, ['preinvoices', 'expired', 'reapprovals'], true)) {
+        if (! in_array($activeTab, ['preinvoices', 'expired', 'reapprovals'], true)
+            && ! ($activeTab === 'deferred' && SalesWorkflow::enabled())) {
             $activeTab = 'preinvoices';
         }
 
@@ -380,6 +382,39 @@ class PreinvoiceController extends Controller
         $pendingCount = $orders->total();
         $expiredCount = $expiredOrders->total();
         $reapprovalCount = $financeReapprovalInvoices->total();
+        $followUps = DeferredReceiptQueue::pending();
+        $deferredCount = $followUps->count();
+        $deferredRows = null;
+        if ($activeTab === 'deferred') {
+            $page = (int) filter_var($request->query('deferred_page'), FILTER_VALIDATE_INT);
+            $page = min(max(1, $page), max(1, (int) ceil($deferredCount / 20)));
+            $slice = $followUps->forPage($page, 20);
+            $names = \App\Support\ArchivedUsers::names()->whereIn('id', $slice->pluck('details.approved_by')->unique())
+                ->pluck('name', 'id');
+            $actor = $request->user();
+            $mayPost = ! \App\Support\AccountStatementAccess::cannotPost($actor)
+                && ($actor->isAdministrator() || $actor->hasAnyRole(['Manager', 'manager']) || $this->accessService->isFinance($actor));
+            $invoiceRoute = PageAccessCatalog::userCanRoute($actor, 'invoices.show');
+            $canReceive = $mayPost && PageAccessCatalog::userCan($actor, 'page.finance.payments')
+                && PageAccessCatalog::userCanRoute($actor, 'invoices.payments.store');
+            $viaStatement = $mayPost && PageAccessCatalog::userCanRoute($actor, 'account-statements.show')
+                && PageAccessCatalog::userCanRoute($actor, 'account-statements.payments.store');
+            $rows = $slice->map(function ($row) use ($actor, $names, $invoiceRoute, $canReceive, $viaStatement) {
+                $invoice = $row['invoice'];
+                $view = $invoiceRoute && $this->accessService->canViewInvoiceReadonly($invoice, $actor)
+                    ? route('invoices.show', $invoice->uuid) : null;
+                return $row + [
+                    'approver' => $names->get($row['details']['approved_by'], '—'),
+                    'view' => $view,
+                    'receive' => $canReceive && $view ? $view.'#register-payment' : null,
+                    'statement' => $viaStatement && $invoice->customer_id
+                        ? route('account-statements.show', $invoice->customer_id) : null,
+                ];
+            });
+            $deferredRows = (new \Illuminate\Pagination\LengthAwarePaginator($rows, $deferredCount, 20, $page, [
+                'path' => $request->url(), 'pageName' => 'deferred_page',
+            ]))->appends(['tab' => 'deferred']);
+        }
         $stats = [
             'pending_finance' => $pendingCount,
             'reservation_expired' => $expiredCount,
@@ -405,6 +440,8 @@ class PreinvoiceController extends Controller
             'expiredOrders',
             'financeReapprovalInvoices',
             'financeReapprovalChanges',
+            'deferredCount',
+            'deferredRows',
             'canFinanceApprove',
             'activeTab',
             'pendingCount',

@@ -2,10 +2,36 @@
 @php
     $prior = app(\App\Services\SalesWorkflow\PriorReceipts::class)->options(auth()->user(), (int) $order->customer_id, $plan);
 @endphp
-@if($prior['cash'] || $prior['cheques'])
+@if($prior['cash'] || $prior['cheques'] || ($canDefer && $credit && $credit['include_pending_cheques'] && $plan['cheques']))
     @push('scripts')
         <script defer src="{{ asset('js/sales-prior-receipts.js') }}?v={{ filemtime(public_path('js/sales-prior-receipts.js')) }}"></script>
     @endpush
+@endif
+@if($canDefer)
+    <section class="sw-sheet sf-defer" aria-label="دریافت ناقص">
+        <label class="sw-tick">
+            <input id="sf-defer" type="checkbox" name="defer_receipts" value="1" aria-controls="sf-defer-options" @checked($deferred)>
+            <strong>تأیید با دریافت ناقص</strong>
+        </label>
+        <fieldset id="sf-defer-options" @disabled(!$deferred) @if(!$deferred) hidden @endif>
+            <p class="sw-muted">مانده به حساب مشتری منظور می‌شود. فقط آنچه تحویل گرفته‌اید ثبت کنید.</p>
+            <div class="sf-defer-fields">
+                <div>
+                    <label for="sf-follow-up">تاریخ پیگیری (شمسی)</label>
+                    <input type="text" id="sf-follow-up" class="form-control" name="follow_up_date" required
+                           dir="ltr" data-jdp-only-date maxlength="10" autocomplete="off" placeholder="سال/ماه/روز"
+                           data-today="{{ \App\Support\JalaliDate::date(now()) }}" value="{{ $fa($field('follow_up_date')) }}"
+                           aria-describedby="sf-date-error">
+                    <p class="sf-feedback" role="alert" id="sf-date-error" hidden></p>
+                </div>
+                <label class="sw-tick">
+                    <input type="checkbox" name="allow_early_dispatch" value="1" @checked($deferred && (string) $field('allow_early_dispatch') === '1')>
+                    <span>اجازهٔ ارسال قبل از تکمیل دریافت‌ها</span>
+                </label>
+            </div>
+            <small class="sw-muted" id="sf-dispatch-hint">تا تکمیل دریافت‌ها، فقط جمع‌آوری مجاز است.</small>
+        </fieldset>
+    </section>
 @endif
 @if($open)
     <section class="sw-sheet sw-open-notice" aria-label="فروش حساب‌باز">
@@ -54,6 +80,7 @@
                                data-expected="{{ $plan['cash'] }}" value="{{ $field('cash_receipt') ? '' : $field('cash_received') }}" aria-describedby="sf-cash-hint">
                         <button type="button" class="btn btn-outline-primary" id="sw-received">دریافت کامل</button>
                     </div>
+                    @if($canDefer)<small class="sw-muted" id="sf-cash-empty" hidden>اگر وجهی نگرفته‌اید، خالی بگذارید.</small>@endif
                 </div>
                 <label>شناسهٔ رسید <small>اختیاری</small>
                     <input type="text" dir="ltr" name="cash_reference" class="form-control" maxlength="190" value="{{ $fa($field('cash_reference')) }}">
@@ -71,6 +98,7 @@
         $prefix = 'cheques.'.$i.'.';
         $hasDetails = filled($field($prefix.'account_holder')) || filled($field($prefix.'branch')) || filled($field($prefix.'account_number'));
         $chequeError = $restore ? $errors->first($prefix.'*') : '';
+        $skip = $deferred && (string) $field($prefix.'defer') === '1';
     @endphp
     <section id="sf-cheque-{{ $i }}" class="sw-sheet sw-receipt" data-cheque-row data-value="{{ $cheque['amount'] }}" aria-labelledby="sf-cheque-title-{{ $i }}">
         <div class="sw-check-title">
@@ -80,8 +108,15 @@
                 <span>سررسید <bdi dir="ltr">{{ $fa($cheque['due_date']) }}</bdi></span>
             </h3>
             <strong><bdi>{{ $num($cheque['amount']) }}</bdi> ریال</strong>
+            @if($canDefer)
+                <input type="hidden" name="cheques[{{ $i }}][defer]" value="1" data-defer-value @disabled(!$skip)>
+                <button class="sw-link sf-skip" type="button" data-defer-cheque @if(!$deferred) hidden @endif
+                        aria-controls="sf-entry-{{ $i }}" aria-pressed="{{ $skip ? 'true' : 'false' }}">
+                    {{ $skip ? 'دریافت نشده · ثبت چک' : 'چک را نگرفته‌ام' }}
+                </button>
+            @endif
         </div>
-        <div class="sf-entry">
+        <fieldset class="sf-entry" id="sf-entry-{{ $i }}" @disabled($skip) @if($skip) hidden @endif>
             @if(!empty($prior['cheques'][$i]))
                 <label class="d-block mb-2">منبع چک
                     <select class="form-control mt-1" style="appearance:auto" name="cheques[{{ $i }}][receipt]" data-prior-receipt="cheque">
@@ -124,7 +159,7 @@
                     <span data-prior-label hidden>مشخصات و ارجاع چک قبلی به این فاکتور را تأیید می‌کنم.</span>
                 @endif
             </label>
-        </div>
+        </fieldset>
     </section>
 @endforeach
 @if($plan['cheques'])

@@ -79,9 +79,14 @@ final class DispatchGuard
                 $canReferPayment = true;
                 $this->review->assertReceipts($invoice, false);
             } catch (ValidationException $e) {
-                $dispatchWarning = $canReferPayment
-                    ? 'دریافت‌های این فاکتور نیاز به بررسی مالی دارند. از بخش ارجاع، فاکتور را به مالی برگردانید.'
-                    : 'اصل سند با تأیید مالی تطابق ندارد. ارسال متوقف است. شمارهٔ فاکتور را برای بررسی سند به واحد مالی اعلام کنید.';
+                if (isset($e->errors()['deferred_receipts'])) {
+                    $dispatchWarning = 'منتظر تکمیل دریافت‌ها';
+                    $canReferPayment = false;
+                } else {
+                    $dispatchWarning = $canReferPayment
+                        ? 'دریافت‌های این فاکتور نیاز به بررسی مالی دارند. از بخش ارجاع، فاکتور را به مالی برگردانید.'
+                        : 'اصل سند با تأیید مالی تطابق ندارد. ارسال متوقف است. شمارهٔ فاکتور را برای بررسی سند به واحد مالی اعلام کنید.';
+                }
             }
         }
         // A legacy order may allow company-paid delivery but not another customer charge.

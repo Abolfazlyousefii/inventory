@@ -18,6 +18,7 @@
   @push('styles')
     <link rel="stylesheet" href="{{ asset('css/sales-finance-queue.css') }}?v={{ filemtime(public_path('css/sales-finance-queue.css')) }}">
     <link rel="stylesheet" media="screen" href="{{ asset('css/sales-queue-theme.css') }}?v={{ filemtime(public_path('css/sales-queue-theme.css')) }}">
+    <style>@media (max-width:640px) { .fq-with-sales .fq-desk-tabs a:last-child { grid-column:auto; } }</style>
   @endpush
 @endif
 
@@ -48,6 +49,7 @@
       @foreach([
         ['preinvoices', 'در انتظار تأیید', $pendingCount],
         ['reapprovals', 'تأیید مجدد', $reapprovalCount],
+        ['deferred', 'در انتظار تکمیل دریافت‌ها', $deferredCount],
         ['expired', 'رزروهای منقضی‌شده امروز', $expiredCount],
       ] as [$key, $label, $count])
         <a href="{{ route('preinvoice.draft.index',['tab'=>$key]) }}" @if($activeTab === $key) aria-current="page" @endif>
@@ -88,6 +90,8 @@
         @endif
       <div class="p-2">{{ $orders->links() }}</div>
     </div>
+  @elseif($activeTab==='deferred')
+    @include('preinvoice.partials.finance-deferred')
   @elseif($activeTab==='expired')
     <div class="fq-card overflow-hidden"><div class="desktop-table table-responsive"><table class="table fq-table align-middle mb-0"><thead class="table-light"><tr><th>شماره/مشتری</th><th>فروشنده</th><th>اقلام</th><th>مبلغ نهایی</th><th>تاریخ انقضا</th><th>علت</th><th class="text-end">عملیات</th></tr></thead><tbody>
       @forelse($expiredOrders as $o)<tr class="table-danger"><td><a class="fw-bold" href="{{ route('preinvoice.draft.finance',$o->uuid) }}">{{ FqDisplay::fa($o->uuid) }}</a><div>{{ $o->customer_name ?: '—' }}</div><div class="small fq-muted">{{ $o->customer_mobile ?: 'بدون موبایل' }}</div></td><td>{{ $o->creator?->name ?? '—' }}</td><td>{{ FqDisplay::number($o->items->sum('quantity')) }}</td><td>{{ $rial($o->total_price) }}</td><td>{{ $dateFa($o->stock_released_at ?? $o->stock_frozen_until) }}</td><td>انقضای زمان رزرو موجودی</td><td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{{ route('preinvoice.draft.finance',$o->uuid) }}">مشاهده</a></td></tr>@empty <tr><td colspan="7"><div class="empty-state">امروز پیش‌فاکتور منقضی‌شده‌ای وجود ندارد.</div></td></tr> @endforelse

@@ -256,7 +256,10 @@ final class SalesWorkflowController extends Controller
                 return null;
             }
             if ($action === 'finalize') {
-                return $finance->finalize($locked, $actor, $request->only(['cash_received', 'cash_reference', 'cash_receipt', 'inquiry', 'cheques']) + ['note' => $note]);
+                return $finance->finalize($locked, $actor, $request->only([
+                    'cash_received', 'cash_reference', 'cash_receipt', 'inquiry', 'cheques',
+                    'defer_receipts', 'follow_up_date', 'allow_early_dispatch',
+                ]) + ['note' => $note]);
             }
             if ($action === 'approve') {
                 $review->approve($locked, $actor, $terms, $note);

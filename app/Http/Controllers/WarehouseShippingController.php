@@ -8,6 +8,8 @@ use App\Models\ShippingMethod;
 use App\Services\InventoryCountFreezeService;
 use App\Services\NotificationService;
 use App\Services\SalesHavalehHistoryService;
+use App\Services\SalesWorkflow\DeferredReceiptQueue;
+use App\Services\SalesWorkflow\DeferredReceipts;
 use App\Services\SalesWorkflow\DispatchFreight;
 use App\Services\SalesWorkflow\DispatchReview;
 use App\Services\SalesWorkflow\SaleDiscrepancy;
@@ -36,7 +38,13 @@ class WarehouseShippingController extends Controller
 
     public function index(DispatchQueue $queue)
     {
-        return $this->page('index', $queue->listing());
+        $data = $queue->listing();
+        // The warehouse only needs permission to ship, never the finance follow-up details.
+        $data['earlyDispatch'] = $queue->bucket === 'ready'
+            ? DeferredReceiptQueue::pending($data['invoices']->getCollection()->modelKeys())
+                ->map(fn (array $row) => $row['details']['can_ship_early'])->all()
+            : [];
+        return $this->page('index', $data);
     }
 
     public function inspect(string $uuid, DispatchQueue $queue)
@@ -50,10 +58,12 @@ class WarehouseShippingController extends Controller
         }
 
         $shippingMethods = $this->guard->methods()->sortBy('name')->values();
+        $warnings = $this->guard->warnings($invoice);
         return $this->page('inspect', compact('invoice', 'shippingMethods') + [
+            'canShipEarly' => DeferredReceipts::details($invoice)['can_ship_early'] ?? null,
             'version' => $this->guard->version($invoice, $shippingMethods),
             'context' => $queue->context(),
-        ] + $this->guard->destination($invoice) + $this->guard->warnings($invoice));
+        ] + $this->guard->destination($invoice) + $warnings);
     }
 
     public function receipt(string $uuid, DispatchQueue $queue)
@@ -247,6 +257,13 @@ class WarehouseShippingController extends Controller
             abort_unless($invoice->hasApprovedSalesTerms(), 422, 'این فاکتور متعلق به روند جدید فروش نیست.');
             $this->guard->verify($invoice, $request->input('version'));
             if ($finance) {
+                // An agreed wait for receipts is not a payment discrepancy.
+                if (DeferredReceipts::decision($invoice)) {
+                    $warnings = $this->guard->warnings($invoice);
+                    if (! $warnings['canReferPayment']) {
+                        throw ValidationException::withMessages(['reason' => $warnings['dispatchWarning']]);
+                    }
+                }
                 app(SaleDiscrepancy::class)->report($invoice, $actor, 'payment', $reason);
                 return;
             }
