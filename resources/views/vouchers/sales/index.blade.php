@@ -1,6 +1,11 @@
 @extends('layouts.app')
 
 @section('content')
+	@php
+		$canEditVoucher = \App\Support\SalesQueueAccess::separate()
+			? \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.sales.edit')
+			: \App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'warehouse.collection.edit');
+	@endphp
 	<div class="container py-4">
 		<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
 			<h4 class="mb-0">📦 لیست حواله‌های فروش</h4>
@@ -39,11 +44,9 @@
 							<td>{{ \App\Support\JalaliDate::dateTime($inv->display_document_date) }}</td>
 							<td class="text-end">
 								<a class="btn btn-sm btn-outline-secondary" href="{{ route('vouchers.sales.show', $inv->uuid) }}">مشاهده</a>
-								@canPermission('warehouse.collection.edit')
-								@unless($inv->hasApprovedSalesTerms())
-								  <a class="btn btn-sm btn-outline-primary" href="{{ route('vouchers.sales.edit', $inv->uuid) }}">تغییر وضعیت</a>
-								@endunless
-								@endcanPermission
+								@if($canEditVoucher && ! $inv->hasApprovedSalesTerms())
+								  <a class="btn btn-sm btn-outline-primary" href="{{ route('vouchers.sales.edit', $inv->uuid) }}">ویرایش اقلام</a>
+								@endif
 								<a class="btn btn-sm btn-outline-success" target="_blank" href="{{ route('vouchers.sales.print', $inv->uuid) }}" rel="noopener">چاپ انبار</a>
 								<a class="btn btn-sm btn-outline-dark" href="{{ route('vouchers.sales.history', $inv->uuid) }}">تاریخچه</a>
 							</td>

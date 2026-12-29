@@ -716,6 +716,11 @@ class PermissionCatalog
             return true;
         }
 
+        // The legacy page fallback must not turn a picking assignment into pricing authority.
+        if ($permission === 'warehouse.collection.adjust_price' && SalesQueueAccess::separate()) {
+            return false;
+        }
+
         if (str_starts_with($permission, 'page.')) {
             return $user instanceof User
                    && PageAccessCatalog::userCan($user, $permission);

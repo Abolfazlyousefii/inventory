@@ -11,6 +11,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use App\Support\ArchivedUsers;
 use App\Support\PermissionCatalog;
+use App\Support\SalesQueueAccess;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
@@ -192,6 +193,9 @@ class User extends Authenticatable
 
         if (\App\Support\SensitiveAccess::deniesPermission($this, $key)) {
             return false;
+        }
+        if (($queue = SalesQueueAccess::permission($this, $key)) !== null) {
+            return $queue;
         }
         // Catalog export is a standard capability for every active ERP account.
         // Page access and unrelated write/price permissions remain separate.

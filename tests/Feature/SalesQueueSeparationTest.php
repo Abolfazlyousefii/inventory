@@ -75,6 +75,8 @@ final class SalesQueueSeparationTest extends TestCase
                 $allowed = $i === 4 || $i === $j;
                 $this->assertSame($allowed, PageAccessCatalog::userCanRoute($user, $route), "$i/$route");
                 $this->assertSame($allowed, PermissionCatalog::userHasPermission($user, self::LINKS[$route]));
+                $this->assertSame($allowed, $user->hasPermission(self::LINKS[$route]));
+                $this->assertSame($allowed, $user->can(self::LINKS[$route]));
                 $response = $this->get(route($route));
                 if (! $allowed) {
                     $response->assertForbidden();
@@ -96,6 +98,33 @@ final class SalesQueueSeparationTest extends TestCase
         $this->postJson(route('vouchers.sales.queue.receive', 'TEST'))->assertForbidden();
         $this->postJson(route('finance.invoices.reapprove', 'TEST'))->assertForbidden();
         $this->postJson(route('preinvoice.draft.finalize', 'TEST'))->assertForbidden();
+    }
+
+    public function test_action_grants_are_bounded_by_the_queue_and_price_adjustment_is_still_separate(): void
+    {
+        $unassigned = $this->operator();
+        $collector = $this->operator(false);
+        $restricted = $this->operator(false);
+        $restricted->assignRole(Role::findOrCreate(\App\Support\WarehouseVoucherAccess::ROLE, 'web'));
+        config(['sales_workflow.queue_assignments' => ['page.warehouse.collection' => [$collector->id, $restricted->id]]]);
+        foreach (['warehouse.shipping.ship', 'warehouse.collection.edit', 'warehouse.collection.adjust_price',
+            'preinvoices.finance.confirm', 'preinvoices.finance.cancel'] as $ability) {
+            $unassigned->givePermissionTo($this->permission($ability));
+            $this->assertFalse($unassigned->hasPermission($ability));
+            $this->assertFalse($unassigned->can($ability));
+            $this->assertFalse(PermissionCatalog::userHasPermission($unassigned, $ability));
+        }
+        $this->assertFalse(PageAccessCatalog::userCanRoute($restricted, 'vouchers.sales.queue'));
+        $this->assertTrue($collector->can('warehouse.collection.queue.view'));
+        $this->assertFalse($collector->can('warehouse.collection.adjust_price'));
+        $this->assertFalse($collector->hasPermission('warehouse.collection.adjust_price'));
+        $this->assertFalse(PermissionCatalog::userHasPermission($collector, 'warehouse.collection.adjust_price'));
+        $collector->givePermissionTo($this->permission('warehouse.collection.adjust_price'));
+        $this->assertTrue($collector->can('warehouse.collection.adjust_price'));
+        $this->assertTrue($collector->hasPermission('warehouse.collection.adjust_price'));
+        config(['sales_workflow.separate_queues' => false]);
+        $this->assertTrue($unassigned->can('warehouse.shipping.ship'));
+        $this->assertTrue($unassigned->hasPermission('preinvoices.finance.confirm'));
     }
 
     public function test_old_page_numbers_clamp_to_the_last_page_of_the_selected_sales_tab(): void

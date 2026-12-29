@@ -30,6 +30,7 @@ use App\Observers\StockMovementObserver;
 use App\Observers\WarehouseStockObserver;
 use App\Services\Sms\OtpSmsSender;
 use App\Support\PermissionCatalog;
+use App\Support\SalesQueueAccess;
 use App\Support\SensitiveAccess;
 use App\Models\User;
 use App\Support\SlowRequestDiagnostics;
@@ -48,14 +49,14 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        // Run the read-only denial before Spatie's Gate::before permission grant.
+        // Apply explicit restrictions before Spatie can grant a role or wildcard.
         Gate::before(function ($user, $ability) {
             if ($user instanceof User
                 && SensitiveAccess::deniesPermission($user, (string) $ability)) {
                 return false;
             }
 
-            return null;
+            return $user instanceof User ? SalesQueueAccess::permission($user, (string) $ability) : null;
         });
 
         $this->app->scoped(\App\Services\Tracking\HallQueueRecorder::class);

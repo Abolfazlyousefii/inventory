@@ -23,6 +23,10 @@ final class SalesQueueAccess
         if (! self::separate()) {
             return null;
         }
+        // The legacy form can post stock changes and shipping status in one operation.
+        if (in_array($route, ['vouchers.sale-delivery.edit', 'vouchers.sale-delivery.update'], true)) {
+            return false;
+        }
         $pages = PageAccessCatalog::permissionsForRoute($route);
         if (! $pages || array_diff($pages, self::PAGES)) {
             return null;
@@ -38,10 +42,22 @@ final class SalesQueueAccess
 
     public static function permission(User $user, string $key): ?bool
     {
+        // A queue assignment never grants an additional action such as changing prices.
+        $actionPage = match ($key) {
+            'preinvoices.finance.confirm', 'preinvoices.finance.cancel' => 'page.sales.preinvoice_finance_review',
+            'warehouse.collection.receive', 'warehouse.collection.start', 'warehouse.collection.edit',
+            'warehouse.collection.adjust_price', 'warehouse.collection.submit_reapproval' => 'page.warehouse.collection',
+            'warehouse.shipping.ship' => 'page.warehouse.shipping',
+            default => null,
+        };
+        if ($actionPage !== null) {
+            return self::page($user, $actionPage) === false ? false : null;
+        }
+
         $page = match ($key) {
             'preinvoices.finance.view' => 'page.sales.preinvoice_finance_review',
-            'warehouse.collection.queue.view' => 'page.warehouse.collection',
-            'warehouse.shipping.queue.view' => 'page.warehouse.shipping',
+            'warehouse.collection.queue.view', 'warehouse.collection.view' => 'page.warehouse.collection',
+            'warehouse.shipping.queue.view', 'warehouse.shipping.view' => 'page.warehouse.shipping',
             default => $key,
         };
 
@@ -54,7 +70,8 @@ final class SalesQueueAccess
             return null;
         }
         if (! $user->is_active || ! $user->can_access_erp
-            || ($page === 'page.sales.preinvoice_finance_review' && AccountStatementAccess::readOnly($user))) {
+            || ($page === 'page.sales.preinvoice_finance_review' && AccountStatementAccess::readOnly($user))
+            || ($page === 'page.warehouse.collection' && WarehouseVoucherAccess::restricted($user))) {
             return false;
         }
         $id = (int) $user->getKey();

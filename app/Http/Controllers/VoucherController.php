@@ -18,6 +18,7 @@ use App\Models\WarehouseTransfer;
 use App\Services\PreinvoiceBundleStockService;
 use App\Services\WarehouseStockService;
 use App\Support\SalesDocumentTotals;
+use App\Support\SalesQueueAccess;
 use App\Support\JalaliDate;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -1197,6 +1198,8 @@ class VoucherController extends Controller
 
     public function saleDeliveryEdit(string $uuid)
     {
+        abort_if(SalesQueueAccess::separate(), 403, 'اصلاح حواله فقط از صف جمع‌آوری انجام می‌شود.');
+
         $invoice = Invoice::query()
             ->with(['items.product', 'items.variant'])
             ->where('uuid', $uuid)
@@ -1208,6 +1211,8 @@ class VoucherController extends Controller
 
     public function saleDeliveryUpdate(string $uuid, Request $request)
     {
+        abort_if(SalesQueueAccess::separate(), 403, 'اصلاح حواله فقط از صف جمع‌آوری انجام می‌شود.');
+
         $invoice = Invoice::query()
             ->with(['items.product', 'items.variant'])
             ->where('uuid', $uuid)
