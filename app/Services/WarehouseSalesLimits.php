@@ -318,23 +318,34 @@ class WarehouseSalesLimits
             }
             $weekly = WeeklySalesQuotaPeriod::isWeekly($settings);
             if ($weekly || ($rule && WeeklySalesQuotaPeriod::isWeekly($rule->settings))) {
-                $lockedRules = WarehouseSalesLimitRule::query()->orderBy('id')->lockForUpdate()->get();
+                $lockedRules = WarehouseSalesLimitRule::query()->orderBy('id')->lockForUpdate()->get(['id', 'settings', 'request_key']);
                 if ($rule) {
                     $current = $lockedRules->firstWhere('id', $rule->id);
                     abort_unless($current && WeeklySalesQuotaPeriod::isWeekly($current->settings) === $weekly, 422, 'نوع قانون عمومی را تغییر ندهید؛ قانون مستقلی تنظیم کنید.');
-                    if (isset($current->settings['weekly_starts_at'])) {
-                        $settings['weekly_starts_at'] = $current->settings['weekly_starts_at'];
-                        $settings['start_mode'] = $current->settings['start_mode'];
-                    }
                 } else {
                     $existingWeekly = $lockedRules->first(fn ($r) => WeeklySalesQuotaPeriod::isWeekly($r->settings) && $r->request_key !== $key);
                     abort_if($existingWeekly, 409, 'یک قانون عمومی هفتگی وجود دارد؛ همان قانون را ویرایش یا از بایگانی بازگردانید.');
                 }
             }
             if ($rule) {
-                $rule = $this->lockRule($rule, $version);
+                $rule = $this->lockRule($rule, $version, replacingWeeklySnapshot: $weekly);
                 abort_if($rule->archived_at, 409, 'قانون بایگانی شده است. ابتدا آن را بازگردانید.');
                 abort_if(!empty($rule->enabled_at), 409, 'برای تغییر قانون ابتدا آن را غیرفعال کنید.');
+                if ($weekly && isset($rule->settings['weekly_starts_at'])) {
+                    $previous = $rule->settings;
+                    $mode = $previous['start_mode'] ?? 'next_week';
+                    if ($mode === 'next_week' && ($settings['start_mode'] ?? null) === 'now') {
+                        if (WeeklySalesQuotaPeriod::hasStarted($previous) || !WeeklySalesQuotaPeriod::available()
+                            || DB::table('warehouse_sales_limit_periods')->where('rule_id', $rule->id)->lockForUpdate()->first(['id'])) {
+                            throw ValidationException::withMessages(['start_mode' => 'تغییر زمان شروع فقط پیش از آغاز اولین دورهٔ هفتگی ممکن است.']);
+                        }
+                        // Capture time and stock together on explicit activation, never on draft save.
+                        unset($settings['weekly_starts_at']);
+                    } else {
+                        $settings['weekly_starts_at'] = $previous['weekly_starts_at'];
+                        $settings['start_mode'] = $mode;
+                    }
+                }
             } else {
                 $existing=WarehouseSalesLimitRule::where('request_key',$key)->first();
                 // Native JSON columns may reorder object keys, but list order still matters.
@@ -352,7 +363,9 @@ class WarehouseSalesLimits
             }
             $action=$rule?'updated':'created';
             $rule??=new WarehouseSalesLimitRule(['request_key'=>$key,'created_by'=>$actor,'version'=>0]);
-            $rule->fill(['target_name'=>mb_substr($snapshot['target_name'],0,255),'settings'=>$settings,'snapshot'=>$snapshot,'updated_by'=>$actor,'version'=>$rule->version+1])->save();
+            $rule->fill(['target_name'=>mb_substr($snapshot['target_name'],0,255),'settings'=>$settings,'snapshot'=>$snapshot,'updated_by'=>$actor,'version'=>$rule->version+1]);
+            unset($snapshot);
+            $rule->save();
             $this->revision($rule,$actor,$action);return $rule;
         },3);
     }
@@ -368,9 +381,13 @@ class WarehouseSalesLimits
         });
     }
 
-    private function lockRule(WarehouseSalesLimitRule $rule, ?int $version): WarehouseSalesLimitRule
+    private function lockRule(WarehouseSalesLimitRule $rule, ?int $version, bool $replacingWeeklySnapshot = false): WarehouseSalesLimitRule
     {
-        $locked = WarehouseSalesLimitRule::whereKey($rule->id)->lockForUpdate()->firstOrFail();
+        // A weekly edit rebuilds every row. Avoid decoding both large snapshots for Eloquent's dirty check.
+        $columns = $replacingWeeklySnapshot
+            ? ['id', 'request_key', 'target_name', 'settings', 'version', 'created_by', 'updated_by', 'archived_at', 'enabled_at', 'created_at', 'updated_at']
+            : ['*'];
+        $locked = WarehouseSalesLimitRule::whereKey($rule->id)->lockForUpdate()->firstOrFail($columns);
         abort_unless($locked->version === $version, 409, 'نسخهٔ قانون تغییر کرده است. فهرست را تازه‌سازی کنید.');
         return $locked;
     }
@@ -450,7 +467,7 @@ class WarehouseSalesLimits
         }
         return DB::transaction(function () use ($rule, $actor, $version, $enable, $recoveryWeek, $recoveryReason) {
             if (WeeklySalesQuotaPeriod::isWeekly($rule->settings)) {
-                WarehouseSalesLimitRule::query()->orderBy('id')->lockForUpdate()->get();
+                WarehouseSalesLimitRule::query()->orderBy('id')->lockForUpdate()->get(['id']);
             }
             $locked = $this->lockRule($rule, $version);
             $weekly = WeeklySalesQuotaPeriod::isWeekly($locked->settings);
@@ -465,7 +482,7 @@ class WarehouseSalesLimits
                 if (!WeeklySalesQuotaPeriod::available()) {
                     throw ValidationException::withMessages(['enabled' => 'ابتدا ساختار سهمیه هفتگی را به‌روز کنید.']);
                 }
-                $other = WarehouseSalesLimitRule::query()->where('id', '!=', $locked->id)->whereNotNull('enabled_at')->whereNull('archived_at')->lockForUpdate()->get();
+                $other = WarehouseSalesLimitRule::query()->where('id', '!=', $locked->id)->whereNotNull('enabled_at')->whereNull('archived_at')->lockForUpdate()->get(['settings']);
                 abort_if($other->contains(fn ($r) => WeeklySalesQuotaPeriod::isWeekly($r->settings)), 409, 'قانون عمومی هفتگی دیگری فعال است.');
                 $settings = $locked->settings;
                 $settings['weekly_starts_at'] ??= WeeklySalesQuotaPeriod::activationStart($settings);

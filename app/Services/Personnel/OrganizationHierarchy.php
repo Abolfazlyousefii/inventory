@@ -19,7 +19,11 @@ class OrganizationHierarchy
     /** Resolve a chain against a preloaded user snapshot to avoid one query per recipient. */
     public function managerChainFrom(User $person, Collection $people): Collection
     {
-        $people = $people->keyBy('id');
+        return $this->managerChainById($person, $people->keyBy('id'));
+    }
+
+    private function managerChainById(User $person, Collection $people): Collection
+    {
         $current = $people->get($person->id);
         $chain = collect();
         $seen = [$person->id => true];
@@ -61,10 +65,16 @@ class OrganizationHierarchy
     /** One unit manager, then internal and executive; supervisors skip their unit stage. */
     public function workflowChain(User $person): Collection
     {
+        return $this->workflowChainFrom($person, User::all()->keyBy('id'));
+    }
+
+    /** Same route as a new submission, using one chart indexed by user ID for a batch. */
+    public function workflowChainFrom(User $person, Collection $peopleById): Collection
+    {
         $route=collect();
         $unitAdded=in_array($person->organization_level,['supervisor','department_manager','internal_manager'],true);
         $internalAdded=$person->organization_level==='internal_manager';
-        foreach($this->managerChain($person) as $manager){
+        foreach($this->managerChainById($person, $peopleById) as $manager){
             if(!$manager->show_in_organization_chart)continue;
             $level=$manager->organization_level;
             if($level==='ceo')continue;

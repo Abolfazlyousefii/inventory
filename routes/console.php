@@ -1,8 +1,5 @@
 <?php
 
-\Illuminate\Support\Facades\Schedule::call(fn()=>\Illuminate\Support\Facades\Artisan::call('commercial:followups-remind'))
-    ->name('customer-followups-remind')->everyMinute()->withoutOverlapping(5);
-
 use App\Services\Commissions\CommissionInvoiceSyncOutboxService;
 use App\Services\Commissions\CommissionReturnSyncOutboxService;
 use App\Services\PreinvoiceDraftExpiryService;
@@ -16,6 +13,17 @@ use App\Services\Sync\SyncProductsToSite;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+
+// Run first so the minute guard isn't delayed by other sync jobs. No proc_open or worker.
+Schedule::call(fn () => Artisan::call('reports:send-reminder') === 0)
+    ->name('personnel-daily-report-sms')
+    ->dailyAt('21:00')
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping(30)
+    ->onFailure(fn () => Log::error('Daily report SMS job failed. Check the reminder configuration and delivery log.'));
+
+Schedule::call(fn () => Artisan::call('commercial:followups-remind'))
+    ->name('customer-followups-remind')->everyMinute()->withoutOverlapping(5);
 
 Artisan::command('sales-availability:capture', function (SalesAvailabilityHistory $history): void {
     $this->info('Warehouse observations recorded: '.$history->capture());

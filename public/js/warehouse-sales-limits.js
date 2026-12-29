@@ -4,8 +4,8 @@ const $=s=>root.querySelector(s),boot=JSON.parse($('#sales-limits-boot').textCon
 const norm=s=>String(s??'').replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[٬,\s]/g,'').replace('٫','.').replace(/ي/g,'ی').replace(/ك/g,'ک');
 const scopes={document:'هر پیش‌فاکتور',seller:'هر فروشنده',customer:'هر مشتری',company:'کل مجموعه'};
 let wizardStep=1, mode='percent',snapshot=null,snapshotSettings=null,editing=null,requestKey=crypto.randomUUID(),previewController,previewTimer,toastTimer,shown=30,saved=[],rulePage=1,rulesSequence=0,saving=false;
-async function api(path,method='GET',data,signal){const response=await fetch(base+path,{method,headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':boot.csrf,'X-Requested-With':'XMLHttpRequest'},body:data?JSON.stringify(data):undefined,signal});let result;try{result=await response.json();}catch{throw new Error('پاسخ سرور معتبر نیست؛ نشست و اتصال را بررسی کنید.');}if(!response.ok){const messages=[...new Set(Object.values(result.errors||{}).flat())],failure=new Error(response.status===419?'نشست شما پایان یافته است؛ صفحه را تازه‌سازی کنید.':messages.join(' ')||(response.status>=500?'دریافت اطلاعات انجام نشد؛ دوباره تلاش کنید.':result.message)||'عملیات انجام نشد.');failure.fields=result.errors||{};throw failure;}return result;}
-function error(value){root.querySelectorAll('[aria-invalid=true]').forEach(el=>el.removeAttribute('aria-invalid'));const box=$('#form-error');box.hidden=!value;if(!value){box.replaceChildren();return;}const messages=value.fields?[...new Set(Object.values(value.fields).flat())]:[value.message||String(value)];box.innerHTML=messages.map(m=>`<p>${esc(fa(m))}</p>`).join('');const inputs={minimum:'minimum',percent:'percent',fixed:'fixed',date_from:'date-from',date_to:'date-to',period:'period',target_ids:'catalog-search',target_id:'catalog-search'};Object.keys(value.fields||{}).forEach(key=>{if(inputs[key])$('#'+inputs[key]).setAttribute('aria-invalid','true');});}
+async function api(path,method='GET',data,signal){const response=await fetch(base+path,{method,headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':boot.csrf,'X-Requested-With':'XMLHttpRequest'},body:data?JSON.stringify(data):undefined,signal});if(response.status>=500&&method==='PUT')throw new Error('ذخیرهٔ تغییرات تأیید نشد. پیش از تلاش دوباره، فهرست قوانین را تازه کنید و وضعیت قانون را بررسی کنید.');let result;try{result=await response.json();}catch{throw new Error('پاسخ سرور معتبر نیست؛ نشست و اتصال را بررسی کنید.');}if(!response.ok){const messages=[...new Set(Object.values(result.errors||{}).flat())],failure=new Error(response.status===419?'نشست شما پایان یافته است؛ صفحه را تازه‌سازی کنید.':messages.join(' ')||(response.status>=500?'دریافت اطلاعات انجام نشد؛ دوباره تلاش کنید.':result.message)||'عملیات انجام نشد.');failure.fields=result.errors||{};throw failure;}return result;}
+function error(value){root.querySelectorAll('[aria-invalid=true]').forEach(el=>el.removeAttribute('aria-invalid'));const box=$('#form-error');box.hidden=!value;if(!value){box.replaceChildren();return;}const messages=[...new Set(Object.values(value.fields||{}).flat().filter(Boolean))];if(!messages.length)messages.push(value.message||String(value));box.innerHTML=messages.map(m=>`<p>${esc(fa(m))}</p>`).join('');const inputs={minimum:'minimum',percent:'percent',fixed:'fixed',date_from:'date-from',date_to:'date-to',period:'period',target_ids:'catalog-search',target_id:'catalog-search'};Object.keys(value.fields||{}).forEach(key=>{if(inputs[key])$('#'+inputs[key]).setAttribute('aria-invalid','true');});}
 function showConflicts(r,s){error('');if(!r.conflicts)return;const minimum=Number(s.minimum),shared=s.allocation==='shared',rows=shared?[]:r.rows.filter(i=>i.stock>0&&minimum>i.limit),box=$('#form-error');box.hidden=false;$('#minimum').setAttribute('aria-invalid','true');let count=5;
  const render=()=>{const description=shared?`حداقل سفارش ${num(minimum)} عدد است، ولی سقف مشترک کل محدوده فقط ${num(r.limit)} عدد است.`:`حداقل سفارش ${num(minimum)} عدد است، اما سقف مجاز ${num(r.conflicts)} تنوع از این مقدار کمتر است.`;
  const detail=shared?`<p>موجودی محدوده: ${num(r.stock)} عدد · سقف مشترک: ${num(r.limit)} عدد</p>`:rows.slice(0,count).map(i=>{let hint;if(minimum>i.stock)hint='برای این حداقل سفارش، موجودی کافی نیست؛ حداقل را کاهش دهید یا موجودی تأمین شود.';else if(s.mode==='percent')hint=`برای سفارش حداقل ${num(minimum)} عدد، درصد این موجودی باید حداقل ${num(Math.ceil(minimum*10000/i.stock)/100)}٪ باشد.`;else if(s.mode==='count')hint=`حداکثر تعداد را حداقل ${num(minimum)} عدد قرار دهید، یا حداقل سفارش را کاهش دهید.`;else hint='درصد موجودی و حداکثر تعداد را بررسی کنید؛ هر دو باید حداقل سفارش را پوشش دهند.';return `<article class="conflict-item"><strong>${esc(fa(i.product+(i.variant_id?' · '+i.variant:'')))}</strong><p>موجودی: ${num(i.stock)} عدد · سقف مجاز: ${num(i.limit)} عدد · حداقل سفارش: ${num(minimum)} عدد</p><p>${esc(hint)}</p></article>`;}).join('');
@@ -16,16 +16,33 @@ function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clear
 const picker=window.SalesLimitPicker({root:$('#scope-picker'),api,categories:boot.categories,kind:'catalog',onChange:changed});
 function changed(rows){
   $('#target').value=rows[0]?.id||'';
+  explainStep();
   schedule();
 }
-function weekly(){return $('#level').value==='all_variants';}
+function allVariants(){return $('#level').value==='all_variants';}
+function weekly(){return allVariants() && $('#period').value==='week';}
+function separateDraft(){return editing && editing.weekly!==weekly();}
+function explainStep(){
+  const help=$('#wizard-help');
+  if(!allVariants()){
+    help.textContent=wizardStep===1?'از هر سطح می‌توانید چند مورد انتخاب کنید. جستجوی مجدد انتخاب‌ها را حفظ می‌کند.':'محدودهٔ زمانی و سقف مجاز فروش را مشخص کنید.';
+  }else if(wizardStep===1){
+    help.textContent='در مرحلهٔ بعد می‌توانید قانون هفتگی یا سقف دلخواه برای تنوع‌های فعلی را تنظیم کنید.';
+  }else if(weekly()){
+    help.textContent='برای سقف دلخواه، دورهٔ روزانه یا کل بازه را انتخاب کنید. تأیید مدیر فقط برای قانون هفتگی ۳۰٪ است.';
+  }else{
+    help.textContent='این قانون شامل تنوع‌های فعلی است. تنوع‌های جدید خودکار اضافه نمی‌شوند و امکان درخواست استثنا وجود ندارد.';
+  }
+}
 function settings(){
-  if(weekly())return {level:'all_variants',allocation:'each',mode:'percent',percent:'30',minimum:'0',scope:'customer',period:'week',start_mode:$('#weekly-start').value,override_enabled:$('#weekly-override-enabled').checked,override_approver_user_id:$('#weekly-override-enabled').checked?Number($('#weekly-approver').value||0):null};
   const scope=$('#scope').value;
-  return {level:$('#level').value,target_ids:picker.selected().map(v=>Number(v.id)),
-    allocation:$('#allocation').value,mode,percent:mode==='count'?null:norm($('#percent').value),
-    fixed:mode==='percent'?null:norm($('#fixed').value),minimum:norm($('#minimum').value),
-    scope,period:scope==='document'?'day':$('#period').value,
+  const cap={allocation:$('#allocation').value,mode,percent:mode==='count'?null:norm($('#percent').value),
+    minimum:norm($('#minimum').value),scope,period:scope==='document'?'day':$('#period').value};
+  if(weekly())return {level:'all_variants',...cap,start_mode:$('#weekly-start').value,
+    override_enabled:$('#weekly-override-enabled').checked,
+    override_approver_user_id:$('#weekly-override-enabled').checked?Number($('#weekly-approver').value||0):null};
+  return {level:allVariants()?'variant':$('#level').value,target_ids:picker.selected().map(v=>Number(v.id)),
+    ...cap,fixed:mode==='percent'?null:norm($('#fixed').value),
     date_from:$('#date-from').value||null,date_to:$('#date-to').value||null};
 }
 function same(s){return snapshotSettings===JSON.stringify(s);}
@@ -51,8 +68,19 @@ const weeklyStockLabel='موجودی '+num(boot.weeklyThreshold)+' عدد و ب�
 const lowStockHelp='اگر پیش از این سفارش، موجودی قابل فروش یک تنوع ۱ تا '+num(boot.weeklyThreshold-1)+' عدد باشد، فروش کل آن از سهمیه هفتگی معاف است. سایر قوانین فروش همچنان اعمال می‌شوند.';
 const weeklyApprovalHelp='تا ۵۰٪ مبنای هفتگی، تأیید پیامکی مدیر فروش کافی است. بیش از ۵۰٪ تا حد موجودی قابل فروش، به ارجاع مدیر فروش و تأیید نهایی مهندس دست‌آموز نیاز دارد.';
 function weeklyExempt(s,row){return s.period==='week'&&row.low_stock_exempt===true;}
+const weeklyHint='برای این تنظیمات، دورهٔ «روزانه» یا «کل بازهٔ انتخابی» را انتخاب کنید. قانون هفتگی برای هر مشتری و هر تنوع با سقف ۳۰٪ و حداقل صفر است.';
+function weeklyCompatible(){
+  return $('#scope').value==='customer'&&$('#allocation').value==='each'&&mode==='percent'&&
+    /^0*30(?:\.0{1,2})?$/.test(norm($('#percent').value))&&/^0+$/.test(norm($('#minimum').value));
+}
 function explainPeriod(){
-  if(weekly()){$('#period-group').hidden=false;$('#period-help').textContent='هر مشتری، مستقل برای هر تنوع، از شنبه تا جمعه به وقت تهران.';$('#period-summary').textContent='موجودی مبنا پس از ثبت مثبت در هفته ثابت می‌ماند.';return;}
+  if(weekly()){
+    $('#period-group').hidden=false;
+    $('#date-from').required=$('#date-to').required=false;
+    $('#period-help').textContent=weeklyCompatible()?'هر مشتری، مستقل برای هر تنوع، از شنبه تا جمعه به وقت تهران.':weeklyHint;
+    $('#period-summary').textContent='موجودی مبنا پس از ثبت مثبت در هفته ثابت می‌ماند.';
+    return;
+  }
   const scope=$('#scope').value, doc=scope==='document', range=!doc&&$('#period').value==='range';
   const start=$('#date-from'), end=$('#date-to'), a=readDate(start.value), b=readDate(end.value);
   const days=a!==null&&b!==null?(b-a)/dayMs+1:null;
@@ -75,39 +103,67 @@ root.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{
   schedule();
 });
 $('#clear-dates').onclick=()=>{$('#date-from').value=$('#date-to').value='';schedule();};
+// The weekly defaults belong to the initial selection, never to an input event.
+function weeklyDefaults(){
+  $('#scope').value='customer';$('#period').value='week';$('#allocation').value='each';
+  mode='percent';$('#percent').value='۳۰';$('#minimum').value='۰';
+  $('#date-from').value=$('#date-to').value='';
+}
 function configure(){
-  const all=weekly(),single=$('#level').value==='variant'&&picker.selected().length===1;
-  $('#scope-picker').hidden=all;
-  $('#weekly-settings').hidden=!all;
-  $('.validity').hidden=all;$('.sl-durations').hidden=all;
-  $('#period').querySelector('[value=week]').hidden=!all;
-  $('#scope').disabled=$('#period').disabled=all;
-  $('#percent').disabled=$('#minimum').disabled=all;
-  root.querySelectorAll('[data-mode]').forEach(b=>b.disabled=all);
-  $('#allocation').disabled=all||single;
-  if(all){$('#scope').value='customer';$('#period').value='week';$('#allocation').value='each';mode='percent';$('#percent').value='۳۰';$('#minimum').value='۰';$('#date-from').value=$('#date-to').value='';$('#weekly-approver').disabled=!$('#weekly-override-enabled').checked;$('#weekly-approver').required=$('#weekly-override-enabled').checked;$('#weekly-approver-field').hidden=!$('#weekly-override-enabled').checked;
-    $('#weekly-override-help').textContent=$('#weekly-override-enabled').checked
-      ?'برای '+weeklyStockLabel+'، سهمیه عادی ۳۰٪ است. '+weeklyApprovalHelp
-      :'درخواست استثنا غیرفعال است. سقف عادی ۳۰٪ برای '+weeklyStockLabel+' برقرار است.';
-  }
-  else if($('#period').value==='week')$('#period').value='day';
+  const single=$('#level').value==='variant'&&picker.selected().length===1;
+  $('#scope-picker').hidden=allVariants();
+  $('#period').querySelector('[value=week]').hidden=!allVariants();
+  if($('#period').value==='week'&&(!allVariants()||$('#scope').value==='document'))$('#period').value='day';
+  const isWeekly=weekly(), allowExceptions=isWeekly&&$('#weekly-override-enabled').checked;
+  $('#weekly-settings').hidden=!isWeekly;
+  $('.validity').hidden=isWeekly;$('.sl-durations').hidden=isWeekly;
+  $('#allocation').disabled=single;
+  $('#weekly-approver').disabled=!allowExceptions;
+  $('#weekly-approver').required=allowExceptions;
+  $('#weekly-approver-field').hidden=!allowExceptions;
+  if(isWeekly)$('#weekly-override-help').textContent=allowExceptions
+    ?'برای '+weeklyStockLabel+'، سهمیه عادی ۳۰٪ است. '+weeklyApprovalHelp
+    :'درخواست استثنا غیرفعال است. سقف عادی ۳۰٪ برای '+weeklyStockLabel+' برقرار است.';
   if(single)$('#allocation').value='each';
-  $('#basis-explanation').textContent=all?'مبنای درصدها در هفته ثابت می‌ماند. برای بررسی معافیت، رزرو معتبر همین سفارش را به موجودی آزاد اضافه می‌کنیم. رزرو سفارش‌های دیگر در این عدد حساب نمی‌شود.':'برای سقف درصدی، موجودی آزاد انبار مرکزی هنگام ارسال پیش‌فاکتور ملاک است. مثلاً اگر موجودی ۲٬۰۰۰ عدد، سهمیه ۱۰٪ و مصرف قبلی ۶۰ عدد باشد، ۱۴۰ عدد دیگر مجاز است. بسته‌های خودکار مشمول نیستند.';
+  $('#basis-explanation').textContent=isWeekly?'درصدها بر اساس موجودی ثبت‌شده در ابتدای هفته محاسبه می‌شوند. برای بررسی معافیت، رزرو معتبر همین سفارش را به موجودی آزاد اضافه می‌کنیم.':'برای سقف درصدی، موجودی آزاد انبار مرکزی هنگام ارسال پیش‌فاکتور ملاک است. مثلاً اگر موجودی ۲٬۰۰۰ عدد، سهمیه ۱۰٪ و مصرف قبلی ۶۰ عدد باشد، ۱۴۰ عدد دیگر مجاز است. بسته‌های خودکار مشمول نیستند.';
   $('#percent-field').hidden=mode==='count';
   $('#count-field').hidden=mode==='percent';
   root.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
-  $('#allocation-help').textContent=$('#allocation').value==='each'?'هر تنوع سهمیهٔ مستقل دارد.':'تمام اقلام انتخابی از یک سهمیهٔ مشترک استفاده می‌کنند.';
-  $('#cap-help').textContent=all?lowStockHelp:mode==='hybrid'?'هر بار، عدد کوچک‌تر بین درصد موجودی آزاد و تعداد ثابت ملاک است.':mode==='count'?'تعداد ثابت است. موجودی آزاد انبار هم هنگام ارسال بررسی می‌شود.':'درصد ثابت می‌ماند. سقف با موجودی آزادِ لحظهٔ ارسال محاسبه و به پایین گرد می‌شود.';
+  $('#allocation-help').textContent=single?'برای تعیین سقف مشترک، در مرحلهٔ قبل چند تنوع انتخاب کنید.':
+    $('#allocation').value==='each'?'هر تنوع سهمیهٔ مستقل دارد.':'تمام اقلام انتخابی از یک سهمیهٔ مشترک استفاده می‌کنند.';
+  $('#cap-help').textContent=isWeekly&&!weeklyCompatible()?weeklyHint:isWeekly?lowStockHelp:mode==='hybrid'?'هر بار، عدد کوچک‌تر بین درصد موجودی آزاد و تعداد ثابت ملاک است.':mode==='count'?'تعداد ثابت است. موجودی آزاد انبار هم هنگام ارسال بررسی می‌شود.':'درصد ثابت می‌ماند. سقف با موجودی آزادِ لحظهٔ ارسال محاسبه و به پایین گرد می‌شود.';
   $('#spent-field').hidden=$('#scope').value==='document';
   explainPeriod();
+  if(wizardStep===2)explainStep();
 }
 function clearPreview(message){snapshot=null;snapshotSettings=null;$('#save-rule').disabled=true;$('#test-order').disabled=true;$('#rule-sentence').textContent=message;['#stock-total','#limit-total','#remaining-total'].forEach(s=>$(s).textContent='—');$('#preview-items').innerHTML='';$('#affected-count').textContent='';$('#preview-more').hidden=true;$('#test-result').textContent=message;}
 function schedule(){error('');clearTimeout(previewTimer);previewController?.abort();snapshotSettings=null;$('#save-rule').disabled=true;$('#test-order').disabled=true;configure();}
-async function refresh(){clearTimeout(previewTimer);previewController?.abort();previewController=new AbortController();const controller=previewController,s=settings();configure();if(!weekly()&&!s.target_ids.length){clearPreview('محدوده قانون را انتخاب کنید.');return;}
- $('#loading-status').hidden=false;$('#loading-status').textContent='در حال محاسبه با موجودی واقعی…';$('#preview-items').setAttribute('aria-busy','true');$('#save-rule').disabled=true;$('#test-order').disabled=true;
- try{const result=await api('/preview','POST',s,controller.signal);if(controller!==previewController||controller.signal.aborted)return;snapshot=result;snapshotSettings=JSON.stringify(s);shown=30;showConflicts(result,s);paint();}
- catch(e){if(e.name!=='AbortError'){error(e);clearPreview('برای ادامه، مقدارهای قانون و اتصال را بررسی کنید.');}}
- finally{if(controller===previewController){$('#loading-status').hidden=true;$('#preview-items').removeAttribute('aria-busy');}}
+// Resolve an ordinary all-catalogue selection once per preview. Save exactly those IDs.
+async function refresh(){
+  clearTimeout(previewTimer);previewController?.abort();
+  const controller=previewController=new AbortController();
+  snapshotSettings=null;
+  configure();
+  if(!allVariants()&&!picker.selected().length){clearPreview('محدوده قانون را انتخاب کنید.');return;}
+  $('#loading-status').hidden=false;$('#loading-status').textContent='در حال محاسبه با موجودی واقعی…';
+  $('#preview-items').setAttribute('aria-busy','true');$('#save-rule').disabled=true;$('#test-order').disabled=true;
+  try{
+    if(allVariants()&&!weekly()){
+      const list=await api('/lookup?level=variant&all=1','GET',undefined,controller.signal);
+      if(controller.signal.aborted)return;
+      if(!Array.isArray(list?.data)||list.has_more!==false||list.total>10000||list.data.length!==list.total||
+          list.data.some(v=>!Number.isSafeInteger(v?.id)||v.id<1)||new Set(list.data.map(v=>v.id)).size!==list.total)
+        throw new Error('فهرست کامل تنوع‌ها دریافت نشد. دوباره تلاش کنید.');
+      if(!list.total)throw new Error('تنوع قابل فروشی در انبار مرکزی وجود ندارد.');
+      if(list.total===1&&$('#allocation').value==='shared')throw new Error('فقط یک تنوع قابل فروش است. «سقف جدا برای هر تنوع» را انتخاب کنید.');
+      picker.setLevel('variant',list.data);
+    }
+    const s=settings();
+    const result=await api('/preview','POST',s,controller.signal);
+    if(controller.signal.aborted)return;
+    snapshot=result;snapshotSettings=JSON.stringify(s);shown=30;showConflicts(result,s);paint();
+  }catch(e){if(!controller.signal.aborted){error(e);clearPreview('برای ادامه، مقدارهای قانون و اتصال را بررسی کنید.');}}
+  finally{if(controller===previewController){$('#loading-status').hidden=true;$('#preview-items').removeAttribute('aria-busy');}}
 }
 function capText(s){if(s.period==='week')return '۳۰٪ مبنای هفتگی برای '+weeklyStockLabel;return s.mode==='count'?num(Number(s.fixed))+' عدد':s.mode==='hybrid'?num(Number(s.percent))+'٪ موجودی، حداکثر '+num(Number(s.fixed))+' عدد':num(Number(s.percent))+'٪ موجودی';}
 function sentence(s,name){
@@ -127,6 +183,9 @@ function paint(){if(!snapshot)return;const s=settings(),r=snapshot;$('#rule-sent
  if(s.period==='week')$('#preview-note').textContent=lowStockHelp+' سقف عادی سایر تنوع‌ها ۳۰٪ مبنای هفتگی است. '+
    (s.override_enabled?weeklyApprovalHelp+' مدیر فروش منتخب «'+weeklyApproverText(s)+'»':weeklyApproverText(s))+
    ' · '+(s.start_mode==='now'?'شروع هنگام فعال‌سازی':'شروع شنبه هفته بعد')+'.';
+ if(allVariants()&&!weekly())$('#preview-note').textContent+=' فقط تنوع‌های این پیش‌نمایش مشمول‌اند. این قانون مستقل است و استثنای هفتگی ندارد.';
+ $('#save-rule').textContent=separateDraft()?'ذخیره به‌عنوان قانون جدید':'ذخیرهٔ پیش‌نویس';
+ if(separateDraft())$('#preview-note').textContent+=' قانون قبلی تغییر نمی‌کند. این تنظیمات در یک پیش‌نویس جدید ذخیره می‌شوند.';
  const q=norm($('#preview-search').value).toLowerCase(),matches=r.rows.filter(i=>norm(i.product+' '+i.variant+' '+i.code).toLowerCase().includes(q));
  $('#preview-items').innerHTML=matches.slice(0,shown).map(i=>{
    const exempt=weeklyExempt(s,i),capacityLabel=exempt?'موجودی قابل فروش':s.period==='week'?'سقف تأیید مدیر فروش (۵۰٪)':'ظرفیت';
@@ -274,6 +333,7 @@ async function inspectRule(id,change){
         (shared?'سقف مشترک ':'مجموع سقف‌های مستقل ')+num(current.limit)+' عدد · حداقل سفارش '+num(s.minimum)+' عدد']);
       if(s.period==='week'){
         const p=r.weekly_period;
+        if(!p)lines.push(['زمان شروع',s.weekly_starts_at?formatPeriodDate(s.weekly_starts_at,true):s.start_mode==='now'?'همین حالا، هنگام تأیید فعال‌سازی':'شنبهٔ هفتهٔ بعد از فعال‌سازی']);
         lines.push(['مبنای هفتگی ثابت',p?'وضعیت: '+({ready:'آماده',failed:'ناموفق',building:'در حال تشکیل'}[p.status]||'نامشخص')+' · شروع '+formatPeriodDate(p.starts_at)+' · پایان '+formatPeriodDate(p.ends_at)+' · برداشت '+formatPeriodDate(p.captured_at,p.capture_reason==='manual_recovery'):'دوره هنوز تشکیل نشده است.']);
         if(p?.capture_reason==='manual_recovery')lines.push(['دورهٔ بازیابی‌شده','پیش‌فاکتورهای ارسال‌شده پیش از '+formatPeriodDate(p.starts_at,true)+' در مصرف این دوره محاسبه نمی‌شوند.']);
         lines.push(['مدیر تأییدکننده',weeklyApproverText(s)]);
@@ -316,7 +376,7 @@ async function loadRule(id){
   try{
     const r=await api('/rules/'+id),s=r.settings;
     if(r.archived||r.enabled){toast('وضعیت قانون تغییر کرده است. فهرست را به‌روز کنید.');return;}
-    editing={id:r.id,version:r.version};requestKey=crypto.randomUUID();mode=s.mode;
+    editing={id:r.id,version:r.version,weekly:weeklyRule(r)};requestKey=crypto.randomUUID();mode=s.mode;
     $('#level').value=s.level;$('#allocation').value=s.allocation;
     $('#percent').value=s.percent_bps===null?'۱۰':num(s.percent_bps/100);
     $('#fixed').value=s.fixed===null?'۲۰':num(s.fixed);$('#minimum').value=num(s.minimum);
@@ -341,7 +401,27 @@ function reset(){
   root.querySelectorAll('details').forEach(d=>d.open=false);
   clearPreview('محدوده را انتخاب کنید.');
 }
-$('#save-rule').onclick=async()=>{if(wizardStep!==3||saving||!snapshot||!same(settings()))return;saving=true;root.inert=true;root.setAttribute('aria-busy','true');$('#save-rule').disabled=true;const original=$('#save-rule').textContent;$('#save-rule').textContent='در حال ذخیره…';try{const submitted=settings(),data={...submitted,request_key:requestKey,...(editing?{version:editing.version}:{})},r=await api(editing?'/rules/'+editing.id:'/rules',editing?'PUT':'POST',data);snapshot=r.snapshot;snapshotSettings=JSON.stringify(submitted);editing={id:r.id,version:r.version};requestKey=crypto.randomUUID();error('');$('#show-archive').checked=false;showTab('rules');toast('پیش‌نویس ذخیره شد. برای اجرا، «فعال‌سازی» را بزنید.');}catch(e){error(e);toast(e.message);}finally{saving=false;root.inert=false;root.removeAttribute('aria-busy');$('#save-rule').textContent=original;if(snapshot)$('#save-rule').disabled=!!snapshot.conflicts||!same(settings());}};
+$('#save-rule').onclick=async()=>{
+  if(wizardStep!==3||saving||!snapshot||!same(settings()))return;
+  saving=true;root.inert=true;root.setAttribute('aria-busy','true');
+  $('#save-rule').disabled=true;$('#save-rule').textContent='در حال ذخیره…';
+  try{
+    // The API disallows converting a weekly rule in place.
+    const submitted=settings(),copy=separateDraft(),update=editing&&!copy;
+    const data={...submitted,request_key:requestKey,...(update?{version:editing.version}:{})};
+    const r=await api(update?'/rules/'+editing.id:'/rules',update?'PUT':'POST',data);
+    snapshot=r.snapshot;snapshotSettings=JSON.stringify(submitted);
+    editing={id:r.id,version:r.version,weekly:submitted.period==='week'};
+    if(copy)paint();
+    requestKey=crypto.randomUUID();error('');$('#show-archive').checked=false;
+    showTab('rules');toast('پیش‌نویس ذخیره شد. برای اجرا، «فعال‌سازی» را بزنید.');
+  }catch(e){error(e);toast(e.message);}
+  finally{
+    saving=false;root.inert=false;root.removeAttribute('aria-busy');
+    $('#save-rule').textContent=separateDraft()?'ذخیره به‌عنوان قانون جدید':'ذخیرهٔ پیش‌نویس';
+    if(snapshot)$('#save-rule').disabled=!!snapshot.conflicts||!same(settings());
+  }
+};
 $('#test-order').onclick=()=>{
   if(!snapshot||!same(settings()))return;
   const s=settings(),i=snapshot.rows.find(i=>i.key===$('#test-item').value);
@@ -376,25 +456,31 @@ $('#test-order').onclick=()=>{
 
 $('#rule-form').onsubmit=e=>e.preventDefault();
 $('#level').onchange=()=>{
-  picker.setLevel(weekly()?'variant':$('#level').value);changed([]);
+  if(allVariants()&&(!editing||editing.weekly))weeklyDefaults();
+  picker.setLevel(allVariants()?'variant':$('#level').value);changed([]);
   if(['product','variant'].includes($('#level').value))picker.focus();
 };
 ['allocation','scope','period','weekly-start','weekly-approver','weekly-override-enabled'].forEach(id=>$('#'+id).onchange=schedule);
 ['percent','fixed','minimum','date-from','date-to'].forEach(id=>$('#'+id).oninput=schedule);
 root.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;schedule();});root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));$('#preview-search').oninput=()=>{shown=30;paint();};$('#preview-more').onclick=()=>{shown+=30;paint();};$('#rules-more').onclick=()=>{if(!$('#rules-more').disabled){rulePage++;rules(true);}};$('#show-archive').onchange=()=>rules();$('#new-rule').onclick=reset;$('#reset-demo').onclick=reset;$('#history-close').onclick=()=>$('#rule-history').close();
-function showStep(step,focus=false){window.jalaliDatepicker?.hide();picker.close();wizardStep=step;root.querySelectorAll('[data-wizard-panel]').forEach(p=>p.hidden=Number(p.dataset.wizardPanel)!==step);root.querySelectorAll('[data-wizard-indicator]').forEach(p=>{if(Number(p.dataset.wizardIndicator)===step)p.setAttribute('aria-current','step');else p.removeAttribute('aria-current');p.classList.toggle('is-complete',Number(p.dataset.wizardIndicator)<step);});$('#builder').dataset.step=step;$('#wizard-selection').hidden=step!==2;$('#wizard-selection').textContent=weekly()?'تمام تنوع‌های قابل فروش انبار مرکزی':fa(picker.selected().slice(0,3).map(row=>row.name).join('، '))+(picker.selected().length>3?' و '+num(picker.selected().length-3)+' مورد دیگر':'');$('#wizard-back').hidden=step===1;$('#wizard-next').hidden=step===3;$('#save-rule').hidden=step!==3;$('#wizard-position').textContent='مرحله '+num(step)+' از ۳';$('#wizard-next').textContent=step===1?'ادامه: تنظیم سهمیه':'ادامه: بررسی نتیجه';$('#wizard-title').textContent=step===1?'کدام کالاها را محدود کنیم؟':'سهمیه را چطور تنظیم کنیم؟';$('#wizard-help').textContent=step===1?'از هر سطح می‌توانید چند مورد انتخاب کنید. جستجوی مجدد انتخاب‌ها را حفظ می‌کند.':'محدودهٔ زمانی و سقف مجاز فروش را مشخص کنید.';$('.rule-form').hidden=step===3;if(focus){const heading=step===3?$('.preview-panel h2'):$('#wizard-title');heading.tabIndex=-1;heading.focus({preventScroll:true});$('#builder').scrollIntoView({block:'start',behavior:'instant'});}}
-$('#wizard-back').onclick=()=>{error('');showStep(wizardStep-1,true);};
+function showStep(step,focus=false){window.jalaliDatepicker?.hide();picker.close();wizardStep=step;root.querySelectorAll('[data-wizard-panel]').forEach(p=>p.hidden=Number(p.dataset.wizardPanel)!==step);root.querySelectorAll('[data-wizard-indicator]').forEach(p=>{if(Number(p.dataset.wizardIndicator)===step)p.setAttribute('aria-current','step');else p.removeAttribute('aria-current');p.classList.toggle('is-complete',Number(p.dataset.wizardIndicator)<step);});$('#builder').dataset.step=step;$('#wizard-selection').hidden=step!==2;$('#wizard-selection').textContent=allVariants()?'تمام تنوع‌های قابل فروش انبار مرکزی':fa(picker.selected().slice(0,3).map(row=>row.name).join('، '))+(picker.selected().length>3?' و '+num(picker.selected().length-3)+' مورد دیگر':'');$('#wizard-back').hidden=step===1;$('#wizard-next').hidden=step===3;$('#save-rule').hidden=step!==3;$('#wizard-position').textContent='مرحله '+num(step)+' از ۳';$('#wizard-next').textContent=step===1?'ادامه: تنظیم سهمیه':'ادامه: بررسی نتیجه';$('#wizard-title').textContent=step===1?'کدام کالاها را محدود کنیم؟':'سهمیه را چطور تنظیم کنیم؟';explainStep();$('.rule-form').hidden=step===3;if(focus){const heading=step===3?$('.preview-panel h2'):$('#wizard-title');heading.tabIndex=-1;heading.focus({preventScroll:true});$('#builder').scrollIntoView({block:'start',behavior:'instant'});}}
+$('#wizard-back').onclick=()=>{previewController?.abort();error('');showStep(wizardStep-1,true);};
 $('#wizard-next').onclick=async()=>{
   if(wizardStep===1){
     if(picker.busy()){error('انتخاب همهٔ نتایج هنوز کامل نشده است.');return;}
-    if(!weekly()&&!picker.selected().length){error('ابتدا محدوده کالاها را انتخاب کنید.');picker.focus();return;}
+    if(!allVariants()&&!picker.selected().length){error('ابتدا محدوده کالاها را انتخاب کنید.');picker.focus();return;}
     error('');showStep(2,true);return;
+  }
+  if(weekly()&&!weeklyCompatible()){
+    error(weeklyHint);$('#period').setAttribute('aria-invalid','true');$('#period').focus();return;
   }
   const button=$('#wizard-next');
   button.disabled=true;button.textContent='در حال بررسی…';
   await refresh();
-  button.disabled=false;button.textContent='ادامه به بررسی نتیجه';
-  if(wizardStep!==2||!same(settings()))return;
+  button.disabled=false;
+  if(wizardStep!==2)return;
+  button.textContent='ادامه به بررسی نتیجه';
+  if(!same(settings()))return;
   if(snapshot&&!snapshot.conflicts&&snapshot.count){showStep(3,true);}
   else if(snapshot&&!snapshot.count)error('در این محدوده کالای قابل فروش پیدا نشد. محدودهٔ دیگری انتخاب کنید.');
 };

@@ -349,6 +349,7 @@ final class WeeklySalesQuotaPeriod
     private function storeSnapshot(int $periodId, array $rows, CarbonImmutable $capturedAt, string $source): void
     {
         $at = self::dbTime($capturedAt);
+        $recordedAt = now()->toDateTimeString();
         foreach (array_chunk($rows, 500) as $chunk) {
             // An entry observer in this transaction can record a positive quantity
             // before its batch is inserted. On conflict leave that first basis intact.
@@ -359,8 +360,8 @@ final class WeeklySalesQuotaPeriod
                 'base_quantity' => $row['stock'],
                 'captured_at' => $at,
                 'capture_source' => $source,
-                'created_at' => now(),
-                'updated_at' => now(),
+                'created_at' => $recordedAt,
+                'updated_at' => $recordedAt,
             ], $chunk), ['period_id', 'variant_id'], ['variant_id']);
         }
     }
