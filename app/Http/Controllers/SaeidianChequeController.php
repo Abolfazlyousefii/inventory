@@ -15,6 +15,7 @@ class SaeidianChequeController extends Controller
     private function authorizeFinance(Request $r): void
     {
         abort_unless($r->user() && ($r->user()->hasAnyRole(['admin', 'finance']) || $r->user()->can('finance.approve')), 403);
+        abort_if(! $r->isMethodSafe() && \App\Support\AccountStatementAccess::cannotPost($r->user()), 403);
     }
 
     private function date(string $value): string

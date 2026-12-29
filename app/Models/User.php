@@ -190,7 +190,7 @@ class User extends Authenticatable
             return \App\Support\MessengerAccess::allows($this);
         }
 
-        if (\App\Support\AccountStatementAccess::deniesPermission($this, $key)) {
+        if (\App\Support\SensitiveAccess::deniesPermission($this, $key)) {
             return false;
         }
         // Catalog export is a standard capability for every active ERP account.

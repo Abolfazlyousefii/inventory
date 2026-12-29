@@ -300,7 +300,7 @@ class InvoiceController extends Controller
         $q                   = $filters['invoice_number'];
         $dateInput           = $filters['date_from'];
         $reportDateInput     = $filters['date_from'];
-        $canRegisterPayments = $this->canHandleFinanceActions();
+        $canRegisterPayments = $this->canRegisterPayments();
 
         $canCancelInvoices = $this->canCancelInvoices();
 
@@ -1096,7 +1096,7 @@ class InvoiceController extends Controller
 
         $paidTotal                      = $invoice->allocatedPaymentTotal();
         $remainingAmount                = max((int) ($invoice->net_receivable ?? $invoice->total) - $paidTotal, 0);
-        $canRegisterPayments            = $this->canHandleFinanceActions();
+        $canRegisterPayments            = $this->canRegisterPayments();
         $canEditPrices                  = $this->canHandleFinanceActions();
         $canEditItemsWithCollectionFlow = $invoice->status !== Invoice::STATUS_SHIPPED && ! $invoice->hasApprovedSalesTerms();
         $statusLabels                   = $this->statusService->labels();
@@ -1331,7 +1331,7 @@ class InvoiceController extends Controller
         $canEditInvoice          = !$isCancelled && $this->canManageInvoice($invoice)
                                    && $user
                                    && PageAccessCatalog::userCanRoute($user, 'invoices.edit');
-        $canRegisterPayments     = $canHandleFinanceActions && $remainingAmount > 0;
+        $canRegisterPayments     = !$isCancelled && $remainingAmount > 0 && $this->canRegisterPayments();
         $canCancelInvoice        = !$isCancelled && $this->canCancelInvoices();
         $canPrintInvoice         = $user && PageAccessCatalog::userCanRoute($user, 'invoices.print');
         $canViewArchive          = $user && PageAccessCatalog::userCan($user, 'page.sales.invoices');
@@ -1346,6 +1346,12 @@ class InvoiceController extends Controller
         $timeline = app(\App\Services\InvoiceTimelineService::class)->entries($invoice, includeWarehouseHistory: $canViewArchive);
 
         return view('invoices.show', compact('timeline', 'invoice', 'paidTotal', 'remainingAmount', 'canEditInvoice', 'canRegisterPayments', 'canHandleFinanceActions', 'canCancelInvoice', 'canPrintInvoice', 'canViewArchive', 'backUrl', 'statusLabels'));
+    }
+
+    private function canRegisterPayments(): bool
+    {
+        return $this->canHandleFinanceActions()
+            && PageAccessCatalog::userCanRoute(auth()->user(), 'invoices.payments.store');
     }
 
     private function canHandleFinanceActions(): bool {

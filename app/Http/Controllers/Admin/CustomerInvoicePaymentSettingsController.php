@@ -63,7 +63,8 @@ class CustomerInvoicePaymentSettingsController extends Controller
 
     private function authorizeManager(Request $request): void
     {
-        abort_unless($request->user()?->hasPermission('settings.edit'), 403);
+        abort_unless($request->user()?->hasPermission('settings.edit')
+            && ! \App\Support\SensitiveAccess::deniesRoute($request->user(), 'admin.invoice-payment-settings.update'), 403);
     }
 
     private function englishDigits(string $value): string

@@ -14,6 +14,7 @@ final class AccountStatementAccess
         'account-statements.payments.update', 'account-statements.payments.destroy',
         'account-statements.adjustments.store', 'invoices.payments.store', 'cheques.store', 'invoices.cheques.collection',
         'finance.cheques.collection', 'finance.cheques.details', 'finance.cheques.resolution',
+        'finance.saeidian-cheques.store', 'finance.saeidian-cheques.update', 'finance.saeidian-cheques.status',
         'account-statements.adjustments.edit', 'account-statements.adjustments.update', 'account-statements.adjustments.destroy',
         'persons.supplier-transactions.store',
         'account-statements.financial-documents.store', 'persons.financial-documents.store',
@@ -31,20 +32,26 @@ final class AccountStatementAccess
         return ! $user->isAdministrator() && $user->hasRole(self::ROLE);
     }
 
+    /** Manual posting is independent of assigned sales reviews and Diamond management. */
+    public static function cannotPost(User $user): bool
+    {
+        return SensitiveAccess::restrictFinance($user) || self::readOnly($user);
+    }
+
     public static function canManagePersonnelLinks(User $user): bool
     {
-        return ! self::readOnly($user)
+        return ! self::cannotPost($user)
             && PageAccessCatalog::userCan($user, 'page.finance.accounts')
             && PermissionCatalog::userHasPermission($user, 'account_statements.adjust');
     }
 
     public static function deniesRoute(User $user, ?string $route): bool
     {
-        return in_array($route, self::WRITE_ROUTES, true) && self::readOnly($user);
+        return in_array($route, self::WRITE_ROUTES, true) && self::cannotPost($user);
     }
 
     public static function deniesPermission(User $user, string $key): bool
     {
-        return in_array($key, self::WRITE_PERMISSIONS, true) && self::readOnly($user);
+        return in_array($key, self::WRITE_PERMISSIONS, true) && self::cannotPost($user);
     }
 }

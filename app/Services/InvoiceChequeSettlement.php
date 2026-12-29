@@ -39,8 +39,9 @@ final class InvoiceChequeSettlement
 
     public static function canHandleFinance(User $actor): bool
     {
-        return $actor->isAdministrator() || $actor->hasAnyRole(['Manager', 'manager', 'finance', 'Accountant'])
-            || $actor->can('finance.approve');
+        return !AccountStatementAccess::cannotPost($actor)
+            && ($actor->isAdministrator() || $actor->hasAnyRole(['Manager', 'manager', 'finance', 'Accountant'])
+                || $actor->can('finance.approve'));
     }
 
     /** Older imports sometimes persisted a Jalali year in a SQL DATE column. */

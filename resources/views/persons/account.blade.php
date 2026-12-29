@@ -24,7 +24,7 @@
         <div class="asd-actions">
             @if($canAddPayment)<button type="button" class="btn asd-primary" id="openSupplierPaymentModalBtn" data-bs-toggle="modal" data-bs-target="#supplierPaymentModal">+ افزودن پرداخت / دریافت</button>@endif
             @if($canAddFinancialDocument)<button type="button" class="btn asd-secondary" data-bs-toggle="modal" data-bs-target="#financialDocumentModal">+ افزودن سند مالی</button>@endif
-            @if(\App\Support\AccountStatementAccess::readOnly(auth()->user()))<span class="badge bg-light text-secondary">فقط مشاهده</span>@endif
+            @if(\App\Support\AccountStatementAccess::cannotPost(auth()->user()))<span class="badge bg-light text-secondary">فقط مشاهده</span>@endif
             <a href="{{ route('account-statements.index') }}" class="btn asd-secondary">بازگشت</a>
         </div>
     </header>

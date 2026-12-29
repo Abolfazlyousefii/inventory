@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Support\PageAccessCatalog;
 use App\Support\SalesQueueAccess;
 use App\Support\SellerReturnsAccess;
+use App\Support\SensitiveAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,6 +23,10 @@ class EnsurePageAccess
         if (! $user) return redirect()->guest(route('login'));
 
         $routeName = $request->route()?->getName();
+        if (SensitiveAccess::deniesRoute($user, $routeName)
+            || ($page && SensitiveAccess::deniesPermission($user, $page['permission']))) {
+            return $this->denied($request, 'شما مجوز انجام این عملیات را ندارید.');
+        }
         if (SellerReturnsAccess::deniesRoute($user, $routeName)) {
             return $this->denied($request, 'شما به این گزارش دسترسی ندارید.');
         }

@@ -54,9 +54,11 @@ $compact=fn($v)=>$fa(number_format($v));
  <header class="scq-modal-head"><h5 id="dayTitle">جزئیات این ماه</h5><button type="button" class="btn btn-outline-secondary btn-sm" data-close="dayDetails">بستن</button></header>
  <div class="scq-modal-body">
   <div class="scq-day-tools" id="dayTools" hidden>
+   @if($canPostCalendar)
    <button type="button" class="btn btn-primary" data-day-create="issuedDialog">＋ چک صادره</button>
    <button type="button" class="btn btn-outline-success" data-day-create="depositDialog">＋ خواباندن چک مشتری</button>
    <button type="button" class="btn scq-promise" data-day-create="promiseDialog">＋ تعهد پرداخت</button>
+   @endif
   </div>
   <p class="scq-note" id="dayCoverage">مانده برنامه‌ریزی‌شده ابتدای ماه: {{ $money($opening['balance']) }}؛ شامل موجودی واقعی بانک نیست.</p>
   @forelse($monthly as $e)
@@ -72,7 +74,7 @@ $compact=fn($v)=>$fa(number_format($v));
     <span class="scq-state scq-state-{{ $e->isBounced()?'bounced':$e->status }}">{{ $e->statusLabel() }}</span>
     @php($manageData=['id'=>$e->id,'kind'=>$e->kind,'party'=>$e->party,'amount'=>$e->amount,'cheque_number'=>$e->cheque_number,'date'=>\Morilog\Jalali\Jalalian::fromDateTime($e->calendarDate())->format('Y/m/d'),'category'=>$e->category,'notes'=>$e->notes,'status'=>$e->status,'version'=>$e->version,'settlement_label'=>$e->settlementLabel(),'source_bounced'=>$e->kind==='deposit' && $e->cheque?->isReturned()])
     <div class="scq-manage-actions" data-manage-entry="{{ json_encode($manageData,JSON_UNESCAPED_UNICODE) }}">
-      @unless($e->isClosed())<button type="button" class="btn btn-outline-primary" data-entry-action="edit">ویرایش</button><button type="button" class="btn btn-outline-success" data-entry-action="status">تعیین وضعیت / لغو</button>@endunless
+      @if($canPostCalendar && !$e->isClosed())<button type="button" class="btn btn-outline-primary" data-entry-action="edit">ویرایش</button><button type="button" class="btn btn-outline-success" data-entry-action="status">تعیین وضعیت / لغو</button>@endif
       <button type="button" class="btn btn-outline-secondary" data-entry-action="history">سابقه</button>
     </div>
    </article>

@@ -516,7 +516,7 @@ class InvoicePaymentController extends Controller
     {
         $user = auth()->user();
 
-        return $user && ! \App\Support\AccountStatementAccess::readOnly($user)
+        return $user && ! \App\Support\AccountStatementAccess::cannotPost($user)
             && ($user->isAdministrator() || $user->hasAnyRole(['Manager', 'manager', 'finance', 'Accountant']) || $user->can('finance.approve'));
     }
 }

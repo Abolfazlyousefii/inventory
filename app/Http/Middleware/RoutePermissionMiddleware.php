@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Http\Middleware\EnsurePageAccess;
 use App\Support\PageAccessCatalog;
 use App\Support\PermissionCatalog;
+use App\Support\SensitiveAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -37,6 +38,10 @@ class RoutePermissionMiddleware
         ];
 
         $routeName = $request->route()?->getName();
+        // Explicit action keys (including settings.edit) skip EnsurePageAccess.
+        if ($permissions !== [] && $request->user()) {
+            abort_if(SensitiveAccess::deniesRoute($request->user(), $routeName), 403);
+        }
 
         if (in_array($routeName, ['dashboard', 'dashboard.preferences.update'], true)) {
             return app(CheckPermission::class)->handle($request, $next, 'dashboard.view');

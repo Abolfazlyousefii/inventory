@@ -105,6 +105,8 @@ class CustomerController extends Controller
         $updated = 0;
         $skippedNoMobile = 0;
         $skippedDuplicateInFile = 0;
+        // Keep contact imports available without allowing an implicit balance reset.
+        $canImportBalances = ! \App\Support\AccountStatementAccess::cannotPost($request->user());
 
         $seenMobiles = [];
 
@@ -197,7 +199,7 @@ class CustomerController extends Controller
                         ),
                         'province_id' => $customer->province_id,
                         'city_id' => $customer->city_id,
-                        'opening_balance' => $balanceAmount ,
+                        ...($canImportBalances ? ['opening_balance' => $balanceAmount] : []),
                     ]);
 
                     $updated++;
@@ -211,7 +213,7 @@ class CustomerController extends Controller
                         'extra_description' => $importDescription,
                         'province_id' => null,
                         'city_id' => null,
-                        'opening_balance' => $openingBalance ?? 0,
+                        'opening_balance' => $canImportBalances ? ($openingBalance ?? 0) : 0,
                     ]);
 
                     $created++;
@@ -225,6 +227,7 @@ class CustomerController extends Controller
                 ->with(
                     'success',
                     "✅ ایمپورت انجام شد. {$created} مشتری جدید ساخته شد، {$updated} مشتری آپدیت شد، {$skippedNoMobile} ردیف بدون موبایل رد شد، {$skippedDuplicateInFile} ردیف تکراری داخل فایل رد شد."
+                    . ($canImportBalances ? '' : ' به‌دلیل سطح دسترسی، مانده‌های مالی از فایل وارد نشدند.')
                 );
         } catch (Throwable $e) {
             DB::rollBack();

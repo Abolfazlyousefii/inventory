@@ -956,6 +956,9 @@ class PageAccessCatalog
 
     public static function userCan(User $user, string $pagePermission): bool
     {
+        if (SensitiveAccess::deniesPermission($user, $pagePermission)) {
+            return false;
+        }
         $queue = SalesQueueAccess::page($user, $pagePermission);
         if ($queue !== null) {
             return $queue;
@@ -976,6 +979,9 @@ class PageAccessCatalog
 
     public static function userCanRoute(User $user, ?string $routeName): bool
     {
+        if (SensitiveAccess::deniesRoute($user, $routeName)) {
+            return false;
+        }
         $queue = SalesQueueAccess::route($user, $routeName);
         if ($queue !== null) {
             return $queue;
@@ -992,7 +998,7 @@ class PageAccessCatalog
             return true;
         }
 
-        if (AccountStatementAccess::deniesRoute($user, $routeName) || WarehouseVoucherAccess::deniesRoute($user, $routeName)) {
+        if (WarehouseVoucherAccess::deniesRoute($user, $routeName)) {
             return false;
         }
 

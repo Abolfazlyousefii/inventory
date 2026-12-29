@@ -699,7 +699,7 @@ class PermissionCatalog
             return false;
         }
 
-        if ($user instanceof User && AccountStatementAccess::deniesPermission($user, $permission)) {
+        if ($user instanceof User && SensitiveAccess::deniesPermission($user, $permission)) {
             return false;
         }
         if ($permission === 'account_statements.view' && $user instanceof User

@@ -414,7 +414,8 @@
             </div>
         @endif
 
-        @if($showDiamond || \Illuminate\Support\Facades\Blade::check('canAnyPermission', ['categories.view','model_lists.view','shipping_methods.view','logs.view','inventory_webhooks.view','settings.edit','page.settings.cny_pricing']))
+        @php($canEditInvoiceBank = auth()->user()->hasPermission('settings.edit') && \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'admin.invoice-payment-settings.edit'))
+        @if($showDiamond || $canEditInvoiceBank || \Illuminate\Support\Facades\Blade::check('canAnyPermission', ['categories.view','model_lists.view','shipping_methods.view','logs.view','inventory_webhooks.view','page.settings.cny_pricing']))
             <div class="sidebar-accordion-item {{ $configActive ? 'is-open' : '' }}" data-accordion-section="config">
                 <button type="button"
                         class="sidebar-section-title sidebar-accordion-trigger {{ $configActive ? 'is-active' : '' }}"
@@ -454,9 +455,9 @@
                                 <a class="sidebar-sublink {{ $is('admin.cny-pricing.*') }}" href="{{ route('admin.cny-pricing.index') }}">قیمت‌گذاری یوآنی</a>
                             @endcanPermission
                         @endif
-                        @canPermission('settings.edit')
+                        @if($canEditInvoiceBank)
                             <a class="sidebar-sublink {{ $is('admin.invoice-payment-settings.*') }}" href="{{ route('admin.invoice-payment-settings.edit') }}">اطلاعات واریز فاکتور مشتری</a>
-                        @endcanPermission
+                        @endif
                     </div>
                 </div>
             </div>

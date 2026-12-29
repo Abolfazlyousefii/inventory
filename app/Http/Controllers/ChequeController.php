@@ -179,7 +179,7 @@ class ChequeController extends Controller
     {
         $user = auth()->user();
 
-        return $user && (
+        return $user && ! \App\Support\AccountStatementAccess::cannotPost($user) && (
             $user->hasAnyRole(['admin', 'finance']) ||
             $user->can('finance.approve')
         );

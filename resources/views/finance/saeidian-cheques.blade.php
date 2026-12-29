@@ -188,7 +188,12 @@ html:has(dialog[open]) {overflow:hidden}
 .scq-entry[data-entry-focus]{outline:2px solid #408ab1;outline-offset:-2px;border-radius:8px;padding-inline:12px}
 </style>
 <div class="scq" dir="rtl">
-<div class="scq-head"><div><h3>تقویم مالی آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button type="button" class="btn btn-outline-primary" onclick="window.print()">چاپ تقویم / PDF</button><button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button></div></div>
+@php($canPostCalendar = !\App\Support\AccountStatementAccess::cannotPost(auth()->user()))
+<div class="scq-head"><div><h3>تقویم مالی آریا</h3><p class="scq-note">تعهدات و تأمین وجه • چک‌های مشتری براساس سررسید • مبالغ به ریال</p></div><div class="scq-actions"><button type="button" class="btn btn-outline-primary" onclick="window.print()">چاپ تقویم / PDF</button>
+@if($canPostCalendar)
+<button class="btn btn-primary" data-open="issuedDialog">＋ ثبت چک صادره</button><button class="btn btn-outline-success" data-open="depositDialog">خواباندن چک مشتری</button><button class="btn scq-promise" data-open="promiseDialog">＋ ثبت تعهد</button>
+@endif
+</div></div>
 @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
 @if($errors->any())<div class="alert alert-danger">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>@endif
 <div id="calendarFeedback" class="scq-feedback" role="status" aria-live="polite"></div>
@@ -341,11 +346,11 @@ const preselected = document.querySelector('#depositSelect [name="selected_chequ
 if(preselected){preselected.checked=true;preselected.dispatchEvent(new Event('change'));}
 @endif
 
-@if(old('kind')==='deposit' || (!old('kind') && (request('dialog')==='deposit' || request()->filled('cheque_id'))))
+@if($canPostCalendar && (old('kind')==='deposit' || (!old('kind') && (request('dialog')==='deposit' || request()->filled('cheque_id')))))
 document.getElementById('depositDialog').showModal();
-@elseif(old('kind')==='promise')
+@elseif($canPostCalendar && old('kind')==='promise')
 document.getElementById('promiseDialog').showModal();
-@elseif(old('kind')==='issued')
+@elseif($canPostCalendar && old('kind')==='issued')
 document.getElementById('issuedDialog').showModal();
 @elseif(request()->filled('entry_id'))
 const linkedEntry = document.querySelector('#dayDetails [data-entry-id="{{ request()->integer('entry_id') }}"], #archiveDetails [data-archived-entry="{{ request()->integer('entry_id') }}"]');
