@@ -25,7 +25,7 @@ class PreinvoiceProductFinderService
 
         $bundleStock = app(PreinvoiceBundleStockService::class);
         $query = Product::query()
-            ->select(['products.id', 'products.is_bundle', 'products.bundle_stock_mode', 'products.name', 'products.code', 'products.short_barcode', 'products.sku', 'products.barcode', 'products.image_path', 'products.category_id'])
+            ->select(['products.id', 'products.is_bundle', 'products.bundle_stock_mode', 'products.name', 'products.code', 'products.short_barcode', 'products.sku', 'products.barcode', 'products.image_path', 'products.updated_at', 'products.category_id'])
             ->with('category:id,name,parent_id')
             ->forErpSales()
             ->withCount(['variants as sellable_variants_count' => fn (Builder $q) => $bundleStock->constrainSalesVariants($q)])
@@ -183,7 +183,7 @@ class PreinvoiceProductFinderService
             'id' => (int) $product->id, 'name' => $product->name, 'title' => $product->name,
             'is_bundle' => (bool) $product->is_bundle, 'bundle_contents' => $bundleParts,
             'code' => $product->code, 'short_code' => $product->short_barcode, 'short_barcode' => $product->short_barcode,
-            'sku' => $product->sku, 'image' => $product->image_path ? route('products.image', ['product' => $product->id]) : null,
+            'sku' => $product->sku, 'image' => $product->catalogImageUrl(), 'thumbnail_url' => $product->catalogImageUrl(true),
             'category' => $product->category ? ['id' => (int) $product->category->id, 'name' => $product->category->name, 'path' => $paths[(int) $product->category_id] ?? $product->category->name] : null,
             'matched_variants_count' => (int) ($product->matched_variants_count ?? 0),
             'matched_variants' => $matched->map(fn (object $variant) => [

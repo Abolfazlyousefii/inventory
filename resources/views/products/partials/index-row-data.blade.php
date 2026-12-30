@@ -1,4 +1,5 @@
 @php
+    $imageUrl = $p->catalogImageUrl();
     $hasVariants = $p->variants && $p->variants->count() > 0;
     $variantsId = 'productVariants' . $p->id . ($mode ?? '');
     $short = $p->short_barcode ?: ((!empty($p->code) && strlen($p->code) >= 6) ? substr($p->code, 2, 4) : null);
@@ -32,7 +33,7 @@
 
 @if(($mode ?? 'desktop') === 'desktop')
 <tr>
-    <td>@if($p->image_path)<a href="{{ route('products.image', $p) }}" target="_blank" class="product-thumb" title="نمایش عکس کالا"><img src="{{ route('products.image', $p) }}" alt="عکس {{ $p->name }}"></a>@else<span class="product-thumb-placeholder" title="بدون عکس">📷</span>@endif</td>
+    <td>@if($imageUrl)<a href="{{ $imageUrl }}" target="_blank" class="product-thumb" title="نمایش عکس کالا"><img loading="lazy" decoding="async" src="{{ $p->catalogImageUrl(true) }}" alt="عکس {{ $p->name }}"></a>@else<span class="product-thumb-placeholder" title="بدون عکس">📷</span>@endif</td>
     <td><a class="truncate fw-bold product-history-link" href="{{ $actionRoutes['stock_ledger'] }}" title="گردش موجودی {{ $p->name }}">{{ $p->name }} ↗</a><div class="small text-muted truncate" title="{{ $p->category?->name ?? 'بدون دسته‌بندی' }}">{{ $p->category?->name ?? 'بدون دسته‌بندی' }}</div></td>
     <td class="mono"><span class="pill pill-gray">{{ $short ?: '—' }}</span></td>
     <td class="mono"><span class="truncate safe-break" title="{{ $sampleBarcode ?: '—' }}">{{ $sampleBarcode ?: '—' }}</span></td>
@@ -47,7 +48,7 @@
 @else
 <div class="mobile-card">
     <div class="mobile-card-top">
-        @if($p->image_path)<a href="{{ route('products.image', $p) }}" target="_blank" class="product-thumb"><img src="{{ route('products.image', $p) }}" alt="عکس {{ $p->name }}"></a>@else<span class="product-thumb-placeholder">📷</span>@endif
+        @if($imageUrl)<a href="{{ $imageUrl }}" target="_blank" class="product-thumb"><img loading="lazy" decoding="async" src="{{ $p->catalogImageUrl(true) }}" alt="عکس {{ $p->name }}"></a>@else<span class="product-thumb-placeholder">📷</span>@endif
         <div class="min-w-0"><a class="mobile-title truncate product-history-link" href="{{ $actionRoutes['stock_ledger'] }}" title="گردش موجودی {{ $p->name }}">{{ $p->name }} ↗</a>@if($isSellable)<span class="sellable-badge active">قابل فروش</span>@else<span class="sellable-badge inactive">غیرفعال</span>@endif</div>
     </div>
     <div class="mobile-meta"><span>کد: <span class="mono">{{ $short ?: '—' }}</span></span><span class="safe-break">بارکد: <span class="mono">{{ $sampleBarcode ?: '—' }}</span></span></div>

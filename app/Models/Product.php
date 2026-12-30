@@ -94,6 +94,17 @@ class Product extends Model
         'site_to_inventory_verified' => 'boolean',
     ];
 
+    public function imageVersion(): string
+    {
+        return substr(hash('sha256', $this->image_path."\0".$this->getRawOriginal('updated_at')), 0, 16);
+    }
+
+    public function catalogImageUrl(bool $thumbnail = false): ?string
+    {
+        return trim((string) $this->image_path) === '' ? null
+            : route('products.image', ['product' => $this->id, 'v' => $this->imageVersion(), 'thumb' => $thumbnail ? 1 : null]);
+    }
+
     public function isManagedBundle(): bool
     {
         return $this->is_bundle && $this->bundle_stock_mode === 'automatic'

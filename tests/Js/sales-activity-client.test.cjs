@@ -24,16 +24,20 @@ test('quota request list exposes a real drawer link and a fragment response targ
   const list = fs.readFileSync(path.join(root, 'resources/views/commercial/sales-activity/quota-requests.blade.php'), 'utf8');
   const detail = fs.readFileSync(path.join(root, 'resources/views/commercial/sales-activity/quota-request-detail.blade.php'), 'utf8');
 
-  assert.match(list, /<a\b[^>]*data-sf-open[^>]*href="\{\{\s*route\('commercial\.sales-activity\.quota-requests\.show'/s);
+  assert.match(list, /<a\b[^>]*data-sf-open[^>]*data-sq-detail="\{\{\s*route\('commercial\.sales-activity\.quota-requests\.show'/s);
+  assert.match(list, /href="\{\{\s*route\('commercial\.special-sales\.index'/);
+  assert.match(fs.readFileSync(filename, 'utf8'), /link\.dataset\.sqDetail\|\|link\.getAttribute\('href'\)/);
   assert.match(detail, /data-sf-fragment/);
 });
 
-test('quota requests tab has one filter form and the panel does not render a duplicate status filter', () => {
+test('only the manager queue renders the quota tab and its filter form', () => {
   const root = path.join(__dirname, '../..');
   const panel = fs.readFileSync(path.join(root, 'resources/views/commercial/sales-activity/panel.blade.php'), 'utf8');
   const quota = fs.readFileSync(path.join(root, 'resources/views/commercial/sales-activity/quota-requests.blade.php'), 'utf8');
 
-  assert.doesNotMatch(panel, /name="quota_status"/);
+  const queue = fs.readFileSync(path.join(root, 'resources/views/sales-workflow/queue-tabs.blade.php'), 'utf8');
+  assert.doesNotMatch(panel, /quota_requests|quota-requests|name="quota_status"|sf-quota-counter/);
+  assert.match(queue, /sq-quota-tab.+sales-workflow\.index.+filter.+quota/);
   assert.equal((quota.match(/data-sf-filter/g) || []).length, 1);
   assert.match(quota, /درخواست فعالی در انتظار اقدام نیست/);
 });

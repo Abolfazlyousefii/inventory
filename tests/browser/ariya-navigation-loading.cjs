@@ -3,7 +3,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 const fixture = `<!doctype html><html dir="rtl" lang="fa"><head>
 <meta charset="utf-8"><link rel="stylesheet" href="/css/page-loading.css">
-<script src="/js/page-loading.js"></script></head><body>
+<script async src="/js/page-loading.js"></script></head><body>
 <h1>آریا</h1><a id="next" href="/next">next</a>
 <a id="ajax" href="/ajax">ajax</a><a id="hash" href="#test">hash</a>
 <a id="pdf" href="/print.pdf">pdf</a><a id="download" href="/download/data">download</a>
@@ -16,7 +16,6 @@ async function check(browser, width) {
     const page = await browser.newPage({viewport: {width, height: 800}});
     const errors = [];
     let release;
-    const pending = new Promise(resolve => { release = resolve; });
     page.on('pageerror', e => errors.push(e.message));
     await page.route('http://app.test/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -24,15 +23,27 @@ async function check(browser, width) {
             return route.fulfill({path: 'public'+path});
         }
         if (path === '/hold.js') {
-            await pending;
+            await new Promise(resolve => { release = resolve; });
             return route.fulfill({contentType:'application/javascript', body:''});
         }
         const hold = path === '/slow' ? '<script src="/hold.js"></script>' : '';
-        return route.fulfill({body: fixture.replace('</body>',hold+'</body>'), contentType: 'text/html; charset=utf-8'});
+        const html = path === '/login' ? fixture.replace('<script async', '<script async data-guest') : fixture;
+        return route.fulfill({body: html.replace('</body>',hold+'</body>'), contentType: 'text/html; charset=utf-8'});
     });
     const loader = page.locator('.app-page-loading');
     const rail = page.locator('.app-page-loading__rail');
     const noLoader = async label => assert.equal(await loader.count(), 0, label);
+    const slowOpen = async () => {
+        await page.goto('http://app.test/slow',{waitUntil:'commit'});
+        await page.locator('#save').waitFor({state:'attached'});
+        await noLoader('startup delay');
+        await loader.waitFor({state:'visible', timeout:2000});
+    };
+    const finishOpen = async () => {
+        release();
+        await page.waitForLoadState('domcontentloaded');
+        await noLoader('page is ready');
+    };
     const signal = name => page.evaluate(name => window.dispatchEvent(new Event(name)), name);
     const nav = id => page.evaluate(id => {
         const e = new Event('click', {bubbles:true, cancelable:true});
@@ -76,10 +87,14 @@ async function check(browser, width) {
     await noLoader('page hidden');
 
     await page.emulateMedia({reducedMotion:'no-preference'});
-    await page.goto('http://app.test/slow',{waitUntil:'commit'});
-    await page.locator('#save').waitFor({state:'attached'});
-    await noLoader('startup delay');
-    await loader.waitFor({state:'visible', timeout:2000});
+    await slowOpen();
+    assert.equal(await loader.locator('svg').count(),0,'No splash after a fast opening');
+    assert.equal(await loader.evaluate(e=>getComputedStyle(e).pointerEvents),'none');
+    assert((await loader.boundingBox()).height <= 4);
+    await finishOpen();
+
+    await page.goto('http://app.test/login');
+    await slowOpen();
     assert.equal(await loader.getAttribute('role'),'status');
     await page.evaluate(()=>document.fonts.ready);
     assert(await page.evaluate(()=>[...document.fonts].some(f=>f.family.includes('Outfit Loading') && f.status==='loaded')));
@@ -96,9 +111,16 @@ async function check(browser, width) {
     assert.equal(await loader.isVisible(),false);
     await page.emulateMedia({media:'screen',reducedMotion:'reduce'});
     assert.equal(await loader.evaluate(e=>e.getAnimations({subtree:true}).length),0);
-    release();
-    await page.waitForLoadState('domcontentloaded');
-    await noLoader('page is ready');
+    await finishOpen();
+    await slowOpen();
+    assert.equal(await loader.locator('svg').count(),0,'Only one opening after login');
+    await finishOpen();
+    await page.addInitScript(() => Object.defineProperty(window, 'sessionStorage', {
+        get() { throw new DOMException('Storage disabled', 'SecurityError'); },
+    }));
+    await slowOpen();
+    assert.equal(await loader.evaluate(e=>getComputedStyle(e).pointerEvents),'none','Storage blocked');
+    await finishOpen();
     assert.deepEqual(errors,[]);
     await page.close();
 }

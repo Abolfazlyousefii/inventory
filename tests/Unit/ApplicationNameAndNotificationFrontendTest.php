@@ -112,8 +112,8 @@ class ApplicationNameAndNotificationFrontendTest extends TestCase
         $this->assertStringContainsString('state.controller?.abort()', $script);
         $this->assertStringContainsString('sequence === state.sequence', $script);
         $this->assertStringContainsString('badge.textContent = faNumber(count)', $script);
-        $this->assertStringContainsString('document.hidden ? 60000 : 30000', $script);
-        $this->assertStringContainsString('refresh().finally(schedule)', $script);
+        $this->assertStringContainsString("document.addEventListener('visibilitychange', poll)", $script);
+        $this->assertStringContainsString('if (canPoll()) state.timer = window.setTimeout(poll, 30000)', $script);
         $this->assertStringContainsString('data-notification-count', $layout);
         $this->assertStringContainsString('data-notification-read-all', $layout);
         $this->assertStringNotContainsString('Promise.all', $script);

@@ -28,6 +28,16 @@ class ActivityObserver
 
     public function updated(Model $model): void
     {
+        // Keep the site's freshness timestamp, without copying an unchanged
+        // customer into the audit log on every automatic sync.
+        if ($model instanceof Customer
+            && $model->sync_source === 'site_registration'
+            && $model->wasChanged('synced_at')
+            && !array_diff(array_keys($model->getChanges()), ['synced_at', 'updated_at'])
+            && auth()->guest()) {
+            return;
+        }
+
         ActivityLogger::log('updated', $model, $this->description('updated', $model), [
             'changes' => $model->getChanges(),
             'original' => $model->getOriginal(),

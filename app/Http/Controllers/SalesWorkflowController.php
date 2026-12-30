@@ -9,7 +9,10 @@ use App\Models\User;
 use App\Services\PreinvoiceReservationExpiryService;
 use App\Services\PreinvoiceReservationService;
 use App\Services\ReceivedChequeRegister;
+use App\Services\SalesActivity\QuotaInbox;
 use App\Services\SalesPrintDocumentService;
+use App\Services\SalesQuotaAccess;
+use App\Services\SalesQuotaApprovalService;
 use App\Services\SalesWorkflow\CustomerCashCredit;
 use App\Services\SalesWorkflow\FinalizeSale;
 use App\Services\SalesWorkflow\ManagerReview;
@@ -32,10 +35,19 @@ final class SalesWorkflowController extends Controller
     {
         abort_unless(SalesWorkflow::enabled(), 404);
         abort_unless(SalesWorkflow::canReview($request->user(), 'manager'), 403);
-        $request->validate(['q' => 'nullable|string|max:120', 'filter' => 'nullable|in:all,returned,urgent,archive']);
-        app(PreinvoiceReservationExpiryService::class)->releaseOverdueSalesOrders();
+        $request->validate(['q' => 'nullable|string|max:120', 'filter' => 'nullable|in:all,returned,urgent,archive,quota']);
         $q = trim(PhoneNormalizer::normalizeDigits((string) $request->query('q')));
         $filter = $request->query('filter') ?: 'all';
+        $canViewQuotaRequests = app(SalesQuotaAccess::class)->canApprove($request->user())
+            && PageAccessCatalog::userCanRoute($request->user(), 'commercial.sales-activity.quota-requests.show');
+        if ($filter === 'quota') {
+            abort_unless($canViewQuotaRequests, 403);
+            $filters = $request->validate(QuotaInbox::FILTERS + ['page' => 'nullable|integer|min:1']);
+            $quota = app(QuotaInbox::class)->panel($request->user(), $filters);
+            $q = '';
+        } else {
+            app(PreinvoiceReservationExpiryService::class)->releaseOverdueSalesOrders();
+        }
         $deadline = now()->addHours(2);
         $base = PreinvoiceOrder::query()
             ->when($q !== '', fn ($query) => $query->where(fn ($s) => $s
@@ -50,12 +62,21 @@ final class SalesWorkflowController extends Controller
                 ->whereIn('sales_stage', ['finance', 'completed', 'returned'])
                 ->orWhere('status', '<>', PreinvoiceOrder::STATUS_PENDING_FINANCE));
         $counts->archive_count = (clone $archive)->count();
-        $total = (int) match ($filter) {
-            'returned' => $counts->returned_count,
-            'urgent' => $counts->urgent_count,
-            'archive' => $counts->archive_count,
-            default => $counts->total,
-        };
+        $tabs = [
+            'all' => ['در انتظار بررسی', $counts->total],
+            'returned' => ['برگشت از مالی', $counts->returned_count],
+            'urgent' => ['کمتر از ۲ ساعت', $counts->urgent_count],
+            'archive' => ['بایگانی', $counts->archive_count],
+        ];
+        $data = compact('q', 'filter', 'counts', 'deadline', 'canViewQuotaRequests', 'tabs');
+        if ($filter === 'quota') {
+            return response()->view($request->ajax() ? 'sales-workflow.quota-panel' : 'sales-workflow.index', $data + $quota)
+                ->header('Cache-Control', 'private, no-store');
+        }
+        if ($canViewQuotaRequests) {
+            $data['quotaPendingCount'] = app(SalesQuotaApprovalService::class)->pendingCount($request->user());
+        }
+        $total = (int) $tabs[$filter][1];
         $page = min(max(1, (int) filter_var($request->query('page'), FILTER_VALIDATE_INT)), max(1, (int) ceil($total / 30)));
         $orders = ($filter === 'archive' ? $archive : $query)->with(['creator', 'seller'])->withSum('items', 'quantity')
             ->when($filter === 'returned', fn ($query) => $query->whereNotNull('sales_terms'))
@@ -64,7 +85,7 @@ final class SalesWorkflowController extends Controller
                 fn ($query) => $query->orderBy('stock_frozen_until')->orderBy('id'))
             ->paginate(30, ['*'], 'page', $page, $total)->appends(['filter' => $filter, 'q' => $q]);
 
-        return response()->view('sales-workflow.index', compact('orders', 'q', 'filter', 'counts', 'deadline'))
+        return response()->view('sales-workflow.index', $data + compact('orders'))
             ->header('Cache-Control', 'private, no-store');
     }
 

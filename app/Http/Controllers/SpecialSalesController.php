@@ -25,11 +25,11 @@ final class SpecialSalesController extends Controller
             'seller_id'=>null, 'from'=>null, 'to'=>null,
         ]);
         $selected = null;
-        $canAct = $otpReady = $proposal = false;
+        $canAct = $otpReady = $proposal = $systemApproval = false;
         $items = collect();
         if (isset($data['request'])) {
             $scope = $executive ? $access->reviewQueue($user) : $access->assignedRequests($user);
-            $selected = $scope->with(['customer','seller','requester','approver','order'])
+            $selected = $scope->with(['customer','seller','requester','forwardedBy:id,name','decidedBy:id,name','order'])
                 ->where('uuid', $data['request'])->firstOrFail();
             $selected->display_status = $service->displayStatus($selected);
             $items = collect($selected->items_snapshot);
@@ -41,7 +41,8 @@ final class SpecialSalesController extends Controller
                         $live = $service->assessmentForApproval($selected, $selected->order, $rule, false);
                         $items = collect($live['results']);
                         $canAct = true;
-                        $otpReady = $service->hasUsableChallenge($selected, $user, $request->session()->getId());
+                        $systemApproval = !$selected->requiresExecutive() && $access->canApproveSystem($user);
+                        $otpReady = !$systemApproval && $service->hasUsableChallenge($selected, $user, $request->session()->getId());
                     } catch (ValidationException) {
                         $selected->display_status = 'stale';
                     }
@@ -49,7 +50,7 @@ final class SpecialSalesController extends Controller
             }
         }
         return response()->view('commercial.special-sales', compact('rows', 'history', 'search', 'executive',
-            'selected', 'canAct', 'items', 'otpReady', 'proposal'))->header('Cache-Control', 'private, no-store');
+            'selected', 'canAct', 'items', 'otpReady', 'systemApproval', 'proposal'))->header('Cache-Control', 'private, no-store');
     }
 
     public function decide(Request $request, string $uuid, SalesQuotaAccess $access, SalesQuotaApprovalService $service)
@@ -59,7 +60,7 @@ final class SpecialSalesController extends Controller
         $secret = $request->input('code');
         $request->request->remove('code');
         $data = $request->validate([
-            'action' => 'required|in:forward,reject,otp,approve',
+            'action' => 'required|in:forward,reject,otp,approve,system_approve',
             'version' => 'required|integer|min:1', 'reason' => 'nullable|string|max:1500',
         ]);
         $version = (int) $data['version'];
@@ -70,6 +71,18 @@ final class SpecialSalesController extends Controller
             case 'forward':
                 $result = $service->forward($user, $uuid, $version, $reason);
                 $message = 'درخواست برای مهندس دست‌آموز ارسال شد.';
+                if ($request->expectsJson()) {
+                    // A referral changes the reviewer, not the approval status.
+                    $forwarded = $result->status === 'pending' && $result->executive_id && $result->forwarded_at;
+                    return response()->json([
+                        'ok' => $forwarded,
+                        'uuid' => $result->uuid,
+                        'version' => $result->version,
+                        'status' => $result->status,
+                        'stage' => $forwarded ? 'executive' : null,
+                        'message' => $forwarded ? $message : 'سفارش تغییر کرده و درخواست نیاز به بررسی دوباره دارد.',
+                    ], $forwarded ? 200 : 409)->header('Cache-Control', 'private, no-store');
+                }
                 break;
             case 'reject':
                 $result = $service->reject($user, $uuid, $reason, $version);
@@ -78,12 +91,17 @@ final class SpecialSalesController extends Controller
             case 'otp':
                 $service->sendOtp($user, $uuid, $session, $version);
                 return redirect()->route($route, ['request'=>$uuid])->with('quota_notice', 'کد تأیید به شمارهٔ ثبت‌شدهٔ شما ارسال شد.');
+            case 'system_approve':
             case 'approve':
-                $code = is_string($secret) ? PhoneNormalizer::normalizeDigits(trim($secret)) : '';
-                if (!preg_match('/^[0-9]{6}$/D', $code)) {
-                    throw ValidationException::withMessages(['otp'=>'کد شش‌رقمی پیامک را وارد کنید.']);
+                if ($data['action'] === 'system_approve') {
+                    $result = $service->approveSystem($user, $uuid, $version);
+                } else {
+                    $code = is_string($secret) ? PhoneNormalizer::normalizeDigits(trim($secret)) : '';
+                    if (!preg_match('/^[0-9]{6}$/D', $code)) {
+                        throw ValidationException::withMessages(['otp'=>'کد شش‌رقمی پیامک را وارد کنید.']);
+                    }
+                    $result = $service->approve($user, $uuid, $code, $session, $version);
                 }
-                $result = $service->approve($user, $uuid, $code, $session, $version);
                 $message = $result->auto_submitted_at ? 'سهمیه تأیید و پیش‌فاکتور به صف مدیر فروش ارسال شد.'
                     : 'سهمیه تأیید شد. فروشنده باید همین پیش‌فاکتور را ثبت نهایی کند.';
                 break;

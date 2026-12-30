@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
+    \Tests\Support\InventorySqliteTestSchema::forReservationProductLookup();
     config()->set('services.sales_server.sync_enabled', false);
 });
 

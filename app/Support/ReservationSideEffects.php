@@ -2,7 +2,9 @@
 
 namespace App\Support;
 
+use App\Services\InventoryCountFreezeService;
 use App\Services\ReservationProjectionService;
+use App\Services\WarehouseStockService;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use Throwable;
@@ -35,7 +37,6 @@ final class ReservationSideEffects
         // choose one transaction as a deadlock victim. Laravel retries only
         // when the transaction is configured with more than one attempt.
         return DB::transaction(function () use ($callback): mixed {
-            app(\App\Services\InventoryCountFreezeService::class)->fence();
             $outermost = self::$affectedProducts === null;
             $previous = self::$affectedProducts;
             if ($outermost) {
@@ -43,7 +44,9 @@ final class ReservationSideEffects
             }
 
             try {
-                $result = self::run($callback);
+                $result = app(InventoryCountFreezeService::class)->withReservationFence(
+                    fn () => WarehouseStockService::withinReservation(fn () => self::run($callback))
+                );
                 if ($outermost && self::$affectedProducts !== []) {
                     $ids = array_keys(self::$affectedProducts);
                     sort($ids, SORT_NUMERIC);

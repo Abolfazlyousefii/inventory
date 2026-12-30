@@ -270,7 +270,11 @@ class PreinvoiceApiController extends Controller
             }
         }
 
-        $bundleStock = app(PreinvoiceBundleStockService::class);
+        // The loaded relation already scopes variants to this product. Keep the
+        // original service for bundle rules and request-driven site hold expiry.
+        $centralStocks = $channelBlocked || $stocktakeBlocked || $product->is_bundle || config('services.request_driven_site_stock', false)
+            ? null
+            : $this->centralVariantStocks($product, $centralWarehouseId);
         $payload = [
             'id' => $product->id,
             'title' => $product->name,
@@ -287,9 +291,11 @@ class PreinvoiceApiController extends Controller
             'quantity' => $channelBlocked || $stocktakeBlocked ? 0 : ((bool) $product->is_bundle && $product->bundle_stock_mode === 'automatic'
                 ? $product->variants->sum(fn ($variant) => $bundleStock->free((int) $product->id, (int) $variant->id)) : $centralStock),
 
-            'varieties' => $product->variants->map(function ($v) use ($product, $bundleStock, $reservedByVariant, $currentPreinvoiceItemVariantIds, $stocktakeBlocked, $showroomId, $showroomStocks, $showroomReserved, $channelBlocked) {
+            'varieties' => $product->variants->map(function ($v) use ($product, $bundleStock, $centralStocks, $reservedByVariant, $currentPreinvoiceItemVariantIds, $stocktakeBlocked, $showroomId, $showroomStocks, $showroomReserved, $channelBlocked) {
                 $isSellableVariant = ! $channelBlocked && ! $stocktakeBlocked && (bool) ($v->is_active ?? false) && (bool) ($v->sales_enabled ?? false);
-                $freeStock = $isSellableVariant ? $bundleStock->free((int) $product->id, (int) $v->id) : 0;
+                $freeStock = ! $isSellableVariant ? 0 : ($centralStocks === null
+                    ? $bundleStock->free((int) $product->id, (int) $v->id)
+                    : ($centralStocks[$v->id] ?? 0));
                 $totalReservedIncludingCurrent = max(0, (int) ($v->reserved ?? 0));
                 $currentTokenReserved = max(0, (int) ($reservedByVariant[(int) $v->id] ?? 0));
                 $reservedByOthers = max(0, $totalReservedIncludingCurrent - $currentTokenReserved);
@@ -338,6 +344,28 @@ class PreinvoiceApiController extends Controller
         ];
 
         return response()->json(['data' => ['product' => $payload]]);
+    }
+
+    /** @return array<int, int>|null */
+    private function centralVariantStocks(Product $product, int $warehouseId): ?array
+    {
+        $rows = WarehouseStock::query()
+            ->where('warehouse_id', $warehouseId)
+            ->where('product_id', $product->id)
+            ->whereIntegerInRaw('product_variant_id', $product->variants->modelKeys())
+            ->toBase()->get(['product_variant_id', 'quantity']);
+
+        $stock = [];
+        foreach ($rows as $row) {
+            $id = (int) $row->product_variant_id;
+            if (isset($stock[$id])) {
+                // Legacy duplicate rows must retain the original single-row lookup.
+                return null;
+            }
+            $stock[$id] = max(0, (int) $row->quantity);
+        }
+
+        return $stock;
     }
 
     public function syncDraftReservation(Request $request)

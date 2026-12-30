@@ -13,6 +13,9 @@ use Illuminate\Validation\ValidationException;
 
 class ProductSalesStatusService
 {
+    // Keep each 13-column history insert below even a 999-parameter limit.
+    private const HISTORY_BATCH_SIZE = 64;
+
     /** @param array<int, int|string> $variantIds */
     public function change(int $productId, string $action, string $scope, array $variantIds, string $reasonType, ?string $reasonText, User $actor): ProductDeactivationDocument
     {
@@ -90,8 +93,9 @@ class ProductSalesStatusService
             ]);
             $document->update(['document_number' => 'SS-'.now()->format('Ymd').'-'.str_pad((string) $document->id, 6, '0', STR_PAD_LEFT)]);
 
-            foreach ($targets as $variant) {
-                ProductDeactivationDocumentItem::create([
+            foreach ($targets->chunk(self::HISTORY_BATCH_SIZE) as $batch) {
+                $now = now();
+                ProductDeactivationDocumentItem::query()->insert($batch->map(fn (ProductVariant $variant) => [
                     'document_id' => $document->id,
                     'action_type' => $action,
                     'scope_type' => $scope,
@@ -103,13 +107,23 @@ class ProductSalesStatusService
                     'new_sales_enabled' => $desired,
                     'product_name_snapshot' => $product->name,
                     'variant_name_snapshot' => $variant->variant_name,
-                ]);
-                $variant->update(['sales_enabled' => $desired]);
-                // Never calculate the parent's status from a value that a model
-                // observer might have changed during persistence.
-                $variant->refresh();
-                if ((bool) $variant->sales_enabled !== $desired) {
-                    throw new \RuntimeException('وضعیت واقعی تنوع با سند تغییر وضعیت فروش مطابقت ندارد.');
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ])->values()->all());
+
+                // Individual saves retain the existing audit and site-sync observers.
+                foreach ($batch as $variant) {
+                    $variant->update(['sales_enabled' => $desired]);
+                }
+
+                // Re-read the locked rows together before deriving the parent's status.
+                $saved = ProductVariant::query()->useWritePdo()->whereKey($batch->modelKeys())->get()->keyBy('id');
+                foreach ($batch as $variant) {
+                    $row = $saved->get($variant->id);
+                    if (! $row || (bool) $row->sales_enabled !== $desired) {
+                        throw new \RuntimeException('وضعیت واقعی تنوع با سند تغییر وضعیت فروش مطابقت ندارد.');
+                    }
+                    $variant->setRawAttributes($row->getAttributes(), true);
                 }
             }
 

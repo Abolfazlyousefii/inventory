@@ -11,24 +11,18 @@ class InventoryWebhookService
 {
     public static function send(string $event, array $payload): void
     {
-        self::processPending();
-
-        if (
-            !Schema::hasTable('inventory_webhook_settings') ||
-            !Schema::hasTable('inventory_webhook_logs')
-        ) {
+        $setting = self::activeSetting();
+        if (! $setting) {
             return;
         }
 
-        $setting = InventoryWebhookSetting::query()->latest('id')->first();
-
-        if (
-            !$setting ||
-            !$setting->is_enabled ||
-            empty($setting->endpoint_url) ||
-            empty($setting->secret)
-        ) {
-            return;
+        // A retry can involve a slow external request. Recheck the destination
+        // after that wait, but avoid duplicate reads when there was no work.
+        if (self::retryPending($setting)) {
+            $setting = self::activeSetting();
+            if (! $setting) {
+                return;
+            }
         }
 
         $log = InventoryWebhookLog::create([
@@ -46,11 +40,18 @@ class InventoryWebhookService
 
     public static function processPending(): void
     {
+        if ($setting = self::activeSetting()) {
+            self::retryPending($setting);
+        }
+    }
+
+    private static function activeSetting(): ?InventoryWebhookSetting
+    {
         if (
             !Schema::hasTable('inventory_webhook_settings') ||
             !Schema::hasTable('inventory_webhook_logs')
         ) {
-            return;
+            return null;
         }
 
         $setting = InventoryWebhookSetting::query()->latest('id')->first();
@@ -61,10 +62,15 @@ class InventoryWebhookService
             empty($setting->endpoint_url) ||
             empty($setting->secret)
         ) {
-            return;
+            return null;
         }
 
-        InventoryWebhookLog::query()
+        return $setting;
+    }
+
+    private static function retryPending(InventoryWebhookSetting $setting): bool
+    {
+        $logs = InventoryWebhookLog::query()
             ->where('status', 'pending')
             ->where(function ($query) {
                 $query->whereNull('next_retry_at')
@@ -72,11 +78,12 @@ class InventoryWebhookService
             })
             ->orderBy('id')
             ->limit(30)
-            ->get()
-            ->each(
-                fn (InventoryWebhookLog $log) =>
-                self::dispatchLog($log, $setting)
-            );
+            ->get();
+        foreach ($logs as $log) {
+            self::dispatchLog($log, $setting);
+        }
+
+        return $logs->isNotEmpty();
     }
 
     private static function dispatchLog(

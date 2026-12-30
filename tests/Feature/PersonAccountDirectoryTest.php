@@ -47,7 +47,8 @@ it('keeps supplier role visible when searching a shared person by its customer n
     Supplier::create(['name' => 'عنوان متفاوت تأمین', 'phone' => '09125556677']);
     $response = $this->get(route('persons.index', ['q' => 'نام مشتری مشترک', 'role' => 'both']));
     $response->assertOk();
-    expect($response->viewData('people')->total())->toBe(1)
+    expect($response->viewData('people'))->toHaveCount(1)
+        ->and($response->viewData('people')->hasMorePages())->toBeFalse()
         ->and($response->viewData('people')->items()[0]['is_supplier'])->toBeTrue();
 });
 

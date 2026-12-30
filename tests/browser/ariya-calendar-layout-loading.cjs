@@ -11,7 +11,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   for(const [selector,label] of [['.scq-day-balance .scq-funded','ت'],['.scq-day-balance .scq-unfunded','ک']]){const rows=await page.locator(selector).allTextContents();assert(rows.length>0);assert(rows.every(s=>s.trim().startsWith(label+' ')));}
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:`tmp/ariya-calendar-wide-${width}.png`,fullPage:true});await page.emulateMedia({media:'print'});assert(await page.locator('#chequeCalendar').isVisible());assert.equal(await page.locator('.scq-export').isVisible(),false);assert(await page.locator('.scq-summary').isVisible());await page.pdf({path:`tmp/ariya-calendar-print-${width}.pdf`,preferCSSPageSize:true,printBackground:true});await page.close();
  }
- const page=await browser.newPage();await page.setContent('<base href="http://localhost/"><style>'+fs.readFileSync('public/css/page-loading.css','utf8')+'</style><button>test</button>');
+ const page=await browser.newPage();
+ await page.route('http://app.test/**',route=>route.fulfill({contentType:'text/html',body:'<style>'+fs.readFileSync('public/css/page-loading.css','utf8')+'</style><button>test</button>'}));
+ await page.goto('http://app.test/');
  await page.evaluate(()=>Object.defineProperty(document,'readyState',{configurable:true,get:()=> 'loading'}));
  await page.addScriptTag({path:'public/js/page-loading.js'});
  const loader=page.getByRole('status',{name:'در حال بارگذاری'});

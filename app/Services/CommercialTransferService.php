@@ -4,17 +4,23 @@ namespace App\Services;
 
 use App\Models\CommercialTransferDocument;
 use App\Models\Customer;
+use App\Models\CustomerAssignment;
 use App\Models\Invoice;
+use App\Models\PreinvoiceOrder;
 use App\Models\SellerReassignmentAudit;
 use App\Models\SellerSalesDocumentItem;
 use App\Models\User;
 use App\Support\ActivityLogger;
 use App\Support\PageAccessCatalog;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CommercialTransferService
 {
+    private const CUSTOMER_TRANSFER_ACTIONS = ['customer_seller_transferred', 'customer_seller_assigned', 'customer_transfer_cancelled'];
+
     public function __construct(private readonly CustomerOwnership $ownership, private readonly SalesDocumentSellerReassignmentService $invoiceTransfers) {}
 
     public function allowed(User $user, string $kind): bool
@@ -34,17 +40,129 @@ class CommercialTransferService
         return ($kind === 'customer' ? Customer::query() : Invoice::query())->lockForUpdate()->findOrFail($id);
     }
 
+    /** Search only. All document mutations must re-read the target and snapshot under lock. */
+    public function searchSnapshots(string $kind, Collection $targets): array
+    {
+        if ($targets->isEmpty()) {
+            return [];
+        }
+
+        $ids = $targets->modelKeys();
+        $snapshots = [];
+        if ($kind === 'customer') {
+            $revisions = $this->customerSearchRevisions($ids);
+            foreach ($targets as $target) {
+                $snapshots[$target->id] = $this->customerSnapshot($target->assignment, $revisions->get($target->id));
+            }
+
+            return $snapshots;
+        }
+
+        $claims = SellerSalesDocumentItem::query()->whereIn('active_invoice_id', $ids)->orderBy('id')
+            ->get()->groupBy('active_invoice_id')->map(fn ($items) => $items->map->getAttributes()->all());
+        $revisions = SellerReassignmentAudit::query()->whereIn('invoice_id', $ids)
+            ->selectRaw('invoice_id, MAX(id) AS revision')->groupBy('invoice_id')
+            ->pluck('revision', 'invoice_id');
+        foreach ($targets as $target) {
+            $snapshots[$target->id] = $this->invoiceSnapshot(
+                $target, $target->preinvoiceOrder, $claims->get($target->id, []), $revisions->get($target->id)
+            );
+        }
+
+        return $snapshots;
+    }
+
+    /**
+     * The activity log can contain thousands of unrelated events per customer.
+     * Use the covering subject index to identify large, stable history segments.
+     * The newest segment is always read live. Mutations never use this cache.
+     */
+    private function customerSearchRevisions(array $ids): \Illuminate\Support\Collection
+    {
+        $logs = DB::table('activity_logs')->where('subject_type', Customer::class)->whereIn('subject_id', $ids);
+        $revisions = (clone $logs)->whereIn('action', self::CUSTOMER_TRANSFER_ACTIONS)
+            ->selectRaw('subject_id, MAX(id) AS revision')->groupBy('subject_id');
+
+        $boundary = intdiv((int) DB::table('activity_logs')->max('id'), 100000) * 100000;
+        if ($boundary === 0) {
+            return $revisions->pluck('revision', 'subject_id');
+        }
+
+        // A late insert or a purge changes the key even when the last ID is unchanged.
+        $history = $logs->where('id', '<=', $boundary)->groupBy('subject_id')
+            ->selectRaw('subject_id, COUNT(*) AS entries, MAX(id) AS last_id')
+            ->havingRaw('COUNT(*) >= 1000')->get();
+        if ($history->isEmpty()) {
+            return $revisions->pluck('revision', 'subject_id');
+        }
+
+        $keys = $history->mapWithKeys(fn ($row) => [
+            $row->subject_id => "transfer:customer:v1:{$row->subject_id}:{$row->entries}:{$row->last_id}",
+        ]);
+        $cached = rescue(fn () => Cache::many($keys->values()->all()));
+        if ($cached === null) {
+            return $revisions->pluck('revision', 'subject_id');
+        }
+        $missing = $keys->filter(fn ($key) => ! isset($cached[$key]));
+        if ($missing->isNotEmpty()) {
+            $old = (clone $revisions)->whereIn('subject_id', $missing->keys()->all())
+                ->where('id', '<=', $boundary)->pluck('revision', 'subject_id');
+            $entries = [];
+            foreach ($missing as $id => $key) {
+                $entries[$key] = $old->get($id) ?? 0;
+            }
+            rescue(fn () => Cache::putMany($entries, now()->addHours(12)));
+            $cached = array_replace($cached, $entries);
+        }
+
+        $small = array_values(array_diff($ids, $keys->keys()->all()));
+        $live = $revisions->where(function ($query) use ($boundary, $small) {
+            $query->where('id', '>', $boundary);
+            if ($small) {
+                $query->orWhereIn('subject_id', $small);
+            }
+        })->pluck('revision', 'subject_id');
+        foreach ($keys as $id => $key) {
+            if (! $live->has($id) && $cached[$key]) {
+                $live->put($id, $cached[$key]);
+            }
+        }
+
+        return $live;
+    }
+
     public function snapshot(string $kind, $target): array
     {
         if ($kind === 'customer') {
             $assignment = $target->assignment()->lockForUpdate()->first();
+            $revision = DB::table('activity_logs')->where('subject_type', Customer::class)
+                ->where('subject_id', $target->id)->whereIn('action', self::CUSTOMER_TRANSFER_ACTIONS)->max('id');
 
-            return ['seller_id' => $assignment?->seller_id, 'version' => $assignment?->version ?? 0, 'stamp' => hash('sha256', json_encode([$assignment?->getAttributes(), DB::table('activity_logs')->where('subject_type', Customer::class)->where('subject_id', $target->id)->whereIn('action', ['customer_seller_transferred', 'customer_seller_assigned', 'customer_transfer_cancelled'])->max('id')]))];
+            return $this->customerSnapshot($assignment, $revision);
         }
         $order = $target->preinvoiceOrder()->lockForUpdate()->first();
         $claims = SellerSalesDocumentItem::query()->where('active_invoice_id', $target->id)->orderBy('id')->get()->map->getAttributes()->all();
 
-        $snapshot = ['seller_id' => $target->effective_seller_id ? (int) $target->effective_seller_id : null, 'invoice_seller_id' => $target->seller_id, 'preinvoice_seller_id' => $order?->seller_id, 'stamp' => hash('sha256', json_encode([$target->getAttributes(), $order?->getAttributes(), $claims, SellerReassignmentAudit::where('invoice_id', $target->id)->max('id')]))];
+        return $this->invoiceSnapshot($target, $order, $claims, SellerReassignmentAudit::where('invoice_id', $target->id)->max('id'));
+    }
+
+    private function customerSnapshot(?CustomerAssignment $assignment, int|string|null $revision): array
+    {
+        return [
+            'seller_id' => $assignment?->seller_id,
+            'version' => $assignment?->version ?? 0,
+            'stamp' => hash('sha256', json_encode([$assignment?->getAttributes(), $revision])),
+        ];
+    }
+
+    private function invoiceSnapshot(Invoice $target, ?PreinvoiceOrder $order, array $claims, int|string|null $revision): array
+    {
+        $snapshot = [
+            'seller_id' => $target->effective_seller_id ? (int) $target->effective_seller_id : null,
+            'invoice_seller_id' => $target->seller_id,
+            'preinvoice_seller_id' => $order?->seller_id,
+            'stamp' => hash('sha256', json_encode([$target->getAttributes(), $order?->getAttributes(), $claims, $revision])),
+        ];
         // Keep existing document tokens and the real pre-transfer seller intact.
         if ($responsible = $target->siteResponsibleId()) {
             $snapshot['site_responsible_id'] = $responsible;

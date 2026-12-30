@@ -2,6 +2,23 @@
     'use strict';
     if (window.ariyaPageLoadingInstalled) return;
     window.ariyaPageLoadingInstalled = true;
+    // A fast first page also counts as an opening. Don't defer its splash
+    // until the user happens to encounter a slower page in the same tab.
+    const firstOpen = (() => {
+        const key = 'ariya:workspace-open';
+        try {
+            if (document.currentScript?.hasAttribute('data-guest')) {
+                sessionStorage.removeItem(key);
+                return false;
+            }
+            if (sessionStorage.getItem(key)) return false;
+            sessionStorage.setItem(key, '1');
+            return true;
+        } catch {
+            // Restricted storage must never leave the workspace covered.
+            return false;
+        }
+    })();
     // The central lettering of the company seal, drawn without an image request.
     const signature = `
         <svg class="app-page-loading__mark" viewBox="183 57 280 485" aria-hidden="true" focusable="false">
@@ -88,7 +105,7 @@
         if (['csv','print','pdf','xlsx'].includes(format) || !isPageUrl(event.submitter?.getAttribute('formaction') || form.action)) return;
         window.setTimeout(() => { if (!event.defaultPrevented) schedule(); }, 0);
     });
-    if (document.readyState === 'loading') schedule(false);
+    if (document.readyState === 'loading') schedule(!firstOpen);
     document.addEventListener('DOMContentLoaded', finish, {once:true});
     window.addEventListener('load', finish, {once:true});
     window.addEventListener('pageshow', finish);

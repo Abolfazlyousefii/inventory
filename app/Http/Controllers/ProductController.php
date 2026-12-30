@@ -17,7 +17,9 @@ use App\Services\WarehouseStockService;
 use App\Support\BundleFormPayload;
 use App\Support\BundlePublication;
 use App\Support\PermissionCatalog;
+use App\Support\ProductThumbnail;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -625,6 +627,8 @@ class ProductController extends Controller {
             ->with('success', 'کالا و تنوع‌ها با موفقیت ساخته شدند.');
     }
 
+    private const IMAGE_CACHE_BYTES = 512 * 1024;
+
     public function image(Product $product)
     {
         $rawPath = $this->resolveProductImagePath($product);
@@ -638,7 +642,11 @@ class ProductController extends Controller {
             && !in_array($matches[2], ['.', '..'], true)
             && !str_contains($matches[2], '\\')
             && !preg_match('/[\x00-\x1f]/', $matches[2]);
-        $cacheHeaders = ['Cache-Control' => 'private, no-cache, max-age=0'];
+        $version = $product->imageVersion();
+        $revalidate = ['Cache-Control' => 'private, no-cache, max-age=0'];
+        $cacheHeaders = $isProductImage && request()->query('v') === $version
+            ? ['Cache-Control' => 'private, max-age=300, must-revalidate', 'Vary' => 'Cookie']
+            : $revalidate;
         $siteBase = rtrim((string) config('services.site.base_url'), '/');
         $arvanReference = false;
         $siteReference = false;
@@ -659,7 +667,7 @@ class ProductController extends Controller {
         // If the stored value is already a full URL (e.g. synced from site CDN),
         // keep redirect behavior for external images outside our shared storage.
         if ($isUrl && !$arvanReference && !$siteReference) {
-            return redirect($rawPath, 302, $cacheHeaders);
+            return redirect($rawPath, 302, $revalidate);
         }
 
         $originalKey = $isProductImage ? $matches[1] : $path;
@@ -681,6 +689,14 @@ class ProductController extends Controller {
         };
         $headers = ['Content-Type' => $mime] + $cacheHeaders;
 
+        // One size-bounded slot per product and rendition. Keep version checks behind
+        // normal route authorization and model binding, even on a cache hit.
+        $thumbnail = $isProductImage && request()->query('thumb') === '1' && ProductThumbnail::supported();
+        $slot = $isProductImage ? 'product-image:v1:'.($thumbnail ? 'thumb:' : '').$product->getKey() : null;
+        $revision = hash('sha256', implode("\0", [$version, $siteBase,
+            config('filesystems.disks.arvan.url'), config('filesystems.disks.arvan.bucket'),
+            config('filesystems.disks.arvan.endpoint')]));
+
         // Try local public disk first for legacy/Inventory keys, then fall back
         // to ArvanCloud. Explicit Arvan URLs prefer the shared disk first.
         $diskOrder = $arvanReference
@@ -688,20 +704,56 @@ class ProductController extends Controller {
             : ['public' => $localKeys, 'arvan' => $arvanKeys];
 
         foreach ($diskOrder as $diskName => $keys) {
+            if ($slot && $diskName === 'arvan') {
+                if ($hit = $this->cachedProductImage($slot, $revision, $headers)) {
+                    return $hit;
+                }
+            }
             try {
                 $disk = Storage::disk($diskName);
                 foreach ($keys as $key) {
-                    if (!$disk->exists($key)) {
+                    // Reading a stream already checks existence. Only a redirect
+                    // needs a separate remote HEAD; local stat is inexpensive.
+                    if (($diskName === 'public' || ($arvanReference && !$thumbnail)) && !$disk->exists($key)) {
                         continue;
                     }
-                    if ($diskName === 'arvan' && $arvanReference) {
-                        return redirect($disk->url($key), 302, $cacheHeaders);
+                    if ($diskName === 'arvan' && $arvanReference && !$thumbnail) {
+                        $url = $disk->url($key);
+                        $this->cacheProductImage($slot, $revision, ['redirect' => $url]);
+                        return redirect($url, 302, $cacheHeaders);
+                    }
+                    $sourceRevision = $revision;
+                    if ($diskName === 'public' && $thumbnail) {
+                        $sourceRevision .= ':local:'.$key.':'.$disk->lastModified($key).':'.$disk->size($key);
+                        if ($hit = $this->cachedProductImage($slot, $sourceRevision, $headers)) {
+                            return $hit;
+                        }
                     }
                     $stream = $disk->readStream($key);
                     if (is_resource($stream)) {
-                        return response()->stream(function () use ($stream) {
-                            fpassthru($stream);
+                        $readLimit = $thumbnail ? ProductThumbnail::MAX_INPUT_BYTES : self::IMAGE_CACHE_BYTES;
+                        $prefix = stream_get_contents($stream, $readLimit + 1);
+                        if ($prefix === false || $prefix === '') {
                             fclose($stream);
+                            continue;
+                        }
+                        if (strlen($prefix) <= $readLimit && feof($stream)) {
+                            fclose($stream);
+                            $preview = $thumbnail ? ProductThumbnail::make($prefix) : null;
+                            $bytes = $preview ?? $prefix;
+                            $type = $preview !== null ? 'image/webp' : $mime;
+                            if (($diskName === 'arvan' || $thumbnail) && strlen($bytes) <= self::IMAGE_CACHE_BYTES) {
+                                $this->cacheProductImage($slot, $sourceRevision, ['bytes' => $bytes, 'type' => $type]);
+                            }
+                            return $this->productImageBytes($bytes, ['Content-Type' => $type] + $cacheHeaders);
+                        }
+                        return response()->stream(function () use ($stream, $prefix) {
+                            try {
+                                echo $prefix;
+                                fpassthru($stream);
+                            } finally {
+                                fclose($stream);
+                            }
                         }, 200, $headers);
                     }
                 }
@@ -726,6 +778,7 @@ class ProductController extends Controller {
                     $check = Http::withOptions(['allow_redirects' => false])
                         ->connectTimeout(1)->timeout(2)->head($url);
                     if ($check->successful() && str_starts_with(strtolower((string) $check->header('Content-Type')), 'image/')) {
+                        $this->cacheProductImage($slot, $revision, ['redirect' => $url]);
                         return redirect($url, 302, $cacheHeaders);
                     }
                 } catch (\Throwable $exception) {
@@ -733,17 +786,58 @@ class ProductController extends Controller {
                 }
             }
             if ($lookupUnavailable && !$isUrl) {
-                return redirect($urls[0], 302, $cacheHeaders);
+                return redirect($urls[0], 302, $revalidate);
             }
         }
 
         // Preserve an existing absolute URL when the shared disk cannot be
         // read locally (for example, a publicly readable CDN object).
         if ($isUrl) {
-            return redirect($rawPath, 302, $cacheHeaders);
+            return redirect($rawPath, 302, $revalidate);
         }
 
         abort(404);
+    }
+
+    private function cachedProductImage(string $slot, string $revision, array $headers)
+    {
+        try {
+            $cached = Cache::store('file')->get($slot);
+            if (($cached['revision'] ?? null) === $revision) {
+                if (isset($cached['redirect'])) {
+                    unset($headers['Content-Type']);
+                    return redirect($cached['redirect'], 302, $headers);
+                }
+                if (isset($cached['bytes'], $cached['type'])) {
+                    return $this->productImageBytes($cached['bytes'], ['Content-Type' => $cached['type']] + $headers);
+                }
+            }
+        } catch (\Throwable) {
+            // Private cache is optional. Fall through to the original source.
+        }
+
+        return null;
+    }
+
+    private function cacheProductImage(?string $slot, string $revision, array $value): void
+    {
+        if ($slot === null) {
+            return;
+        }
+
+        try {
+            Cache::store('file')->put($slot, ['revision' => $revision] + $value, 900);
+        } catch (\Throwable) {
+            // A full or unavailable cache must not take the catalog offline.
+        }
+    }
+
+    private function productImageBytes(string $bytes, array $headers)
+    {
+        $response = response($bytes, 200, $headers)->setEtag(hash('sha256', $bytes));
+        $response->isNotModified(request());
+
+        return $response;
     }
 
     private function resolveProductImagePath( Product $product ): ?string {

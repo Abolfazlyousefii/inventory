@@ -49,7 +49,8 @@ class PersonAccountStatementTest extends TestCase
         $response = $this->actingAs($this->owner())->get(route('persons.index'));
 
         $response->assertOk();
-        $this->assertSame(1, $response->viewData('people')->total());
+        $this->assertCount(1, $response->viewData('people'));
+        $this->assertFalse($response->viewData('people')->hasMorePages());
         $response->assertSee('/persons/09121234567/account', false);
         $this->assertSame($customer->id, $response->viewData('people')->items()[0]['customer_id']);
         $this->assertNotNull($response->viewData('people')->items()[0]['supplier_id']);
@@ -316,7 +317,8 @@ class PersonAccountStatementTest extends TestCase
         $this->assertNull($resolved['supplier']);
         $this->assertNotEmpty($resolved['link_warning']);
         $response = $this->actingAs($this->owner())->get(route('persons.index'));
-        $this->assertSame(3,$response->viewData('people')->total());
+        $this->assertCount(3, $response->viewData('people'));
+        $this->assertFalse($response->viewData('people')->hasMorePages());
         $response->assertSee('/persons/supplier-'.$a->id.'/account',false);
         $response->assertSee('/persons/supplier-'.$b->id.'/account',false);
     }

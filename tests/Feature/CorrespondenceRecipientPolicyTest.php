@@ -59,6 +59,66 @@ class CorrespondenceRecipientPolicyTest extends TestCase
         );
     }
 
+    public function test_designated_sender_can_address_every_active_colleague_without_changing_other_senders(): void
+    {
+        $chart = $this->chart();
+        $sender = $chart['ceo'];
+        $sender->assignRole(\Spatie\Permission\Models\Role::findOrCreate('Admin', 'web'));
+        $peer = $this->person('ceo', 'مدیریت');
+        $peer->assignRole('Admin');
+        $staff = $chart['financeStaff'];
+        $policy = app(RecipientPolicy::class);
+        $this->assertNotContains($staff->id, $policy->availableTo($sender)->modelKeys());
+        $peerBefore = $policy->availableTo($peer)->modelKeys();
+        $staffBefore = $policy->availableTo($staff)->modelKeys();
+
+        config(['correspondence.all_recipient_sender_ids' => [$sender->id]]);
+        $expected = collect($chart)->except('ceo')->push($peer)->pluck('id')->all();
+        $this->assertEqualsCanonicalizing($expected, $policy->availableTo($sender)->modelKeys());
+        $this->assertSame([], $policy->invalidRecipientNames($sender, $expected));
+        $this->assertSame($peerBefore, $policy->availableTo($peer)->modelKeys());
+        $this->assertSame($staffBefore, $policy->availableTo($staff)->modelKeys());
+
+        $newHire = $this->person('staff', 'انبار');
+        $expected[] = $newHire->id;
+        $this->actingAs($sender)->get('/correspondence/create')->assertOk()
+            ->assertViewHas('people', fn ($people) => $people->count() === count($expected)
+                && ! array_diff($expected, $people->modelKeys()));
+        $this->post('/correspondence', $this->payload($expected))->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertEqualsCanonicalizing($expected, Letter::sole()->recipients()->where('kind', 'to')->pluck('user_id')->all());
+
+        config(['correspondence.all_recipient_sender_ids' => []]);
+        $this->post('/correspondence', $this->payload([$staff->id]))->assertSessionHasErrors('to');
+        $this->assertSame(1, Letter::count());
+    }
+
+    public function test_all_recipients_grant_still_requires_two_distinct_active_chart_members(): void
+    {
+        $sender = $this->person('ceo', 'مدیریت');
+        $allowed = $this->person('staff', 'انبار');
+        $archived = $this->person('staff', 'مالی');
+        config([
+            'correspondence.all_recipient_sender_ids' => [$sender->id],
+            'personnel.archived_user_ids' => [$archived->id],
+        ]);
+        $forbidden = [
+            $sender->id, $archived->id,
+            $this->person('staff', 'فروش', null, ['is_active' => false])->id,
+            $this->person('staff', 'مالی', null, ['can_access_erp' => false])->id,
+            $this->person('staff', 'انبار', null, ['show_in_organization_chart' => false])->id,
+            999999,
+        ];
+        $policy = app(RecipientPolicy::class);
+        $this->assertSame([$allowed->id], $policy->availableTo($sender)->modelKeys());
+        $this->assertCount(count($forbidden), $policy->invalidRecipientNames($sender, $forbidden));
+        $this->actingAs($sender)->post('/correspondence', $this->payload([$allowed->id], ['cc' => [$archived->id]]))
+            ->assertSessionHasErrors('cc');
+        $this->assertSame(0, Letter::count());
+        $sender->update(['show_in_organization_chart' => false]);
+        $this->assertTrue($policy->availableTo($sender)->isEmpty());
+        $this->assertNotEmpty($policy->invalidRecipientNames($sender, [$allowed->id]));
+    }
+
     public function test_explicit_recipient_exception_does_not_open_other_users_or_inactive_accounts(): void
     {
         $staff=$this->person('staff','');

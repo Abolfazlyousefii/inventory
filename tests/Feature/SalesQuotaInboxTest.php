@@ -90,6 +90,52 @@ class SalesQuotaInboxTest extends TestCase
         $this->assertSame(1, $this->service->pendingCount($this->manager));
     }
 
+    public function test_manager_queue_reuses_the_scoped_quota_inbox_for_full_page_and_search(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-25 21:30:00', 'Asia/Tehran'));
+        config(['sales_workflow.enabled' => true]);
+        $this->manager->permissions()->attach(AccessPermission::where('key', 'page.sales.manager_review')->firstOrFail()->id);
+        $approval = pendingQuotaFixture($this->manager, $this->requester);
+        $url = route('sales-workflow.index', ['filter' => 'quota']);
+        $this->actingAs($this->manager->fresh())->get($url)->assertOk()
+            ->assertSee('sq-quota-tab', false)->assertSee('data-sq-pending-count="1"', false)
+            ->assertSee(route('commercial.sales-activity.quota-requests.show', $approval->uuid), false)
+            ->assertSee('۱ تنوع مازاد')->assertSee('manager-quota.css');
+        $this->get($url.'&quota_q=nonmatching', ['X-Requested-With' => 'XMLHttpRequest'])
+            ->assertOk()->assertSee('درخواستی با این مشخصات پیدا نشد')
+            ->assertSee('data-sq-pending-count="1"', false)->assertDontSee('data-sq-detail', false)
+            ->assertDontSee('manager-quota.css');
+        $this->assertSame('pending', $approval->refresh()->status);
+    }
+
+    public function test_activity_no_longer_displays_quota_and_legacy_links_keep_their_scope(): void
+    {
+        config(['sales_workflow.enabled' => true]);
+        $this->manager->permissions()->attach(AccessPermission::where('key', 'page.sales.manager_review')->sole()->id);
+        $this->actingAs($this->manager->fresh());
+        $this->get(route('commercial.sales-activity.index'))->assertOk()
+            ->assertSee('نمای کلی')->assertSee('بررسی ارتباط‌ها')->assertSee('تقویم تیم')
+            ->assertDontSee('tab=quota_requests', false)->assertDontSee('sf-quota-counter', false)
+            ->assertDontSee('manager-quota.css')->assertDontSee('name="quota_status"', false);
+
+        $scope = ['quota_q'=>'03156', 'quota_request'=>(string) Str::uuid(), 'quota_status'=>'all', 'page'=>2];
+        $old = route('commercial.sales-activity.index', ['tab'=>'quota_requests', 'period'=>'week'] + $scope);
+        $new = route('sales-workflow.index', ['filter'=>'quota'] + $scope);
+        $this->get($old)->assertRedirect($new);
+        $this->get($old, ['X-Requested-With'=>'XMLHttpRequest'])->assertOk()
+            ->assertSee('id="sf-panel"', false)->assertSee($new)->assertDontSee('data-sq-detail', false);
+        $this->actingAs($this->requester)->get($old)->assertForbidden();
+    }
+
+    public function test_manager_review_permission_alone_does_not_grant_quota_access(): void
+    {
+        config(['sales_workflow.enabled' => true]);
+        $this->supervisor->permissions()->attach(AccessPermission::where('key', 'page.sales.manager_review')->firstOrFail()->id);
+        $this->actingAs($this->supervisor->fresh())->get(route('sales-workflow.index'))
+            ->assertOk()->assertDontSee('sq-quota-tab', false);
+        $this->get(route('sales-workflow.index', ['filter' => 'quota']))->assertForbidden();
+    }
+
     public function test_team_assignment_scopes_every_filter_badge_and_detail_after_transfer(): void
     {
         $other = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => true]);

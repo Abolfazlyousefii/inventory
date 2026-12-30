@@ -57,11 +57,12 @@ class CommercialTransferController extends Controller
         $from = (int) ($data['from_id'] ?? 0);
         $this->transfers->source($from);
         if ($kind === 'customer') {
-            $query = Customer::with('assignment.seller');
+            $query = Customer::query()->select(['id', 'name', 'first_name', 'last_name', 'mobile', 'crm_customer_id'])
+                ->with('assignment');
             $from ? $query->whereHas('assignment', fn ($q) => $q->where('seller_id', $from)) : $query->whereDoesntHave('assignment');
         } else {
             $query = Invoice::query()->leftJoin('preinvoice_orders', 'preinvoice_orders.id', '=', 'invoices.preinvoice_order_id')
-                ->select('invoices.*')->with(['customer', 'preinvoiceOrder', 'siteResponsibility']);
+                ->select('invoices.*')->with(['customer:id,name,first_name,last_name', 'preinvoiceOrder', 'siteResponsibility']);
             $query->where(function ($sources) use ($from) {
                 if (! $from) {
                     $sources->whereRaw(Invoice::effectiveSellerSql().' IS NULL');
@@ -85,8 +86,9 @@ class CommercialTransferController extends Controller
             });
         }
         $rows = $query->orderByDesc($kind === 'invoice' ? 'invoices.id' : 'id')->paginate(20);
-        $items = $rows->map(function ($target) use ($kind) {
-            $snapshot = $this->transfers->snapshot($kind, $target);
+        $snapshots = $this->transfers->searchSnapshots($kind, $rows->getCollection());
+        $items = $rows->map(function ($target) use ($kind, $snapshots) {
+            $snapshot = $snapshots[$target->id];
 
             $site = isset($snapshot['site_responsible_id']);
             $detail = $kind === 'customer' ? ($target->mobile.' · کد '.($target->crm_customer_id ?: $target->id)) : ('مبلغ '.number_format($target->total).' ریال');

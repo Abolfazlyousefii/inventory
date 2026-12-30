@@ -241,9 +241,11 @@
     function initNotifications() {
         const panel = document.getElementById('notifPanel');
         const bell = document.getElementById('notifBell');
-        if (!panel || !bell) return;
-
         const { notificationsCountUrl: countUrl, notificationsLatestUrl: latestUrl } = document.body.dataset;
+        const hasNotifications = Boolean(panel && bell && countUrl && latestUrl);
+        const quotaEndpoint = () => document.querySelector('[data-sales-quota-pending-count][data-endpoint]')?.dataset.endpoint;
+        if (!hasNotifications && !quotaEndpoint()) return;
+
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
         const faNumber = value => new Intl.NumberFormat('fa-IR').format(value);
         const surfaces = Array.from(document.querySelectorAll('[data-notification-surface]')).map(element => ({
@@ -291,14 +293,15 @@
             });
         };
         const updateSalesQuotaCount = count => {
-            if (!Number.isSafeInteger(count) || count < 0) return;
-            document.querySelectorAll('[data-sales-quota-badge]').forEach(badge => {
-                const formatted = new Intl.NumberFormat('fa-IR').format(count);
-                badge.textContent = count > 99 ? `${new Intl.NumberFormat('fa-IR').format(99)}+` : formatted;
+            if (!Number.isSafeInteger(count) || count < 0) return false;
+            document.querySelectorAll('[data-sales-quota-badge], [data-sales-quota-pending-count]').forEach(badge => {
+                const formatted = faNumber(count);
+                badge.textContent = count > 99 ? `${faNumber(99)}+` : formatted;
                 badge.hidden = count === 0;
                 badge.setAttribute('aria-label', `${formatted} درخواست سهمیه منتظر اقدام`);
                 badge.title = `${formatted} درخواست سهمیه منتظر اقدام`;
             });
+            return true;
         };
 
         const updatePersonnelLeaveCount = count => {
@@ -348,7 +351,6 @@
             });
             document.dispatchEvent(new CustomEvent('call-tasks:counts', {detail: tasks}));
         };
-        document.addEventListener('call-tasks:updated', event => updateTasks(event.detail));
         const updateNotificationCount = count => {
             if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid unread count');
             state.count = count;
@@ -478,29 +480,43 @@
 
         // Every refresh has a generation. A write cancels stale reads before it changes the count.
         function cancelRefresh() {
+            window.clearTimeout(state.timer);
             state.sequence++;
             state.controller?.abort();
             state.controller = null;
         }
+        const canPoll = () => !document.hidden && window.navigator?.onLine !== false;
+        function schedule() {
+            window.clearTimeout(state.timer);
+            if (canPoll()) state.timer = window.setTimeout(poll, 30000);
+        }
+        function poll() {
+            if (!canPoll()) return cancelRefresh();
+            if (!state.controller && !state.busy) refresh();
+        }
         async function refresh() {
-            if (state.busy || !countUrl || !latestUrl) return;
+            // navigator.onLine is a hint for timers, not a reason to block a manual retry.
+            if (state.busy || document.hidden) return;
             cancelRefresh();
             const sequence = state.sequence;
             const controller = new AbortController();
             state.controller = controller;
             const current = () => sequence === state.sequence && !state.busy;
+            let hasQuotaCount = false;
+            const updateCounters = data => {
+                updateNotificationCount(data.count);
+                updateTasks(data.call_tasks);
+                updateCorrespondenceCount(data.correspondence_count);
+                if (updateSalesQuotaCount(data.sales_quota_pending_count)) hasQuotaCount = true;
+                updatePersonnelLeaveCount(data.unseen_leave_count);
+                updatePersonnelTotalCount(data.correspondence_count, data.unseen_leave_count);
+            };
             try {
+                if (!hasNotifications) return;
                 const visible = activeSurfaces();
                 if (!visible.length) {
                     const data = await request(countUrl, { signal: controller.signal });
-                    if (current()) {
-                        updateNotificationCount(data.count);
-                        updateTasks(data.call_tasks);
-                        updateCorrespondenceCount(data.correspondence_count);
-                        updateSalesQuotaCount(data.sales_quota_pending_count);
-                        updatePersonnelLeaveCount(data.unseen_leave_count);
-                        updatePersonnelTotalCount(data.correspondence_count, data.unseen_leave_count);
-                    }
+                    if (current()) updateCounters(data);
                     return;
                 }
                 for (const surface of visible) {
@@ -512,12 +528,7 @@
                     const data = await normalizeListing(raw, surface, { signal: controller.signal });
                     if (!current()) return;
                     // Preserve the server-rendered full page when a legacy API cannot paginate it.
-                    updateNotificationCount(data.count);
-                    updateTasks(data.call_tasks);
-                    updateCorrespondenceCount(data.correspondence_count);
-                    updateSalesQuotaCount(data.sales_quota_pending_count);
-                    updatePersonnelLeaveCount(data.unseen_leave_count);
-                    updatePersonnelTotalCount(data.correspondence_count, data.unseen_leave_count);
+                    updateCounters(data);
                     if (!data.legacy || surface.element === panel) render(surface, data);
                     showError(surface);
                 }
@@ -530,9 +541,31 @@
                     });
                 }
             } finally {
-                if (state.controller === controller) state.controller = null;
+                // Both notification endpoints already include the manager's quota count.
+                // Keep the dedicated endpoint for missing bells, legacy payloads and failures.
+                const endpoint = current() && !hasQuotaCount && quotaEndpoint();
+                if (endpoint) {
+                    try {
+                        const data = await request(endpoint, { signal: controller.signal });
+                        if (current()) updateSalesQuotaCount(data.count);
+                    } catch {
+                        // Keep the last known badge until the next successful refresh.
+                    }
+                }
+                if (state.controller === controller) {
+                    state.controller = null;
+                    schedule();
+                }
             }
         }
+        document.addEventListener('visibilitychange', poll);
+        window.addEventListener('offline', cancelRefresh);
+        window.addEventListener('online', poll);
+        window.addEventListener('pageshow', event => { if (event.persisted) poll(); });
+        poll();
+        if (!hasNotifications) return;
+
+        document.addEventListener('call-tasks:updated', event => updateTasks(event.detail));
         const backdrop = document.getElementById('notificationBackdrop');
         const pageShell = document.querySelector('.app-layout');
         const setPanelOpen = open => {
@@ -585,6 +618,7 @@
                 state.busy = false;
                 submit.disabled = false;
                 updateControls();
+                schedule();
             }
             if (destination) {
                 window.location.assign(destination);
@@ -616,13 +650,6 @@
             });
         });
         document.addEventListener('personnel-decision-recorded', () => { surfaces.forEach(surface => surface.signature = null); refresh(); });
-        const schedule = () => {
-            window.clearTimeout(state.timer);
-            state.timer = window.setTimeout(async () => {
-                await refresh();
-                schedule();
-            }, document.hidden ? 60000 : 30000);
-        };
         bell.addEventListener('click', () => setPanelOpen(!panel.classList.contains('is-open')));
         panel.querySelector('[data-call-reminder]')?.addEventListener('click', () => setPanelOpen(false));
         document.getElementById('notifCloseBtn')?.addEventListener('click', () => setPanelOpen(false));
@@ -646,12 +673,6 @@
                 }
             }
         });
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) refresh();
-            schedule();
-        });
-        window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
-        refresh().finally(schedule);
     }
 
     function initMoneyInputs() {
@@ -793,41 +814,4 @@
             time: true,
         });
     }
-})();
-
-
-// Keep the assigned sales manager's quota-request counter independent from the notification bell.
-(() => {
-    const nodes = () => Array.from(document.querySelectorAll('[data-sales-quota-pending-count][data-endpoint]'));
-    if (!nodes().length || window.__salesQuotaPendingCounterStarted) return;
-    window.__salesQuotaPendingCounterStarted = true;
-    let inFlight = false;
-    const refresh = async () => {
-        if (inFlight || document.hidden || !navigator.onLine) return;
-        const targets = nodes();
-        if (!targets.length) return;
-        inFlight = true;
-        try {
-            const response = await fetch(targets[0].dataset.endpoint, { credentials: 'same-origin', headers: { Accept: 'application/json' }, cache: 'no-store' });
-            if (!response.ok) return;
-            const payload = await response.json();
-            const count = Math.max(0, Number(payload.count || 0));
-            const formatted = new Intl.NumberFormat('fa-IR').format(count);
-            const display = count > 99 ? `${new Intl.NumberFormat('fa-IR').format(99)}+` : formatted;
-            targets.forEach((node) => {
-                node.textContent = display;
-                node.hidden = count === 0;
-                node.setAttribute('aria-label', `${formatted} درخواست سهمیه در انتظار اقدام`);
-                node.title = `${formatted} درخواست سهمیه در انتظار اقدام`;
-            });
-        } catch (_) {
-            // A failed counter refresh must not affect the sales activity or notification flows.
-        } finally {
-            inFlight = false;
-        }
-    };
-    refresh();
-    window.setInterval(refresh, 30000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-    window.addEventListener('online', refresh);
 })();

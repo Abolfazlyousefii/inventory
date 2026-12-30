@@ -80,12 +80,12 @@ final class PreinvoiceBundleStockService
         $this->assertErpIncrease($productId, $variantId);
         if ($sourceWarehouseId) {
             SalesWarehouseSource::assertReservable($productId,$variantId,$sourceWarehouseId);
-            WarehouseStockService::change($sourceWarehouseId,$productId,-$quantity,$variantId);
+            WarehouseStockService::changeForReservation($sourceWarehouseId, $productId, -$quantity, $variantId);
             return;
         }
         app(InventoryCountFreezeService::class)->assertProduct($productId);
         if (! $this->isAutomatic($productId, $variantId)) {
-            WarehouseStockService::change(WarehouseStockService::centralWarehouseId(), $productId, -$quantity, $variantId);
+            WarehouseStockService::changeForReservation(WarehouseStockService::centralWarehouseId(), $productId, -$quantity, $variantId);
             return;
         }
 
@@ -97,12 +97,12 @@ final class PreinvoiceBundleStockService
     public function release(int $productId, int $variantId, int $quantity, ?int $sourceWarehouseId = null): void
     {
         if ($sourceWarehouseId) {
-            if ($quantity>0) WarehouseStockService::change($sourceWarehouseId,$productId,$quantity,$variantId);
+            if ($quantity>0) WarehouseStockService::changeForReservation($sourceWarehouseId, $productId, $quantity, $variantId);
             return;
         }
         if ($quantity <= 0) return;
         if (! $this->isAutomatic($productId, $variantId)) {
-            WarehouseStockService::change(WarehouseStockService::centralWarehouseId(), $productId, $quantity, $variantId);
+            WarehouseStockService::changeForReservation(WarehouseStockService::centralWarehouseId(), $productId, $quantity, $variantId);
             return;
         }
         app(BundleComponentAllocationService::class)->restoreByBundle([

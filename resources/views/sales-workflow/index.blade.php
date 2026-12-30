@@ -4,14 +4,18 @@
     <link rel="stylesheet" href="{{ asset('css/sales-workflow.css') }}?v={{ filemtime(public_path('css/sales-workflow.css')) }}">
     <link rel="stylesheet" media="screen" href="{{ asset('css/sales-queue-theme.css') }}?v={{ filemtime(public_path('css/sales-queue-theme.css')) }}">
 @endpush
+@if($filter === 'quota')
+    @include('commercial.sales-activity.assets')
+    @push('styles')
+        <link rel="stylesheet" href="{{ asset('css/manager-quota.css') }}?v={{ filemtime(public_path('css/manager-quota.css')) }}">
+    @endpush
+@endif
 @section('content')
 @php
     $fa = static fn ($value) => \App\Support\SalesActivityFormat::fa(\App\Support\PhoneNormalizer::normalizeDigits((string) $value));
     $num = static fn ($value) => $fa(number_format($value, 0, '.', '٬'));
     $canCreate = \App\Support\PageAccessCatalog::userCan(auth()->user(), 'page.sales.preinvoices');
     $archive = $filter === 'archive';
-    $tabs = ['all'=>['در انتظار بررسی', $counts->total], 'returned'=>['برگشت از مالی', $counts->returned_count],
-             'urgent'=>['کمتر از ۲ ساعت', $counts->urgent_count], 'archive'=>['بایگانی', $counts->archive_count]];
 @endphp
 <div class="sales-queue" dir="rtl">
     <header class="sw-header">
@@ -23,13 +27,15 @@
             </a>
         @endif
     </header>
+    @if($filter === 'quota')
+        <div class="sf-page sq-manager" data-sf-root>
+            @include('sales-workflow.quota-panel')
+            @include('commercial.sales-activity.dialog')
+        </div>
+    @else
     <section class="sw-sheet">
         <div class="sq-toolbar">
-            <nav class="sq-tabs" aria-label="فیلتر صف">
-                @foreach($tabs as $key => [$title, $value])
-                    <a href="{{ route('sales-workflow.index', ['filter' => $key, 'q' => $q]) }}" @if($filter === $key) aria-current="page" @endif>{{ $title }} <b>{{ $num($value) }}</b></a>
-                @endforeach
-            </nav>
+            @include('sales-workflow.queue-tabs')
             <form action="{{ route('sales-workflow.index') }}" method="GET" role="search">
                 <input type="hidden" name="filter" value="{{ $filter }}">
                 <input type="search" name="q" value="{{ $fa($q) }}" maxlength="120" placeholder="شماره، نام مشتری یا موبایل" aria-label="جست‌وجو در صف مدیر فروش">
@@ -102,6 +108,7 @@
             </div>
         @endif
     </section>
+    @endif
 </div>
 @endsection
 @push('scripts')

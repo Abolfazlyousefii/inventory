@@ -110,8 +110,8 @@ class WarehouseSalesLimitRequest extends FormRequest
                 if ($approverId <= 0) {
                     throw ValidationException::withMessages(['override_approver_user_id' => 'برای فعال بودن درخواست استثنا، مدیر تأییدکننده را انتخاب کنید.']);
                 }
-                $approver = \App\Models\User::query()->activeErpUsers()->whereKey($approverId)->first();
-                if (!$approver || !app(\App\Services\SalesQuotaAccess::class)->canApprove($approver) || !app(\App\Services\SalesQuotaAccess::class)->normalizedPhone($approver)) {
+                $approver = app(\App\Services\SalesQuotaAccess::class)->assignedApprover(['override_approver_user_id' => $approverId]);
+                if (!$approver) {
                     throw ValidationException::withMessages(['override_approver_user_id' => 'مدیر تأییدکننده باید حساب فعال، دسترسی مشاهده فعالیت فروش، مجوز مستقیم تأیید سهمیه و شماره همراه معتبر داشته باشد.']);
                 }
             }

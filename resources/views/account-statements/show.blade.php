@@ -68,4 +68,4 @@
 @if($canAdjustBalance)@include('account-statements.partials.financial-document-modal', ['financialDocumentAction'=>route('account-statements.financial-documents.store',$customer), 'financialDocumentRoles'=>['customer'=>'دفتر مشتری'], 'financialDocumentPersonName'=>$customer->display_name])@endif
 @endsection
 
-@push('scripts')<script src="{{ asset('js/account-statement-display.js') }}?v=20261207-aria002" defer></script>@endpush
+@push('scripts')<script src="{{ asset('js/account-statement-display.js') }}?v={{ filemtime(public_path('js/account-statement-display.js')) }}" defer></script>@endpush

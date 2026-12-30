@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ProductController;
+use App\Models\ActivityLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductDeactivationDocument;
@@ -9,6 +10,7 @@ use App\Models\User;
 use App\Services\ProductSalesStatusService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
@@ -72,6 +74,62 @@ it('deactivates only selected variants and recalculates product aggregate', func
 
     changeStatus($product, 'deactivate', 'variants', [$second]);
     expect($product->fresh()->is_sellable)->toBeFalse();
+});
+
+it('batches status history and verification while retaining every variant audit and sync event', function (): void {
+    $product = statusProduct();
+    $actor = User::factory()->create();
+    $this->actingAs($actor);
+    $quantity = 135;
+    foreach (array_chunk(range(1, $quantity), 50) as $numbers) {
+        ProductVariant::query()->insert(array_map(fn ($number) => [
+            'product_id' => $product->id, 'variant_name' => "Variant $number", 'variant_code' => "batch-$number",
+            'sell_price' => 1000, 'stock' => 7, 'reserved' => 2, 'is_active' => true, 'sales_enabled' => true,
+        ], $numbers));
+    }
+
+    config(['services.request_driven_site_stock' => true]);
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    try {
+        $document = app(ProductSalesStatusService::class)->change($product->id, 'deactivate', 'product', [], 'management_decision', null, $actor);
+        $sql = collect(DB::getQueryLog())->pluck('query')->map(fn ($query) => str_replace(['"', '`'], '', strtolower($query)));
+    } finally {
+        DB::disableQueryLog();
+        DB::flushQueryLog();
+    }
+
+    $lines = $document->items()->orderBy('variant_id')->get();
+    expect($document->items_count)->toBe($quantity)
+        ->and($lines)->toHaveCount($quantity)
+        ->and($lines->last()->variant_name_snapshot)->toBe("Variant $quantity")
+        ->and($lines->every(fn ($line) => $line->previous_sales_enabled && ! $line->new_sales_enabled && $line->created_at && $line->updated_at))->toBeTrue()
+        ->and($product->fresh()->is_sellable)->toBeFalse()
+        ->and($product->variants()->where('sales_enabled', false)->where('stock', 7)->where('reserved', 2)->count())->toBe($quantity)
+        ->and(ActivityLog::query()->where('action', 'updated')->where('subject_type', ProductVariant::class)->where('user_id', $actor->id)->count())->toBe($quantity)
+        ->and(DB::table('site_stock_sync_outbox')->where('product_id', $product->id)->where('variant_id', '>', 0)->count())->toBe($quantity)
+        ->and($sql->filter(fn ($query) => str_starts_with($query, 'insert into product_deactivation_document_items '))->count())->toBeLessThanOrEqual(3)
+        ->and($sql->filter(fn ($query) => str_starts_with($query, 'select ') && str_contains($query, ' from product_variants '))->count())->toBeLessThanOrEqual(4);
+});
+
+it('rolls back the entire document if an observer prevents even one variant change', function (): void {
+    $product = statusProduct();
+    $first = statusVariant($product, 'مجاز');
+    $blocked = statusVariant($product, 'متوقف');
+    ProductVariant::updating(static function (ProductVariant $variant) use ($blocked): void {
+        if ($variant->is($blocked)) {
+            $variant->sales_enabled = true;
+        }
+    });
+
+    expect(fn () => changeStatus($product, 'deactivate', 'product'))
+        ->toThrow(RuntimeException::class, 'وضعیت واقعی تنوع با سند تغییر وضعیت فروش مطابقت ندارد.')
+        ->and($first->fresh()->sales_enabled)->toBeTrue()
+        ->and($blocked->fresh()->sales_enabled)->toBeTrue()
+        ->and($product->fresh()->is_sellable)->toBeTrue()
+        ->and(ProductDeactivationDocument::query()->count())->toBe(0)
+        ->and(DB::table('product_deactivation_document_items')->count())->toBe(0)
+        ->and(ActivityLog::query()->where('action', 'updated')->where('subject_type', ProductVariant::class)->count())->toBe(0);
 });
 
 it('reactivates an eligible variant and rejects a structurally inactive variant', function (): void {
