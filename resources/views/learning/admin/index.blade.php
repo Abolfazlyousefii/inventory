@@ -200,7 +200,7 @@
                             </div>
                             <div class="learning-admin-actions learning-admin-actionbar">
                                 <a class="learning-admin-action learning-admin-action--neutral" href="{{ route('learning.admin.lessons.edit', $videoLesson) }}">@include('learning.admin.partials.action-icon', ['icon' => 'edit'])<span>ویرایش</span></a>
-                                <a class="learning-admin-action learning-admin-action--neutral" href="{{ route('learning.admin.lessons.preview', $videoLesson) }}" target="_blank" rel="noopener" title="پیش‌نمایش مدیر" aria-label="پیش‌نمایش مدیر (پنجره جدید)">@include('learning.admin.partials.action-icon', ['icon' => 'play'])<span>پیش‌نمایش</span></a>
+                                <a class="learning-admin-action learning-admin-action--neutral" href="{{ route('learning.admin.lessons.preview', $videoLesson) }}"  title="پیش‌نمایش مدیر" aria-label="پیش‌نمایش مدیر (پنجره جدید)">@include('learning.admin.partials.action-icon', ['icon' => 'play'])<span>پیش‌نمایش</span></a>
                                 @if($videoLesson->video_media_exists && $videoLesson->is_published && $videoLesson->course->is_published && $videoLesson->course->category->isAvailableForLearning())
                                     <a class="learning-admin-action learning-admin-action--neutral" href="{{ route('learning.lesson', $videoLesson->slug) }}" title="نمایش مانند کاربران">@include('learning.admin.partials.action-icon', ['icon' => 'eye'])<span>نمایش کاربر</span></a>
                                 @endif

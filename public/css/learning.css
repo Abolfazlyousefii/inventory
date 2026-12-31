@@ -398,3 +398,537 @@
 .learning-note-compose-label { display:block; color:var(--learning-ink); font-size:12px; font-weight:600; margin:14px 0 6px; }
 .learning-note-footer .learning-note-entry__actions .learning-button { width:auto; min-height:34px; padding:6px 12px; }
 
+
+
+/* BEGIN INV LEARNING VIVID THEME v1 — screen only, Learning module only */
+@media screen {
+    .learning-page {
+        /* Personnel sidebar rose + existing ERP navy, sales blue and finance green. */
+        --learning-vivid-rose: #a9446a;
+        --learning-vivid-navy: #16354f;
+        --learning-vivid-blue: #2365ac;
+        --learning-vivid-green: #16735b;
+        --learning-vivid-amber: #87530c;
+        --learning-vivid-danger: #b43e49;
+        --learning-vivid-rose-ink: #96375b;
+        --learning-vivid-blue-ink: #205d9a;
+        --learning-vivid-green-ink: #12664e;
+        --learning-vivid-amber-ink: #87530c;
+        --learning-vivid-danger-ink: #a93243;
+        --learning-vivid-white: #ffffff;
+        --learning-vivid-solid-ink: #16354f;
+        --learning-vivid-hero-hover: #f9e1ea;
+        --learning-vivid-hero-end: #713858;
+        --learning-vivid-rose-soft: #fff1f5;
+        --learning-vivid-blue-soft: #eef5ff;
+        --learning-vivid-green-soft: #e8f6f0;
+        --learning-vivid-amber-soft: #fff3dd;
+        --learning-vivid-danger-soft: #fff0f0;
+        --learning-vivid-focus: var(--learning-vivid-rose-ink);
+        --learning-vivid-accent: var(--learning-vivid-rose);
+        --learning-vivid-accent-ink: var(--learning-vivid-rose-ink);
+        --learning-vivid-accent-soft: var(--learning-vivid-rose-soft);
+        --learning-blue: var(--learning-vivid-rose-ink);
+        --learning-blue-strong: var(--learning-vivid-navy);
+        --learning-muted: var(--app-text-soft, #3f5361);
+    }
+    /* Explicit theme values, including aliases consumed by app-theme-compat.js.
+       The body selector wins over its generated legacy .learning-page rules. */
+    html[data-app-theme="dark"] body .learning-page {
+        --learning-vivid-rose: #a9446a;
+        --learning-vivid-navy: #235a7e;
+        --learning-vivid-blue: #265c9a;
+        --learning-vivid-green: #19664f;
+        --learning-vivid-amber: #a86c19;
+        --learning-vivid-danger: #92394c;
+        --learning-vivid-rose-ink: #ffc0d6;
+        --learning-vivid-blue-ink: #acd7ff;
+        --learning-vivid-green-ink: #8ce4ba;
+        --learning-vivid-amber-ink: #f3c477;
+        --learning-vivid-danger-ink: #ffa3ac;
+        --learning-vivid-hero-end: #713858;
+        --learning-vivid-rose-soft: #40283a;
+        --learning-vivid-blue-soft: #233e58;
+        --learning-vivid-green-soft: #173c32;
+        --learning-vivid-amber-soft: #3c3122;
+        --learning-vivid-danger-soft: #432b37;
+        --aria-surface-learning-vivid-rose: var(--learning-vivid-rose);
+        --aria-surface-learning-vivid-navy: var(--learning-vivid-navy);
+        --aria-surface-learning-vivid-blue: var(--learning-vivid-blue);
+        --aria-surface-learning-vivid-green: var(--learning-vivid-green);
+        --aria-surface-learning-vivid-amber: var(--learning-vivid-amber);
+        --aria-surface-learning-vivid-danger: var(--learning-vivid-danger);
+        --aria-surface-learning-vivid-hero-end: var(--learning-vivid-hero-end);
+        --aria-surface-learning-vivid-white: var(--learning-vivid-white);
+        --aria-text-learning-vivid-white: var(--learning-vivid-white);
+        --aria-text-learning-vivid-solid-ink: var(--learning-vivid-solid-ink);
+        --aria-surface-learning-vivid-hero-hover: var(--learning-vivid-hero-hover);
+        --aria-text-learning-vivid-rose-ink: var(--learning-vivid-rose-ink);
+        --aria-text-learning-vivid-blue-ink: var(--learning-vivid-blue-ink);
+        --aria-text-learning-vivid-green-ink: var(--learning-vivid-green-ink);
+        --aria-text-learning-vivid-amber-ink: var(--learning-vivid-amber-ink);
+        --aria-text-learning-vivid-danger-ink: var(--learning-vivid-danger-ink);
+        --aria-surface-learning-vivid-rose-soft: var(--learning-vivid-rose-soft);
+        --aria-surface-learning-vivid-blue-soft: var(--learning-vivid-blue-soft);
+        --aria-surface-learning-vivid-green-soft: var(--learning-vivid-green-soft);
+        --aria-surface-learning-vivid-amber-soft: var(--learning-vivid-amber-soft);
+        --aria-surface-learning-vivid-danger-soft: var(--learning-vivid-danger-soft);
+        --aria-text-learning-blue: var(--learning-vivid-rose-ink);
+        --aria-surface-learning-blue: var(--learning-vivid-rose);
+        --aria-surface-learning-vivid-accent: var(--learning-vivid-accent);
+        --aria-text-learning-vivid-accent-ink: var(--learning-vivid-accent-ink);
+        --aria-surface-learning-vivid-accent-soft: var(--learning-vivid-accent-soft);
+        --aria-border-learning-vivid-accent: var(--learning-vivid-accent);
+        --aria-border-learning-vivid-focus: var(--learning-vivid-focus);
+        --aria-border-learning-vivid-rose: var(--learning-vivid-rose);
+        --aria-border-learning-vivid-blue: var(--learning-vivid-blue);
+        --aria-border-learning-vivid-green: var(--learning-vivid-green);
+        --aria-border-learning-vivid-amber: var(--learning-vivid-amber);
+    }
+    /* Bold hero: color carries the hierarchy, not oversized text. */
+    .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) {
+        padding: clamp(16px, 2vw, 24px);
+        border: 1px solid transparent;
+        border-radius: 15px;
+        background: linear-gradient(112deg, var(--learning-vivid-navy) 0%, var(--learning-vivid-hero-end) 100%);
+        color: var(--learning-vivid-white);
+        box-shadow: var(--app-shadow-sm);
+        align-items: center;
+        flex-wrap: wrap;
+    }
+    .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) :is(h1, p, .learning-eyebrow) {
+        color: var(--learning-vivid-white);
+        overflow-wrap: anywhere;
+    }
+    .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) :is(.learning-heading__actions, .learning-lesson-heading__actions) {
+        max-width: 100%; flex-shrink: 1;
+    }
+    .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) :is(.learning-category-tag, .learning-course-hero__meta span, .learning-button__count) {
+        background: var(--learning-vivid-rose-soft);
+        color: var(--learning-vivid-rose-ink);
+        border-color: transparent;
+    }
+    .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) .learning-button.learning-button--quiet {
+        background: var(--learning-vivid-white);
+        color: var(--learning-vivid-solid-ink);
+        border-color: transparent;
+    }
+    .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) .learning-button.learning-button--quiet:hover {
+        background: var(--learning-vivid-hero-hover);
+        color: var(--learning-vivid-solid-ink);
+    }
+    /* Solid CTAs, lighter secondary actions, distinct keyboard focus. */
+    .learning-page .learning-button.learning-button--primary {
+        background: var(--learning-vivid-accent);
+        border-color: var(--learning-vivid-accent);
+        color: var(--learning-vivid-white);
+    }
+    .learning-page .learning-button.learning-button--primary:not(:disabled):hover {
+        background: color-mix(in srgb, var(--learning-vivid-accent) 85%, var(--learning-vivid-navy));
+        border-color: var(--learning-vivid-accent);
+        color: var(--learning-vivid-white);
+    }
+    .learning-page .learning-button.learning-button--quiet,
+    .learning-page .learning-tool-button {
+        background: var(--learning-vivid-accent-soft);
+        border-color: color-mix(in srgb, var(--learning-vivid-accent) 25%, var(--learning-line));
+        color: var(--learning-vivid-accent-ink);
+    }
+    .learning-page .learning-button.learning-button--quiet:not(:disabled):hover,
+    .learning-page .learning-tool-button:not(:disabled):hover {
+        background: color-mix(in srgb, var(--learning-vivid-accent) 18%, var(--learning-vivid-accent-soft));
+        border-color: var(--learning-vivid-accent);
+    }
+    .learning-page :is(.learning-button, .learning-tool-button, .learning-admin-action, .learning-order-button, .learning-note-action, .learning-lesson-row, .learning-related-item, .learning-stars button):focus-visible {
+        outline: 2px solid var(--learning-vivid-focus);
+        outline-offset: 3px;
+    }
+    .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) :focus-visible {
+        outline-color: var(--learning-vivid-white);
+    }
+    .learning-page :is(.learning-search:focus-within, .learning-filter select:focus, .learning-admin-form input:not([type=checkbox]):focus, .learning-admin-form select:focus, .learning-admin-form textarea:focus, .learning-personal-card textarea:focus, .learning-rating-card textarea:focus) {
+        border-color: var(--learning-vivid-accent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--learning-vivid-accent) 20%, transparent);
+    }
+    .learning-page .learning-check-row input { accent-color: var(--learning-vivid-accent); }
+    .learning-page .learning-filterbar { border-inline-start: 4px solid var(--learning-vivid-rose); }
+    .learning-page .learning-breadcrumb a { color: var(--learning-vivid-rose-ink); }
+    /* Public courses: solid section chips, consistent cards, strong progress. */
+    .learning-page .learning-course-card {
+        border-block-start: 4px solid var(--learning-vivid-rose);
+        background: linear-gradient(180deg, var(--learning-vivid-rose-soft) 0, var(--learning-surface) 94px);
+    }
+    .learning-page .learning-course-card:hover { border-color: var(--learning-vivid-rose); }
+    .learning-page .learning-course-card .learning-category-tag {
+        background: var(--learning-vivid-rose); color: var(--learning-vivid-white); border-color: transparent;
+    }
+    .learning-page .learning-course-count {
+        padding: 4px 8px; border-radius: 7px;
+        background: var(--learning-vivid-blue-soft); color: var(--learning-vivid-blue-ink); font-weight: 700;
+    }
+    .learning-page .learning-course-card__footer > a {
+        padding: 8px 10px; border-radius: 8px;
+        background: var(--learning-vivid-rose); color: var(--learning-vivid-white);
+        white-space: normal; text-align: center;
+    }
+    .learning-page .learning-course-card__footer > a:hover { background: var(--learning-vivid-navy); }
+    .learning-page .learning-progress-track { height: 8px; background: var(--learning-vivid-blue-soft); }
+    .learning-page .learning-progress-track > span { background: linear-gradient(90deg, var(--learning-vivid-green), var(--learning-vivid-blue)); }
+    .learning-page .learning-course-progress__labels strong,
+    .learning-page .learning-progress-card__top span { color: var(--learning-vivid-green-ink); }
+    .learning-page .learning-status { background: var(--learning-vivid-blue-soft); color: var(--learning-vivid-blue-ink); }
+    .learning-page .learning-status.learning-status--done { background: var(--learning-vivid-green-soft); color: var(--learning-vivid-green-ink); }
+    .learning-page .learning-status.learning-status--active { background: var(--learning-vivid-amber-soft); color: var(--learning-vivid-amber-ink); }
+    .learning-page .learning-lesson-row { border-inline-start: 3px solid var(--learning-vivid-blue); }
+    .learning-page .learning-lesson-row:hover { background: var(--learning-vivid-blue-soft); border-color: var(--learning-vivid-blue); }
+    .learning-page .learning-lesson-row__number { background: var(--learning-vivid-blue); color: var(--learning-vivid-white); }
+    .learning-page .learning-related-item.is-current { background: var(--learning-vivid-rose-soft); border-color: var(--learning-vivid-rose); }
+    .learning-page .learning-related-item.is-current strong { color: var(--learning-vivid-rose-ink); }
+    .learning-page .learning-related-panel { border-inline-start: 4px solid var(--learning-vivid-blue); }
+    .learning-page .learning-next-link { background: var(--learning-vivid-blue-soft); border-inline-start: 4px solid var(--learning-vivid-blue); }
+    /* Lesson, preview, feedback and notes. Keep native player and video surface intact. */
+    .learning-page .learning-video-card { border-block-start: 4px solid var(--learning-vivid-navy); }
+    .learning-page .learning-info-card { border-block-start: 4px solid var(--learning-vivid-blue); }
+    .learning-page .learning-personal-card { border-block-start: 4px solid var(--learning-vivid-rose); }
+    .learning-page .learning-rating-card { border-block-start: 4px solid var(--learning-vivid-amber); }
+    .learning-page .learning-progress-card { border-block-start: 4px solid var(--learning-vivid-green); }
+    .learning-page .learning-admin-feedback { border-block-start: 4px solid var(--learning-vivid-green); }
+    .learning-page .learning-private-label, .learning-page .learning-note-entry {
+        background: var(--learning-vivid-rose-soft);
+    }
+    .learning-page .learning-private-label { color: var(--learning-vivid-rose-ink); }
+    .learning-page .learning-note-entry { border-inline-start: 3px solid var(--learning-vivid-rose); }
+    .learning-page .learning-attachment__icon { background: var(--learning-vivid-blue); color: var(--learning-vivid-white); }
+    .learning-page .learning-rating-summary strong, .learning-page .learning-feedback-entry > div span { color: var(--learning-vivid-amber-ink); }
+    .learning-page .learning-stars button.is-selected { background: var(--learning-vivid-amber-soft); color: var(--learning-vivid-amber-ink); border-color: var(--learning-vivid-amber); }
+    .learning-page .learning-stars button:not(.is-selected) { color: var(--learning-muted); }
+    .learning-page .learning-admin-notice { background: var(--learning-vivid-amber-soft); border-inline-start: 4px solid var(--learning-vivid-amber); }
+    .learning-page .learning-admin-notice strong { color: var(--learning-vivid-amber-ink); }
+    /* Admin workflow: rose / blue / green. Use actual step hooks, not child order. */
+    .learning-page.learning-admin-page .learning-admin-panel { border-block-start: 4px solid var(--learning-vivid-accent); }
+    .learning-page.learning-admin-page .learning-admin-panel[data-learning-admin-step="courses"],
+    .learning-page.learning-admin-page #learning-course-videos {
+        --learning-vivid-accent: var(--learning-vivid-blue);
+        --learning-vivid-accent-ink: var(--learning-vivid-blue-ink);
+        --learning-vivid-accent-soft: var(--learning-vivid-blue-soft);
+    }
+    .learning-page.learning-admin-page .learning-admin-panel[data-learning-admin-step="lessons"],
+    .learning-page.learning-admin-page [data-learning-lesson-editor] {
+        --learning-vivid-accent: var(--learning-vivid-green);
+        --learning-vivid-accent-ink: var(--learning-vivid-green-ink);
+        --learning-vivid-accent-soft: var(--learning-vivid-green-soft);
+    }
+    .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading {
+        padding: 11px 12px;
+        border-radius: 10px;
+        background: var(--learning-vivid-accent);
+        color: var(--learning-vivid-white);
+        flex-wrap: wrap;
+    }
+    .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading :is(h2, .learning-eyebrow) { color: var(--learning-vivid-white); }
+    .learning-page.learning-admin-page .learning-admin-count { background: var(--learning-vivid-white); color: var(--learning-vivid-solid-ink); }
+    .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading .learning-admin-action--accent {
+        background: var(--learning-vivid-white); color: var(--learning-vivid-solid-ink); border-color: transparent;
+    }
+    .learning-page.learning-admin-page .learning-admin-panel .learning-admin-form label { color: var(--learning-ink); }
+    .learning-page.learning-admin-page .learning-admin-panel .learning-upload-box {
+        background: var(--learning-vivid-green-soft);
+        border-color: var(--learning-vivid-green);
+    }
+    .learning-page.learning-admin-page .learning-upload-progress > span { background: var(--learning-vivid-green); }
+    .learning-page.learning-admin-page .learning-admin-item--course,
+    .learning-page.learning-admin-page .learning-admin-grid--three .learning-admin-item--course {
+        border-inline-start: 3px solid var(--learning-vivid-blue);
+    }
+    .learning-page.learning-admin-page .learning-video-list-item,
+    .learning-page.learning-admin-page .learning-admin-grid--three .learning-video-list-item {
+        border-inline-start: 3px solid var(--learning-vivid-green);
+        background: linear-gradient(180deg, var(--learning-vivid-green-soft), var(--learning-surface) 76px);
+    }
+    .learning-page.learning-admin-page .learning-video-list-item:has(.learning-video-status--draft),
+    .learning-page.learning-admin-page .learning-video-list-item:has(.learning-video-status--pending),
+    .learning-page.learning-admin-page .learning-video-list-item:has(.learning-video-status--inactive) {
+        border-inline-start-color: var(--learning-vivid-amber);
+        background: linear-gradient(180deg, var(--learning-vivid-amber-soft), var(--learning-surface) 76px);
+    }
+    .learning-page.learning-admin-page .learning-video-list-item:has(.learning-video-status--missing) {
+        border-inline-start-color: var(--learning-vivid-danger);
+        background: linear-gradient(180deg, var(--learning-vivid-danger-soft), var(--learning-surface) 76px);
+    }
+    .learning-page.learning-admin-page .learning-video-list-glyph,
+    .learning-page.learning-admin-page .learning-media-current__icon {
+        background: var(--learning-vivid-blue); color: var(--learning-vivid-white); border-color: transparent;
+    }
+    .learning-page.learning-admin-page :is(.learning-video-status, .learning-admin-status) {
+        background: var(--learning-vivid-blue-soft); color: var(--learning-vivid-blue-ink); border-color: transparent;
+        font-weight: 750;
+    }
+    .learning-page.learning-admin-page :is(.learning-video-status--published, .learning-admin-status.is-published) {
+        background: var(--learning-vivid-green); color: var(--learning-vivid-white); border-color: transparent;
+    }
+    .learning-page.learning-admin-page :is(.learning-video-status--draft, .learning-video-status--pending, .learning-video-status--inactive) {
+        background: var(--learning-vivid-amber-soft); color: var(--learning-vivid-amber-ink); border-color: var(--learning-vivid-amber);
+    }
+    .learning-page.learning-admin-page .learning-video-status--missing {
+        background: var(--learning-vivid-danger-soft); color: var(--learning-vivid-danger-ink);
+    }
+    /* Existing action classes: preserve links, forms, disabled/hidden behavior. */
+    .learning-page.learning-admin-page .learning-admin-action--neutral {
+        background: var(--learning-vivid-blue-soft); color: var(--learning-vivid-blue-ink); border-color: transparent;
+    }
+    .learning-page.learning-admin-page .learning-admin-action--neutral[href*="/preview"] {
+        background: var(--learning-vivid-blue); color: var(--learning-vivid-white);
+    }
+    .learning-page.learning-admin-page .learning-admin-action--neutral[href*="/learning/lessons/"]:not([href*="/admin/"]) {
+        background: var(--learning-vivid-green-soft); color: var(--learning-vivid-green-ink);
+    }
+    .learning-page.learning-admin-page .learning-admin-action--accent {
+        background: var(--learning-vivid-accent); color: var(--learning-vivid-white); border-color: transparent;
+    }
+    .learning-page.learning-admin-page .learning-admin-action--danger {
+        background: var(--learning-vivid-danger-soft); color: var(--learning-vivid-danger-ink); border-color: transparent;
+    }
+    .learning-page.learning-admin-page .learning-admin-action--neutral:hover,
+    .learning-page.learning-admin-page .learning-admin-action--danger:hover {
+        border-color: currentColor;
+    }
+    .learning-page.learning-admin-page .learning-admin-action--accent:hover {
+        background: var(--learning-vivid-navy); color: var(--learning-vivid-white);
+    }
+    .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading .learning-admin-action--accent:hover {
+        background: var(--learning-vivid-navy); color: var(--learning-vivid-white);
+    }
+    .learning-page.learning-admin-page .learning-step-arrow { color: var(--learning-vivid-white); }
+    .learning-page.learning-admin-page .learning-video-guide--active {
+        outline-color: var(--learning-vivid-green); box-shadow: 0 0 0 6px color-mix(in srgb, var(--learning-vivid-green) 23%, transparent);
+    }
+    .learning-page.learning-admin-page .learning-order-position { color: var(--learning-vivid-blue-ink); font-weight: 800; }
+    .learning-page.learning-admin-page :is(.learning-order-button, .learning-order-handle) {
+        color: var(--learning-vivid-blue-ink); background: var(--learning-vivid-blue-soft);
+        border-color: color-mix(in srgb, var(--learning-vivid-blue) 30%, var(--learning-line));
+    }
+    .learning-page.learning-admin-page .learning-order-button:not(:disabled):hover { background: var(--learning-vivid-blue); color: var(--learning-vivid-white); }
+    .learning-page.learning-admin-page .learning-order-status[data-state="success"] { color: var(--learning-vivid-green-ink); }
+    .learning-page.learning-admin-page .learning-order-status[data-state="error"] { color: var(--learning-vivid-danger-ink); }
+    .learning-page.learning-admin-page [data-learning-order-row].learning-order-target { outline-color: var(--learning-vivid-blue); }
+    @media (max-width: 650px) {
+        .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) { align-items: stretch; }
+        .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading { gap: 8px; }
+        .learning-page .learning-course-card__footer { flex-wrap: wrap; }
+    }
+}
+/* END INV LEARNING VIVID THEME v1 */
+
+
+/* BEGIN INV LEARNING SIDEBAR PALETTE v2 — light theme only */
+@media screen {
+    html:not([data-app-theme="dark"]) .learning-page {
+        /* Identical surface/line colors to the ERP sidebar. */
+        --learning-vivid-rose: #a9446a;
+        --learning-vivid-rose-soft: #fff1f5;
+        --learning-vivid-rose-line: #f2cad8;
+        --learning-vivid-blue: #2365ac;
+        --learning-vivid-blue-soft: #eef5ff;
+        --learning-vivid-blue-line: #c8dbef;
+        --learning-vivid-green: #198268;
+        --learning-vivid-green-soft: #eef9f3;
+        --learning-vivid-green-line: #c7e4d5;
+        --learning-vivid-amber-soft: #fff4ea;
+        --learning-vivid-amber-line: #f0d4b9;
+        --learning-vivid-danger-soft: #fff0f0;
+        --learning-vivid-danger-line: #efd0d3;
+        --learning-vivid-accent-line: var(--learning-vivid-rose-line);
+        --learning-vivid-solid-ink: #17394e;
+        --learning-light-navy-soft: #edf4fa;
+        --learning-light-navy-line: #c8d9e6;
+    }
+    /* A lightly tinted page intro instead of the dark plum gradient. */
+    html:not([data-app-theme="dark"]) .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) {
+        background: var(--learning-vivid-rose-soft);
+        color: var(--learning-vivid-solid-ink);
+        border: 1px solid var(--learning-vivid-rose-line);
+        box-shadow: var(--app-shadow-xs, 0 3px 12px rgb(26 56 82 / 4%));
+    }
+    html:not([data-app-theme="dark"]) .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) h1 {
+        color: var(--learning-vivid-solid-ink);
+    }
+    html:not([data-app-theme="dark"]) .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) .learning-eyebrow {
+        color: var(--learning-vivid-rose-ink);
+    }
+    html:not([data-app-theme="dark"]) .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) p {
+        color: var(--learning-muted);
+    }
+    html:not([data-app-theme="dark"]) .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) :focus-visible {
+        outline-color: var(--learning-vivid-focus);
+    }
+    html:not([data-app-theme="dark"]) .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) .learning-button.learning-button--quiet {
+        background: var(--learning-surface);
+        color: var(--learning-vivid-rose-ink);
+        border-color: var(--learning-vivid-rose-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page :is(.learning-heading, .learning-lesson-heading, .learning-course-hero) .learning-button.learning-button--quiet:hover {
+        background: var(--learning-vivid-hero-hover);
+        color: var(--learning-vivid-rose-ink);
+    }
+    /* Three admin panels use the sidebar's actual rose, sales and finance tones. */
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel[data-learning-admin-step="courses"],
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page #learning-course-videos {
+        --learning-vivid-accent-line: var(--learning-vivid-blue-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel[data-learning-admin-step="lessons"],
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page [data-learning-lesson-editor] {
+        --learning-vivid-accent-line: var(--learning-vivid-green-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel {
+        border-block-start: 3px solid var(--learning-vivid-accent-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading {
+        background: var(--learning-vivid-accent-soft);
+        color: var(--learning-vivid-solid-ink);
+        border: 1px solid var(--learning-vivid-accent-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading h2 {
+        color: var(--learning-vivid-solid-ink);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading .learning-eyebrow {
+        color: var(--learning-vivid-accent-ink);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-count {
+        background: var(--learning-surface);
+        color: var(--learning-vivid-accent-ink);
+        border: 1px solid var(--learning-vivid-accent-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page .learning-button.learning-button--primary,
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-action--accent {
+        background: var(--learning-vivid-accent-soft);
+        color: var(--learning-vivid-accent-ink);
+        border: 1px solid var(--learning-vivid-accent-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page .learning-button.learning-button--primary:not(:disabled):hover,
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-action--accent:hover {
+        background: color-mix(in srgb, var(--learning-vivid-accent) 12%, var(--learning-vivid-accent-soft));
+        color: var(--learning-vivid-accent-ink);
+        border-color: var(--learning-vivid-accent);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading .learning-admin-action--accent {
+        background: var(--learning-surface);
+        color: var(--learning-vivid-accent-ink);
+        border-color: var(--learning-vivid-accent-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel .learning-section-heading .learning-admin-action--accent:hover {
+        background: var(--learning-vivid-accent-soft);
+        color: var(--learning-vivid-accent-ink);
+        border-color: var(--learning-vivid-accent);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-step-arrow { color: var(--learning-vivid-accent-ink); }
+    /* Colorful, but softly filled chips, actions, and video icons. */
+    html:not([data-app-theme="dark"]) .learning-page .learning-course-card {
+        border-block-start: 3px solid var(--learning-vivid-rose-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page .learning-course-card .learning-category-tag,
+    html:not([data-app-theme="dark"]) .learning-page .learning-course-card__footer > a {
+        background: var(--learning-vivid-rose-soft);
+        color: var(--learning-vivid-rose-ink);
+        border: 1px solid var(--learning-vivid-rose-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page .learning-course-card__footer > a:hover {
+        background: var(--learning-vivid-hero-hover);
+        color: var(--learning-vivid-rose-ink);
+        border-color: var(--learning-vivid-rose);
+    }
+    html:not([data-app-theme="dark"]) .learning-page .learning-lesson-row__number,
+    html:not([data-app-theme="dark"]) .learning-page .learning-attachment__icon,
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page :is(.learning-video-list-glyph, .learning-media-current__icon),
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-action--neutral[href*="/preview"] {
+        background: var(--learning-vivid-blue-soft);
+        color: var(--learning-vivid-blue-ink);
+        border: 1px solid var(--learning-vivid-blue-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-action--neutral[href*="/preview"]:hover {
+        background: color-mix(in srgb, var(--learning-vivid-blue) 12%, var(--learning-vivid-blue-soft));
+        color: var(--learning-vivid-blue-ink);
+        border-color: var(--learning-vivid-blue);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page :is(.learning-video-status--published, .learning-admin-status.is-published) {
+        background: var(--learning-vivid-green-soft);
+        color: var(--learning-vivid-green-ink);
+        border-color: var(--learning-vivid-green-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page :is(.learning-video-status--draft, .learning-video-status--pending, .learning-video-status--inactive) {
+        border-color: var(--learning-vivid-amber-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-video-status--missing {
+        border-color: var(--learning-vivid-danger-line);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-order-button:not(:disabled):hover {
+        background: color-mix(in srgb, var(--learning-vivid-blue) 12%, var(--learning-vivid-blue-soft));
+        color: var(--learning-vivid-blue-ink);
+    }
+    html:not([data-app-theme="dark"]) .learning-page.learning-admin-page .learning-admin-panel .learning-upload-box {
+        border-color: var(--learning-vivid-green-line);
+    }
+    /* Keep meaningful color in the progress bars, status dots, and smaller accents. */
+    html:not([data-app-theme="dark"]) .learning-page .learning-video-card { border-block-start-color: var(--learning-light-navy-line); }
+    html:not([data-app-theme="dark"]) .learning-page .learning-info-card { border-block-start-color: var(--learning-vivid-blue-line); }
+    html:not([data-app-theme="dark"]) .learning-page .learning-personal-card { border-block-start-color: var(--learning-vivid-rose-line); }
+    html:not([data-app-theme="dark"]) .learning-page .learning-rating-card { border-block-start-color: var(--learning-vivid-amber-line); }
+    html:not([data-app-theme="dark"]) .learning-page :is(.learning-progress-card, .learning-admin-feedback) { border-block-start-color: var(--learning-vivid-green-line); }
+}
+/* END INV LEARNING SIDEBAR PALETTE v2 */
+
+/* Neutral Learning page headers */
+html:root .learning-page :is(
+    .learning-heading,
+    .learning-lesson-heading,
+    .learning-course-hero
+) {
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 0;
+	padding: 0;
+	color: var(--learning-ink);
+}
+
+html:root .learning-page :is(
+    .learning-heading,
+    .learning-lesson-heading,
+    .learning-course-hero
+) h1 {
+	color: var(--learning-ink);
+}
+
+html:root .learning-page :is(
+    .learning-heading,
+    .learning-lesson-heading,
+    .learning-course-hero
+) :is(p, .learning-eyebrow) {
+	color: var(--learning-muted);
+}
+
+html:root .learning-page :is(
+    .learning-heading,
+    .learning-lesson-heading,
+    .learning-course-hero
+) .learning-button.learning-button--quiet {
+	background: var(--learning-surface);
+	border-color: var(--learning-line);
+	color: var(--learning-ink);
+}
+
+html:root .learning-page :is(
+    .learning-heading,
+    .learning-lesson-heading,
+    .learning-course-hero
+) .learning-button.learning-button--quiet:hover {
+	background: var(--learning-soft);
+	color: var(--learning-ink);
+}
+
+html:root .learning-page :is(
+    .learning-heading,
+    .learning-lesson-heading,
+    .learning-course-hero
+) :focus-visible {
+	outline-color: var(--learning-vivid-focus);
+}

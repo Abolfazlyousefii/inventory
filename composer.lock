@@ -5831,15 +5831,9 @@
             "version": "9.2.9",
             "dist": {
                 "type": "zip",
-                "url": "https://mirror.abrha.net/repository/fcomposer/spatie/laravel-backup/9.2.9/spatie-laravel-backup-9.2.9.zip",
+                "url": "https://api.github.com/repos/spatie/laravel-backup/zipball/997c781a38bc701ab7623954b2e0438680caa0bf",
                 "reference": "997c781a38bc701ab7623954b2e0438680caa0bf",
-                "shasum": "",
-                "mirrors": [
-                    {
-                        "url": "https://mirror.abrha.net/repository/composer/mirror/packagist/zipball/%package%/%version%/ref%reference%.%type%",
-                        "preferred": true
-                    }
-                ]
+                "shasum": ""
             },
             "require": {
                 "ext-zip": "^1.14.0",
@@ -5924,7 +5918,12 @@
                     "type": "other"
                 }
             ],
-            "time": "2025-03-03T12:10:03+00:00"
+            "time": "2025-03-03T12:10:03+00:00",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/spatie/laravel-backup.git",
+                "reference": "997c781a38bc701ab7623954b2e0438680caa0bf"
+            }
         },
         {
             "name": "spatie/laravel-ignition",

@@ -78,7 +78,7 @@
                     </div>
                     <div class="learning-admin-actions learning-admin-actionbar">
                         <a class="learning-admin-action learning-admin-action--neutral" href="{{ route('learning.admin.lessons.edit', $lesson) }}">@include('learning.admin.partials.action-icon', ['icon' => 'edit'])<span>ویرایش</span></a>
-                        <a class="learning-admin-action learning-admin-action--neutral" href="{{ route('learning.admin.lessons.preview', $lesson) }}" target="_blank" rel="noopener" title="پیش‌نمایش مدیر" aria-label="پیش‌نمایش مدیر (پنجره جدید)">@include('learning.admin.partials.action-icon', ['icon' => 'play'])<span>پیش‌نمایش</span></a>
+                        <a class="learning-admin-action learning-admin-action--neutral" href="{{ route('learning.admin.lessons.preview', $lesson) }}" title="پیش‌نمایش مدیر" aria-label="پیش‌نمایش مدیر (پنجره جدید)">@include('learning.admin.partials.action-icon', ['icon' => 'play'])<span>پیش‌نمایش</span></a>
                         @if($videoState === 'published')
                             <a class="learning-admin-action learning-admin-action--neutral" href="{{ route('learning.lesson', $lesson->slug) }}" title="نمایش مانند کاربران">@include('learning.admin.partials.action-icon', ['icon' => 'eye'])<span>نمایش کاربر</span></a>
                         @endif
