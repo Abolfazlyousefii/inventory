@@ -87,6 +87,7 @@ error_log
 
 # Local assistant files, demos and root diagnostic notes.
 /.claude/
+/storage
 /.superpowers/
 /public/reach-demo/
 /ariya-debug*/
