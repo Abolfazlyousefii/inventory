@@ -1,0 +1,32 @@
+.learning-admin-page .learning-order-controls {
+    display: flex; align-items: center; gap: 3px; flex: 0 0 auto;
+}
+.learning-admin-page .learning-order-position {
+    min-width: 24px; font-size: 12px; font-weight: 700; text-align: center; color: var(--learning-muted, #64748b);
+    font-variant-numeric: tabular-nums;
+}
+.learning-admin-page .learning-order-handle,
+.learning-admin-page .learning-order-button {
+    display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px;
+    padding: 0; border: 1px solid var(--learning-line, #e2e8f0); border-radius: 8px;
+    color: var(--learning-ink, #15364d); background: transparent; flex-shrink: 0;
+}
+.learning-admin-page .learning-order-handle { cursor: grab; border-color: transparent; color: var(--learning-muted, #64748b); }
+.learning-admin-page [data-learning-lesson-order]:not([data-order-ready="true"]) .learning-order-handle { opacity: .4; cursor: default; }
+.learning-admin-page .learning-order-handle:active { cursor: grabbing; }
+.learning-admin-page .learning-order-button { cursor: pointer; }
+.learning-admin-page .learning-order-button:disabled { opacity: .3; cursor: default; }
+.learning-admin-page .learning-order-button:not(:disabled):hover { background: var(--learning-line, #e2e8f0); }
+.learning-admin-page .learning-order-button:focus-visible { outline: 2px solid var(--learning-admin-accent, #3467a3); outline-offset: 2px; }
+.learning-admin-page .learning-order-controls svg { width: 16px; height: 16px; pointer-events: none; }
+.learning-admin-page .learning-order-status { min-height: 18px; margin: 0 0 8px; font-size: 12px; color: var(--learning-muted, #64748b); }
+.learning-admin-page .learning-order-status[data-state="success"] { color: #16804a; }
+.learning-admin-page .learning-order-status[data-state="error"] { color: #b42318; }
+.learning-admin-page [data-learning-order-row].learning-order-dragging { opacity: .55; }
+.learning-admin-page [data-learning-order-row].learning-order-target { outline: 2px dashed var(--learning-admin-accent, #3467a3); outline-offset: -2px; }
+@media (pointer: coarse), (max-width: 650px) {
+    .learning-admin-page [data-order-ready="true"] .learning-order-controls { gap: 4px; }
+    .learning-admin-page .learning-order-button { width: 44px; height: 44px; }
+    .learning-admin-page .learning-order-handle { display: none; }
+    .learning-admin-page .learning-video-list-head { flex-wrap: wrap; }
+}

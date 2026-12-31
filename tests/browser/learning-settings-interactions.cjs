@@ -1,0 +1,36 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname,'../../public/js/learning.js'),'utf8');
+const view = file => fs.readFileSync(path.join(__dirname,'../../resources/views/learning',file),'utf8');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function harness({fail=false, blocked=false, unsupported=false, delay=false}={}) {
+    const calls=[]; const state={mini_player_enabled:false,pip_enabled:false,playback_rate:1};
+    let release;
+    const el = props => ({dataset:{},listeners:{},addEventListener(type,fn){this.listeners[type]=fn;}, ...props});
+    const mini=el({name:'mini_player_enabled',type:'checkbox',checked:false}), pip=el({name:'pip_enabled',type:'checkbox',checked:false}), rate=el({name:'playback_rate',type:'select-one',value:'1'});
+    const inputs=[mini,pip,rate], status=el({}), videoStatus=el({});
+    const inside={}, outside={};
+    const summary={focus(){calls.push('focus-summary');}};
+    const menu=el({open:true,contains(target){return target===inside;},querySelector(){return summary;}});
+    const doc=el({readyState:'complete',pictureInPictureEnabled:!unsupported,pictureInPictureElement:null,querySelector(){return null;},querySelectorAll(s){return s==='[data-learning-player]'?[root]:s==='.learning-video-settings'?[menu]:[];},async exitPictureInPicture(){calls.push('exit-pip');this.pictureInPictureElement=null;}});
+    const video=el({currentTime:42,readyState:2,duration:100,paused:false,playbackRate:1,toggleAttribute(name,value){calls.push(['attribute',value]);},pause(){this.paused=true;calls.push('pause');},requestPictureInPicture:unsupported?undefined:async function(){calls.push('request-pip');doc.pictureInPictureElement=this;}});
+    const popup={closed:false,location:{replace(url){calls.push(['navigate',url]);}},document:{title:'',body:{textContent:''}},focus(){calls.push('focus-popup');},close(){this.closed=true;calls.push('close-popup');}};
+    const panel=el({dataset:{preferencesUrl:'/preferences'},querySelector(s){return s.includes('status')?status:null;},querySelectorAll(){return inputs;}});
+    const root=el({dataset:{miniPlayerUrl:'/mini',progressUrl:''},querySelector(s){return {'[data-learning-lesson-preferences]':panel,'[data-learning-video]':video,'[data-learning-video-feedback]':videoStatus,'[data-learning-rate]':rate}[s]||null;},querySelectorAll(){return [];}});
+    const window=el({location:{origin:'https://inventory.local'},open(){calls.push('open-popup');return blocked?null:popup;}});
+    const fetch=async(url,opts)=>{calls.push(['save',JSON.parse(opts.body)]);if(delay)await new Promise(r=>release=r);const ok=!fail;if(ok)Object.assign(state,JSON.parse(opts.body));return {ok,headers:{get:()=> 'application/json'},json:async()=>({ok,...state,message:'save failed'})};};
+    vm.runInNewContext(source,{document:doc,window,fetch,URL,console});
+    return {calls,mini,pip,video,status,videoStatus,doc,menu,inside,outside,popup,release:()=>release(),change(input,checked){input.checked=checked;input.listeners.change();}};
+}
+test('both gear menus have no secondary open buttons',()=>{for(const file of ['lesson.blade.php','mini-player.blade.php'])assert.doesNotMatch(view(file),/data-learning-mini-open|data-learning-pip\s|>باز کردن<\/button>/);});
+test('mini-player checkbox opens in user gesture, navigates only after saved, and closes when disabled',async()=>{const h=harness({delay:true});h.change(h.mini,true);assert.equal(h.calls[0],'open-popup');assert.equal(h.calls.some(c=>Array.isArray(c)&&c[0]==='navigate'),false);h.release();await tick();assert.deepEqual(h.calls.find(c=>Array.isArray(c)&&c[0]==='navigate'),['navigate','https://inventory.local/mini?at=42']);assert.equal(h.video.paused,true);h.change(h.mini,false);assert.equal(h.popup.closed,true);h.release();await tick();});
+test('failed preference save closes reserved mini-player and restores checkbox',async()=>{const h=harness({fail:true});h.change(h.mini,true);await tick();assert.equal(h.popup.closed,true);assert.equal(h.mini.checked,false);assert.equal(h.calls.some(c=>Array.isArray(c)&&c[0]==='navigate'),false);});
+test('PiP is requested directly by selecting checkbox and exits on deselection',async()=>{const h=harness();h.change(h.pip,true);assert.ok(h.calls.indexOf('request-pip')>=0);assert.ok(h.calls.indexOf('request-pip')<h.calls.findIndex(c=>Array.isArray(c)&&c[0]==='save'));await tick();h.change(h.pip,false);await tick();assert.ok(h.calls.includes('exit-pip'));});
+test('unsupported PiP saves preference but explains failure',async()=>{const h=harness({unsupported:true});h.change(h.pip,true);await tick();assert.equal(h.pip.checked,true);assert.match(h.status.textContent,/پشتیبانی/);});
+test('click outside and Escape dismiss settings, inside click does not',()=>{const h=harness();h.doc.listeners.click({target:h.inside});assert.equal(h.menu.open,true);h.doc.listeners.click({target:h.outside});assert.equal(h.menu.open,false);h.menu.open=true;h.doc.listeners.keydown({key:'Escape'});assert.equal(h.menu.open,false);assert.ok(h.calls.includes('focus-summary'));});
+test('catalogue uses only the two education category groups',()=>{const html=view('index.blade.php');assert.match(html,/\$sidebarCategories/);assert.match(html,/\$customCategories/);assert.doesNotMatch(html,/سرعت پیش‌فرض/);});
+test('blocked mini popup saves preference, explains why, and does not pause original video',async()=>{const h=harness({blocked:true});h.change(h.mini,true);await tick();assert.equal(h.mini.checked,true);assert.equal(h.video.paused,false);assert.match(h.status.textContent,/مسدود/);});
+test('rapid on-off while save is pending never navigates a cancelled popup',async()=>{const h=harness({delay:true});h.change(h.mini,true);h.change(h.mini,false);assert.equal(h.popup.closed,true);h.release();await tick();h.release();await tick();assert.equal(h.calls.some(c=>Array.isArray(c)&&c[0]==='navigate'),false);assert.equal(h.mini.checked,false);});
