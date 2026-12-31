@@ -344,7 +344,7 @@ class SaeidianChequeCalendarTest extends TestCase
     {
         $this->withoutVite();
         $u=$this->finance();
-        foreach ([['issued',null,'نمونه چک تأمین‌کننده',180000000,'active'],['promise','salary','حقوق کارکنان',90000000,'active'],['promise','insurance','بیمه کارکنان',30000000,'active'],['issued',null,'نمونه چک برگشتی',20000000,'bounced']] as [$kind,$category,$party,$amount,$status]) {
+        foreach ([['issued',null,'نمونه چک تأمین‌کننده',180000000,'active'],['promise','salary','حقوق  ',90000000,'active'],['promise','insurance','بیمه کارکنان',30000000,'active'],['issued',null,'نمونه چک برگشتی',20000000,'bounced']] as [$kind,$category,$party,$amount,$status]) {
             SaeidianChequeEntry::create(['kind'=>$kind,'category'=>$category,'party'=>$party,'amount'=>$amount,'status'=>$status,'cheque_number'=>$kind==='issued'?'123456':null,'effective_date'=>'2026-11-20','created_by'=>$u->id]);
         }
         $response=$this->actingAs($u)->get('/finance/saeidian-cheques?month=1405/08')->assertOk()->assertSee('حقوق کارکنان')->assertSee('بیمه کارکنان')->assertSee('برگشتی');

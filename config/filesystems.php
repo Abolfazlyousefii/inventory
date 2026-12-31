@@ -68,6 +68,21 @@ return [
         ],
 
         // Never use the public product bucket or the default local disk for chat.
+        // Private Arvan S3 prefix reserved for internal training media.
+        // A dedicated LEARNING_S3_BUCKET can be configured later without changing application code.
+        'learning' => [
+            'driver' => 's3',
+            'key' => env('LEARNING_S3_KEY', env('MESSENGER_S3_KEY')),
+            'secret' => env('LEARNING_S3_SECRET', env('MESSENGER_S3_SECRET')),
+            'region' => env('LEARNING_S3_REGION', env('MESSENGER_S3_REGION')),
+            'bucket' => env('LEARNING_S3_BUCKET', env('MESSENGER_S3_BUCKET')),
+            'endpoint' => env('LEARNING_S3_ENDPOINT', env('MESSENGER_S3_ENDPOINT')),
+            'use_path_style_endpoint' => env('LEARNING_S3_PATH_STYLE', env('MESSENGER_S3_PATH_STYLE', true)),
+            'root' => 'academy',
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
         'messenger_s3' => [
             'driver' => 's3',
             'key' => env('MESSENGER_S3_KEY', env('AWS_ACCESS_KEY_ID')),

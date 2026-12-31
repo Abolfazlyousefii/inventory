@@ -22,7 +22,7 @@
     $financeOperationsActive = $isRoute('finance.operations.*', 'finance.reports.payment-calculator.*', 'finance.saeidian-cheques.*');
     $financeReportsActive = $isRoute('finance.reports.*') && ! $financeOperationsActive;
     $financeActive = $reviewingReceipts || $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
-    $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*', 'correspondence.*');
+    $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*', 'correspondence.*', 'learning.*');
     $diamondActive = $isRoute('sales-credit.index', 'sales-credit.edit', 'sales-credit.update');
     $showDiamond = auth()->check() && \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'sales-credit.index')
         && \App\Support\DiamondCustomers::ready();
@@ -52,7 +52,10 @@
     $personnelAttentionCountText = strtr((string) $personnelAttentionCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $personnelAttentionBadgeText = $personnelAttentionCount > 99 ? '۹۹+' : $personnelAttentionCountText;
     $personnelPermissions = ['users.view', 'permissions.view', 'roles.view', 'personnel.leaves.use', 'personnel.leaves.review', 'personnel.reports.use', 'personnel.reports.review', 'personnel.payment-requests.use', 'personnel.payment-requests.review'];
-    $personnelVisible = $correspondenceVisible || collect($personnelPermissions)->contains(
+    $learningMenuVisible = $correspondenceUser instanceof \App\Models\User
+        && $correspondenceUser->is_active !== false
+        && $correspondenceUser->can_access_erp !== false;
+    $personnelVisible = $learningMenuVisible || $correspondenceVisible || collect($personnelPermissions)->contains(
         fn (string $permission): bool => \App\Support\PermissionCatalog::userHasPermission(auth()->user(), $permission)
     );
 
@@ -166,10 +169,10 @@
                         class="sidebar-section-title sidebar-accordion-trigger {{ $productsActive ? 'is-active' : '' }}"
                         data-accordion-trigger
                         aria-expanded="{{ $productsActive ? 'true' : 'false' }}"
-                        title="کالاهای آریا">
+                        title="{{ config('learning.sidebar_sections.products') }}">
                     <span class="sidebar-section-main">
                         <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-products"/></svg>
-                        <span class="sidebar-label">کالاهای آریا</span>
+                        <span class="sidebar-label">{{ config('learning.sidebar_sections.products') }}</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -207,10 +210,10 @@
                         class="sidebar-section-title sidebar-accordion-trigger {{ $warehouseActive ? 'is-active' : '' }}"
                         data-accordion-trigger
                         aria-expanded="{{ $warehouseActive ? 'true' : 'false' }}"
-                        title="{{ config('app.warehouse_section_name', 'انبارداری شرکت آریا') }}">
+                        title="{{ config('learning.sidebar_sections.warehouse') }}">
                     <span class="sidebar-section-main">
                         <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-warehouse"/></svg>
-                        <span class="sidebar-label">{{ config('app.warehouse_section_name', 'انبارداری شرکت آریا') }}</span>
+                        <span class="sidebar-label">{{ config('learning.sidebar_sections.warehouse') }}</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -264,10 +267,10 @@
                         class="sidebar-section-title sidebar-accordion-trigger {{ $salesActive ? 'is-active' : '' }}"
                         data-accordion-trigger
                         aria-expanded="{{ $salesActive ? 'true' : 'false' }}"
-                        title="بازرگانی و فروش">
+                        title="{{ config('learning.sidebar_sections.sales') }}">
                     <span class="sidebar-section-main">
                         <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-sales"/></svg>
-                        <span class="sidebar-label">بازرگانی و فروش</span>
+                        <span class="sidebar-label">{{ config('learning.sidebar_sections.sales') }}</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -327,7 +330,7 @@
                         class="sidebar-section-title sidebar-accordion-trigger {{ $financeActive ? 'is-active' : '' }}"
                         data-accordion-trigger
                         aria-expanded="{{ $financeActive ? 'true' : 'false' }}"
-                        title="مالی">
+                        title="{{ config('learning.sidebar_sections.finance') }}">
                     <span class="sidebar-section-main">
                         <span class="sidebar-finance-icon">
                             <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-finance"/></svg>
@@ -336,7 +339,7 @@
                                       aria-label="{{ \App\Support\SalesActivityFormat::number($chequeReminders['count']) }} چک نیازمند پیگیری">{{ $chequeReminders['count'] > 99 ? '۹۹+' : \App\Support\SalesActivityFormat::number($chequeReminders['count']) }}</span>
                             @endif
                         </span>
-                        <span class="sidebar-label">مالی</span>
+                        <span class="sidebar-label">{{ config('learning.sidebar_sections.finance') }}</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -386,11 +389,19 @@
 
         @if($personnelVisible)
             <div class="sidebar-accordion-item {{ $personnelActive ? 'is-open' : '' }}" data-accordion-section="personnel">
-                <button type="button" class="sidebar-section-title sidebar-accordion-trigger {{ $personnelActive ? 'is-active' : '' }}" data-accordion-trigger aria-expanded="{{ $personnelActive ? 'true' : 'false' }}" title="پرسنل و همکاری">
-                    <span class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-personnel"/></svg><span class="sidebar-correspondence-badge sidebar-personnel-total-badge" data-personnel-total-badge data-count="{{ $personnelAttentionCount }}" title="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" aria-label="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" @if(!$personnelAttentionCount) hidden @endif>{{ $personnelAttentionBadgeText }}</span></span><span class="sidebar-label">پرسنل و همکاری</span></span>
+                <button type="button" class="sidebar-section-title sidebar-accordion-trigger {{ $personnelActive ? 'is-active' : '' }}" data-accordion-trigger aria-expanded="{{ $personnelActive ? 'true' : 'false' }}" title="{{ config('learning.sidebar_sections.personnel') }}">
+                    <span class="sidebar-section-main"><span class="sidebar-personnel-icon"><svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-personnel"/></svg><span class="sidebar-correspondence-badge sidebar-personnel-total-badge" data-personnel-total-badge data-count="{{ $personnelAttentionCount }}" title="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" aria-label="{{ $personnelAttentionCountText }} مورد نیازمند مشاهده در پرسنل و همکاری" @if(!$personnelAttentionCount) hidden @endif>{{ $personnelAttentionBadgeText }}</span></span><span class="sidebar-label">{{ config('learning.sidebar_sections.personnel') }}</span></span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
                 <div class="sidebar-accordion-panel" data-accordion-panel><div class="sidebar-submenu">
+                    @if($learningMenuVisible)
+                        <a class="sidebar-sublink {{ $is('learning.index', 'learning.course', 'learning.lesson', 'learning.preferences.*') }}" href="{{ route('learning.index') }}">
+                            آموزش سامانه
+                        </a>
+                        @if($correspondenceUser->isAdministrator())
+                            <a class="sidebar-sublink {{ $is('learning.admin.*') }}" href="{{ route('learning.admin.index') }}">مدیریت آموزش</a>
+                        @endif
+                    @endif
                     @canAnyPermission(['users.view','permissions.view','roles.view'])<a class="sidebar-sublink {{ $is('users.*','admin.permissions.*','admin.roles.*','admin.personnel.*') }}" href="{{ route('users.index') }}">مدیریت پرسنل و چارت سازمانی</a>@endcanAnyPermission
                     @canAnyPermission(['personnel.leaves.use','personnel.leaves.review'])
                         <a class="sidebar-sublink sidebar-leave-link {{ $is('personnel.leaves.*') }}"
@@ -421,10 +432,10 @@
                         class="sidebar-section-title sidebar-accordion-trigger {{ $configActive ? 'is-active' : '' }}"
                         data-accordion-trigger
                         aria-expanded="{{ $configActive ? 'true' : 'false' }}"
-                        title="پیکربندی">
+                        title="{{ config('learning.sidebar_sections.config') }}">
                     <span class="sidebar-section-main">
                         <svg class="sidebar-icon" aria-hidden="true" focusable="false"><use href="#sidebar-icon-config"/></svg>
-                        <span class="sidebar-label">پیکربندی</span>
+                        <span class="sidebar-label">{{ config('learning.sidebar_sections.config') }}</span>
                     </span>
                     <svg class="sidebar-accordion-trigger-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>

@@ -18,8 +18,6 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::call(fn () => Artisan::call('reports:send-reminder') === 0)
     ->name('personnel-daily-report-sms')
     ->dailyAt('21:00')
-    ->timezone('Asia/Tehran')
-    ->withoutOverlapping(30)
     ->onFailure(fn () => Log::error('Daily report SMS job failed. Check the reminder configuration and delivery log.'));
 
 Schedule::call(fn () => Artisan::call('commercial:followups-remind'))
@@ -159,3 +157,16 @@ Schedule::call(fn () => Artisan::call('sales-quota:expire-requests'))
 
 Schedule::call(fn () => Artisan::call('sales-quota:dispatch-outbox'))
     ->name('sales-quota-sms-outbox')->everyMinute()->timezone('Asia/Tehran')->withoutOverlapping(5);
+
+
+// Abort incomplete private learning uploads after their 24-hour session window.
+Artisan::command('learning:cleanup-multipart-uploads', function (\App\Services\Learning\LearningMediaService $mediaService): void {
+    $cleaned = $mediaService->cleanupExpiredPendingUploads();
+    $this->info('Expired learning multipart uploads cleaned: '.$cleaned);
+})->purpose('Abort expired incomplete Learning video uploads');
+
+Schedule::command('learning:cleanup-multipart-uploads')
+    ->name('learning-multipart-upload-cleanup')
+    ->hourly()
+    ->withoutOverlapping(55)
+    ->onFailure(fn () => Log::error('LEARNING_MULTIPART_UPLOAD_CLEANUP_FAILED'));
