@@ -20,6 +20,7 @@ use App\Support\PageAccessCatalog;
 use App\Exports\PersonAccountDirectoryExport;
 use App\Models\User;
 use App\Services\AccountStatementPresentationService;
+use App\Services\CustomerAdjustmentHistory;
 use App\Services\PersonAccountDirectory;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
@@ -201,11 +202,23 @@ class AccountStatementController extends Controller
             isset($appliedRange['to']) => 'تا '.$appliedRange['to'],
             default => 'تمام دوره',
         };
-        $rangeTotals = $presentation->rangeTotals($customer, $dateRange);
         $printStatement = $request->boolean('print');
         $exportCsv = $request->query('export') === 'csv';
         $exportXlsx = $request->query('export') === 'xlsx';
         $fullRange = $printStatement || $exportCsv || $exportXlsx;
+        if (!$fullRange && $request->expectsJson() && $request->header('X-Statement-Section') === 'adjustments') {
+            $adjustments = app(CustomerAdjustmentHistory::class)->forCustomer($customer);
+            return response()->json([
+                'count' => $adjustments->total(),
+                'html' => view('account-statements.partials.balance-adjustment', [
+                    'customer' => $customer,
+                    'adjustments' => $adjustments,
+                    'canAdjustBalance' => \App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'account_statements.adjust'),
+                    'historyOnly' => true,
+                ])->render(),
+            ])->header('Cache-Control', 'private, no-store');
+        }
+        $rangeTotals = $presentation->rangeTotals($customer, $dateRange);
         $statementQuery = $presentation->inRange($presentation->entries($customer), $dateRange);
         $ledgers = $statementQuery
             ->orderByDesc('statement_date')
@@ -333,13 +346,8 @@ class AccountStatementController extends Controller
                 fclose($out);
             }, 'customer-'.$customer->id.'-statement.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
         }
-        $adjustments = ActivityLog::query()
-            ->with('user:id,name')
-            ->where('subject_type', Customer::class)
-            ->where('subject_id', $customer->id)
-            ->where('action', 'customer_balance_adjusted')
-            ->orderByDesc('id')
-            ->paginate(10, ['*'], 'adjustments_page');
+        $adjustments = $printStatement ? null : app(CustomerAdjustmentHistory::class)
+            ->forCustomer($customer, deferLarge: !$request->has('adjustments_page'));
         $balanceStatus = $netBalance > 0 ? 'debtor' : ($netBalance < 0 ? 'creditor' : 'settled');
         $balanceStatusLabel = match ($balanceStatus) {
             'debtor' => 'بدهکار',

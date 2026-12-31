@@ -98,14 +98,52 @@ it('offers invoice printing from the statement to readers with invoice print acc
     ]));
     $viewUrl = route('account-statements.documents.invoices.show', $invoice->uuid);
     $printUrl = route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'customer']);
+    $warehouseUrl = route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'warehouse']);
 
-    $this->actingAs(statementReader(false))->get($viewUrl)->assertOk()->assertDontSee($printUrl);
+    $this->actingAs(statementReader(false))->get($viewUrl)->assertOk()
+        ->assertDontSee($printUrl)->assertDontSee($warehouseUrl);
+    $this->get($printUrl)->assertForbidden();
 
     $reader = statementReader();
     $reader->permissions()->attach(Permission::where('key', 'invoices.print')->firstOrFail()->id);
 
-    $this->actingAs($reader->fresh())->get($viewUrl)->assertOk()->assertSee($printUrl);
-    $this->get($printUrl)->assertOk();
+    $this->actingAs($reader->fresh())->get($viewUrl)->assertOk()
+        ->assertSeeText('چاپ نسخه مشتری')->assertSee($printUrl)
+        ->assertSeeText('چاپ نسخه انبار')->assertSee($warehouseUrl);
+    $this->get($printUrl)->assertOk()->assertSeeText('مبلغ نهایی فاکتور')->assertSee($viewUrl);
+    $this->get($warehouseUrl)->assertOk()->assertSee($printUrl)
+        ->assertSeeText('برگه جمع‌آوری و تحویل')->assertDontSeeText('مبلغ نهایی فاکتور');
+});
+
+it('offers the customer copy beside the warehouse copy on the statement voucher path', function () {
+    $user = User::factory()->create();
+    $user->assignRole(Role::findOrCreate('Admin', 'web'));
+    $customer = Customer::factory()->create();
+    $invoice = Invoice::withoutEvents(fn () => Invoice::create([
+        'uuid' => 'STATEMENT-BOTH', 'customer_id' => $customer->id, 'customer_name' => 'فروشگاه آزمایشی',
+        'subtotal' => 125000, 'total' => 125000, 'status' => Invoice::STATUS_SHIPPED,
+    ]));
+    CustomerLedger::create([
+        'customer_id' => $customer->id, 'type' => 'debit', 'amount' => 125000,
+        'reference_type' => Invoice::class, 'reference_id' => $invoice->id,
+    ]);
+    $statement = route('account-statements.show', $customer);
+    $voucher = route('vouchers.sales.show', $invoice->uuid);
+    $warehouse = route('vouchers.sales.print', $invoice->uuid);
+    $customerCopy = route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'customer']);
+
+    $this->actingAs($user)->get($statement)->assertOk()->assertSee($voucher);
+    $this->from($statement)->get($voucher)->assertOk()
+        ->assertSeeText('چاپ نسخه مشتری')->assertSee($customerCopy)
+        ->assertSeeText('چاپ نسخه انبار')->assertSee($warehouse);
+    $this->get($warehouse)->assertOk()->assertSee($customerCopy)
+        ->assertSeeText('برگه جمع‌آوری و تحویل')->assertDontSeeText('ریال')->assertDontSeeText('مشخصات واریز');
+    $this->get($customerCopy)->assertOk()->assertSeeText('مبلغ نهایی فاکتور')
+        ->assertSeeText('فروشگاه آزمایشی')->assertDontSeeText('برگه جمع‌آوری و تحویل');
+
+    $document = route('account-statements.documents.invoices.show', $invoice->uuid);
+    $this->get(route('persons.account', 'customer-'.$customer->id))->assertOk()->assertSee($document);
+    $this->get($document)->assertOk()->assertSee($customerCopy);
 });
 
 it('denies an explicitly assigned inherited payment permission for a read-only account statement user', function () {

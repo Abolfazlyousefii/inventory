@@ -35,8 +35,9 @@ class ProductDeactivationDocumentController extends Controller
 
     public function create(Request $request): View
     {
-        $selectedProduct = $request->integer('product_id')
-            ? Product::query()->with('category:id,name')->withCount(['variants as structural_variants_count' => fn ($q) => $q->where('is_active', true), 'variants as sellable_variants_count' => fn ($q) => $q->where('is_active', true)->where('sales_enabled', true)])->find($request->integer('product_id'))
+        $productId = filter_var($request->old('product_id', $request->integer('product_id')), FILTER_VALIDATE_INT);
+        $selectedProduct = $productId
+            ? Product::query()->with('category:id,name')->withCount(['variants as structural_variants_count' => fn ($q) => $q->where('is_active', true), 'variants as sellable_variants_count' => fn ($q) => $q->where('is_active', true)->where('sales_enabled', true)])->find($productId)
             : null;
 
         return view('product-deactivation-documents.create', compact('selectedProduct'));

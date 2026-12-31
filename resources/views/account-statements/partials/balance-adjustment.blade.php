@@ -2,7 +2,16 @@
     $balanceLabel = fn ($value) => ($value > 0 ? 'بدهکار ' : ($value < 0 ? 'بستانکار ' : 'تسویه ')).\App\Support\Currency::formatRial(abs((int) $value));
     $restoreBalance = old('_balance_adjustment') === 'yes';
 @endphp
-@if($collapseBalanceHistory ?? false)<details class="as-adjustment-history"><summary>سوابق اصلاح مانده <span>{{ $adjustments->total() }} مورد</span></summary>@endif
+@if($collapseBalanceHistory ?? false)
+    <details class="as-adjustment-history" id="statement-adjustments" @if(request()->has('adjustments_page')) open @endif>
+        <summary>سوابق اصلاح مانده <span data-adjustments-count>{{ $adjustments ? $adjustments->total().' مورد' : '' }}</span></summary>
+@endif
+@if($adjustments === null)
+    <div class="my-3" data-adjustments-placeholder>
+        <span role="status"></span>
+        <a href="{{ request()->fullUrlWithQuery(['adjustments_page' => 1]) }}#statement-adjustments">نمایش سوابق اصلاح مانده</a>
+    </div>
+@else
 <div class="card border-0 shadow-sm my-3">
     <div class="card-header bg-white">سابقه اصلاح مانده</div>
     <div class="card-body">
@@ -31,8 +40,9 @@
         {{ $adjustments->links() }}
     </div>
 </div>
+@endif
 @if($collapseBalanceHistory ?? false)</details>@endif
-@if($canAdjustBalance)
+@if($canAdjustBalance && !($historyOnly ?? false))
 <div class="modal fade unified-payment-modal" id="balanceAdjustmentModal" tabindex="-1" aria-labelledby="balanceAdjustmentTitle" aria-hidden="true" dir="rtl" @if($restoreBalance && $errors->any()) data-balance-reopen @endif>
     <div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
         <div class="modal-header"><h5 class="modal-title" id="balanceAdjustmentTitle">اصلاح مانده حساب</h5><button type="button" class="btn-close ms-0 me-auto" data-bs-dismiss="modal" aria-label="بستن"></button></div>

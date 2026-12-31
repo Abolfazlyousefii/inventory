@@ -147,6 +147,46 @@ class SalesQuotaTeamWorkflowTest extends TestCase
         $this->assertValidationError('sales_quota', fn () => DB::transaction(fn () => $this->checkSubmission()));
     }
 
+    public function test_manager_can_refer_from_the_manager_queue_once_without_a_final_decision(): void
+    {
+        config(['sales_workflow.enabled' => true]);
+        $this->manager->permissions()->attach(AccessPermission::where('key', 'page.sales.manager_review')->sole()->id);
+        $this->manager = $this->manager->fresh();
+        [$exec, $approval, , $post] = $this->specialOrder(99);
+        $show = route('commercial.sales-activity.quota-requests.show', $approval->uuid);
+        $data = ['action'=>'forward', 'version'=>1, 'reason'=>'فروش یکجای موجودی'];
+        $this->actingAs($this->requester)->postJson($post, $data)->assertForbidden();
+        $this->actingAs($this->manager)->get(route('sales-workflow.index', ['filter' => 'quota']))
+            ->assertOk()->assertSee('۱ تنوع مازاد')->assertSee('نیاز به ارجاع')
+            ->assertSee('sf-quota-status is-pending', false);
+        $drawer = $this->actingAs($this->manager)->get($show)->assertOk()
+            ->assertSee('data-sq-forward-reason', false)->assertSee('data-url="'.$post.'"', false)
+            ->assertDontSee('data-sq-send-otp')->assertDontSee('data-sq-system-approve');
+        $this->assertMatchesRegularExpression('/<button\b[^>]*\bdata-sq-forward(?=[\s=>])/', $drawer->getContent());
+        $this->postJson($post, $data)->assertOk()->assertJson([
+            'ok'=>true, 'uuid'=>$approval->uuid, 'version'=>2, 'status'=>'pending', 'stage'=>'executive',
+        ]);
+        $this->assertSame($data['reason'], $approval->refresh()->forward_note);
+        $this->assertSame($exec->id, (int) $approval->executive_id);
+        $this->assertNull($approval->approved_by);
+        $this->assertSame(0, $this->service->pendingCount($this->manager));
+        $this->assertSame(1, $this->service->pendingCount($exec));
+        $this->postJson($post, $data)->assertStatus(409);
+        $this->get($show)->assertOk()->assertDontSee('data-sq-actions');
+        $this->assertSame([], $this->messages);
+    }
+
+    public function test_changed_order_does_not_report_a_successful_activity_referral(): void
+    {
+        [, $approval, , $post] = $this->specialOrder(120);
+        $this->order->items()->update(['quantity'=>130]);
+        $this->actingAs($this->manager)->postJson($post, ['action'=>'forward', 'version'=>1])
+            ->assertStatus(409)->assertJson(['ok'=>false, 'status'=>'stale', 'stage'=>null]);
+        $this->assertNull($approval->refresh()->executive_id);
+        $this->assertNull($approval->forwarded_at);
+        $this->assertSame([], $this->messages);
+    }
+
     public function test_executive_rejection_and_seller_retry_keep_original_draft(): void
     {
         [$exec,$approval,$detail,$post] = $this->specialOrder(99);
@@ -442,6 +482,274 @@ class SalesQuotaTeamWorkflowTest extends TestCase
             'sales-quota.all_sellers_approver_id' => (string) $this->manager->id,
             'sales-quota.all_sellers_approver_phone' => $this->manager->phone,
         ]);
+    }
+
+    private function enableQuotaDelegate(): User
+    {
+        $this->enableAllSellersForManager();
+        $delegate = User::factory()->create([
+            'phone' => '09121110004', 'profile_contact_phone' => null,
+            'can_access_erp' => true, 'is_active' => true, 'is_seller' => false,
+        ]);
+        $delegate->permissions()->sync($this->manager->permissions()->get()->modelKeys());
+        config(['sales-quota.delegate_id' => (string) $delegate->id, 'sales-quota.delegate_phone' => $delegate->phone]);
+        return $delegate->fresh();
+    }
+
+    private function endQuotaDelegation(User $delegate): void
+    {
+        $delegate->permissions()->detach(AccessPermission::where('key', SalesQuotaAccess::APPROVE_PERMISSION)->sole()->id);
+        config(['sales-quota.delegate_id' => null, 'sales-quota.delegate_phone' => null]);
+    }
+
+    public function test_delegate_and_manager_share_pending_orders_but_keep_independent_otp_sessions_and_one_decision(): void
+    {
+        $pending = $this->requestException();
+        $delegate = $this->enableQuotaDelegate();
+        foreach ([$this->manager, $delegate] as $reviewer) {
+            $this->assertSame(1, $this->service->pendingCount($reviewer));
+            $this->assertSame([$pending->id], $this->service->inbox($reviewer)->getCollection()->modelKeys());
+            $this->actingAs($reviewer)->get(route('commercial.special-sales.index', ['request' => $pending->uuid]))
+                ->assertOk()->assertSee('دریافت کد تأیید');
+        }
+
+        $managerCode = $this->challenge($pending);
+        $this->actingAs($delegate);
+        $session = 'delegate-session';
+        $this->service->sendOtp($delegate, $pending->uuid, $session, $pending->version);
+        $this->assertSame([$this->manager->phone, $delegate->phone], array_column($this->messages, 'to'));
+        $code = $this->messages[1]['args'][1];
+        $this->assertMatchesRegularExpression('/^[0-9]{6}$/', $code);
+        $this->assertTrue($this->service->hasUsableChallenge($pending->fresh(), $this->manager, self::SESSION));
+        $this->assertTrue($this->service->hasUsableChallenge($pending->fresh(), $delegate, $session));
+        $this->assertFalse($this->service->hasUsableChallenge($pending->fresh(), $this->manager, $session));
+        $this->assertValidationError('otp', fn () => $this->service->approve(
+            $delegate, $pending->uuid, $code, self::SESSION, $pending->version
+        ));
+        // Independent random codes can coincide. Only a different code is an invalid guess.
+        if ($managerCode !== $code) {
+            $this->assertValidationError('otp', fn () => $this->service->approve(
+                $delegate, $pending->uuid, $managerCode, $session, $pending->version
+            ));
+        }
+        $approved = $this->service->approve($delegate, $pending->uuid, $code, $session, $pending->version);
+        $this->assertSame('approved', $approved->status);
+        $this->assertSame($this->manager->id, (int) $approved->approver_id);
+        $this->assertSame($delegate->id, (int) $approved->approved_by);
+        $this->assertSame($delegate->id, (int) $approved->decided_by);
+        $this->assertFalse($this->service->hasUsableChallenge($approved, $this->manager, self::SESSION));
+        $this->actingAs($this->manager)->post(route('commercial.special-sales.decide', $pending->uuid), [
+            'action' => 'approve', 'version' => $pending->version, 'code' => $managerCode,
+        ])->assertStatus(409);
+
+        $this->endQuotaDelegation($delegate);
+        $this->actingAs($this->requester);
+        DB::transaction(fn () => $this->checkSubmission());
+        $this->assertSame('consumed', $approved->refresh()->status);
+        $this->assertValidationError('sales_quota', fn () => DB::transaction(fn () => $this->checkSubmission()));
+    }
+
+    public function test_delegate_can_forward_but_only_the_executive_can_approve_even_after_delegation_ends(): void
+    {
+        $delegate = $this->enableQuotaDelegate();
+        [$exec, $approval, $detail, $post] = $this->specialOrder(99);
+        foreach ([$this->manager, $delegate] as $reviewer) {
+            $this->actingAs($reviewer)->postJson($post, ['action' => 'otp', 'version' => 1])
+                ->assertUnprocessable()->assertJsonValidationErrors('request');
+            $this->postJson($post, ['action' => 'approve', 'version' => 1, 'code' => '123456'])
+                ->assertUnprocessable()->assertJsonValidationErrors('request');
+        }
+        $this->assertSame([], $this->messages);
+        $this->actingAs($delegate)->post($post, ['action' => 'forward', 'version' => 1])->assertRedirect();
+        $this->assertSame($delegate->id, (int) $approval->refresh()->forwarded_by);
+        $this->assertSame($this->manager->id, (int) $approval->approver_id);
+        $this->assertSame($exec->id, (int) $approval->executive_id);
+        $this->assertSame(0, $this->service->pendingCount($delegate));
+        $this->assertSame(0, $this->service->pendingCount($this->manager));
+
+        $this->endQuotaDelegation($delegate);
+        $this->assertSame(1, $this->service->pendingCount($exec));
+        $this->actingAs($exec)->get($detail)->assertOk()->assertSee('دریافت کد تأیید');
+        $this->service->sendOtp($exec, $approval->uuid, 'exec-session', $approval->version);
+        $this->assertSame($exec->phone, $this->messages[0]['to']);
+        $this->service->approve($exec, $approval->uuid, $this->messages[0]['args'][1], 'exec-session', $approval->version);
+        $this->assertSame($exec->id, (int) $approval->refresh()->approved_by);
+        $this->actingAs($this->requester);
+        DB::transaction(fn () => $this->checkSubmission());
+        $this->assertSame('consumed', $approval->refresh()->status);
+    }
+
+    public function test_delegate_rejection_is_attributed_to_the_delegate_and_closes_both_inboxes(): void
+    {
+        $delegate = $this->enableQuotaDelegate();
+        $pending = $this->requestException();
+        $this->actingAs($delegate)->post(route('commercial.special-sales.decide', $pending->uuid), [
+            'action' => 'reject', 'version' => $pending->version, 'reason' => 'تعداد کاهش یابد',
+        ])->assertRedirect();
+        $this->assertSame('rejected', $pending->refresh()->status);
+        $this->assertSame($delegate->id, (int) $pending->decided_by);
+        $this->assertSame($this->manager->id, (int) $pending->approver_id);
+        $this->assertSame(0, $this->service->pendingCount($delegate));
+        $this->assertSame(0, $this->service->pendingCount($this->manager));
+    }
+
+    public function test_delegate_without_manager_queue_uses_special_sales_and_the_manager_can_still_finish_first(): void
+    {
+        $delegate = $this->enableQuotaDelegate();
+        $approval = $this->requestException();
+        $prefix = 'commercial.sales-activity.quota-requests.';
+        foreach ([$this->manager, $delegate] as $reviewer) {
+            $this->assertTrue(\App\Models\SystemNotification::forUser($reviewer)
+                ->where('type', 'sales_quota_request')->where('notifiable_id', $approval->id)->exists());
+        }
+        $this->actingAs($delegate)->get(route('commercial.sales-activity.index', ['tab' => 'quota_requests']))
+            ->assertRedirect(route('commercial.special-sales.index'));
+        $this->get(route('commercial.sales-activity.index', ['tab'=>'quota_requests', 'quota_request'=>$approval->uuid]))
+            ->assertRedirect(route('commercial.special-sales.index', ['request'=>$approval->uuid]));
+        $this->get(route('commercial.special-sales.index', ['request'=>$approval->uuid]))->assertOk()
+            ->assertSee($approval->uuid);
+        $this->postJson(route($prefix.'otp', $approval->uuid), ['version' => 1])->assertOk();
+        $this->withCookie(config('session.cookie'), app('session')->getId());
+        $this->get(route($prefix.'show', $approval->uuid))->assertOk()->assertSee('ارسال مجدد کد');
+        $this->assertArrayNotHasKey('delegate_otp', $approval->fresh()->toArray());
+        $this->assertSame('approved', $this->approve($approval)->status);
+        $this->assertNull($approval->refresh()->delegate_otp);
+        $this->assertNull($approval->manager_delegate_id);
+        $this->actingAs($delegate)->postJson(route($prefix.'reject', $approval->uuid),
+            ['version' => 1, 'reason' => 'درخواست بررسی شد'])->assertStatus(409);
+        $this->assertSame($this->manager->id, (int) $approval->refresh()->decided_by);
+        $this->endQuotaDelegation($delegate);
+        $this->assertFalse(\App\Models\SystemNotification::forUser($delegate->fresh())
+            ->where('type', 'sales_quota_request')->where('notifiable_id', $approval->id)->exists());
+    }
+
+    public function test_delegate_cannot_review_own_orders_or_act_without_the_pinned_phone_and_direct_grant(): void
+    {
+        $delegate = $this->enableQuotaDelegate();
+        $pending = $this->requestException();
+        $access = app(SalesQuotaAccess::class);
+        foreach (['requester_id', 'seller_id'] as $field) {
+            $original = $pending->$field;
+            $pending->forceFill([$field => $delegate->id])->save();
+            $this->assertFalse($access->canAct($delegate, $pending));
+            $this->assertFalse($access->assignedRequests($delegate)->whereKey($pending->id)->exists());
+            $this->assertTrue($access->canAct($this->manager, $pending));
+            $pending->forceFill([$field => $original])->save();
+        }
+
+        $detail = route('commercial.special-sales.index', ['request' => $pending->uuid]);
+        config(['sales-quota.delegate_phone' => $this->requester->phone]);
+        $this->actingAs($delegate)->get($detail)->assertForbidden();
+        config(['sales-quota.delegate_phone' => $delegate->phone]);
+        $delegate->permissions()->detach(AccessPermission::where('key', SalesQuotaAccess::APPROVE_PERMISSION)->sole()->id);
+        $role = \Spatie\Permission\Models\Role::findOrCreate('QuotaDelegateTest', 'web');
+        $role->givePermissionTo(\Spatie\Permission\Models\Permission::where('key', SalesQuotaAccess::APPROVE_PERMISSION)->sole());
+        $delegate->assignRole($role);
+        $this->assertTrue($delegate->fresh()->hasPermission(SalesQuotaAccess::APPROVE_PERMISSION));
+        $this->actingAs($delegate->fresh())->get($detail)->assertForbidden();
+        $this->assertSame(1, $this->service->pendingCount($this->manager));
+        $this->assertSame([], $this->messages);
+    }
+
+    private function enableSystemReviewers(): array
+    {
+        $previousDelegate = $this->enableQuotaDelegate();
+        $second = User::factory()->create(['phone' => '09121110005', 'profile_contact_phone' => null,
+            'can_access_erp' => true, 'is_active' => true, 'is_seller' => false]);
+        $second->permissions()->sync($this->manager->permissions()->get()->modelKeys());
+        config(['sales-quota.system_reviewer_ids' => [$previousDelegate->id, $second->id],
+            'sales-quota.delegate_phone' => null]);
+        return [$previousDelegate, $second->fresh()];
+    }
+
+    public function test_system_reviewers_share_the_manager_inbox_but_only_the_manager_gets_sms(): void
+    {
+        [$first, $second] = $this->enableSystemReviewers();
+        $approval = $this->requestException();
+        $detail = route('commercial.special-sales.index', ['request' => $approval->uuid]);
+        $post = route('commercial.special-sales.decide', $approval->uuid);
+        $prefix = 'commercial.sales-activity.quota-requests.';
+        foreach ([$this->manager, $first, $second] as $user) {
+            $this->assertSame(1, $this->service->pendingCount($user));
+            $this->assertSame(1, \App\Models\SystemNotification::forUser($user)
+                ->where('type', 'sales_quota_request')->where('notifiable_id', $approval->id)->count());
+        }
+        $this->assertDatabaseCount('warehouse_sales_quota_outbox', 1);
+        $this->assertSame(1, app(SalesQuotaOutboxService::class)->dispatch()['sent']);
+        $this->actingAs($this->manager)->get($detail)->assertOk()->assertSee('دریافت کد تأیید')
+            ->assertDontSee('value="system_approve"', false);
+        $this->postJson($post, ['action' => 'system_approve', 'version' => 1])->assertForbidden();
+        $this->postJson(route($prefix.'approve', $approval->uuid), ['system_approve' => 1, 'version' => 1])->assertForbidden();
+        $this->challenge($approval);
+        foreach ([$first, $second] as $reviewer) {
+            $this->actingAs($reviewer)->get($detail)->assertOk()->assertSee('تأیید سیستمی')->assertDontSee('value="otp"', false);
+            $this->get(route($prefix.'show', $approval->uuid))->assertOk()->assertSee('تأیید سیستمی')->assertDontSee('data-sq-send-otp');
+            $this->postJson($post, ['action' => 'otp', 'version' => 1])->assertForbidden();
+            $this->postJson(route($prefix.'otp', $approval->uuid), ['version' => 1])->assertForbidden();
+        }
+        $this->assertSame([$this->manager->phone, $this->manager->phone], array_column($this->messages, 'to'));
+        $this->assertTrue($this->service->hasUsableChallenge($approval->fresh(), $this->manager, self::SESSION));
+        $this->actingAs($first)->post($post, ['action' => 'system_approve', 'version' => 1])->assertRedirect();
+        $this->assertSame('approved', $approval->refresh()->status);
+        $this->assertNotNull($approval->system_approved_at);
+        $this->assertNull($approval->otp_verified_at);
+        $this->assertNull($approval->otp_hash);
+        $this->assertTrue($approval->hasVerifiedDecision());
+        foreach (['system_approved_at' => null, 'decided_at' => null, 'manager_delegate_id' => null,
+            'approved_by' => $this->manager->id, 'otp_verified_at' => now(), 'executive_id' => 999] as $key => $value) {
+            $this->assertFalse((clone $approval)->forceFill([$key => $value])->hasVerifiedDecision());
+        }
+        $this->assertSame($this->manager->id, (int) $approval->approver_id);
+        foreach (['manager_delegate_id', 'approved_by', 'decided_by'] as $field) {
+            $this->assertSame($first->id, (int) $approval->$field);
+        }
+        $this->actingAs($second)->postJson(route($prefix.'approve', $approval->uuid),
+            ['system_approve' => 1, 'version' => 1])->assertStatus(409);
+        $this->assertSame($first->id, (int) $approval->refresh()->approved_by);
+        $this->endQuotaDelegation($first);
+        config(['sales-quota.system_reviewer_ids' => []]);
+        $this->actingAs($this->requester);
+        DB::transaction(fn () => $this->checkSubmission());
+        $this->assertSame('consumed', $approval->refresh()->status);
+    }
+
+    public function test_system_approval_from_activity_tab_still_requires_direct_permission_and_separation_of_duties(): void
+    {
+        $approval = $this->requestException();
+        [$first, $second] = $this->enableSystemReviewers();
+        $url = route('commercial.sales-activity.quota-requests.approve', $approval->uuid);
+        $data = ['system_approve' => 1, 'version' => $approval->version];
+        $access = app(SalesQuotaAccess::class);
+        foreach (['seller_id', 'requester_id'] as $field) {
+            $original = $approval->$field;
+            $approval->update([$field => $second->id]);
+            $this->assertFalse($access->canAct($second, $approval));
+            $this->assertFalse($access->assignedRequests($second)->whereKey($approval->id)->exists());
+            $approval->update([$field => $original]);
+        }
+        $this->endQuotaDelegation($first);
+        $this->actingAs($first->fresh())->postJson($url, $data)->assertForbidden();
+        $this->actingAs($second)->postJson($url, $data)->assertOk()->assertJsonPath('status', 'approved');
+        $this->assertSame($second->id, (int) $approval->refresh()->approved_by);
+        $this->assertNull($approval->otp_verified_at);
+        $this->assertSame([], $this->messages);
+    }
+
+    public function test_system_reviewers_can_only_refer_special_sales_to_the_executive_for_final_otp(): void
+    {
+        [$first, $second] = $this->enableSystemReviewers();
+        [$exec, $approval, $detail, $post] = $this->specialOrder(99);
+        $this->actingAs($first)->get($detail)->assertOk()->assertSee('ارجاع به مهندس دست‌آموز')
+            ->assertDontSee('value="system_approve"', false);
+        $this->postJson($post, ['action' => 'system_approve', 'version' => 1])->assertUnprocessable();
+        $this->actingAs($second)->post($post, ['action' => 'forward', 'version' => 1])->assertRedirect();
+        $this->assertSame($second->id, (int) $approval->refresh()->forwarded_by);
+        $this->assertSame(0, $this->service->pendingCount($first));
+        $this->actingAs($exec)->postJson($post, ['action' => 'system_approve', 'version' => 2])->assertForbidden();
+        $this->assertSame('pending', $approval->refresh()->status);
+        $this->assertNull($approval->system_approved_at);
+        $this->assertSame([], $this->messages);
+        $this->get($detail)->assertOk()->assertSee('دریافت کد تأیید');
     }
 
     public function test_all_sellers_opt_in_restores_the_original_pending_request_and_allows_otp_approval(): void

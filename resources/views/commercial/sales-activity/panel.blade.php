@@ -8,21 +8,19 @@
     $tabs = !empty($canViewActivity) ? ($team ? ['overview'=>'نمای کلی','queue'=>'بررسی ارتباط‌ها'] : ['calendar'=>'تقویم پیگیری من','queue'=>'گزارش‌های ارتباط من']) : [];
     if ($team && !empty($canManageLeads)) $tabs['leads'] = 'فرصت‌های فروش';
     if ($team && !empty($canViewActivity)) $tabs['calendar'] = 'تقویم تیم';
-    if (!empty($canViewQuotaRequests)) $tabs['quota_requests'] = 'درخواست‌های سهمیه فروش';
 @endphp
 <div id="sf-panel" data-sf-refresh-url="{{ request()->fullUrl() }}" data-sf-fetched="{{ $fa(now()->format('H:i:s')) }}">
     <div class="sf-control-row">
         <nav class="sf-tabs" aria-label="نمای مدیریت فروش">
             @foreach($tabs as $key=>$label)
                 <a data-sf-nav href="{{ $url(['tab'=>$key]) }}" @if($filters['tab']===$key) aria-current="page" @endif>{{ $label }}
-                    @if($key==='quota_requests' && !empty($quotaPendingCount)) <span class="sf-quota-counter">{{ $num($quotaPendingCount) }}</span>@endif
                     @if($key==='leads' && !empty($leadPendingCount)) <span class="sf-lead-counter" aria-label="{{ $num($leadPendingCount) }} فرصت در انتظار بررسی">{{ $num($leadPendingCount) }}</span>@endif
                 </a>
             @endforeach
         </nav>
         <div class="sf-refresh"><span id="sf-freshness" role="status" aria-live="polite">آخرین دریافت: {{ $fa(now()->format('H:i:s')) }}</span><button type="button" class="sf-button sf-icon-button" data-sf-refresh aria-label="تازه‌سازی">↻</button></div>
     </div>
-    @if(!in_array($filters['tab'], ['quota_requests', 'leads'], true))
+    @if($filters['tab'] !== 'leads')
     <form class="sf-filters" data-sf-filter method="get" action="{{ route($pageRoute) }}">
         @foreach(array_diff_key($base,['seller'=>1,'period'=>1,'from'=>1,'to'=>1,'sort'=>1,'status'=>1,'q'=>1]) as $key=>$value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
         @if($team)<label>فروشنده<select name="seller"><option value="">همه فروشندگان مجاز</option>@foreach($members as $member)<option value="{{ $member->id }}" @selected((string)($filters['seller']??'')===(string)$member->id)>{{ $member->name }}@if(!$member->is_active) · غیرفعال@endif</option>@endforeach</select></label>@endif
@@ -49,8 +47,6 @@
     <p class="sf-request-error" id="sf-request-error" role="alert" hidden></p>
     @if($filters['tab']==='leads')
         @include('commercial.sales-activity.leads')
-    @elseif($filters['tab']==='quota_requests')
-        @include('commercial.sales-activity.quota-requests')
     @elseif($filters['tab']==='overview')
         @include('commercial.sales-activity.overview')
     @elseif($filters['tab']==='queue')

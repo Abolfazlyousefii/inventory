@@ -25,9 +25,10 @@ function element(dataset = {}) {
     };
 }
 
-function boot(fetch) {
+function boot(fetch, { hidden = false, online = true, withQuota = false, withBell = true } = {}) {
     const panel = element({ filter: 'unread', page: '1', perPage: '6' });
     const bell = element(), badge = element(), quotaBadge = element(), count = element(), close = element(), list = element();
+    const quotaTab = element({ endpoint: '/quota-count' });
     const pagination = element(), pageLabel = element(), previous = element({ notificationStep: '-1' }), next = element({ notificationStep: '1' });
     previous.tagName = next.tagName = 'BUTTON';
     pagination.querySelector = () => pageLabel;
@@ -37,19 +38,161 @@ function boot(fetch) {
     panel.querySelector = selector => ({ '[data-notification-list]': list, '[data-notification-pagination]': pagination, '[data-notification-error]': error })[selector];
     const document = {
         body: { dataset: { notificationsCountUrl: '/count', notificationsLatestUrl: '/latest' } },
-        hidden: false, activeElement: null, listeners: {},
-        querySelector: () => ({ content: 'token' }),
-        querySelectorAll: selector => ({ '[data-notification-surface]': [panel], '[data-notification-count]': [count], '[data-notification-read-all] button': [readAll], '[data-sales-quota-badge]': [quotaBadge] })[selector] || [],
-        getElementById: id => ({ notifPanel: panel, notifBell: bell, notifBadge: badge, notifCloseBtn: close })[id],
+        hidden, activeElement: null, listeners: {},
+        querySelector: selector => selector === '[data-sales-quota-pending-count][data-endpoint]'
+            ? (withQuota ? quotaTab : null) : { content: 'token' },
+        querySelectorAll: selector => ({
+            '[data-notification-surface]': withBell ? [panel] : [],
+            '[data-notification-count]': [count],
+            '[data-notification-read-all] button': [readAll],
+            '[data-sales-quota-badge], [data-sales-quota-pending-count]': withQuota ? [quotaBadge, quotaTab] : [quotaBadge],
+        })[selector] || [],
+        getElementById: id => ({ notifPanel: panel, notifBell: withBell ? bell : null, notifBadge: badge, notifCloseBtn: close })[id],
         addEventListener(name, fn) { this.listeners[name] = fn; },
     };
-    const window = { location: { href: 'https://erp.example/', origin: 'https://erp.example', assign() {} }, history: { replaceState() {} }, setTimeout() {}, clearTimeout() {}, addEventListener() {} };
+    const timers = new Map();
+    let timerId = 0;
+    const window = {
+        location: { href: 'https://erp.example/', origin: 'https://erp.example', assign() {} }, history: { replaceState() {} },
+        listeners: {}, navigator: { onLine: online },
+        setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; },
+        clearTimeout(id) { timers.delete(id); },
+        addEventListener(name, fn) { this.listeners[name] = fn; },
+    };
+    function runPoll() {
+        assert.equal(timers.size, 1);
+        const [id, timer] = timers.entries().next().value;
+        assert.equal(timer.delay, 30000);
+        timers.delete(id);
+        timer.fn();
+    }
     vm.runInNewContext(initializer + '\ninitNotifications();', { document, window, fetch, URL, AbortController, Intl });
     const submit = () => panel.listeners.submit({ preventDefault() {}, target: { action: '/read-all', matches: () => true, hasAttribute: () => true, querySelector: () => readAll } });
-    return { panel, bell, badge, quotaBadge, count, list, error, errorText, readAll, pagination, previous, next, document, window, submit };
+    return { panel, bell, badge, quotaBadge, quotaTab, count, list, error, errorText, readAll, pagination, previous, next, document, window, submit, timers, runPoll };
 }
 const row = id => ({ id, title: '<unsafe>', message: '<img onerror=alert(1)>', category: 'مالی', created_at_human: 'امروز', open_url: `/open/${id}`, read_url: `/read/${id}`, read_at: null });
 const listing = (count, items = [], page = 1, last_page = 1) => ({ count, items, page, last_page });
+
+test('hidden and offline tabs make no background reads, then resume one visible 30s poll', async () => {
+    let requests = 0;
+    const ui = boot(async () => response({ count: ++requests }), { hidden: true });
+    await tick();
+    assert.equal(requests, 0);
+    assert.equal(ui.timers.size, 0);
+    ui.document.hidden = false;
+    ui.document.listeners.visibilitychange();
+    ui.window.listeners.pageshow({ persisted: true });
+    ui.window.listeners.online();
+    await tick();
+    assert.equal(requests, 1);
+    ui.runPoll(); await tick();
+    assert.equal(ui.badge.textContent, fa(2));
+    ui.document.hidden = true;
+    ui.document.listeners.visibilitychange();
+    assert.equal(ui.timers.size, 0);
+    ui.window.navigator.onLine = false;
+    ui.window.listeners.offline();
+    ui.document.hidden = false;
+    ui.document.listeners.visibilitychange();
+    await tick();
+    assert.equal(requests, 2);
+    assert.equal(ui.timers.size, 0);
+    ui.window.navigator.onLine = true;
+    ui.window.listeners.online(); await tick();
+    assert.equal(ui.badge.textContent, fa(3));
+    assert.equal(ui.timers.size, 1);
+});
+
+test('a late read from a hidden tab cannot overwrite the fresh count after restoring the page', async () => {
+    let release, signal;
+    const ui = boot(async (url, options) => {
+        if (release) return response({ count: 8 });
+        signal = options.signal;
+        return new Promise(resolve => { release = () => resolve(response({ count: 1 })); });
+    });
+    ui.document.hidden = true;
+    ui.document.listeners.visibilitychange();
+    assert.equal(signal.aborted, true);
+    ui.document.hidden = false;
+    ui.window.listeners.pageshow({ persisted: true }); await tick();
+    release(); await tick();
+    assert.equal(ui.badge.textContent, fa(8));
+    assert.equal(ui.timers.size, 1);
+});
+
+test('a browser offline hint pauses automatic requests without disabling a manual refresh', async () => {
+    const paths = [];
+    const ui = boot(async url => {
+        paths.push(new URL(url).pathname);
+        return response(listing(2, [row(3)]));
+    }, { online: false });
+    await tick();
+    assert.deepEqual(paths, []);
+    ui.bell.listeners.click(); await tick();
+    assert.deepEqual(paths, ['/latest']);
+    assert.equal(ui.badge.textContent, fa(2));
+    assert.equal(ui.timers.size, 0);
+});
+
+test('leaving and returning during a write does not interrupt it or start a stale read', async () => {
+    const paths = [];
+    let finishWrite;
+    const ui = boot(async url => {
+        const path = new URL(url).pathname;
+        paths.push(path);
+        if (path === '/read-all') {
+            return new Promise(resolve => { finishWrite = () => resolve(response({ count: 0 })); });
+        }
+        return response(listing(finishWrite ? 0 : 1));
+    });
+    await tick(); ui.bell.listeners.click(); await tick();
+    ui.submit();
+    ui.document.hidden = true;
+    ui.document.listeners.visibilitychange();
+    ui.document.hidden = false;
+    ui.document.listeners.visibilitychange();
+    assert.deepEqual(paths, ['/count', '/latest', '/read-all']);
+    finishWrite(); await tick();
+    assert.deepEqual(paths, ['/count', '/latest', '/read-all', '/latest']);
+    assert.equal(ui.badge.textContent, fa(0));
+    assert.equal(ui.timers.size, 1);
+});
+
+test('one response refreshes both quota badges, including zero, without independent polling', async () => {
+    const paths = [];
+    const ui = boot(async url => {
+        const path = new URL(url).pathname;
+        paths.push(path);
+        return response(path === '/latest'
+            ? { ...listing(1), sales_quota_pending_count: 0 }
+            : { count: 1, sales_quota_pending_count: 4 });
+    }, { withQuota: true });
+    await tick();
+    assert.equal(ui.quotaTab.textContent, fa(4));
+    assert.equal(ui.quotaBadge.textContent, fa(4));
+    ui.bell.listeners.click(); await tick();
+    ui.runPoll(); await tick();
+    assert.equal(ui.quotaBadge.hidden, true);
+    assert.equal(ui.quotaTab.hidden, true);
+    assert.deepEqual(paths, ['/count', '/latest', '/latest']);
+});
+
+test('quota counter still works if the bell is absent, its response is legacy or a refresh fails', async () => {
+    for (const withBell of [true, false]) {
+        const paths = [];
+        const ui = boot(async url => {
+            const path = new URL(url).pathname;
+            paths.push(path);
+            if (path === '/quota-count') return response({ count: 5 });
+            return paths.length === 1 ? failed() : response({ count: 3 });
+        }, { withQuota: true, withBell });
+        await tick();
+        assert.equal(ui.quotaTab.textContent, fa(5));
+        ui.runPoll(); await tick();
+        assert.deepEqual(paths, withBell ? ['/count', '/quota-count', '/count', '/quota-count'] : ['/quota-count', '/quota-count']);
+        assert.equal(ui.quotaBadge.textContent, fa(5));
+    }
+});
 
 test('exact shared count, unread pagination, escaped content, and read-all without a manual refresh', async () => {
     let unread = 120;

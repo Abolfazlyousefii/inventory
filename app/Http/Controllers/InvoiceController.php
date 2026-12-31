@@ -600,7 +600,20 @@ class InvoiceController extends Controller
             $previous = PageAccessCatalog::userCanRoute(auth()->user(), 'vouchers.sales.queue')
                 ? route('vouchers.sales.queue') : route('dashboard');
         }
-        return view('vouchers.sales.show', compact('invoice', 'statusLabels', 'previous'));
+        $customerPrintUrl = $this->statementCustomerPrintUrl($invoice, auth()->user());
+
+        return view('vouchers.sales.show', compact('invoice', 'statusLabels', 'previous', 'customerPrintUrl'));
+    }
+
+    // Both callers have already checked read access to this specific invoice.
+    private function statementCustomerPrintUrl(Invoice $invoice, User $user): ?string
+    {
+        if (! PageAccessCatalog::userCanRoute($user, 'account-statements.documents.invoices.show')
+            || ! PageAccessCatalog::userCanRoute($user, 'invoices.print')) {
+            return null;
+        }
+
+        return route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'customer']);
     }
 
     public function salesVoucherEdit( string $uuid ) {
@@ -1238,8 +1251,13 @@ class InvoiceController extends Controller
             $mode = 'warehouse';
         }
         $printData = $printService->invoiceData($invoice, $mode === 'customer' ? 'customer' : 'warehouse');
+        if (!$fromWarehouse && ! PageAccessCatalog::userCanRoute($request->user(), 'invoices.show')
+            && PageAccessCatalog::userCanRoute($request->user(), 'account-statements.documents.invoices.show')) {
+            $printData['backUrl'] = route('account-statements.documents.invoices.show', $invoice->uuid);
+        }
         if ($printData['mode'] === 'warehouse' && ! $invoice->isCancelled()) {
             $printData['warehouseSlip'] = true;
+            $printData['customerPrintUrl'] = $this->statementCustomerPrintUrl($invoice, $request->user());
             $printData['shipping']['method'] = $invoice->dispatchReceipt?->method_name ?? $invoice->dispatchShippingMethod?->name ?? $printData['shipping']['method'];
             if ($fromWarehouse) {
                 $printData['backUrl'] = route('vouchers.sales.show', $invoice->uuid);

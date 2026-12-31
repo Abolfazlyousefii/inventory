@@ -90,7 +90,10 @@
 			</div>
 			<div class="invoice-view-actions">
 				<a href="{{ $previous ?? route('vouchers.sales.queue') }}" class="btn btn-outline-secondary">بازگشت</a>
-				<a href="{{ route('vouchers.sales.print', $invoice->uuid) }}" target="_blank" class="btn btn-primary" rel="noopener">چاپ انبار</a>
+				<a href="{{ route('vouchers.sales.print', $invoice->uuid) }}" target="_blank" class="btn {{ isset($customerPrintUrl) ? 'btn-outline-dark' : 'btn-primary' }}" rel="noopener">{{ isset($customerPrintUrl) ? 'چاپ نسخه انبار' : 'چاپ انبار' }}</a>
+				@isset($customerPrintUrl)
+					<a href="{{ $customerPrintUrl }}" target="_blank" class="btn btn-primary" rel="noopener">چاپ نسخه مشتری</a>
+				@endisset
 			</div>
 		</div>
 

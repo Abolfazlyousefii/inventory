@@ -2974,7 +2974,6 @@ class PreinvoiceController extends Controller
             }
 
             $variant = ProductVariant::query()
-                ->with('product:id,name')
                 ->whereKey($variantId)
                 ->where('is_active', true)
                 ->where('sales_enabled', true)
@@ -2984,7 +2983,7 @@ class PreinvoiceController extends Controller
             $bundleStock = app(\App\Services\PreinvoiceBundleStockService::class);
             $available = $bundleStock->free($productId, $variantId, $source);
             if ($available < $quantity) {
-                $productName = (string) ($variant->product?->name ?? 'نامشخص');
+                $productName = (string) ($variant->product()->value('name') ?? 'نامشخص');
                 $variantName = (string) ($variant->variant_name ?? $variant->variety_name ?? $variant->variant_code ?? $variant->id);
                 throw ValidationException::withMessages([
                     'products' => "موجودی کافی برای ثبت نهایی وجود ندارد. کالا: {$productName} | تنوع: {$variantName} | تعداد درخواستی: {$quantity} | موجودی قابل فروش: {$available}",

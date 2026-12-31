@@ -165,6 +165,51 @@ final class SalesQuotaSubmissionTest extends TestCase
             ->assertOk()->assertJsonPath('submitted_to_manager', true)->assertJsonPath('status', 'consumed');
     }
 
+    public function test_shared_reviewer_can_complete_an_existing_submission_without_a_second_hold(): void
+    {
+        $approval = $this->requestQuota();
+        $delegate = User::factory()->create(['phone' => '09121110009', 'profile_contact_phone' => null,
+            'can_access_erp' => true, 'is_active' => true]);
+        $delegate->permissions()->sync($this->manager->permissions()->get()->modelKeys());
+        config([
+            'sales-quota.all_sellers_approver_id' => $this->manager->id,
+            'sales-quota.all_sellers_approver_phone' => $this->manager->phone,
+            'sales-quota.delegate_id' => $delegate->id, 'sales-quota.delegate_phone' => $delegate->phone,
+        ]);
+        $this->actingAs($delegate);
+        $service = app(SalesQuotaApprovalService::class);
+        $service->sendOtp($delegate, $approval->uuid, 'delegate', $approval->version);
+        $result = $service->approve($delegate, $approval->uuid, $this->code, 'delegate', $approval->version);
+        $this->assertSame('consumed', $result->status);
+        $this->assertNull($result->delegate_otp);
+        $this->assertSame($delegate->id, (int) $result->approved_by);
+        $this->assertSame('manager', $this->order->refresh()->sales_stage);
+        $this->assertSame($delegate->id, (int) $this->order->reviews()->sole()->user_id);
+        $this->assertSame(60, $this->freeStock());
+        $this->assertDatabaseCount('preinvoice_draft_reservations', 2);
+    }
+
+    public function test_system_approval_submits_the_existing_draft_once_and_preserves_its_reservation(): void
+    {
+        $approval = $this->requestQuota();
+        $reviewer = User::factory()->create(['phone' => '09121110008', 'profile_contact_phone' => null,
+            'can_access_erp' => true, 'is_active' => true]);
+        $reviewer->permissions()->sync($this->manager->permissions()->get()->modelKeys());
+        config(['sales-quota.all_sellers_approver_id' => $this->manager->id,
+            'sales-quota.all_sellers_approver_phone' => $this->manager->phone,
+            'sales-quota.system_reviewer_ids' => [$reviewer->id]]);
+        $this->actingAs($reviewer);
+        $decision = app(SalesQuotaApprovalService::class)->approveSystem($reviewer, $approval->uuid, $approval->version);
+        $this->assertSame('consumed', $decision->status);
+        $this->assertNotNull($decision->system_approved_at);
+        $this->assertNull($decision->otp_verified_at);
+        $this->assertNotNull($decision->auto_submitted_at);
+        $this->assertSame('manager', $this->order->refresh()->sales_stage);
+        $this->assertSame($reviewer->id, (int) $this->order->reviews()->sole()->user_id);
+        $this->assertSame(60, $this->freeStock());
+        $this->assertDatabaseCount('preinvoice_draft_reservations', 2);
+    }
+
     public function test_approval_without_the_sellers_consent_does_not_submit(): void
     {
         $this->assertManualSubmissionAvailable($this->approve($this->requestQuota(false)));

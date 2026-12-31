@@ -55,7 +55,7 @@
         const stock = product => Number(product.total_available_stock || 0) + Number(product.showroom_available_stock || 0);
         results.innerHTML = items.map(product => {
             const imageHtml = product.image
-                ? `<div class="finder-product__image-wrap"><img class="finder-product__image" src="${escapeHtml(product.image)}" alt="" loading="lazy"></div>`
+                ? `<div class="finder-product__image-wrap"><img class="finder-product__image" src="${escapeHtml(product.thumbnail_url || product.image)}" alt="" loading="lazy" decoding="async"></div>`
                 : `<div class="finder-product__image-wrap"><div class="finder-product__placeholder" aria-hidden="true">📦</div></div>`;
             const priceHtml = product.price ? `<div class="finder-product__price">${formatPrice(product.price)}</div>` : '';
             const availableStock = stock(product);

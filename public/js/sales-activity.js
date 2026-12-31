@@ -68,10 +68,10 @@
         return content;
     }
     function markOffline(text){const fresh=$('sf-freshness'),panel=$('sf-panel');if(fresh&&panel){fresh.dataset.offline='';fresh.textContent='آخرین دریافت موفق: '+(panel.dataset.sfFetched||'—')+(text?' · '+text:'');}}
-    // Keep an open report or assignment draft intact while the dashboard polls.
+    // Keep open filters, reports and assignment drafts intact while the dashboard polls.
     const pausePolling = panel => document.hidden || drawer?.open || dirtyFilter
         || (panel.contains(document.activeElement) && document.activeElement.closest('form'))
-        || panel.querySelector('.sf-leads details[open], .sf-leads form[data-busy="true"]');
+        || panel.querySelector('.sf-leads details[open], .sf-leads form[data-busy="true"], .sf-quota-requests details[open]');
     async function navigate(url,{push=false,automatic=false}={}){
         const panel=$('sf-panel');if(!panel)return;
         if(automatic&&(pausePolling(panel)||refreshPending))return;
@@ -110,7 +110,7 @@
         try{
             const content=await fragment(url,'[data-sf-fragment]',drawerController.signal,!!pendingUrl());
             if(seq!==drawerSeq||!drawer.open)return;
-            body.replaceChildren(content);body.scrollTop=0;initPickers(body);
+            body.replaceChildren(content);body.scrollTop=0;drawer.scrollTop=0;initPickers(body);
             if (content.matches('[data-sq-request]')) loadOtpState(content, content);
         } catch (error) {
             if (error.name === 'AbortError' || seq !== drawerSeq || !drawer.open) return;
@@ -138,7 +138,7 @@
         if(e.target.closest('[data-sf-close]')){if(!body.querySelector('[data-busy="true"]'))close();return;}
         if(e.target.closest('[data-sf-refresh]')){refresh(false);return;}
         const link=e.target.closest('[data-sf-open],[data-sf-nav]');if(!link||modified(e))return;
-        const href=link.getAttribute('href');if(!href)return;e.preventDefault();
+        const href=link.dataset.sqDetail||link.getAttribute('href');if(!href)return;e.preventDefault();
         if(link.hasAttribute('data-sf-open'))open(href,link);else navigate(href,{push:true});
     });
     root.addEventListener('submit',e=>{
@@ -329,7 +329,7 @@
 
     root.addEventListener('click', async e => {
         if (!(e.target instanceof Element)) return;
-        const button = e.target.closest('[data-sq-send-otp],[data-sq-check-code],[data-sq-approve],[data-sq-reject],[data-sq-retry-sms]');
+        const button = e.target.closest('[data-sq-send-otp],[data-sq-check-code],[data-sq-approve],[data-sq-system-approve],[data-sq-forward],[data-sq-reject],[data-sq-retry-sms]');
         if (!button || button.disabled) return;
         const request = button.closest('[data-sq-request]');
         if (!request || request.dataset.sqBusy === '1' || request.dataset.sqLocked === '1') return;
@@ -393,8 +393,15 @@
             }
 
             let result;
-            const approving = button.matches('[data-sq-approve]');
-            if (approving) {
+            const forwarding = button.matches('[data-sq-forward]');
+            const systemApproval = button.matches('[data-sq-system-approve]');
+            const approving = systemApproval || button.matches('[data-sq-approve]');
+            if (forwarding) {
+                const reason = request.querySelector('[data-sq-forward-reason]')?.value?.trim() || '';
+                result = await send(button.dataset.url, {action:'forward', reason});
+            } else if (systemApproval) {
+                result = await send(request.dataset.sqApproveUrl, {system_approve: 1});
+            } else if (approving) {
                 const code = normalizeOtpDigits(input?.value?.trim() || '');
                 if (!otpActive(request) || !/^\d{6}$/.test(code)) {
                     throw Error('ابتدا کد پیامکی را ارسال کنید و کد شش‌رقمی را وارد کنید.');
@@ -409,14 +416,19 @@
                 }
                 result = await send(request.dataset.sqRejectUrl, {reason});
             }
-            if (result.status !== (approving ? 'approved' : 'rejected')) {
+            const confirmed = forwarding
+                ? result.status === 'pending' && result.stage === 'executive'
+                    && result.uuid === request.dataset.sqUuid && result.version === version + 1
+                : approving ? ['approved', 'consumed'].includes(result.status) : result.status === 'rejected';
+            if (!confirmed) {
                 if (result.status === 'stale') {
                     const error = Error('اطلاعات پیش‌فاکتور تغییر کرده است. تصمیمی ثبت نشد. از فروشنده بخواهید دوباره درخواست بدهد.');
                     error.reviewRequired = true;
                     throw error;
                 }
-                throw Error('وضعیت درخواست تغییر کرده است. جزئیات را دوباره باز کنید.');
+                throw Object.assign(Error('وضعیت درخواست تغییر کرده است. جزئیات را دوباره باز کنید.'), {reviewRequired:true});
             }
+            request.dataset.sqLocked = '1';
             if (input) input.value = '';
             close();
             const panel = $('sf-panel');
@@ -427,7 +439,8 @@
                 summary.className = 'sf-quota-feedback';
                 summary.dataset.state = 'success';
                 summary.setAttribute('role', 'status');
-                summary.textContent = approving ? 'درخواست سهمیه تأیید شد. فروشنده باید همان پیش‌فاکتور را به مالی ارسال کند.' : 'درخواست سهمیه رد شد.';
+                summary.textContent = result.message || (forwarding ? 'درخواست به مدیر اجرایی ارجاع شد.'
+                    : approving ? 'درخواست سهمیه تأیید شد.' : 'درخواست سهمیه رد شد.');
                 panel.before(summary);
                 summary.scrollIntoView?.({block:'nearest'});
                 window.setTimeout(() => summary.remove(), 10000);

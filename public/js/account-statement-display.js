@@ -1,12 +1,47 @@
 // Convert visible labels only. Payment values, document URLs and data stay unchanged.
 (() => {
+    const formatDigits = root => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.parentElement?.closest('script,style,textarea,input,[data-keep-digits]')) continue;
+            node.nodeValue = node.nodeValue.replace(/[0-9]/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
+        }
+    };
     const root = document.querySelector('.as-document');
     if (!root) return;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (node.parentElement?.closest('script,style,textarea,input,[data-keep-digits]')) continue;
-        node.nodeValue = node.nodeValue.replace(/[0-9]/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
-    }
+    formatDigits(root);
+
+    const details = root.querySelector('#statement-adjustments');
+    const placeholder = details?.querySelector('[data-adjustments-placeholder]');
+    if (!placeholder) return;
+    const link = placeholder.querySelector('a');
+    const status = placeholder.querySelector('[role="status"]');
+    let loading = false;
+    const loadHistory = async () => {
+        if (!details.open || loading) return;
+        loading = true;
+        status.textContent = 'در حال دریافت سوابق…';
+        link.hidden = true;
+        try {
+            const response = await fetch(link.href, {
+                headers: {Accept: 'application/json', 'X-Statement-Section': 'adjustments'},
+                cache: 'no-store', redirect: 'error',
+            });
+            if (!response.ok) throw new Error();
+            const data = await response.json();
+            if (!Number.isSafeInteger(data.count) || typeof data.html !== 'string') throw new Error();
+            details.querySelector('[data-adjustments-count]').textContent = data.count + ' مورد';
+            placeholder.innerHTML = data.html;
+            formatDigits(details);
+            details.removeEventListener('toggle', loadHistory);
+        } catch {
+            loading = false;
+            status.textContent = 'دریافت سوابق انجام نشد. ';
+            link.hidden = false;
+        }
+    };
+    details.addEventListener('toggle', loadHistory);
+    loadHistory();
 })();
 
 // The report links always represent the server-applied range, not draft inputs.

@@ -123,8 +123,11 @@ class ArchivedInvoicePresentationTest extends TestCase
         $picker = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
         $picker->assignRole(Role::findOrCreate('warehouse', 'web'));
         $picker->permissions()->attach(AccessPermission::where('key', 'page.warehouse.collection')->sole()->id);
-        $this->actingAs($picker)->get(route('vouchers.sales.print', ['uuid' => $this->invoice->uuid, 'mode' => 'customer']))
-            ->assertOk()->assertSeeText('برگه جمع‌آوری و تحویل')->assertDontSeeText('ریال')->assertDontSeeText('Archive Test Payee');
+        $this->actingAs($picker)->get(route('vouchers.sales.show', $this->invoice->uuid))
+            ->assertOk()->assertDontSeeText('چاپ نسخه مشتری')->assertSee(route('vouchers.sales.print', $this->invoice->uuid));
+        $this->get(route('vouchers.sales.print', ['uuid' => $this->invoice->uuid, 'mode' => 'customer']))
+            ->assertOk()->assertSeeText('برگه جمع‌آوری و تحویل')->assertDontSeeText('ریال')->assertDontSeeText('Archive Test Payee')
+            ->assertDontSee('mode=customer');
         $this->get(route('invoices.print', $this->invoice->uuid))->assertForbidden();
     }
 

@@ -18,6 +18,25 @@ class WarehouseStockService
     /** Prevent recursion: expired-hold release itself uses this stock service. */
     private static bool $siteExpiryRunning = false;
 
+    private static ?int $reservationLevel = null;
+    private static ?int $reservationCentralId = null;
+
+    /** Only the central warehouse identity is stable during a reservation attempt. */
+    public static function withinReservation(callable $work): mixed
+    {
+        if (self::$reservationCentralId !== null || DB::transactionLevel() === 0) {
+            return $work();
+        }
+        $previousLevel = self::$reservationLevel;
+        self::$reservationLevel = DB::transactionLevel();
+        try {
+            return $work();
+        } finally {
+            self::$reservationCentralId = null;
+            self::$reservationLevel = $previousLevel;
+        }
+    }
+
     private static function reclaimExpiredSiteHolds(): void
     {
         if (!config('services.request_driven_site_stock', false) || self::$siteExpiryRunning) return;
@@ -59,8 +78,18 @@ class WarehouseStockService
 
     public static function change(int $warehouseId, int $productId, int $delta, ?int $variantId = null): WarehouseStock
     {
+        return self::applyChange($warehouseId, $productId, $delta, $variantId, true);
+    }
+
+    public static function changeForReservation(int $warehouseId, int $productId, int $delta, int $variantId): void
+    {
+        self::applyChange($warehouseId, $productId, $delta, $variantId, false);
+    }
+
+    private static function applyChange(int $warehouseId, int $productId, int $delta, ?int $variantId, bool $loadRelations): WarehouseStock
+    {
         self::reclaimExpiredSiteHolds();
-        return self::stockTransaction(function () use ($warehouseId, $productId, $variantId, $delta) {
+        return self::stockTransaction(function () use ($warehouseId, $productId, $variantId, $delta, $loadRelations) {
             app(InventoryCountFreezeService::class)->assertProduct($productId,$warehouseId);
             self::assertVariantBelongsToProduct($productId, $variantId);
 
@@ -83,10 +112,12 @@ class WarehouseStockService
                 self::syncVariantStockFromCentral((int) $variantId);
             }
             self::syncProductStockFromCentral($productId);
-            self::syncWarehouseProductAggregate($warehouseId, $productId);
+            if ($variantId === null) {
+                self::syncWarehouseProductAggregate($warehouseId, $productId);
+            }
             self::syncExternalProductIfCentralWarehouse($warehouseId, $productId);
 
-            return $stock->fresh(['warehouse', 'product', 'variant']);
+            return $loadRelations ? $stock->fresh(['warehouse', 'product', 'variant']) : $stock;
         });
     }
 
@@ -344,21 +375,13 @@ class WarehouseStockService
             ]);
         }
 
-        $hasVariants = ProductVariant::query()
-            ->where('product_id', $productId)
-            ->exists();
-
-        if ($hasVariants && !$variantId) {
-            throw ValidationException::withMessages([
-                'variant_id' => 'برای کالای دارای تنوع، انتخاب تنوع الزامی است.',
-            ]);
-        }
-
         if (!$variantId) {
             $hasVariants = ProductVariant::query()->where('product_id', $productId)->exists();
 
             if ($hasVariants) {
-                abort(422, 'تغییر موجودی کالای دارای تنوع بدون product_variant_id مجاز نیست.');
+                throw ValidationException::withMessages([
+                    'variant_id' => 'برای کالای دارای تنوع، انتخاب تنوع الزامی است.',
+                ]);
             }
 
             return;
@@ -432,7 +455,6 @@ class WarehouseStockService
         DB::afterCommit(function () use ($productId) {
             try {
                 $product = Product::query()
-                    ->with('variants')
                     ->whereKey($productId)
                     ->first();
 
@@ -490,6 +512,9 @@ class WarehouseStockService
 
     public static function centralWarehouseId(): int
     {
+        if (self::$reservationCentralId !== null) {
+            return self::$reservationCentralId;
+        }
         $warehouse = Warehouse::firstOrCreate(
             [
                 'type' => 'central',
@@ -499,6 +524,12 @@ class WarehouseStockService
                 'is_active' => true,
             ]
         );
+
+        // Never keep an ID first resolved in a nested savepoint that may roll back.
+        if (self::$reservationLevel !== null && self::$reservationLevel === DB::transactionLevel()
+            && ! $warehouse->wasRecentlyCreated) {
+            self::$reservationCentralId = (int) $warehouse->id;
+        }
 
         return (int) $warehouse->id;
     }

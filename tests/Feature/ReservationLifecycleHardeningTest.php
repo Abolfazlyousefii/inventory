@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\RoutePermissionMiddleware;
+use App\Models\Customer;
 use App\Models\InventoryWebhookSetting;
 use App\Models\PreinvoiceDraftReservation;
 use App\Models\PreinvoiceOrder;
@@ -23,7 +24,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Http::fake();
     $this->withoutMiddleware(RoutePermissionMiddleware::class);
-    $this->seller = User::factory()->create(['is_seller' => true]);
+    $this->seller = User::factory()->create(['is_seller' => true, 'is_active' => true, 'can_access_erp' => true]);
     $this->actingAs($this->seller);
     $this->rows = largePayloadProducts(2);
     $this->token = (string) Str::uuid();
@@ -35,6 +36,18 @@ function hardeningPayload(array $rows, string $token, ?string $uuid = null): arr
         'reservation_token' => $token, 'submission_token' => $token, 'preinvoice_uuid' => $uuid,
         'items' => array_map(fn ($r) => array_intersect_key($r, array_flip(['product_id', 'variant_id', 'quantity'])), $rows),
     ];
+}
+
+function hardeningSubmission(User $seller, array $rows, string $token): array
+{
+    $payload = largePayloadPost($rows, ['reservation_token' => $token]);
+    $customer = Customer::factory()->create([
+        'first_name' => 'مشتری', 'last_name' => 'بزرگ',
+        'mobile' => $payload['customer_mobile'], 'is_active' => true,
+    ]);
+    $customer->assignment()->create(['seller_id' => $seller->id]);
+
+    return $payload + ['customer_id' => $customer->id];
 }
 
 function hardeningStock(array $row, int $stock, int $reserved): void
@@ -78,7 +91,7 @@ it('converts temporary reservations and skips every old-token mutation including
     $rows = [$this->rows[0]];
     $this->postJson(route('preinvoice.api.reservations.sync'), hardeningPayload($rows, $this->token))->assertOk();
     $reservation = PreinvoiceDraftReservation::sole();
-    $this->post(route('preinvoice.draft.save'), largePayloadPost($rows, ['reservation_token' => $this->token]))->assertSessionHasNoErrors();
+    $this->post(route('preinvoice.draft.save'), hardeningSubmission($this->seller, $rows, $this->token))->assertSessionHasNoErrors();
     $reservation->refresh();
     expect($reservation->released_at)->not->toBeNull();
     $official = PreinvoiceDraftReservation::where('reservation_scope', 'official')->whereNull('released_at')->sole();
@@ -168,7 +181,7 @@ it('submits an edited draft using its existing freeze even when free stock is ex
     $order = largePayloadOrder($this->seller, [$this->rows[0]]);
     $row = array_replace($this->rows[0], ['quantity' => 1000, 'item_id' => $order->items->first()->id]);
     $this->postJson(route('preinvoice.api.reservations.sync'), hardeningPayload([$row], $this->token, $order->uuid))->assertOk();
-    $this->put(route('preinvoice.draft.update', $order->uuid), largePayloadPost([$row], ['reservation_token' => $this->token]))->assertSessionHasNoErrors();
+    $this->put(route('preinvoice.draft.update', $order->uuid), hardeningSubmission($this->seller, [$row], $this->token))->assertSessionHasNoErrors();
     hardeningStock($row, 0, 1000);
     expect($order->fresh()->status)->toBe(PreinvoiceOrder::STATUS_PENDING_FINANCE)
         ->and(PreinvoiceDraftReservation::where('reservation_scope', 'official')->whereNull('released_at')->sole()->preinvoice_order_id)->toBe($order->id);
@@ -209,7 +222,7 @@ it('never lets product lookup expire or expose an official reservation as tempor
 
     $rows = [$this->rows[0]];
     $this->postJson(route('preinvoice.api.reservations.sync'), hardeningPayload($rows, $this->token))->assertOk();
-    $this->post(route('preinvoice.draft.save'), largePayloadPost($rows, ['reservation_token' => $this->token]))->assertSessionHasNoErrors();
+    $this->post(route('preinvoice.draft.save'), hardeningSubmission($this->seller, $rows, $this->token))->assertSessionHasNoErrors();
     $reservation = PreinvoiceDraftReservation::where('reservation_scope', 'official')->whereNull('released_at')->sole();
     $reservation->update(['expires_at' => now()->subHour()]);
     $this->getJson(route('preinvoice.api.product', $rows[0]['product_id']).'?reservation_token='.$this->token)->assertOk();
@@ -219,7 +232,7 @@ it('never lets product lookup expire or expose an official reservation as tempor
 
 it('cleanup protects official rows while releasing stale temporary stock exactly once', function () {
     $this->postJson(route('preinvoice.api.reservations.sync'), hardeningPayload([$this->rows[0]], $this->token))->assertOk();
-    $this->post(route('preinvoice.draft.save'), largePayloadPost([$this->rows[0]], ['reservation_token' => $this->token]))->assertSessionHasNoErrors();
+    $this->post(route('preinvoice.draft.save'), hardeningSubmission($this->seller, [$this->rows[0]], $this->token))->assertSessionHasNoErrors();
     $official = PreinvoiceDraftReservation::where('reservation_scope', 'official')->whereNull('released_at')->sole();
     $otherToken = (string) Str::uuid();
     $this->postJson(route('preinvoice.api.reservations.sync'), hardeningPayload([$this->rows[1]], $otherToken))->assertOk();

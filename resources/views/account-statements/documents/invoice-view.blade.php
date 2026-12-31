@@ -5,16 +5,17 @@
 @endphp
 
 @section('content')
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-3">
     <div>
         <h4 class="mb-0">🧾 نمایش فاکتور حواله فروش</h4>
         <div class="text-muted small">این صفحه فقط برای مشاهده اطلاعات ثبت‌شده است.</div>
     </div>
-    <div class="d-flex gap-2">
-        @if($canPrintInvoice)
-            <a href="{{ route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'customer']) }}" class="btn btn-outline-dark" target="_blank" rel="noopener">چاپ فاکتور</a>
-        @endif
+    <div class="d-flex flex-wrap gap-2">
         <a href="{{ url()->previous() }}" class="btn btn-outline-secondary">بازگشت</a>
+        @if($canPrintInvoice)
+            <a href="{{ route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'warehouse']) }}" class="btn btn-outline-dark" target="_blank" rel="noopener">چاپ نسخه انبار</a>
+            <a href="{{ route('invoices.print', ['uuid' => $invoice->uuid, 'mode' => 'customer']) }}" class="btn btn-primary" target="_blank" rel="noopener">چاپ نسخه مشتری</a>
+        @endif
     </div>
 </div>
 

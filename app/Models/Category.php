@@ -39,7 +39,12 @@ class Category extends Model
             return [$categoryId];
         }
 
-        $children = $categories->groupBy(fn (Category $category) => (int) ($category->parent_id ?? 0));
+        return static::descendantIdsFromTree($categoryId, $categories->groupBy('parent_id'));
+    }
+
+    /** Includes the selected category itself. Safe for cyclic legacy trees. */
+    public static function descendantIdsFromTree(int $categoryId, Collection $children): array
+    {
         $visited = [];
         $queue = [$categoryId];
         while ($queue !== []) {
@@ -48,7 +53,7 @@ class Category extends Model
                 continue;
             }
             $visited[$id] = true;
-            foreach ($children->get($id, collect()) as $child) {
+            foreach ($children->get($id, []) as $child) {
                 $queue[] = (int) $child->id;
             }
         }

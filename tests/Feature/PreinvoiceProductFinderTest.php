@@ -2,9 +2,13 @@
 
 use App\Models\Category;
 use App\Models\ModelList;
+use App\Models\PreinvoiceDraftReservation;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Models\Warehouse;
+use App\Services\SiteOrderStockHoldService;
+use App\Services\WarehouseStockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
@@ -307,4 +311,68 @@ it('blocks site-only bundles in all direct pickers and rejects new reservations 
     $bundle->forceFill(['bundle_site_auto_publish' => false, 'bundle_erp_sales_enabled' => true])->saveQuietly();
     $sync(1)->assertOk();
     $this->assertDatabaseHas('bundle_component_allocations', $key + ['remaining' => 4]);
+    $this->getJson(route('preinvoice.api.product', $bundle))->assertOk()
+        ->assertJsonPath('data.product.quantity', 2)
+        ->assertJsonPath('data.product.varieties.0.free_stock', 2);
+});
+
+it('loads physical variant stock in a bounded number of reads without mixing showroom or held quantities', function () {
+    config(['services.request_driven_site_stock' => false]);
+    $seller = signInForProductFinder();
+    $category = Category::create(['name' => 'Variant lookup']);
+    $product = finderProduct($category, 'Many variants', '8501', array_map(fn ($n) => [
+        'name' => sprintf('Model %03d', $n), 'stock' => 999, 'sales_enabled' => $n !== 3,
+    ], range(1, 40)));
+    $variants = $product->variants()->orderBy('id')->get();
+    $central = WarehouseStockService::centralWarehouseId();
+    $showroom = Warehouse::firstOrCreate(['type' => 'showroom', 'is_active' => true, 'parent_id' => null], ['name' => 'Showroom']);
+    $stocks = [['warehouse_id' => $central, 'product_id' => $product->id, 'product_variant_id' => null, 'quantity' => 55]];
+    foreach ($variants as $index => $variant) {
+        if ($index !== 1) {
+            $stocks[] = ['warehouse_id' => $central, 'product_id' => $product->id,
+                'product_variant_id' => $variant->id, 'quantity' => $index + 10];
+        }
+    }
+    $stocks[] = ['warehouse_id' => $showroom->id, 'product_id' => $product->id,
+        'product_variant_id' => $variants[1]->id, 'quantity' => 6];
+    DB::table('warehouse_stocks')->insert($stocks);
+    $variants[0]->updateQuietly(['reserved' => 7]);
+    $token = (string) \Illuminate\Support\Str::uuid();
+    PreinvoiceDraftReservation::create([
+        'token' => $token, 'user_id' => $seller->id, 'product_id' => $product->id,
+        'variant_id' => $variants[0]->id, 'quantity' => 3, 'expires_at' => now()->addHour(),
+        'reservation_scope' => 'temporary_online',
+    ]);
+
+    $url = route('preinvoice.api.product', [$product, 'include_unavailable' => 1, 'reservation_token' => $token]);
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    try {
+        $response = $this->getJson($url)->assertOk();
+        $reads = collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_starts_with($sql, 'select'));
+    } finally {
+        DB::disableQueryLog();
+    }
+    $response->assertJsonCount(40, 'data.product.varieties')
+        ->assertJsonPath('data.product.varieties.0.free_stock', 10)
+        ->assertJsonPath('data.product.varieties.0.current_token_reserved', 3)
+        ->assertJsonPath('data.product.varieties.0.reserved_by_others', 4)
+        ->assertJsonPath('data.product.varieties.0.max_selectable_for_current_form', 13)
+        ->assertJsonPath('data.product.varieties.1.free_stock', 0)
+        ->assertJsonPath('data.product.varieties.1.showroom_free_stock', 6)
+        ->assertJsonPath('data.product.varieties.2.free_stock', 0)
+        ->assertJsonPath('data.product.varieties.39.free_stock', 49);
+    expect($reads->filter(fn ($sql) => str_contains($sql, 'from "warehouse_stocks"'))->count())->toBeLessThanOrEqual(3);
+    expect($reads->count())->toBeLessThan(65);
+
+    // Compare the entire response against the original per-variant service path.
+    config(['services.request_driven_site_stock' => true]);
+    $this->mock(SiteOrderStockHoldService::class)
+        ->shouldReceive('expireUnpaid')->with(10)->atLeast()->once()->andReturn(0);
+    $this->getJson($url)->assertOk()->assertExactJson($response->json());
+    config(['services.request_driven_site_stock' => false]);
+
+    DB::table('warehouse_stocks')->where('warehouse_id', $central)->where('product_variant_id', $variants[0]->id)
+        ->update(['quantity' => 7]);
+    $this->getJson($url)->assertOk()->assertJsonPath('data.product.varieties.0.free_stock', 7);
 });

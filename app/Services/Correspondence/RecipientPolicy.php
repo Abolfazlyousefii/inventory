@@ -95,6 +95,11 @@ final class RecipientPolicy
             return false;
         }
 
+        // This is an outbound grant only. Both accounts must still pass the chart checks above.
+        if (in_array((int) $sender->id, config('correspondence.all_recipient_sender_ids', []), true)) {
+            return true;
+        }
+
         $senderLevel = (string) $sender->organization_level;
         $recipientLevel = (string) $recipient->organization_level;
 

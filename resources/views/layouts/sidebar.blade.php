@@ -297,8 +297,8 @@
                             <a class="sidebar-sublink {{ $is('commercial.customers.index') }}" href="{{ route('commercial.customers.index') }}">مشتریان من</a>
                             <a class="sidebar-sublink {{ $is('commercial.followups.*', 'commercial.sales-activity.personal') }}" href="{{ route('commercial.sales-activity.personal') }}">پیگیری‌های من و تقویم</a>
                         @endcanAnyPermission
-                        @if(\App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'commercial.sales_activity.view') || $quotaApproverVisible)
-                            <a class="sidebar-sublink {{ $is('commercial.sales-activity.index') }}" href="{{ route('commercial.sales-activity.index', $quotaApproverVisible && !\App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'commercial.sales_activity.view') ? ['tab'=>'quota_requests'] : []) }}">
+                        @if(\App\Support\PermissionCatalog::userHasPermission(auth()->user(), 'commercial.sales_activity.view'))
+                            <a class="sidebar-sublink {{ $is('commercial.sales-activity.index') }}" href="{{ route('commercial.sales-activity.index') }}">
                                 مدیریت فعالیت فروش
                             </a>
                         @endif

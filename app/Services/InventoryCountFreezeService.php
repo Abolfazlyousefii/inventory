@@ -31,10 +31,16 @@ class InventoryCountFreezeService
 
     private int $stocktakeDepth = 0;
 
+    private bool $inactiveUnderSharedLock = false;
+
     public const MESSAGE = 'انبارگردانی این گروه فعال است؛ فروش، تغییر موجودی، رزرو و تأیید مالی تا بازکردن صریح دسته بسته است. پیش‌نویس را می‌توانید نگه دارید.';
 
     public function state(bool $exclusive = false): ?object
     {
+        if ($exclusive) {
+            // Activation and deactivation can change the row in this same transaction.
+            $this->inactiveUnderSharedLock = false;
+        }
         // Older installations and small isolated legacy tests have no control table yet.
         if (! Schema::hasTable('inventory_count_freezes')) {
             return null;
@@ -49,10 +55,27 @@ class InventoryCountFreezeService
 
     public function fence(): void
     {
-        if ($this->internalDepth > 0) {
+        if ($this->internalDepth > 0 || $this->inactiveUnderSharedLock) {
             return;
         }
         $this->state();
+    }
+
+    /** A shared lock on the control row prevents activation until this attempt ends. */
+    public function withReservationFence(callable $work): mixed
+    {
+        if ($this->internalDepth > 0 || $this->inactiveUnderSharedLock) {
+            return $work();
+        }
+
+        $state = $this->state();
+        // Missing control rows and active counts still require the normal per-item checks.
+        $this->inactiveUnderSharedLock = $state && ! $state->enabled && DB::transactionLevel() > 0;
+        try {
+            return $work();
+        } finally {
+            $this->inactiveUnderSharedLock = false;
+        }
     }
 
     public function assertInvoice(Invoice $invoice): void
@@ -178,7 +201,7 @@ class InventoryCountFreezeService
 
     public function assertProduct(int $productId, ?int $warehouseId = null): void
     {
-        if ($this->internalDepth || $this->stocktakeDepth) {
+        if ($this->internalDepth || $this->stocktakeDepth || $this->inactiveUnderSharedLock) {
             return;
         }
         if (! $this->state()?->enabled) {

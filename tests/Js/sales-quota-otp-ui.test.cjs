@@ -73,8 +73,8 @@ test('manager OTP rejects reuse of login, customer-sale and notification pattern
 
 
 // Execute the real delegated handlers in isolation. No network, UI libraries or SMS provider.
-const pendingPath = '/erp/commercial/sales-activity?tab=quota_requests&quota_status=pending';
-function harness(responses, deepLink = false) {
+const pendingPath = '/erp/preinvoice/sales-review?filter=quota';
+function harness(responses, deepLink = false, mode = 'otp') {
     const listeners = {};
     const calls = [];
     let closed = false;
@@ -107,8 +107,15 @@ function harness(responses, deepLink = false) {
     nodes.approve.disabled = true;
     nodes.code.disabled = true;
     nodes['retry-sms'].dataset.url = '/retry';
+    if (mode !== 'otp') {
+        for (const key of ['code','send-otp','check-code','resend-hint','otp-status','approve']) delete nodes[key];
+        if (mode === 'forward') {
+            nodes.forward = new El('forward', {url:'/special-sales/test-id'});
+            nodes['forward-reason'] = new El('forward-reason');
+        } else nodes['system-approve'] = new El('system-approve');
+    }
     request.querySelector = s => nodes[s.slice(9, -1)] ?? null;
-    request.querySelectorAll = () => ['code','send-otp','approve','reject','retry-sms','reject-reason'].map(key => nodes[key]);
+    request.querySelectorAll = () => ['code','send-otp','approve','system-approve','forward','forward-reason','reject','retry-sms','reject-reason'].map(key => nodes[key]).filter(Boolean);
     const body = new El('drawer-body');
     const root = {
         addEventListener(type, cb) { (listeners[type] ??= []).push(cb); },
@@ -150,6 +157,56 @@ function harness(responses, deepLink = false) {
     };
     return {nodes, calls, request, fire, body, advance, closed:() => closed};
 }
+
+test('system approval posts only one explicit versioned decision without an OTP', async () => {
+    for (const status of ['approved', 'consumed']) {
+        const h = harness([{body:{ok:true, status, version:4}}], false, 'system');
+        await Promise.all([h.fire('click', 'system-approve'), h.fire('click', 'system-approve')]);
+        assert.deepEqual(h.calls, [['/approve', {system_approve:1, version:3}]]);
+        assert.equal(h.closed(), true);
+        assert.equal(h.request.dataset.sqLocked, '1');
+    }
+});
+
+test('a concurrent decision locks the system approval drawer without submitting again', async () => {
+    const h = harness([{ok:false, status:409, body:{message:'وضعیت درخواست تغییر کرده است.'}}], false, 'system');
+    await h.fire('click', 'system-approve');
+    await h.fire('click', 'system-approve');
+    assert.equal(h.calls.length, 1);
+    assert.equal(h.request.dataset.sqLocked, '1');
+    assert.equal(h.closed(), false);
+});
+
+test('referral sends one versioned decision with an optional note, without approving or rejecting', async () => {
+    for (const reason of ['', 'فروش یکجای موجودی']) {
+        const h = harness([{body:{ok:true, status:'pending', stage:'executive', uuid:'test-id', version:4}}], false, 'forward');
+        h.nodes['forward-reason'].value = ' ' + reason + ' ';
+        h.nodes['reject-reason'].value = 'متن جداگانه برای رد';
+        await Promise.all([h.fire('click', 'forward'), h.fire('click', 'reject'), h.fire('click', 'forward')]);
+        assert.deepEqual(h.calls, [['/special-sales/test-id', {action:'forward', reason, version:3}]]);
+        assert.equal(h.closed(), true);
+        assert.equal(h.request.dataset.sqLocked, '1');
+    }
+});
+
+test('stale, concurrent, revoked and mismatched referrals cannot show success or be replayed', async () => {
+    for (const response of [
+        {ok:false, status:403, body:{}},
+        {ok:false, status:409, body:{status:'stale', message:'درخواست تغییر کرد.'}},
+        {body:{ok:true, status:'approved', version:4}},
+        {body:{ok:true, status:'pending', stage:'executive', uuid:'other-id', version:4}},
+        {body:{ok:true, status:'pending', stage:'executive', uuid:'test-id', version:3}},
+    ]) {
+        const h = harness([response], false, 'forward');
+        await h.fire('click', 'forward');
+        await h.fire('click', 'forward');
+        assert.equal(h.calls.length, 1);
+        assert.equal(h.closed(), false);
+        assert.equal(h.nodes.feedback.dataset.state, 'error');
+        assert.equal(h.nodes.reject.disabled, true);
+        assert.equal(h.request.dataset.sqLocked, '1');
+    }
+});
 
 test('login redirects, HTML and failed JSON never unlock approval or echo raw provider errors', async () => {
     for (const response of [
@@ -234,7 +291,10 @@ test('server-side snapshot or version changes invalidate OTP controls and expose
 
 test('OTP input starts disabled and only an accepted send unlocks it', async () => {
     assert.match(detail, /data-sq-code\s+@disabled\(!\$otpSent\)/);
-    assert.match(list, /data-sq-pending-url="\{\{ route\('commercial.sales-activity.index', \['tab' => 'quota_requests', 'quota_status' => 'pending'\]\) \}\}"/);
+    assert.match(list, /data-sq-pending-url="\{\{\s*\$pendingUrl\s*\}\}"/);
+    assert.match(list, /'sales-workflow\.index'/);
+    assert.doesNotMatch(list, /'commercial\.sales-activity\.index'/);
+    assert.match(client, /\.sf-quota-requests details\[open\]/);
     assert.match(assets, /hash_file\('sha256', public_path\('js\/sales-activity\.js'\)\)/);
     const h = harness([{status:422,ok:false,body:{errors:{otp:['ارسال پیامک انجام نشد.']}}}, {body:{ok:true,version:3}}]);
     h.nodes.code.value = '123456';

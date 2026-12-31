@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Category;
+use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\PreinvoiceDraftReservation;
 use App\Models\PreinvoiceOrder;
@@ -42,7 +43,7 @@ function phaseFourLifecycleUser(array $permissions): User
 function phaseFourLifecycleSeller(): User
 {
     $seller = phaseFourLifecycleUser(['page.sales.preinvoices']);
-    $seller->forceFill(['is_seller' => true])->save();
+    $seller->forceFill(['is_seller' => true, 'is_active' => true, 'can_access_erp' => true])->save();
 
     return $seller;
 }
@@ -130,13 +131,20 @@ function phaseFourSyncReservation($test, User $seller, array $inventory, int $qu
     return compact('token', 'reservation');
 }
 
-function phaseFourPreinvoicePayload(array $inventory, string $token, int $quantity): array
+function phaseFourPreinvoicePayload(User $seller, array $inventory, string $token, int $quantity): array
 {
+    $customer = Customer::factory()->create([
+        'first_name' => 'Phase 4', 'last_name' => 'lifecycle customer',
+        'mobile' => '09120000000', 'is_active' => true,
+    ]);
+    $customer->assignment()->create(['seller_id' => $seller->id]);
+
     return [
         'intent' => 'submit',
         'reservation_token' => $token,
+        'customer_id' => $customer->id,
         'customer_name' => 'Phase 4 lifecycle customer',
-        'customer_mobile' => '09120000000',
+        'customer_mobile' => $customer->mobile,
         'is_in_person' => 0,
         'discount_amount' => 0,
         'products_payload' => json_encode([[
@@ -168,7 +176,7 @@ it('preserves physical stock while a temporary reservation becomes official and 
         ->and(phaseFourCanonicalReserved($inventory['product']->id, $inventory['variant']->id))->toBe(10);
 
     $movementsAfterTemporaryReserve = DB::table('stock_movements')->count();
-    $payload = phaseFourPreinvoicePayload($inventory, $token, 10);
+    $payload = phaseFourPreinvoicePayload($seller, $inventory, $token, 10);
 
     $this->actingAs($seller)
         ->post(route('preinvoice.draft.save'), $payload)
@@ -270,7 +278,7 @@ it('does not double reserve when final submission is retried', function () {
     $seller = phaseFourLifecycleSeller();
     $inventory = phaseFourLifecycleInventory();
     ['token' => $token] = phaseFourSyncReservation($this, $seller, $inventory, 10);
-    $payload = phaseFourPreinvoicePayload($inventory, $token, 10);
+    $payload = phaseFourPreinvoicePayload($seller, $inventory, $token, 10);
 
     $this->actingAs($seller)
         ->post(route('preinvoice.draft.save'), $payload)

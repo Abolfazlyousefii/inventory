@@ -45,19 +45,32 @@
     <title>{{ $documentTitle }}</title>
     @yield('meta')
 
-    <script src="{{ asset('lib/jquery-3.7.1.js') }}"></script>
-
-    <script src="{{ asset('lib/datatables.min.js') }}"></script>
-    <script src="{{ asset('lib/datatables.bootstrap5.min.js') }}"></script>
-
-    <script src="{{ asset('lib/select2.min.js') }}"></script>
-    <script src="{{ asset('lib/bootstrap.bundle.min.js') }}"></script>
-    <script src="{{ asset('lib/jalalidatepicker.min.js') }}"></script>
+    @php
+        $usesDataTables = request()->routeIs('activity-logs.index', 'inventory-webhooks.index');
+        // Other forms can use inline jQuery and Select2 during parsing.
+        $nativeWorkspace = request()->routeIs(
+            'dashboard', 'sales-workflow.index', 'commercial.sales-activity.index',
+            'warehouse.shipping.index', 'products.index'
+        );
+    @endphp
+    @unless($nativeWorkspace)
+        <script src="{{ asset('lib/jquery-3.7.1.min.js') }}"></script>
+        @if($usesDataTables)
+            <script src="{{ asset('lib/datatables.min.js') }}"></script>
+            <script src="{{ asset('lib/datatables.bootstrap5.min.js') }}"></script>
+        @endif
+        <script src="{{ asset('lib/select2.min.js') }}"></script>
+    @endunless
+    <script @if($nativeWorkspace) defer @endif src="{{ asset('lib/bootstrap.bundle.min.js') }}"></script>
+    <script @if($nativeWorkspace) defer @endif src="{{ asset('lib/jalalidatepicker.min.js') }}"></script>
 
     <link rel="stylesheet" href="{{ asset('lib/bootstrap.rtl.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('lib/datatables.bootstrap5.min.css') }}">
-
-    <link rel="stylesheet" href="{{ asset('lib/select2.min.css') }}">
+    @if($usesDataTables)
+        <link rel="stylesheet" href="{{ asset('lib/datatables.bootstrap5.min.css') }}">
+    @endif
+    @unless($nativeWorkspace)
+        <link rel="stylesheet" href="{{ asset('lib/select2.min.css') }}">
+    @endunless
     <link rel="stylesheet" href="{{ asset('lib/jalalidatepicker.min.css') }}">
     <link rel="stylesheet" href="{{ asset('css/Vazirmatn.css') }}">
     <link rel="stylesheet" href="{{ asset('css/admin-theme.css') }}">
@@ -66,7 +79,7 @@
     <link rel="stylesheet" href="{{ asset('css/app-shell.css') }}?v={{ filemtime(public_path('css/app-shell.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/sidebar.css') }}?v=20261225-sidebar-icons-v2">
     <link rel="stylesheet" href="{{ asset('css/cheque-follow-up.css') }}?v=20261227">
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite(['resources/css/app.css', $usesDataTables ? 'resources/js/app.js' : 'resources/js/workspace.js'])
     <link rel="stylesheet" href="{{ asset('css/personnel-leave-actions.css') }}?v={{ filemtime(public_path('css/personnel-leave-actions.css')) }}">
 
     @stack('styles')

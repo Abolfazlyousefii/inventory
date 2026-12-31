@@ -46,9 +46,11 @@
             </div>
             <div class="sp-notes">
                 <p><b>دلیل فروشنده</b> {{ $fa($r->reason) }}</p>
-                @if($r->forwarded_at)<p><b>ارجاع {{ $r->approver?->name }}</b> <bdi dir="ltr">{{ $time($r->forwarded_at) }}</bdi> {{ $fa($r->forward_note) }}</p>@endif
+                @if($r->forwarded_at)<p><b>ارجاع {{ $r->forwardedBy?->name }}</b> <bdi dir="ltr">{{ $time($r->forwarded_at) }}</bdi> {{ $fa($r->forward_note) }}</p>@endif
                 @if($r->decision_reason)<p><b>دلیل رد</b> {{ $fa($r->decision_reason) }}</p>@endif
-                @if($r->decided_at)<p><b>تصمیم {{ $r->executive_id ? 'مدیر اجرایی' : 'مدیر فروش' }}</b> <bdi dir="ltr">{{ $time($r->decided_at) }}</bdi></p>@endif
+                @if($r->decided_at)
+                    <p><b>{{ $r->system_approved_at ? 'تأیید سیستمی' : 'تصمیم' }} {{ $r->decidedBy?->name }}</b> <bdi dir="ltr">{{ $time($r->decided_at) }}</bdi></p>
+                @endif
             </div>
             <div class="sp-section"><strong>{{ $n($exceptions->count()) }} تنوع نیازمند مجوز</strong>
                 <span>{{ $canAct ? 'موجودی قابل فروش پیش از این سفارش' : 'موجودی زمان درخواست' }}</span></div>
@@ -78,6 +80,8 @@
                         @if($escalate)
                             <label>یادداشت برای مهندس دست‌آموز (اختیاری)<textarea name="reason" rows="2" maxlength="1500"></textarea></label>
                             <button class="sp-primary" name="action" value="forward">تأیید و ارجاع به مهندس دست‌آموز</button>
+                        @elseif($systemApproval)
+                            <button type="submit" class="sp-primary" name="action" value="system_approve">تأیید سیستمی</button>
                         @else
                             @if($otpReady)
                                 <label>کد پیامک‌شده به شما<input name="code" type="text" inputmode="numeric" dir="ltr" autocomplete="one-time-code" maxlength="6" pattern="[0-9۰-۹٠-٩]{6}" required autofocus></label>
@@ -93,6 +97,19 @@
                         </form>
                     </details>
                 </div>
+                @push('scripts')
+                    <script>
+                        (() => {
+                            const controls = document.querySelector('.special .sp-controls');
+                            if (!controls) return;
+                            controls.addEventListener('submit', event => {
+                                if (controls.getAttribute('aria-busy') === 'true') return event.preventDefault();
+                                if (!event.defaultPrevented) controls.setAttribute('aria-busy', 'true');
+                            });
+                            window.addEventListener('pageshow', () => controls.removeAttribute('aria-busy'));
+                        })();
+                    </script>
+                @endpush
             @endif
         </article>
     @else

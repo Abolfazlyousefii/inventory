@@ -11,6 +11,14 @@ return [
     // Both unset keeps team scope. A partial or mismatched pair disables approvals.
     'all_sellers_approver_id' => $testing ? null : env('SALES_QUOTA_ALL_SELLERS_APPROVER_ID'),
     'all_sellers_approver_phone' => $testing ? null : env('SALES_QUOTA_ALL_SELLERS_APPROVER_PHONE'),
+    // A second reviewer shares only the pinned manager's queue, with a separate direct grant and OTP.
+    'delegate_id' => $testing ? null : env('SALES_QUOTA_DELEGATE_ID'),
+    'delegate_phone' => $testing ? null : env('SALES_QUOTA_DELEGATE_PHONE'),
+    // Explicit, first-stage only. A matching direct permission is also required for each account.
+    'system_reviewer_ids' => $testing ? [] : array_values(array_unique(array_map('intval', array_filter(
+        array_map('trim', explode(',', (string) env('SALES_QUOTA_SYSTEM_REVIEWER_IDS', ''))),
+        static fn (string $id) => preg_match('/^[1-9][0-9]*$/D', $id) && (string) (int) $id === $id
+    )))),
     'request_pattern' => env('SALES_QUOTA_REQUEST_SMS_PATTERN'),
     'otp_pattern' => env('SALES_QUOTA_OTP_SMS_PATTERN'),
     'result_pattern' => env('SALES_QUOTA_RESULT_SMS_PATTERN'),

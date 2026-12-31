@@ -14,11 +14,12 @@ class ProductSearchService
     public function categoriesTree(): array
     {
         $cats = Category::query()->orderBy('name')->get(['id','name','parent_id']);
+        $children = $cats->groupBy('parent_id');
         return $cats->map(fn ($c) => [
             'id' => (int) $c->id,
             'name' => (string) $c->name,
             'parent_id' => $c->parent_id ? (int) $c->parent_id : null,
-            'descendant_ids' => Category::selfAndDescendantIds((int) $c->id),
+            'descendant_ids' => Category::descendantIdsFromTree((int) $c->id, $children),
         ])->values()->all();
     }
 
@@ -145,7 +146,7 @@ class ProductSearchService
             'category'=>$product->category_name ?: 'بدون دسته‌بندی','category_path'=>$product->category_name ?: 'بدون دسته‌بندی',
             'variants_count'=>(int)$product->variants_count,'total_stock'=>$quantity,'reserved'=>(int)$product->reserved_total,
             'min_price'=>(int)$product->min_price,'max_price'=>(int)$product->max_price,'sales_enabled'=>(bool)$product->is_sellable,'is_bundle'=>(bool)$product->is_bundle,'is_automatic_bundle'=>$isAutomatic, 'is_archived'=>$product->bundle_archived_at !== null, 'bundle_contents'=>$product->is_bundle ? $bundleContents : [],
-            'image_url'=>$product->image_path ? route('products.image', $product->id) : null,
+            'image_url'=>$product->catalogImageUrl(), 'thumbnail_url'=>$product->catalogImageUrl(true),
             'updated_at'=>optional($product->updated_at)->toISOString(),
             'routes'=>['edit'=>route('products.edit', ['product'=>$product->id]),'stock'=>route('products.warehouse-stock',$product->id),'sales_ledger'=>route('products.sales-ledger',$product->id),'purchase_ledger'=>route('products.purchase-ledger',$product->id),'deactivate'=>route('product-deactivation-documents.create',['product_id'=>$product->id])],
         ];

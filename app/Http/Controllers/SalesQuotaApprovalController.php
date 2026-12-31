@@ -119,7 +119,7 @@ class SalesQuotaApprovalController extends Controller
     {
         abort_unless($access->canApprove($request->user()), 403);
         $approval = $access->assignedRequests($request->user())->with([
-            'requester:id,name', 'seller:id,name', 'approver:id,name', 'order:id,uuid,customer_id,created_by,draft_token,seller_id,status,external_order_id',
+            'requester:id,name', 'seller:id,name', 'approver:id,name', 'decidedBy:id,name', 'order:id,uuid,customer_id,created_by,draft_token,seller_id,status,external_order_id,total_price',
             'customer:id,first_name,last_name,company_name',
         ])->where('uuid', $uuid)->firstOrFail();
 
@@ -158,11 +158,13 @@ class SalesQuotaApprovalController extends Controller
             ->get(['id', 'user_id', 'action', 'description', 'occurred_at'])
             ->reverse()->values();
 
-        $otpSent = $displayStatus === 'pending'
+        $systemApproval = $displayStatus === 'pending' && !$approval->requiresExecutive()
+            && !$approval->executive_id && $access->canApproveSystem($request->user());
+        $otpSent = !$systemApproval && $displayStatus === 'pending'
             && $service->hasUsableChallenge($approval, $request->user(), (string) $request->session()->getId());
 
         return response()->view('commercial.sales-activity.quota-request-detail', compact(
-            'approval', 'displayStatus', 'deliveries', 'period', 'quotaItems', 'liveAssessment', 'otpSent', 'history'
+            'approval', 'displayStatus', 'deliveries', 'period', 'quotaItems', 'liveAssessment', 'otpSent', 'systemApproval', 'history'
         ))->header('Cache-Control', 'private, no-store');
     }
 
@@ -172,7 +174,7 @@ class SalesQuotaApprovalController extends Controller
         $version = $service->sendOtp($request->user(), $uuid, (string) $request->session()->getId(), (int) $data['version']);
         return $this->json([
             'ok' => true, 'version' => $version, 'server_time' => now()->toIso8601String(),
-            'message' => 'کد یک‌بارمصرف به شماره همراه ثبت‌شده مدیر ارسال شد.',
+            'message' => 'کد یک‌بارمصرف به شماره همراه ثبت‌شدهٔ شما ارسال شد.',
         ]);
     }
 
@@ -181,14 +183,18 @@ class SalesQuotaApprovalController extends Controller
         // A form validation redirect must never flash the OTP as old input.
         $code = $request->input('code');
         unset($request['code']);
-        $data = validator([
-            'code' => is_string($code) ? PhoneNormalizer::normalizeDigits(trim($code)) : null,
-            'version' => $request->input('version'),
-        ], [
-            'code' => ['required', 'string', 'regex:/^[0-9]{6}$/D'],
+        $data = $request->validate([
             'version' => ['required', 'integer', 'min:1'],
-        ], ['code.*' => 'کد شش‌رقمی پیامک‌شده را وارد کنید.'])->validate();
-        $approval = $service->approve($request->user(), $uuid, $data['code'], (string) $request->session()->getId(), (int) $data['version']);
+            'system_approve' => ['sometimes', 'boolean'],
+        ]);
+        if ($request->boolean('system_approve')) {
+            $approval = $service->approveSystem($request->user(), $uuid, (int) $data['version']);
+        } else {
+            $otp = validator(['code' => is_string($code) ? PhoneNormalizer::normalizeDigits(trim($code)) : null], [
+                'code' => ['required', 'string', 'regex:/^[0-9]{6}$/D'],
+            ], ['code.*' => 'کد شش‌رقمی پیامک‌شده را وارد کنید.'])->validate();
+            $approval = $service->approve($request->user(), $uuid, $otp['code'], (string) $request->session()->getId(), (int) $data['version']);
+        }
         return $this->json([
             'ok' => true, 'request_id' => (int) $approval->id, 'version' => (int) $approval->version,
             'status' => $approval->status, 'server_time' => now()->toIso8601String(),

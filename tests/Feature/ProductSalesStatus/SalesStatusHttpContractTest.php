@@ -101,6 +101,25 @@ it('rejects tampered actions, scopes, cross-product variants, and missing custom
         ->and(ProductDeactivationDocument::query()->count())->toBe(0);
 });
 
+it('restores the submitted product and selected variants after a validation redirect', function (): void {
+    $initial = httpStatusProduct();
+    $selected = httpStatusProduct();
+    $variant = httpStatusVariant($selected);
+    $this->actingAs(User::factory()->create());
+    $this->withSession(['_old_input' => [
+        'product_id' => (string) $selected->id, 'scope_type' => 'variants', 'variant_ids' => [$variant->id],
+    ]]);
+    $request = Request::create('/product-deactivation-documents/create', 'GET', ['product_id' => $initial->id]);
+    $request->setLaravelSession(session()->driver());
+    app()->instance('request', $request);
+    $view = app(ProductDeactivationDocumentController::class)->create($request);
+    $html = $view->with('errors', new \Illuminate\Support\ViewErrorBag())->render();
+
+    expect($view->getData()['selectedProduct']->id)->toBe($selected->id)
+        ->and($html)->toContain('id="productId" value="'.$selected->id.'"')
+        ->and($html)->toContain('new Set(['.$variant->id.'].map(String))');
+});
+
 it('accepts every documented reason and requires text only for custom reasons', function (string $action, string $reason): void {
     $product = httpStatusProduct(['is_sellable' => $action === 'deactivate']);
     $variant = httpStatusVariant($product, enabled: $action === 'deactivate');
