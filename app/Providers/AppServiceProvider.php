@@ -161,12 +161,12 @@ class AppServiceProvider extends ServiceProvider
         });
 
         View::composer('layouts.sidebar', function ($view): void {
-            $manager = auth()->user();
-            $canView = $manager instanceof User && app(\App\Services\SalesQuotaAccess::class)->canApprove($manager);
-            $view->with('quotaApproverVisible', (bool) $canView);
-            if ($canView && ! isset($view->getData()['quotaPendingCount'])) {
-                $view->with('quotaPendingCount', app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($manager));
-            }
+            $user = auth()->user();
+            $access = app(\App\Services\SalesQuotaAccess::class);
+            $visible = $user instanceof User && ($access->isExecutive($user) || $access->canApprove($user));
+            $view->with('specialSalesVisible', $visible);
+            $view->with('quotaPendingCount', $visible
+                ? app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($user) : 0);
         });
     }
 }

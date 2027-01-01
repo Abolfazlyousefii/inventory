@@ -523,13 +523,15 @@ class ReservationProductionHardeningTest extends TestCase
     {
         $fixture = $this->inventoryFixture(6);
         $order = $this->order(PreinvoiceOrder::STATUS_PENDING_FINANCE, old: true);
-        $this->reservation($fixture, 6, $order, old: true, scope: PreinvoiceDraftReservation::SCOPE_OFFICIAL);
+        $reservation = $this->reservation($fixture, 6, $order, old: true, scope: PreinvoiceDraftReservation::SCOPE_OFFICIAL);
 
         $response = $this->actingAs($this->userWithPermissions(['warehouse_reservations.view']))
             ->get(route('warehouse-reservations.index'))
             ->assertOk();
 
-        $response->assertSee('ایجاد پیش‌فاکتور مرتبط', false);
+        // The current report has one reservation time column, unlike the former timeline.
+        $response->assertSee('data-label="زمان رزرو">'.\App\Support\JalaliDate::dateTime($reservation->created_at), false);
+        $response->assertDontSee('data-label="زمان رزرو">'.\App\Support\JalaliDate::dateTime($order->created_at), false);
         $response->assertDontSee('اتصال رزرو:', false);
     }
 

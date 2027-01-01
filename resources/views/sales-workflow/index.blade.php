@@ -4,12 +4,6 @@
     <link rel="stylesheet" href="{{ asset('css/sales-workflow.css') }}?v={{ filemtime(public_path('css/sales-workflow.css')) }}">
     <link rel="stylesheet" media="screen" href="{{ asset('css/sales-queue-theme.css') }}?v={{ filemtime(public_path('css/sales-queue-theme.css')) }}">
 @endpush
-@if($filter === 'quota')
-    @include('commercial.sales-activity.assets')
-    @push('styles')
-        <link rel="stylesheet" href="{{ asset('css/manager-quota.css') }}?v={{ filemtime(public_path('css/manager-quota.css')) }}">
-    @endpush
-@endif
 @section('content')
 @php
     $fa = static fn ($value) => \App\Support\SalesActivityFormat::fa(\App\Support\PhoneNormalizer::normalizeDigits((string) $value));
@@ -27,12 +21,6 @@
             </a>
         @endif
     </header>
-    @if($filter === 'quota')
-        <div class="sf-page sq-manager" data-sf-root>
-            @include('sales-workflow.quota-panel')
-            @include('commercial.sales-activity.dialog')
-        </div>
-    @else
     <section class="sw-sheet">
         <div class="sq-toolbar">
             @include('sales-workflow.queue-tabs')
@@ -108,7 +96,6 @@
             </div>
         @endif
     </section>
-    @endif
 </div>
 @endsection
 @push('scripts')

@@ -23,7 +23,6 @@ final class SalesQuotaSubmissionTest extends TestCase
     private User $manager;
     private PreinvoiceOrder $order;
     private array $line;
-    private string $code;
     private string $baseVersion;
 
     protected function setUp(): void
@@ -38,12 +37,7 @@ final class SalesQuotaSubmissionTest extends TestCase
             'sales-quota.result_pattern' => '905',
         ]);
         Http::preventStrayRequests();
-        Http::fake(function (Request $request) {
-            if (($request['bodyId'] ?? null) === 904) {
-                $this->code = $request['args'][1];
-            }
-            return Http::response(['recId' => 1]);
-        });
+        Http::fake(['*' => Http::response(['recId' => 1])]);
         PermissionCatalog::syncToDatabase();
         $active = ['is_active' => true, 'can_access_erp' => true, 'profile_contact_phone' => null];
         $this->manager = User::factory()->create($active + ['phone' => '09121110001']);
@@ -104,16 +98,12 @@ final class SalesQuotaSubmissionTest extends TestCase
         $approval = SalesQuotaApproval::findOrFail($id);
         $this->assertSame($autoSubmit ? SalesQuotaSubmission::snapshot($this->order) : null, $approval->submit_version);
         $this->actingAs($this->manager);
-        if (!$approval->requiresExecutive()) {
-            app(SalesQuotaApprovalService::class)->sendOtp($this->manager, $approval->uuid, 'test-manager', $approval->version);
-        }
-
         return $approval;
     }
 
     private function approve(SalesQuotaApproval $approval): SalesQuotaApproval
     {
-        return app(SalesQuotaApprovalService::class)->approve($this->manager, $approval->uuid, $this->code, 'test-manager', $approval->version);
+        return app(SalesQuotaApprovalService::class)->approveSystem($this->manager, $approval->uuid, $approval->version);
     }
 
     private function assertManualSubmissionAvailable(SalesQuotaApproval $approval): void
@@ -178,8 +168,7 @@ final class SalesQuotaSubmissionTest extends TestCase
         ]);
         $this->actingAs($delegate);
         $service = app(SalesQuotaApprovalService::class);
-        $service->sendOtp($delegate, $approval->uuid, 'delegate', $approval->version);
-        $result = $service->approve($delegate, $approval->uuid, $this->code, 'delegate', $approval->version);
+        $result = $service->approveSystem($delegate, $approval->uuid, $approval->version);
         $this->assertSame('consumed', $result->status);
         $this->assertNull($result->delegate_otp);
         $this->assertSame($delegate->id, (int) $result->approved_by);
@@ -215,7 +204,7 @@ final class SalesQuotaSubmissionTest extends TestCase
         $this->assertManualSubmissionAvailable($this->approve($this->requestQuota(false)));
     }
 
-    public function test_selling_all_stock_requires_referral_then_executive_otp_and_submits_once(): void
+    private function prepareFullStockRequest(): array
     {
         $executive = User::factory()->create([
             'is_active' => true, 'can_access_erp' => true, 'phone' => '09121110003', 'profile_contact_phone' => null,
@@ -233,6 +222,50 @@ final class SalesQuotaSubmissionTest extends TestCase
         $this->assertSame(0, $this->freeStock());
         $pending = $this->requestQuota();
         $this->assertTrue($pending->requiresExecutive());
+        return [$executive, $pending];
+    }
+
+    public function test_emergency_approval_from_the_manager_drawer_books_stock_once_with_the_actual_final_reviewer(): void
+    {
+        $reviewer = User::factory()->create(['is_active' => true, 'can_access_erp' => true]);
+        $reviewer->permissions()->sync($this->manager->permissions()->get()->modelKeys());
+        config([
+            'sales-quota.all_sellers_approver_id' => $this->manager->id,
+            'sales-quota.all_sellers_approver_phone' => $this->manager->phone,
+            'sales-quota.system_reviewer_ids' => [$reviewer->id],
+            'sales-quota.emergency_reviewer_id' => $reviewer->id,
+        ]);
+        [$executive, $pending] = $this->prepareFullStockRequest();
+        $service = app(SalesQuotaApprovalService::class);
+        $forwarded = $service->forward($this->manager, $pending->uuid, $pending->version);
+        $url = route('commercial.sales-activity.quota-requests.approve', $forwarded->uuid);
+        $payload = ['version' => $forwarded->version, 'emergency_approve' => true];
+        $this->actingAs($reviewer)->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('reason');
+        $this->assertDatabaseMissing('preinvoice_draft_reservations', ['reservation_scope' => 'official']);
+        $payload['reason'] = 'نیاز فوری مشتری و غیبت مدیر اجرایی';
+        $this->postJson($url, $payload)->assertOk()->assertJsonPath('status', 'consumed');
+        $this->postJson($url, $payload)->assertStatus(409);
+        $this->assertSame('consumed', $forwarded->refresh()->status);
+        $this->assertTrue($forwarded->hasVerifiedDecision());
+        $this->assertNotNull($forwarded->auto_submitted_at);
+        $this->assertSame($executive->id, (int) $forwarded->executive_id);
+        $this->assertSame($this->manager->id, (int) $forwarded->forwarded_by);
+        $this->assertNull($forwarded->manager_delegate_id);
+        $this->assertSame($reviewer->id, (int) $forwarded->decided_by);
+        $this->assertSame('manager', $this->order->refresh()->sales_stage);
+        $this->assertSame($reviewer->id, (int) $this->order->reviews()->sole()->user_id);
+        $this->assertSame(0, $this->freeStock());
+        $this->assertDatabaseCount('preinvoice_draft_reservations', 2);
+        $this->assertDatabaseHas('preinvoice_draft_reservations', [
+            'preinvoice_order_id' => $this->order->id, 'reservation_scope' => 'official',
+            'quantity' => 100, 'user_id' => $this->seller->id, 'released_at' => null,
+        ]);
+        Http::assertNotSent(fn (Request $request) => ($request['bodyId'] ?? null) === 904);
+    }
+
+    public function test_selling_all_stock_requires_referral_then_executive_decision_and_submits_once(): void
+    {
+        [$executive, $pending] = $this->prepareFullStockRequest();
         $service = app(SalesQuotaApprovalService::class);
         $forwarded = $service->forward($this->manager, $pending->uuid, $pending->version, 'لطفاً فروش کل موجودی را بررسی کنید.');
         $this->assertSame('pending', $forwarded->status);
@@ -241,9 +274,10 @@ final class SalesQuotaSubmissionTest extends TestCase
         $this->assertSame(PreinvoiceOrder::STATUS_DRAFT, $this->order->refresh()->status);
         $this->assertDatabaseMissing('preinvoice_draft_reservations', ['reservation_scope' => 'official']);
         $this->actingAs($executive);
-        $service->sendOtp($executive, $forwarded->uuid, 'test-executive', $forwarded->version);
-        Http::assertSent(fn (Request $request) => $request['bodyId'] === 904 && $request['to'] === $executive->phone);
-        $result = $service->approve($executive, $forwarded->uuid, $this->code, 'test-executive', $forwarded->version);
+        $result = $service->approveSystem($executive, $forwarded->uuid, $forwarded->version);
+        Http::assertNotSent(fn (Request $request) => ($request['bodyId'] ?? null) === 904);
+        $this->assertTrue($result->hasVerifiedDecision());
+        $this->assertNull($result->otp_verified_at);
         $this->assertSame('consumed', $result->status);
         $this->assertNotNull($result->auto_submitted_at);
         $this->assertSame($executive->id, (int) $result->decided_by);

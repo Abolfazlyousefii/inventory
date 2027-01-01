@@ -27,6 +27,7 @@ const quotaScript = fs.readFileSync(path.join(__dirname, '../../public/js/preinv
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const line = {id:1215, variety_id:24134, source_warehouse_id:null, quantity:98};
 const item = {
+    product_id:1215, variant_id:24134,
     product:'PVD MAGSAFE', variant:'PVD MAGSAFE A17', code:'03115329600',
     requested:98, used:0, base_quantity:196, normal_cap:58, normal_remaining:58,
     absolute_cap:98, available_stock:196, excess:40, projected_usage:98, result:'approval_required',
@@ -119,12 +120,12 @@ test('above 50% the seller requests both reviews once and follows the manager an
     assert.equal(s.el('Submit').disabled, false);
     assert.equal(s.panel.dataset.tone, 'warning');
     assert.match(s.get('salesQuotaDialogTitle').textContent, /فروش ویژه/);
-    assert.match(s.el('Feedback').textContent, /۵۰٪.*مدیر فروش.*مهندس دست‌آموز/);
+    assert.equal(s.get('salesQuotaLevels').dataset.stage, 'executive');
+    assert.match(s.el('Feedback').textContent, /مدیر فروش.*مدیر داخلی/);
     assert.match(s.el('Help').textContent, /خودکار.*بررسی شرایط فروش/);
     const card = s.el('Items').children[0];
-    assert.match(card.children.at(-1).textContent, /مهندس دست‌آموز/);
-    assert.doesNotMatch(card.children.at(-1).textContent, /حداکثر تعداد قابل ثبت/);
-    assert.doesNotMatch(card.children[2].children.at(-1).children[0].textContent, /قطعی/);
+    assert.match(card.children[0].children[1].textContent, /بیش از ۵۰٪.*مدیر داخلی/);
+    assert.deepEqual(card.children[1].children.map(m => m.children[1].textContent), ['۲۹','۹۸','۶۹']);
     const reason = 'درخواست مشتری برای سفارش عمده';
     const first = {...pending, requires_executive:true, stage:'manager', reason};
     s.el('Reason').value = reason;
@@ -134,10 +135,10 @@ test('above 50% the seller requests both reviews once and follows the manager an
     assert.equal(s.calls[2].payload.reason, reason);
     assert.match(s.get('[data-sales-quota-title]').textContent, /مدیر فروش/);
     assert.equal(s.window.PreinvoiceQuota.isPending(), true);
-    assert.match(s.get('[data-sales-quota-status]').textContent, /مهندس دست‌آموز/);
+    assert.match(s.get('[data-sales-quota-status]').textContent, /مدیر داخلی/);
     assert.match(s.get('[data-sales-quota-reason]').textContent, /سفارش عمده/);
     await s.poll(5000, {...first, stage:'executive', version:4, can_cancel:false});
-    assert.match(s.get('[data-sales-quota-title]').textContent, /در انتظار تأیید مهندس دست‌آموز/);
+    assert.match(s.get('[data-sales-quota-title]').textContent, /در انتظار تأیید مدیر داخلی/);
     assert.match(s.get('[data-sales-quota-status]').textContent, /مدیر فروش.*تأیید/);
     assert.equal(s.el('Cancel').hidden, true);
     await s.poll(5000, {...first, stage:'executive', status:'consumed', submitted_to_manager:true});
@@ -156,13 +157,15 @@ test('up to and including 50% the manager alone reviews the quota and the manual
     const s = await seller({status:'none'}, 'manager');
     s.responses.push({...preview, requires_executive:false});
     assert.equal(await s.submit(), false);
-    assert.match(s.el('Feedback').textContent, /۳۰٪.*۵۰٪.*مدیر فروش/);
-    assert.doesNotMatch(s.el('Feedback').textContent, /دست‌آموز/);
+    assert.match(blade, /تا ۳۰٪.*فروشنده[\s\S]*بیش از ۳۰٪ تا ۵۰٪.*مدیر فروش[\s\S]*بیش از ۵۰٪ تا ۱۰۰٪.*مدیر داخلی/);
+    assert.equal(s.get('salesQuotaLevels').dataset.stage, 'manager');
+    assert.match(s.el('Feedback').textContent, /مدیر فروش/);
+    assert.doesNotMatch(s.el('Feedback').textContent, /مدیر داخلی/);
     s.el('Reason').value = 'مشتری درخواست ارسال یکجا دارد';
     s.responses.push({...pending, requires_executive:false, stage:'manager'});
     await s.el('Submit').emit('click');
     assert.equal(s.calls[2].payload.auto_submit, 1);
-    assert.doesNotMatch(s.get('[data-sales-quota-status]').textContent, /دست‌آموز/);
+    assert.doesNotMatch(s.get('[data-sales-quota-status]').textContent, /مدیر داخلی/);
     await s.poll(5000, approved);
     assert.equal(s.window.PreinvoiceQuota.isPending(), false);
     assert.equal(s.window.PreinvoiceQuota.isSubmitted(), false);
@@ -182,7 +185,7 @@ test('a returned order requests quota only and an executive rejection identifies
     await s.el('Submit').emit('click');
     assert.equal(Object.hasOwn(s.calls[2].payload, 'auto_submit'), false);
     await s.poll(5000, {...pending, stage:'executive', status:'rejected', decision_reason:'موجودی محدود است'});
-    assert.match(s.get('[data-sales-quota-status]').textContent, /مهندس دست‌آموز.*موجودی محدود است/);
+    assert.match(s.get('[data-sales-quota-status]').textContent, /مدیر داخلی.*موجودی محدود است/);
     assert.equal(s.el('Open').hidden, false);
     assert.equal(s.el('Cancel').hidden, true);
 });
@@ -217,7 +220,9 @@ test('stock insufficiency blocks the whole basket and reports available stock, n
     assert.equal(await s.submit(), false);
     assert.equal(s.el('Submit').disabled, true);
     assert.equal(s.panel.dataset.tone, 'blocked');
-    assert.match(s.el('Items').children[1].children.at(-1).textContent, /۶۰ عدد/);
+    assert.equal(s.get('salesQuotaLevels').hidden, true);
+    assert.match(s.el('Feedback').textContent, /کسری موجودی/);
+    assert.deepEqual(s.el('Items').children[1].children[1].children.map(m => m.children[1].textContent), ['۶۰','۶۱','۱']);
     assert.equal(s.el('Fields').hidden, true);
 });
 
@@ -239,9 +244,9 @@ test('exempt items with insufficient stock show the actual maximum and no percen
     }]});
     assert.equal(await s.submit(), false);
     const card = s.el('Items').children[0];
-    assert.match(card.children[2].textContent, /معاف/);
-    assert.deepEqual(card.children[3].children.map(el => el.children[0].textContent), ['تعداد درخواستی', 'قابل رزرو']);
-    assert.match(card.children.at(-1).textContent, /۴ عدد/);
+    assert.match(card.children[0].children[2].textContent, /معاف/);
+    assert.deepEqual(card.children[1].children.map(el => el.children[0].textContent), ['موجودی', 'درخواست', 'کسری']);
+    assert.deepEqual(card.children[1].children.map(el => el.children[1].textContent), ['۴','۵','۱']);
     assert.equal(s.el('Submit').disabled, true);
 });
 
@@ -250,10 +255,11 @@ test('one reviewed request for all exceptions carries exact customer, products, 
     s.state.products.push({...line, variety_id:25000, source_warehouse_id:8, quantity:35});
     s.responses.push({...preview, items:[item, {...item, variant:'<img onerror=alert()>', requested:35}, {result:'normal'}]});
     assert.equal(await s.submit(), false);
-    assert.equal(s.el('Items').childElementCount, 2);
-    assert.equal(s.el('Items').children[0].children[0].textContent, 'PVD MAGSAFE A17');
-    assert.equal(s.el('Items').children[0].children[2].childElementCount, 9);
-    assert.match(s.el('Items').children[1].children[0].textContent, /<img/);
+    assert.equal(s.el('Items').childElementCount, 3); // two exceptions and one collapsed explanation
+    assert.equal(s.el('Items').children[0].children[0].children[0].textContent, 'PVD MAGSAFE A۱۷');
+    assert.equal(s.el('Items').children[0].children[1].childElementCount, 3);
+    assert.match(s.el('Items').children[1].children[0].children[0].textContent, /<img/);
+    assert.equal(s.el('Items').children[2].children[0].textContent, 'مبنای محاسبه');
     assert.deepEqual(s.calls[1].payload, s.state);
     s.el('Reason').value = '    ';
     await s.el('Submit').emit('click');
@@ -410,7 +416,7 @@ test('each closed request can start a new review on the same draft, with no auto
         if (status === 'rejected') assert.match(s.get('[data-sales-quota-status]').textContent, /دلیل مدیر/);
         s.responses.push(preview);
         await s.el('Open').emit('click');
-        assert.equal(s.el('Submit').textContent, 'ارسال درخواست جدید برای مدیر فروش');
+        assert.equal(s.el('Submit').textContent, 'ارسال درخواست مجدد');
         await s.el('Submit').emit('click'); // blank reason
         assert.deepEqual(s.calls.map(c => c.url), ['/status/03100','/preview']);
         s.el('Reason').value = 'درخواست مشتری برای خرید بیشتر';
@@ -474,4 +480,74 @@ test('a consumed approval cannot be resubmitted even when the displayed proposal
     assert.equal(s.el('Open').hidden, true);
     assert.equal(s.el('Cancel').hidden, true);
     assert.equal(s.timers.size, 0);
+});
+
+// Exercise the real cart bridge with a central line and an independent showroom line.
+function attachCart(s) {
+    const items = s.state.products.map(row => ({...row, variant_id:row.variety_id, price:9900}));
+    const calls = [];
+    const method = blade.match(/setQuotaQuantity: (\(productId,[\s\S]*?\n +\}),\s*\n +snapshot:/)[1];
+    s.window.PreinvoiceQuotaBridge.setQuotaQuantity = vm.runInNewContext('(' + method + ')', {
+        window:s.window, groupedSelections:{[line.id]:{items}}, isHydratingLocalDraft:false,
+        isSubmittingProgrammatically:false, isSavingGroupSelection:false, autosaveConflict:false,
+        renderGroupSummary:() => calls.push('render'),
+        updateTotal() {
+            calls.push('totals');
+            items.forEach((row, i) => { s.state.products[i].quantity = row.quantity; });
+            s.changed();
+        },
+        confirmAutosaveChanges:() => calls.push('confirm'),
+    });
+    s.window.PreinvoiceQuotaBridge.ensureSaved = async () => calls.push('save');
+    return {items, calls};
+}
+
+test('reduce and undo affect only the central variant, save and preview again without submitting', async () => {
+    const s = await seller();
+    s.state.products.push({...line, source_warehouse_id:8, quantity:9});
+    const cart = attachCart(s);
+    s.responses.push(preview, {status:'normal', draft_uuid:'03100', items:[]}, special);
+    await s.submit();
+    const reduce = s.el('Items').children[0].children[2];
+    assert.match(reduce.textContent, /کاهش به ۵۸ عدد/);
+    s.el('Reason').value = 'دلیل سفارش مشتری';
+    await reduce.emit('click');
+    assert.deepEqual(cart.calls, ['render','totals','confirm','save']);
+    assert.equal(s.el('Items').hidden, true);
+    assert.equal(s.el('Submit').disabled, true);
+    assert.equal(s.get('salesQuotaAdjustment').hidden, false);
+    assert.deepEqual(s.calls[2].payload.products.map(r => r.quantity), [58,9]);
+    assert.deepEqual(cart.items.map(row => row.price), [9900,9900]);
+    await s.get('salesQuotaUndo').emit('click');
+    assert.equal(s.get('salesQuotaAdjustment').hidden, true);
+    assert.deepEqual(s.state.products.map(r => r.quantity), [98,9]);
+    assert.equal(s.get('salesQuotaLevels').dataset.stage, 'executive');
+    assert.equal(s.el('Reason').value, 'دلیل سفارش مشتری');
+    assert.deepEqual(s.calls.map(c => c.url), ['/status/03100','/preview','/preview','/preview']);
+});
+
+test('a stale shortcut cannot change quantities for another customer or create an approval', async () => {
+    const s = await seller();
+    const cart = attachCart(s);
+    s.responses.push(preview);
+    await s.submit();
+    const reduce = s.el('Items').children[0].children[2];
+    s.state.customer_id++;
+    await reduce.emit('click');
+    assert.deepEqual(cart.calls, []);
+    assert.equal(s.el('Submit').disabled, true);
+    assert.equal(s.get('salesQuotaReviewRetry').hidden, false);
+    assert.equal(s.calls.length, 2);
+});
+
+test('zero allowance or a split central line never offers an implicit removal', async () => {
+    for (const split of [true, false]) {
+        const s = await seller();
+        if (split) s.state.products.push({...line, quantity:1});
+        attachCart(s);
+        s.responses.push({...preview, items:[{...item, normal_available:split ? 58 : 0}]});
+        await s.submit();
+        assert.equal(s.el('Items').children[0].childElementCount, 2);
+        assert.equal(s.el('Submit').disabled, false);
+    }
 });

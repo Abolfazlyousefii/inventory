@@ -21,27 +21,7 @@
     let panelController,drawerController,panelSeq=0,drawerSeq=0,opener=null,tooltipTarget=null,drag=null,dirtyFilter=false,refreshPending=false;
     const safeURL=url=>{const target=new URL(url,location.href);if(target.origin!==location.origin)throw Error('نشانی نامعتبر است.');return target;};
     const message=(element,value)=>{if(element){element.textContent=value;element.hidden=!value;}};
-    const quotaUnavailable = () => Object.assign(Error(
-        'این درخواست در کارتابل شما در دسترس نیست. فهرست «منتظر اقدام» را تازه کنید. اگر درخواست را نمی‌بینید، از مسئول فروش بخواهید مدیر تأییدکننده و عضویت فروشنده در تیم را بررسی کند.'
-    ), {quotaUnavailable: true});
-
-    // Older Laravel responses may wrap a failed lookup in validation JSON or return plain text.
-    const lookupFailed = data => {
-        const messages = typeof data === 'string' ? [data]
-            : [data?.exception, data?.message, data?.error, ...Object.values(data?.errors || {}).flat()];
-        return messages.some(value => typeof value === 'string'
-            && /no query results for model|ModelNotFoundException|App\\+Models\\+SalesQuotaApproval/i.test(value));
-    };
-    const pendingUrl = () => root.querySelector('[data-sq-pending-url]')?.dataset.sqPendingUrl;
-    function appendPendingLink(container, url) {
-        if (!url) return;
-        const link = document.createElement('a');
-        link.className = 'sf-button sf-primary';
-        link.href = safeURL(url).href;
-        link.textContent = 'بازگشت به درخواست‌های منتظر اقدام';
-        container.append(link);
-    }
-    async function fragment(url,selector,signal,quotaDetail=false){
+    async function fragment(url,selector,signal){
         let response;
         try {
             response=await fetch(safeURL(url),{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest','Accept':'application/json, text/html;q=0.9'},cache:'no-store',signal});
@@ -50,11 +30,9 @@
             throw Error('دریافت اطلاعات انجام نشد. اتصال را بررسی کنید و دوباره تلاش کنید.');
         }
         if (response.redirected || [401, 419].includes(response.status)) throw Error('نشست شما پایان یافته است. دوباره وارد شوید.');
-        if (quotaDetail && [403, 404].includes(response.status)) throw quotaUnavailable();
         if ([403, 404].includes(response.status)) throw Error('این مورد در دسترس شما نیست. از مسئول فروش بخواهید دسترسی شما را بررسی کند.');
         if (!response.ok) {
             const text = await response.text().catch(() => '');
-            if (quotaDetail && lookupFailed(text)) throw quotaUnavailable();
             let data;
             try { data = JSON.parse(text); } catch { data = null; }
             const validation = Object.values(data?.errors || {}).flat().find(value => typeof value === 'string' && /[آ-ی]/.test(value));
@@ -63,7 +41,6 @@
         }
         const text = await response.text();
         const content=new DOMParser().parseFromString(text,'text/html').querySelector(selector);
-        if (!content && quotaDetail && lookupFailed(text)) throw quotaUnavailable();
         if(!content)throw Error('پاسخ معتبر دریافت نشد؛ صفحه را تازه کنید.');
         return content;
     }
@@ -71,7 +48,7 @@
     // Keep open filters, reports and assignment drafts intact while the dashboard polls.
     const pausePolling = panel => document.hidden || drawer?.open || dirtyFilter
         || (panel.contains(document.activeElement) && document.activeElement.closest('form'))
-        || panel.querySelector('.sf-leads details[open], .sf-leads form[data-busy="true"], .sf-quota-requests details[open]');
+        || panel.querySelector('.sf-leads details[open], .sf-leads form[data-busy="true"]');
     async function navigate(url,{push=false,automatic=false}={}){
         const panel=$('sf-panel');if(!panel)return;
         if(automatic&&(pausePolling(panel)||refreshPending))return;
@@ -85,16 +62,6 @@
             const opened=panel.querySelector('.sf-guide[open]'),scroll=panel.querySelector('.sf-plot-scroll')?.scrollLeft;
             const active=document.activeElement,focusHref=active instanceof Element&&panel.contains(active)&&active.matches('a[href]')?active.getAttribute('href'):null;
             hideTooltip();panel.replaceWith(next);dirtyFilter=false;
-            const count = next.querySelector('[data-sq-pending-count]')?.dataset.sqPendingCount;
-            if (count !== undefined) {
-                const total = Number(count);
-                document.querySelectorAll('[data-sales-quota-pending-count]').forEach(node => {
-                    node.textContent = total > 99 ? n(99) + '+' : n(total);
-                    node.hidden = total === 0;
-                    node.title = n(total) + ' درخواست سهمیه در انتظار اقدام';
-                    node.setAttribute('aria-label', node.title);
-                });
-            }
             if(opened&&next.querySelector('.sf-guide'))next.querySelector('.sf-guide').open=true;
             if(automatic&&scroll!==undefined&&next.querySelector('.sf-plot-scroll'))next.querySelector('.sf-plot-scroll').scrollLeft=scroll;
             if(automatic&&focusHref)Array.from(next.querySelectorAll('a[href]')).find(el=>el.getAttribute('href')===focusHref)?.focus({preventScroll:true});
@@ -108,19 +75,12 @@
         if(!drawer.open){opener=target instanceof Element?target:document.activeElement;drawer.showModal();window.jalaliDatepicker?.hide();window.jalaliDatepicker?.updateOptions({container:'#sf-drawer'});document.querySelectorAll('jdp-container,jdp-overlay').forEach(el=>{if(!drawer.contains(el))drawer.append(el);});drawer.querySelector('[data-sf-close]').focus();}
         body.replaceChildren();const loading=document.createElement('p');loading.className='sf-empty';loading.textContent='در حال دریافت جزئیات…';body.append(loading);
         try{
-            const content=await fragment(url,'[data-sf-fragment]',drawerController.signal,!!pendingUrl());
+            const content=await fragment(url,'[data-sf-fragment]',drawerController.signal);
             if(seq!==drawerSeq||!drawer.open)return;
             body.replaceChildren(content);body.scrollTop=0;drawer.scrollTop=0;initPickers(body);
-            if (content.matches('[data-sq-request]')) loadOtpState(content, content);
         } catch (error) {
             if (error.name === 'AbortError' || seq !== drawerSeq || !drawer.open) return;
             loading.textContent = error.message;
-            if (error.quotaUnavailable) {
-                loading.className = 'sf-quota-note';
-                loading.setAttribute('role','status');
-                appendPendingLink(body, pendingUrl());
-                refresh(false);
-            }
         }
     }
     function close(){if(drawer?.open)drawer.close();}
@@ -138,7 +98,7 @@
         if(e.target.closest('[data-sf-close]')){if(!body.querySelector('[data-busy="true"]'))close();return;}
         if(e.target.closest('[data-sf-refresh]')){refresh(false);return;}
         const link=e.target.closest('[data-sf-open],[data-sf-nav]');if(!link||modified(e))return;
-        const href=link.dataset.sqDetail||link.getAttribute('href');if(!href)return;e.preventDefault();
+        const href=link.getAttribute('href');if(!href)return;e.preventDefault();
         if(link.hasAttribute('data-sf-open'))open(href,link);else navigate(href,{push:true});
     });
     root.addEventListener('submit',e=>{
@@ -170,330 +130,6 @@
             search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(load,300);});load();
         });
     }
-    const normalizeOtpDigits = value => String(value || '').replace(/[۰-۹٠-٩]/g, digit => {
-        const persian = '۰۱۲۳۴۵۶۷۸۹';
-        const arabic = '٠١٢٣٤٥٦٧٨٩';
-        const index = persian.indexOf(digit);
-        return String(index >= 0 ? index : arabic.indexOf(digit));
-    });
-
-    // The SMS cooldown and the manager's usable code have independent deadlines.
-    const otpTimers = new WeakMap();
-    const codeGuidance = 'آخرین کد پیامک‌شده را وارد کنید. با تکمیل شش رقم، دکمهٔ تأیید فعال می‌شود.';
-    const pasteWarning = 'فقط شش رقم کد را کپی کنید یا آن را دستی وارد کنید.';
-    function otpActive(request) {
-        const d = request.dataset;
-        return d.sqOtpSent === '1' && d.sqLocked !== '1' && d.sqOtpBlocked !== '1'
-            && (!d.sqOtpEnd || Number(d.sqOtpEnd) > Date.now());
-    }
-    function syncCode(input) {
-        const request = input.closest('[data-sq-request]');
-        if (!request) return;
-        const usable = !input.disabled && otpActive(request);
-        const value = usable ? normalizeOtpDigits(input.value).replace(/\D/g, '').slice(0, 6) : '';
-        if (input.value !== value) input.value = value;
-        const approve = request.querySelector('[data-sq-approve]');
-        if (approve) approve.disabled = !usable || value.length !== 6 || request.dataset.sqBusy === '1';
-        const status = request.querySelector('[data-sq-otp-status]');
-        if (value && status?.textContent === pasteWarning) status.textContent = codeGuidance;
-    }
-    for (const type of ['input', 'change']) root.addEventListener(type, e => {
-        if (e.target instanceof Element && e.target.matches('[data-sq-code]')) syncCode(e.target);
-    });
-    root.addEventListener('paste', e => {
-        const input = e.target;
-        if (!(input instanceof Element) || !input.matches('[data-sq-code]') || input.disabled || !e.clipboardData) return;
-        // Normalize before maxlength can truncate a formatted six-digit code.
-        const digits = normalizeOtpDigits(e.clipboardData.getData('text')).replace(/[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069-]/g, '');
-        e.preventDefault();
-        if (!/^\d{6}$/.test(digits)) {
-            input.value = '';
-            const status = input.closest('[data-sq-request]')?.querySelector('[data-sq-otp-status]');
-            if (status) status.textContent = pasteWarning;
-        } else input.value = digits;
-        syncCode(input);
-    });
-
-    function renderOtp(request) {
-        const d = request.dataset;
-        const send = request.querySelector('[data-sq-send-otp]');
-        const input = request.querySelector('[data-sq-code]');
-        if (!send || !input || !request.isConnected || d.sqLocked === '1') return;
-        const status = request.querySelector('[data-sq-otp-status]');
-        const hint = request.querySelector('[data-sq-resend-hint]');
-        const active = otpActive(request);
-        const ended = Number(d.sqRequestEnd) <= Date.now();
-        const blocked = ended || d.sqOtpBlocked === '1';
-        const remaining = Math.max(0, Math.ceil((Number(d.sqResendEnd || 0) - Date.now()) / 1000));
-        if (ended || (!active && d.sqOtpSent === '1')) {
-            d.sqOtpSent = '0';
-            if (status) status.textContent = ended ? 'مهلت درخواست تمام شد. از فروشنده بخواهید درخواست جدید ثبت کند.'
-                : 'مهلت کد تمام شد. برای ادامه کد جدید بگیرید.';
-            const feedback = request.querySelector('[data-sq-feedback]');
-            if (feedback?.dataset.state === 'success') feedback.hidden = true;
-        }
-        if (d.sqBusy !== '1') {
-            send.disabled = blocked || remaining > 0;
-            send.textContent = blocked ? 'ارسال کد غیرفعال است' : remaining ? `ارسال مجدد (${n(remaining)} ثانیه)`
-                : active ? 'ارسال مجدد کد' : 'ارسال کد یک‌بارمصرف';
-        }
-        input.disabled = !active;
-        input.placeholder = active ? '' : 'ورود کد غیرفعال است';
-        if (hint) {
-            hint.hidden = !active;
-            hint.textContent = active ? (remaining ? 'همین حالا کد را وارد کنید. شمارش فقط برای ارسال دوباره است.'
-                : 'با ارسال مجدد، کد قبلی نامعتبر می‌شود.') : '';
-        }
-        syncCode(input);
-        return !blocked && (remaining > 0 || active);
-    }
-    function startOtpClock(request, seconds, wait) {
-        const d = request.dataset;
-        const now = Date.now();
-        d.sqOtpEnd = String(Math.min(Number(d.sqRequestEnd || Infinity), now + seconds * 1000));
-        d.sqResendEnd = String(now + wait * 1000);
-        const tick = () => {
-            if (otpTimers.get(request) !== tick) return;
-            if (renderOtp(request)) window.setTimeout(tick, 1000);
-        };
-        otpTimers.set(request, tick);
-        tick();
-    }
-    function loadOtpState(request, detail) {
-        const d = request.dataset, next = detail.dataset;
-        if (!request.querySelector('[data-sq-code]')) return;
-        d.sqOtpBlocked = next.sqOtpBlocked || '0';
-        d.sqOtpSent = next.sqOtpSent;
-        d.sqSendCount = next.sqSendCount;
-        d.sqBurstEnd = String(Date.now() + Number(next.sqBurstLeft || 0) * 1000);
-        d.sqRequestEnd = String(Date.now() + Number(next.sqRequestLeft ?? Infinity) * 1000);
-        const status = request.querySelector('[data-sq-otp-status]');
-        if (detail !== request) {
-            if (status) status.textContent = detail.querySelector('[data-sq-otp-status]').textContent;
-            const history = detail.querySelector('[data-sq-history]');
-            if (history) request.querySelector('[data-sq-history]')?.replaceWith(history);
-        }
-        startOtpClock(request, Number(next.sqOtpLeft ?? 300), Number(next.sqResendIn || 0));
-    }
-    async function checkOtpState(request) {
-        const url = request.querySelector('[data-sq-check-code]')?.dataset.url;
-        if (!url) return;
-        const detail = await fragment(url, '[data-sq-request]', drawerController?.signal, true);
-        if (!request.isConnected) return;
-        if (!detail.dataset.sqUuid || detail.dataset.sqUuid !== request.dataset.sqUuid
-            || detail.dataset.sqVersion !== request.dataset.sqVersion || !detail.querySelector('[data-sq-code]')) {
-            throw Object.assign(Error('وضعیت درخواست تغییر کرده است. جزئیات را دوباره بررسی کنید.'), {reviewRequired:true});
-        }
-        loadOtpState(request, detail);
-    }
-
-    async function postQuota(url, body) {
-        if (!url) throw Error('نشانی عملیات معتبر نیست. جزئیات را دوباره باز کنید.');
-        const csrf = document.querySelector('meta[name="csrf-token"]')?.content || document.body.dataset.csrfToken;
-        if (!csrf) throw Error('نشست شما معتبر نیست. صفحه را تازه کنید.');
-        let response;
-        try {
-            response = await fetch(safeURL(url), {
-                method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-                headers: {
-                    'Accept': 'application/json', 'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf,
-                },
-                body,
-            });
-        } catch {
-            throw Error('ارتباط برقرار نشد. پیش از تلاش مجدد، وضعیت درخواست را دوباره بررسی کنید.');
-        }
-        if (response.redirected || [401, 419].includes(response.status)) throw Error('نشست شما پایان یافته است. دوباره وارد شوید.');
-        if ([403, 404].includes(response.status)) throw quotaUnavailable();
-        if (response.status === 429) throw Error('تعداد تلاش‌ها بیش از حد مجاز است. کمی صبر کنید و دوباره تلاش کنید.');
-        const text = await response.text().catch(() => '');
-        let data;
-        try { data = JSON.parse(text); } catch { data = text; }
-        if (lookupFailed(data)) throw quotaUnavailable();
-        if (!response.ok || data?.ok !== true) {
-            const validation = Object.values(data?.errors || {}).flat().find(value => typeof value === 'string' && /[آ-ی]/.test(value));
-            if ([409, 422, 503].includes(response.status)) {
-                const explanation = validation || (typeof data?.message === 'string' && /[آ-ی]/.test(data.message) ? data.message : null);
-                if (response.status === 409 || data?.errors?.request) {
-                    const error = Error(explanation || 'وضعیت درخواست تغییر کرده است. آخرین وضعیت را بررسی کنید.');
-                    error.reviewRequired = true;
-                    throw error;
-                }
-                if (explanation) throw Error(explanation);
-            }
-            throw Error('نتیجه عملیات مشخص نیست. جزئیات را دوباره باز کنید و وضعیت درخواست را بررسی کنید.');
-        }
-        return data;
-    }
-
-    root.addEventListener('click', async e => {
-        if (!(e.target instanceof Element)) return;
-        const button = e.target.closest('[data-sq-send-otp],[data-sq-check-code],[data-sq-approve],[data-sq-system-approve],[data-sq-forward],[data-sq-reject],[data-sq-retry-sms]');
-        if (!button || button.disabled) return;
-        const request = button.closest('[data-sq-request]');
-        if (!request || request.dataset.sqBusy === '1' || request.dataset.sqLocked === '1') return;
-        e.preventDefault();
-
-        const feedback = request.querySelector('[data-sq-feedback]');
-        const version = Number(request.dataset.sqVersion);
-        const input = request.querySelector('[data-sq-code]');
-        const status = request.querySelector('[data-sq-otp-status]');
-        const send = async (url, payload) => {
-            if (!Number.isInteger(version) || version < 1) throw Error('نسخه درخواست نامعتبر است. جزئیات را دوباره باز کنید.');
-            return postQuota(url, JSON.stringify({...payload, version}));
-        };
-        const notice = (text, success) => {
-            if (!feedback) return;
-            feedback.textContent = text;
-            feedback.hidden = false;
-            feedback.dataset.state = success ? 'success' : 'error';
-            if (!success || !button.matches('[data-sq-send-otp]')) feedback.scrollIntoView?.({block:'nearest'});
-        };
-        const originalText = button.textContent;
-        let keepDisabled = false;
-        request.dataset.sqBusy = '1';
-        request.dataset.busy = 'true';
-        request.setAttribute('aria-busy', 'true');
-        if (feedback) feedback.hidden = true;
-        button.disabled = true;
-        button.textContent = 'در حال انجام…';
-        try {
-            if (button.matches('[data-sq-retry-sms]')) {
-                const result = await postQuota(button.dataset.url, '{}');
-                button.textContent = 'در صف ارسال مجدد';
-                keepDisabled = true;
-                notice(result.message || 'پیامک در صف ارسال مجدد قرار گرفت.', true);
-                return;
-            }
-            if (button.matches('[data-sq-check-code]')) {
-                await checkOtpState(request);
-                if (otpActive(request)) input?.focus();
-                return;
-            }
-            if (button.matches('[data-sq-send-otp]')) {
-                const started = Date.now();
-                request.dataset.sqOtpSent = '0';
-                renderOtp(request);
-                if (status) status.textContent = 'در انتظار پاسخ سرویس پیامک…';
-                const result = await send(request.dataset.sqSendUrl, {});
-                if (Number(result.version) !== version) {
-                    throw Object.assign(Error('وضعیت درخواست تغییر کرده است. آخرین وضعیت را دوباره بررسی کنید.'), {reviewRequired:true});
-                }
-                request.dataset.sqOtpSent = '1';
-                if (status) status.textContent = codeGuidance;
-                const count = Number(request.dataset.sqBurstEnd || 0) > Date.now() ? Number(request.dataset.sqSendCount || 0) + 1 : 1;
-                request.dataset.sqSendCount = String(count);
-                request.dataset.sqBurstEnd = String(Date.now() + 900000);
-                const delay = count >= Number(request.dataset.sqSendLimit || 3) ? 900 : Number(request.dataset.sqResendDelay || 60);
-                const ttl = Number(request.dataset.sqOtpTtl || 300) - (Date.now() - started) / 1000;
-                startOtpClock(request, ttl, delay);
-                if (otpActive(request)) input?.focus();
-                return;
-            }
-
-            let result;
-            const forwarding = button.matches('[data-sq-forward]');
-            const systemApproval = button.matches('[data-sq-system-approve]');
-            const approving = systemApproval || button.matches('[data-sq-approve]');
-            if (forwarding) {
-                const reason = request.querySelector('[data-sq-forward-reason]')?.value?.trim() || '';
-                result = await send(button.dataset.url, {action:'forward', reason});
-            } else if (systemApproval) {
-                result = await send(request.dataset.sqApproveUrl, {system_approve: 1});
-            } else if (approving) {
-                const code = normalizeOtpDigits(input?.value?.trim() || '');
-                if (!otpActive(request) || !/^\d{6}$/.test(code)) {
-                    throw Error('ابتدا کد پیامکی را ارسال کنید و کد شش‌رقمی را وارد کنید.');
-                }
-                result = await send(request.dataset.sqApproveUrl, {code});
-            } else {
-                const field = request.querySelector('[data-sq-reject-reason]');
-                const reason = field?.value?.trim() || '';
-                if (reason.length < 5) {
-                    field?.focus();
-                    throw Error('برای رد درخواست، دلیل را با حداقل ۵ نویسه وارد کنید.');
-                }
-                result = await send(request.dataset.sqRejectUrl, {reason});
-            }
-            const confirmed = forwarding
-                ? result.status === 'pending' && result.stage === 'executive'
-                    && result.uuid === request.dataset.sqUuid && result.version === version + 1
-                : approving ? ['approved', 'consumed'].includes(result.status) : result.status === 'rejected';
-            if (!confirmed) {
-                if (result.status === 'stale') {
-                    const error = Error('اطلاعات پیش‌فاکتور تغییر کرده است. تصمیمی ثبت نشد. از فروشنده بخواهید دوباره درخواست بدهد.');
-                    error.reviewRequired = true;
-                    throw error;
-                }
-                throw Object.assign(Error('وضعیت درخواست تغییر کرده است. جزئیات را دوباره باز کنید.'), {reviewRequired:true});
-            }
-            request.dataset.sqLocked = '1';
-            if (input) input.value = '';
-            close();
-            const panel = $('sf-panel');
-            if (panel) {
-                $('sf-quota-decision')?.remove();
-                const summary = document.createElement('p');
-                summary.id = 'sf-quota-decision';
-                summary.className = 'sf-quota-feedback';
-                summary.dataset.state = 'success';
-                summary.setAttribute('role', 'status');
-                summary.textContent = result.message || (forwarding ? 'درخواست به مدیر اجرایی ارجاع شد.'
-                    : approving ? 'درخواست سهمیه تأیید شد.' : 'درخواست سهمیه رد شد.');
-                panel.before(summary);
-                summary.scrollIntoView?.({block:'nearest'});
-                window.setTimeout(() => summary.remove(), 10000);
-            }
-            refresh(false);
-        } catch (error) {
-            // A refused resend can leave an older challenge intact. Only the authenticated
-            // detail response can confirm this session's code and the real retry budget.
-            if (button.matches('[data-sq-send-otp],[data-sq-approve]') && !error.quotaUnavailable && !error.reviewRequired) {
-                if (button.matches('[data-sq-send-otp]') && status) status.textContent = 'ارسال تأیید نشد. وضعیت کد را بررسی کنید.';
-                try { await checkOtpState(request); }
-                catch (checkError) {
-                    if (checkError.quotaUnavailable || checkError.reviewRequired) error = checkError;
-                }
-            }
-            if (error.quotaUnavailable || (error.reviewRequired && !button.matches('[data-sq-retry-sms]'))) {
-                request.dataset.sqLocked = '1';
-                request.dataset.sqOtpSent = '0';
-                if (input) input.value = '';
-                request.querySelectorAll('button, input, textarea').forEach(control => { control.disabled = true; });
-                request.querySelector('[data-sq-actions]')?.remove();
-                if (error.quotaUnavailable) {
-                    // Discard previously authorized details when the manager can no longer read them.
-                    request.replaceChildren(feedback);
-                } else {
-                    const reload = request.querySelector('[data-sq-reload]');
-                    if (reload) reload.hidden = false;
-                    const badge = request.querySelector('[data-sq-status]');
-                    if (badge) {
-                        badge.className = 'sf-quota-status is-stale';
-                        badge.textContent = 'نیازمند بازبینی';
-                    }
-                }
-                if (feedback) feedback.className = 'sf-quota-note';
-                appendPendingLink(request, pendingUrl());
-                refresh(false);
-            }
-            if (button.matches('[data-sq-approve]') && input) input.value = '';
-            notice(error.message || 'عملیات انجام نشد. دوباره تلاش کنید.', false);
-        } finally {
-            if (!keepDisabled) {
-                button.textContent = originalText;
-                button.disabled = request.dataset.sqLocked === '1';
-            }
-            request.removeAttribute('aria-busy');
-            delete request.dataset.sqBusy;
-            delete request.dataset.busy;
-            renderOtp(request);
-        }
-    });
-    // The authenticated detail endpoint resolves the UUID independently of inbox pagination.
-    const directUrl = root.querySelector('[data-sq-direct-url]')?.dataset.sqDirectUrl;
-    if (directUrl) open(directUrl);
     initPickers(root);
     // Tooltips contain only nonzero data. The clicked link is the exact server query for the segment.
     function element(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=text;return el;}

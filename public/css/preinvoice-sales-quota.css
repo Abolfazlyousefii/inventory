@@ -33,7 +33,7 @@
 
 .sales-quota-request-dialog {
     box-sizing:border-box;
-    width:min(660px,calc(100vw - 24px));
+    width:min(720px,calc(100vw - 24px));
     max-width:none;
     max-height:calc(100vh - 28px);
     max-height:calc(100dvh - 28px);
@@ -50,26 +50,56 @@
 .sales-quota-request-dialog::backdrop {background:#10263d66;backdrop-filter:blur(2px)}
 .sales-quota-request-dialog__inner {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:20px;overflow-wrap:anywhere}
 .sales-quota-request-dialog__inner h3 {margin:0;font-size:17px;font-weight:800;line-height:1.65}
+.sales-quota-request-dialog__title {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 14px}
+#salesQuotaDocument {color:#526677;font-size:13px}
+#salesQuotaLevels {
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+    margin:12px 0 0;padding:4px;border-radius:11px;background:#f2f6fa;
+    list-style:none;text-align:center;color:#506478;font-size:12px;line-height:1.8;
+}
+#salesQuotaLevels li {padding:5px 0;border-radius:8px;border:1px solid transparent}
+#salesQuotaLevels b {display:block;font-size:13px}
+#salesQuotaLevels[data-stage="manager"] li:nth-child(2),
+#salesQuotaRequestItems [data-level="manager"] > div > span {color:#175395;background:#e6f1ff;border-color:#b8d4f4}
+#salesQuotaLevels[data-stage="executive"] li:last-child,
+#salesQuotaRequestItems [data-level="executive"] > div > span {color:#824900;background:#fff3dc;border-color:#eed2a0}
 .sales-quota-request-dialog__inner p {margin:0;color:#526677;font-size:12px;line-height:1.9}
 #salesQuotaRequestFeedback {padding:8px 12px;margin-top:8px;font-size:13px}
+#salesQuotaRequestFeedback[data-tone="route"] {color:#314e66;background:transparent;border:0;padding:0}
+#salesQuotaAdjustment {display:flex;align-items:center;justify-content:space-between;gap:12px;border-radius:8px;padding:4px 12px;font-size:13px;color:#125746;background:#eaf8f4}
 #salesQuotaRequestItems {
     max-height:42vh;
-    max-height:clamp(170px,calc(100dvh - 460px),48dvh);
+    max-height:clamp(188px,calc(100dvh - 435px),48dvh);
     overflow-y:auto;
+    border:1px solid #dce4ec;
     border-radius:10px;
 }
-#salesQuotaRequestItems article {padding:12px;border:1px solid #dce4ec;border-radius:10px}
-#salesQuotaRequestItems article + article {margin-top:8px}
-#salesQuotaRequestItems h4 {margin:0;font-weight:800;font-size:15px;line-height:1.8}
-#salesQuotaRequestItems small {font-size:12px;color:#526677}
-#salesQuotaRequestItems dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0 0}
-#salesQuotaRequestItems dl div {background:#f3f6f9;padding:5px 8px;border-radius:6px}
-#salesQuotaRequestItems dt {font-size:12px;font-weight:400;color:#526677;line-height:1.7}
-#salesQuotaRequestItems dd {margin:0;font-weight:800;font-size:15px;line-height:1.55}
-#salesQuotaRequestItems strong {display:block;margin-top:8px;font-size:13px;color:#902c25}
+#salesQuotaRequestItems article {display:grid;grid-template-columns:1fr 1.15fr;align-items:center;gap:4px 10px;padding:12px 14px;border-bottom:1px solid #e2eaf1}
+#salesQuotaRequestItems h4 {margin:0 0 5px;font-weight:750;font-size:14px;line-height:1.8;unicode-bidi:plaintext;text-align:right}
+#salesQuotaRequestItems article > div > span {display:inline-block;padding:2px 8px;border-radius:6px;line-height:1.8;font-size:12px;font-weight:600}
+#salesQuotaRequestItems small {margin-inline-start:8px;font-size:12px;color:#526677}
+#salesQuotaRequestItems dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:0;text-align:center}
+#salesQuotaRequestItems dl div {padding:5px 2px;border-radius:8px}
+#salesQuotaRequestItems dt {font-size:12px;font-weight:400;color:#526677;line-height:1.75}
+#salesQuotaRequestItems dd {margin:0;font-weight:800;font-size:17px;line-height:1.6}
+#salesQuotaRequestItems dl div:last-child, #salesQuotaRequestItems [data-level="stock"] > div > span {background:#fff0f1;color:#b42137}
+#salesQuotaRequestItems dl div:last-child dt {color:inherit;font-weight:600}
+#salesQuotaRequestItems button, #salesQuotaUndo, #salesQuotaRequestItems summary {
+    border:none;background:none;cursor:pointer;font:inherit;font-weight:650;font-size:13px;
+    line-height:1.8;color:#175b98;padding:5px 0;min-height:34px;
+}
+#salesQuotaRequestItems button {grid-column:1 / -1;justify-self:start}
+#salesQuotaRequestItems button:hover, #salesQuotaUndo:hover, #salesQuotaRequestItems summary:hover {text-decoration:underline}
+#salesQuotaRequestItems details {padding:2px 14px;background:#f7f9fc}
+#salesQuotaRequestItems summary {display:list-item;padding:8px 0;color:#455e77}
+#salesQuotaRequestItems details p {padding:6px 0 10px;border-top:1px solid #e2eaf1}
+#salesQuotaRequestItems details b {display:block;color:#183247}
 #salesQuotaRequestFields label {font-size:13px;font-weight:700}
-#salesQuotaRequestReason {box-sizing:border-box;width:100%;margin:4px 0;display:block;font:inherit;font-size:14px;min-height:75px;border:1px solid #aebfcc;border-radius:9px;padding:8px;resize:vertical;line-height:1.7}
-.sales-quota-request-dialog__actions {justify-content:flex-end}
+#salesQuotaRequestReason {box-sizing:border-box;width:100%;margin:4px 0;display:block;font:inherit;font-size:14px;min-height:64px;border:1px solid #aebfcc;border-radius:9px;padding:8px;resize:vertical;line-height:1.7}
+.sales-quota-request-dialog__actions {justify-content:flex-end;border-top:1px solid #e2eaf1;padding-top:14px}
+#salesQuotaRequestClose {margin-inline-end:auto}
+#salesQuotaRequestSubmit {background:#185e9c;border-color:#185e9c;color:#fff}
+#salesQuotaRequestSubmit:hover {background:#104c83}
 .sales-quota-request-dialog :focus-visible,
 .sales-quota-request-panel :focus-visible {outline:2px solid #246bb7;outline-offset:2px}
 @media (max-width:560px) {
@@ -79,12 +109,18 @@
     #salesQuotaRequestOpen {flex-basis:100%}
     .sales-quota-request-dialog__inner {gap:10px;padding:14px}
     .sales-quota-request-dialog__actions .btn {flex:1 1 125px}
-    #salesQuotaRequestItems article {padding:8px}
-    #salesQuotaRequestItems dl div {padding:4px 5px}
+    #salesQuotaLevels {font-size:11px;gap:2px}
+    #salesQuotaLevels b {font-size:12px}
+    #salesQuotaLevels li {display:flex;flex-direction:column;justify-content:space-between}
+    #salesQuotaRequestItems {max-height:clamp(156px,calc(100dvh - 456px),46dvh)}
+    #salesQuotaRequestItems article {padding:10px 12px;grid-template-columns:minmax(0,1fr) auto;gap:5px}
+    #salesQuotaRequestItems article > div {display:contents}
+    #salesQuotaRequestItems h4 {grid-column:1/-1;margin:0}
+    #salesQuotaRequestItems article span {justify-self:start}
+    #salesQuotaRequestItems dl {grid-column:1/-1}
+    #salesQuotaRequestItems button {grid-area:2/2;align-self:center;padding-inline:2px}
+    #salesQuotaRequestItems button,#salesQuotaUndo {min-height:42px}
     #salesQuotaRequestReason {font-size:16px}
-}
-@media (max-width:380px) {
-    #salesQuotaRequestItems dl {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 .sales-quota-validation-warning {border:1px solid #e8c76d!important;background:#fff8df!important;color:#765716!important}
 .sales-quota-validation-warning li {color:#765716}

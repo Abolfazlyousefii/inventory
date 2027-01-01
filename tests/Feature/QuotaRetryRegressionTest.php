@@ -73,8 +73,9 @@ class QuotaRetryRegressionTest extends TestCase
         $this->actingAs($seller);
         $approval = $quota->request($seller, $order->uuid, 'Weekly exception', (string) Str::uuid());
         $this->actingAs($manager);
-        $quota->sendOtp($manager, $approval->uuid, 'manager-test-session', 1);
-        $quota->approve($manager, $approval->uuid, Http::recorded()->sole()[0]['args'][1], 'manager-test-session', 1);
+        $decision = $quota->approveSystem($manager, $approval->uuid, 1);
+        $this->assertTrue($decision->hasVerifiedDecision());
+        $this->assertNull($decision->otp_verified_at);
 
         // Require valid CSRF for each request while allowing the session token to rotate.
         $this->app->bind(ProtectSalesCsrf::class, fn () => new class(app(), app('encrypter')) extends ProtectSalesCsrf {
@@ -128,6 +129,6 @@ class QuotaRetryRegressionTest extends TestCase
         $this->assertSame(1, DB::table('notifications')->where('type', 'preinvoice_submitted')->count());
         $this->assertDatabaseCount('warehouse_sales_limit_approvals', 1);
         $this->assertDatabaseCount('warehouse_sales_quota_outbox', 2);
-        Http::assertSentCount(1);
+        Http::assertNothingSent();
     }
 }

@@ -12,6 +12,11 @@ $assert = static function ($expected, $actual) use (&$assertions): void {
     }
 };
 
+// With 100 sellable units, thresholds are inclusive at 30 and 50, with real stock always enforced.
+foreach ([30 => 'normal', 31 => 'approval_required', 50 => 'approval_required',
+    51 => 'absolute_limit', 100 => 'absolute_limit', 101 => 'stock'] as $quantity => $expected) {
+    $assert($expected, WeeklySalesQuotaPeriod::evaluate(100, 0, $quantity, 100)['result']);
+}
 foreach ([[100, 0, 30, 'normal'], [100, 0, 31, 'approval_required'], [100, 20, 10, 'normal'], [100, 20, 25, 'approval_required'], [100, 20, 30, 'approval_required'], [100, 20, 31, 'absolute_limit'], [100, 45, 5, 'approval_required'], [100, 50, 1, 'absolute_limit'], [9, 0, 2, 'normal'], [9, 0, 4, 'approval_required'], [3, 0, 1, 'approval_required'], [1, 0, 1, 'absolute_limit']] as [$base, $used, $quantity, $expected]) {
     $result = WeeklySalesQuotaPeriod::evaluate($base, $used, $quantity, 1000);
     $assert($expected, $result['result']);

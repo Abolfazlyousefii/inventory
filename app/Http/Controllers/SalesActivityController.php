@@ -12,11 +12,9 @@ use App\Services\SalesActivity\Access;
 use App\Services\SalesActivity\Calendar;
 use App\Services\SalesActivity\Dashboard;
 use App\Services\SalesActivity\Documents;
-use App\Services\SalesActivity\QuotaInbox;
 use App\Services\SalesActivity\Reports;
-use App\Services\SalesQuotaAccess;
 use App\Support\JalaliDate;
-use App\Support\SalesWorkflow;
+use App\Support\LegacySalesQuotaLink;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -39,32 +37,13 @@ class SalesActivityController extends Controller
         return array_filter($r->validate(['seller'=>'nullable|integer|min:1','period'=>'nullable|in:today,week,month,custom','from'=>'nullable|string|max:10','to'=>'nullable|string|max:10','mode'=>'nullable|in:outcomes,documents','sort'=>'nullable|in:customers,overdue,pending','tab'=>'nullable|in:overview,queue,calendar,leads','lead'=>'nullable|integer|min:1','status'=>'nullable|in:waiting,pending,clarification,approved,legacy,all,overdue,old_overdue','q'=>'nullable|string|max:100','calendar'=>'nullable|in:month,week,day','date'=>'nullable|string|max:10','page'=>'nullable|integer|min:1']),fn ($value)=>$value!==null && $value!=='');
     }
 
-    private function redirectLegacyQuota(Request $request)
-    {
-        abort_unless(app(SalesQuotaAccess::class)->canApprove($request->user()), 403);
-        $filters = $request->validate(QuotaInbox::FILTERS + ['page' => 'nullable|integer|min:1']);
-        $manager = SalesWorkflow::canReview($request->user(), 'manager');
-        $url = $manager
-            ? route('sales-workflow.index', ['filter' => 'quota'] + $filters)
-            : route('commercial.special-sales.index', [
-                'request' => $filters['quota_request'] ?? null,
-                'history' => ($filters['quota_status'] ?? 'pending') === 'pending' ? null : 1,
-                'q' => isset($filters['quota_q']) ? mb_substr($filters['quota_q'], 0, 80) : null,
-            ]);
-
-        // Already-open dashboards treat an AJAX redirect as a lost session.
-        return $request->ajax()
-            ? $this->response('quota-moved', compact('url', 'manager'))
-            : redirect()->to($url)->header('Cache-Control', 'private, no-store');
-    }
-
     private function selected(array $filters): ?int { return isset($filters['seller'])?(int)$filters['seller']:null; }
     private function anchor(array $filters) { return !empty($filters['date'])?Dashboard::date($filters['date'],'date'):now()->startOfDay(); }
 
     public function index(Request $r)
     {
         if ($r->query('tab') === 'quota_requests' || (!$r->filled('tab') && $r->filled('quota_request'))) {
-            return $this->redirectLegacyQuota($r);
+            return LegacySalesQuotaLink::redirect($r);
         }
         $canViewActivity = $this->access->canView($r->user());
         $referrals = app(CallReferrals::class);

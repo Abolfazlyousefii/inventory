@@ -90,21 +90,20 @@ class SalesQuotaInboxTest extends TestCase
         $this->assertSame(1, $this->service->pendingCount($this->manager));
     }
 
-    public function test_manager_queue_reuses_the_scoped_quota_inbox_for_full_page_and_search(): void
+    public function test_manager_queue_redirects_to_the_unified_quota_inbox_and_preserves_search(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-25 21:30:00', 'Asia/Tehran'));
         config(['sales_workflow.enabled' => true]);
         $this->manager->permissions()->attach(AccessPermission::where('key', 'page.sales.manager_review')->firstOrFail()->id);
         $approval = pendingQuotaFixture($this->manager, $this->requester);
         $url = route('sales-workflow.index', ['filter' => 'quota']);
-        $this->actingAs($this->manager->fresh())->get($url)->assertOk()
-            ->assertSee('sq-quota-tab', false)->assertSee('data-sq-pending-count="1"', false)
-            ->assertSee(route('commercial.sales-activity.quota-requests.show', $approval->uuid), false)
-            ->assertSee('۱ تنوع مازاد')->assertSee('manager-quota.css');
-        $this->get($url.'&quota_q=nonmatching', ['X-Requested-With' => 'XMLHttpRequest'])
-            ->assertOk()->assertSee('درخواستی با این مشخصات پیدا نشد')
-            ->assertSee('data-sq-pending-count="1"', false)->assertDontSee('data-sq-detail', false)
-            ->assertDontSee('manager-quota.css');
+        $this->actingAs($this->manager->fresh())->get($url)->assertRedirect(route('commercial.special-sales.index'));
+        $this->get($url.'&quota_q=nonmatching', ['X-Requested-With'=>'XMLHttpRequest'])
+            ->assertRedirect(route('commercial.special-sales.index', ['q'=>'nonmatching']));
+        $this->get(route('commercial.special-sales.index'))->assertOk()->assertSee($approval->uuid)
+            ->assertSee('تأیید سهمیه')->assertDontSee('دریافت کد تأیید');
+        $this->get(route('commercial.special-sales.index', ['q'=>'nonmatching']))
+            ->assertOk()->assertDontSee($approval->uuid);
         $this->assertSame('pending', $approval->refresh()->status);
     }
 
@@ -120,10 +119,9 @@ class SalesQuotaInboxTest extends TestCase
 
         $scope = ['quota_q'=>'03156', 'quota_request'=>(string) Str::uuid(), 'quota_status'=>'all', 'page'=>2];
         $old = route('commercial.sales-activity.index', ['tab'=>'quota_requests', 'period'=>'week'] + $scope);
-        $new = route('sales-workflow.index', ['filter'=>'quota'] + $scope);
+        $new = route('commercial.special-sales.index', ['request'=>$scope['quota_request'],'history'=>1,'q'=>'03156','page'=>2]);
         $this->get($old)->assertRedirect($new);
-        $this->get($old, ['X-Requested-With'=>'XMLHttpRequest'])->assertOk()
-            ->assertSee('id="sf-panel"', false)->assertSee($new)->assertDontSee('data-sq-detail', false);
+        $this->get($old, ['X-Requested-With'=>'XMLHttpRequest'])->assertRedirect($new);
         $this->actingAs($this->requester)->get($old)->assertForbidden();
     }
 
@@ -141,6 +139,8 @@ class SalesQuotaInboxTest extends TestCase
         $other = User::factory()->create(['is_active' => true, 'can_access_erp' => true, 'is_seller' => true]);
         $visible = pendingQuotaFixture($this->manager, $this->requester);
         $visible->update(['seller_id' => null]);
+        $visible->customer->forceFill(['first_name' => 'کوروش', 'last_name' => 'کلایی'])->save();
+        $this->assertSame(1, $this->service->inbox($this->manager, ['q' => 'کوروش کلایی'])->total());
         $unrelated = $this->approval(3162, ['requester_id' => $other->id]);
         $this->approval(3163, ['seller_id' => $other->id]);
         $this->approval(3164, ['requester_id' => $this->manager->id, 'seller_id' => $this->manager->id]);

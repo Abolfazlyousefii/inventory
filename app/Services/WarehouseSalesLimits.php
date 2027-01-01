@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
-use App\Exceptions\SalesQuotaOtpConfigurationException;
+use App\Services\Sms\Drivers\LogDriver;
+use App\Services\Sms\Drivers\MelipayamakDriver;
+use App\Services\Sms\SmsManager;
 use App\Models\{Category, WarehouseSalesLimitRule};
 use App\Support\{ActivityLogger, JalaliDate, ProductFinderSearchNormalizer};
 use Illuminate\Database\Query\Builder;
@@ -392,30 +394,39 @@ class WarehouseSalesLimits
         return $locked;
     }
 
-    /** Validate the fixed approver setup and all three SMS templates locally. Never send on activation. */
+    /** Validate the fixed approver setup and both notification templates locally. Never send on activation. */
     private function checkProductionOverrides(): void
     {
         if (!app(SalesQuotaAccess::class)->usesAllSellersScope()) {
             throw ValidationException::withMessages(['enabled' => 'شناسه و شماره همراه مدیر تأییدکننده همه فروشندگان را در تنظیمات ثبت کنید.']);
         }
-        if (!Schema::hasColumns('warehouse_sales_limit_approvals', ['version', 'preinvoice_uuid', 'document_snapshot', 'otp_verified_at'])
+        if (!Schema::hasColumns('warehouse_sales_limit_approvals', ['version', 'preinvoice_uuid', 'document_snapshot', 'system_approved_at', 'manager_delegate_id', 'executive_id'])
             || !Schema::hasColumn('warehouse_sales_quota_outbox', 'status')) {
             throw ValidationException::withMessages(['enabled' => 'ابتدا ساختار درخواست‌های افزایش سقف فروش و صف پیامک را به‌روز کنید.']);
         }
         try {
-            app(SalesQuotaOtpMessenger::class)->assertConfigured();
-        } catch (SalesQuotaOtpConfigurationException $error) {
-            throw ValidationException::withMessages(['enabled' => $error->getMessage()]);
+            $driver = app(SmsManager::class)->driver();
+        } catch (\InvalidArgumentException) {
+            throw ValidationException::withMessages(['enabled' => 'تنظیمات سرویس پیامک اطلاع‌رسانی را بررسی کنید.']);
+        }
+        if ($driver instanceof LogDriver || ($driver instanceof MelipayamakDriver
+            && blank(config('services.melipayamak.token'))
+            && (blank(config('services.melipayamak.username')) || blank(config('services.melipayamak.password'))))) {
+            throw ValidationException::withMessages(['enabled' => 'اتصال سرویس پیامک اطلاع‌رسانی را بررسی کنید.']);
         }
 
+        // Keep notification patterns distinct from login and any previously configured code templates.
         $seen = [];
-        foreach (['request_pattern' => 'درخواست', 'otp_pattern' => 'کد تأیید', 'result_pattern' => 'نتیجه'] as $key => $label) {
+        foreach (['services.melipayamak.body_id', 'sales-approval.sms_pattern', 'sales-quota.otp_pattern'] as $key) {
+            $seen[(int) config($key)] = true;
+        }
+        foreach (['request_pattern' => 'درخواست', 'result_pattern' => 'نتیجه'] as $key => $label) {
             $id = trim((string) config('sales-quota.'.$key));
             if (!ctype_digit($id) || (int) $id <= 0 || (string) (int) $id !== ltrim($id, '0')) {
                 throw ValidationException::withMessages(['enabled' => "شناسه عددی الگوی پیامک {$label} را بررسی کنید."]);
             }
             if (isset($seen[(int) $id])) {
-                throw ValidationException::withMessages(['enabled' => 'سه الگوی پیامک درخواست، کد تأیید و نتیجه باید شناسه‌های متفاوت داشته باشند.']);
+                throw ValidationException::withMessages(['enabled' => 'الگوهای اطلاع‌رسانی درخواست و نتیجه باید شناسه‌های مجزا داشته باشند.']);
             }
             $seen[(int) $id] = true;
         }

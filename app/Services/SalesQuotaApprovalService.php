@@ -3,8 +3,6 @@
 namespace App\Services;
 
 use App\Models\PreinvoiceOrder;
-use App\Exceptions\SalesQuotaOtpConfigurationException;
-use App\Exceptions\SmsDeliveryException;
 use App\Models\SalesQuotaApproval;
 use App\Models\User;
 use App\Models\WarehouseSalesLimitRule;
@@ -14,10 +12,8 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 class SalesQuotaApprovalService
 {
@@ -25,7 +21,6 @@ class SalesQuotaApprovalService
 
     public function __construct(
         private readonly SalesQuotaAccess $access,
-        private readonly SalesQuotaOtpMessenger $otpMessenger,
         private readonly SalesQuotaOutboxService $outbox,
         private readonly NotificationService $notifications,
     ) {}
@@ -75,7 +70,7 @@ class SalesQuotaApprovalService
         if ($approval && $this->matchesSnapshot($approval, $order, $rule, $assessment, $doc['lines'])) {
             if ($approval->status === 'approved') return $normal + ['active_request_status'=>'approved'];
             return $response + ['status'=>'approval_required', 'active_request_status'=>'pending', 'stage'=>$approval->executive_id ? 'executive' : 'manager',
-                'message'=>$approval->executive_id ? 'درخواست در انتظار تصمیم مدیر اجرایی است.' : 'درخواست فعلی در انتظار تأیید مدیر فروش است. نیازی به ارسال دوباره نیست.'];
+                'message'=>$approval->executive_id ? 'درخواست در انتظار تصمیم مدیر داخلی است.' : 'درخواست فعلی در انتظار تأیید مدیر فروش است. نیازی به ارسال دوباره نیست.'];
         }
         return $response + ['status'=>'approval_required', 'message'=>'تعداد و مانده سهمیه هر تنوع را بررسی کنید و دلیل درخواست را بنویسید.'];
     }
@@ -275,7 +270,7 @@ class SalesQuotaApprovalService
                     'notifiable_id'=>$approval->id, 'unique_key'=>'sales_quota_request:'.$approval->uuid.':executive']
             );
             $this->outbox->stage($approval, 'request', (int) $executive->id);
-            ActivityLogger::logForActor($manager->id, 'sales_quota_forwarded', $approval, 'مدیر فروش درخواست را به مدیر اجرایی ارجاع داد.',
+            ActivityLogger::logForActor($manager->id, 'sales_quota_forwarded', $approval, 'مدیر فروش درخواست را به مدیر داخلی ارجاع داد.',
                 ['executive_id'=>$executive->id, 'order_id'=>$order->id, 'note'=>$note]);
             return $approval->fresh();
         }, 3);
@@ -284,7 +279,7 @@ class SalesQuotaApprovalService
     private function requireFinalReviewer(SalesQuotaApproval $approval): void
     {
         if ($approval->requiresExecutive() !== (bool) $approval->executive_id) {
-            throw ValidationException::withMessages(['request'=>'فروش بیش از ۵۰٪ باید ابتدا به مهندس دست‌آموز ارجاع شود.']);
+            throw ValidationException::withMessages(['request'=>'فروش بیش از ۵۰٪ باید ابتدا به مدیر داخلی ارجاع شود.']);
         }
     }
 
@@ -295,206 +290,44 @@ class SalesQuotaApprovalService
         return (int) $approval->approver_id === (int) $actor->id ? null : (int) $actor->id;
     }
 
-    public function sendOtp(User $manager, string $uuid, string $sessionId, int $version = 0): int
-    {
-        if (!$this->access->canApprove($manager) && !$this->access->isExecutive($manager)) abort(403);
-        abort_if($this->access->canApproveSystem($manager), 403);
-        $managerLimitKey = 'sales-quota-otp-manager:'.$manager->id;
-        if (RateLimiter::tooManyAttempts($managerLimitKey, (int) config('sales-quota.otp_manager_hourly_limit', 10))) {
-            throw ValidationException::withMessages(['otp' => 'سقف ارسال کد برای حساب مدیر در یک ساعت به پایان رسیده است.']);
-        }
-        if ($sessionId === '') throw new RuntimeException('نشست مدیر فروش معتبر نیست.');
-
-        $prepared = DB::transaction(function () use ($manager, $uuid, $sessionId, $version, $managerLimitKey) {
-            $manager = User::query()->whereKey($manager->id)->lockForUpdate()->firstOrFail();
-            $guard = app(SalesLimitGuard::class);
-            $lockedRules = $guard->lockRules();
-            $lookup = $this->access->reviewQueue($manager)->where('uuid', $uuid)->firstOrFail();
-            $order = PreinvoiceOrder::query()->whereKey($lookup->preinvoice_order_id)->lockForUpdate()->firstOrFail();
-            $approval = SalesQuotaApproval::query()->whereKey($lookup->id)->lockForUpdate()->firstOrFail();
-            abort_unless($this->access->canAct($manager, $approval), 403);
-            if ($version > 0) abort_unless((int) $approval->version === $version, 409, 'درخواست به‌روز شده است؛ جزئیات را دوباره باز کنید.');
-            $rule = $lockedRules?->firstWhere('id', $approval->rule_id);
-            abort_unless($rule && $this->access->approverId($rule->settings) === (int) $approval->approver_id, 403);
-            abort_unless($approval->status === 'pending' && $approval->expires_at?->isFuture(), 409, 'درخواست دیگر در انتظار تصمیم نیست یا منقضی شده است.');
-            $this->assertExceptionsEnabled($rule);
-            $this->requireFinalReviewer($approval);
-            $otp = $approval->otpFor($manager->id);
-            if ((int) $otp->otp_attempts >= (int) config('sales-quota.otp_max_attempts', 5)) {
-                throw ValidationException::withMessages(['otp' => 'به دلیل تلاش‌های ناموفق، تأیید این درخواست قفل شده است.']);
-            }
-            try {
-                $this->otpMessenger->assertConfigured();
-            } catch (SalesQuotaOtpConfigurationException $exception) {
-                throw ValidationException::withMessages(['otp' => $exception->getMessage()]);
-            }
-            // Persist the burst budget under the request lock. A quiet window restores sends, never guesses.
-            $sent = (int) $otp->otp_send_count;
-            if ($otp->otp_last_sent_at && $otp->otp_last_sent_at->lte(now()->subMinutes(15))) $sent = 0;
-            if ($sent >= (int) config('sales-quota.otp_max_sends', 3)) {
-                throw ValidationException::withMessages(['otp' => 'برای دریافت کد تازه، ۱۵ دقیقه از آخرین ارسال صبر کنید.']);
-            }
-            if ($otp->otp_last_sent_at && $otp->otp_last_sent_at->gt(now()->subSeconds((int) config('sales-quota.otp_resend_seconds', 60)))) {
-                throw ValidationException::withMessages(['otp' => 'برای ارسال مجدد کد، کمی صبر کنید.']);
-            }
-
-            $assessment = $this->assessmentForApproval($approval, $order, $rule, true);
-            if (!$this->matchesSnapshot($approval, $order, $rule, $assessment)) {
-                $this->markStale($approval);
-                return ['stale' => true];
-            }
-            try {
-                $this->assertRequestable($assessment['results'], $order, $rule);
-            } catch (ValidationException) {
-                $this->markStale($approval);
-                return ['stale' => true];
-            }
-
-            // Serialize burst checks with the manager row. Delivery failures still count.
-            $requesterLimitKey = 'sales-quota-otp-requester:'.$approval->requester_id;
-            if (RateLimiter::tooManyAttempts($managerLimitKey, (int) config('sales-quota.otp_manager_hourly_limit', 10))
-                || RateLimiter::tooManyAttempts($requesterLimitKey, (int) config('sales-quota.otp_requester_hourly_limit', 10))) {
-                throw ValidationException::withMessages(['otp' => 'سقف ارسال کد برای این مدیر یا درخواست‌کننده در یک ساعت به پایان رسیده است.']);
-            }
-            $code = (string) random_int(100000, 999999);
-            $challenge = (string) Str::uuid();
-            $phone = $this->access->reviewPhone($manager);
-            abort_unless($phone, 422, 'شماره همراه مدیر فروش معتبر نیست.');
-            $approval->saveOtpFor($manager->id, [
-                'otp_challenge_id' => $challenge,
-                'otp_hash' => $this->otpHash($this->challengeContext($approval, $challenge, $manager), $code),
-                'otp_session_hash' => $this->sessionHash($sessionId),
-                'otp_recipient_hash' => $this->recipientHash($phone),
-                'otp_expires_at' => now()->addMinutes((int) config('sales-quota.otp_ttl_minutes', 5)),
-                'otp_delivery_status' => 'pending',
-                'otp_sent_at' => null,
-                'otp_verified_at' => null,
-                'otp_send_count' => $sent + 1,
-                'otp_last_sent_at' => now(),
-            ]);
-
-            RateLimiter::hit($managerLimitKey, 3600);
-            RateLimiter::hit($requesterLimitKey, 3600);
-            return [
-                'approval_id' => $approval->id,
-                'challenge' => $challenge,
-                'code' => $code,
-                'manager' => $manager,
-                'preinvoice_uuid' => (string) ($approval->preinvoice_uuid ?: $order->uuid),
-                'version' => (int) $approval->version,
-            ];
-        }, 3);
-
-        if (!empty($prepared['stale'])) {
-            throw ValidationException::withMessages(['request' => 'اطلاعات پیش‌فاکتور یا مصرف سهمیه پس از درخواست تغییر کرده است؛ فروشنده باید درخواست جدید ثبت کند.']);
-        }
-
-        try {
-            $this->otpMessenger->send($prepared['manager'], $prepared['preinvoice_uuid'], $prepared['code']);
-        } catch (\Throwable $exception) {
-            $this->finishOtpDelivery($prepared, false);
-            $failure = $exception instanceof SmsDeliveryException ? $exception : null;
-            $message = $exception instanceof SalesQuotaOtpConfigurationException
-                ? $exception->getMessage()
-                : $this->otpFailureMessage($failure?->reason);
-            ActivityLogger::log('sales_quota_otp_delivery_failed', SalesQuotaApproval::find($prepared['approval_id']), $message, [
-                'approval_id' => $prepared['approval_id'], 'manager_id' => $manager->id, 'exception' => class_basename($exception),
-                'failure_reason' => $failure?->reason ?? ($exception instanceof SalesQuotaOtpConfigurationException ? 'configuration' : 'application'),
-                'http_status' => $failure?->httpStatus,
-                'provider_diagnostic' => $failure?->diagnostic,
-            ]);
-            throw ValidationException::withMessages(['otp' => $message]);
-        }
-
-        abort_unless($this->finishOtpDelivery($prepared, true), 409, 'وضعیت درخواست تغییر کرده است. کد ارسالی قابل استفاده نیست. جزئیات را دوباره باز کنید.');
-        ActivityLogger::log('sales_quota_otp_sent', SalesQuotaApproval::find($prepared['approval_id']), 'پیامک کد تأیید برای مدیر تأییدکننده ارسال شد.', [
-            'approval_id' => $prepared['approval_id'], 'manager_id' => $manager->id,
-        ]);
-
-        return (int) $prepared['version'];
-    }
-
-    private function finishOtpDelivery(array $prepared, bool $sent): bool
-    {
-        // The other reviewer may have finished the request while the provider was responding.
-        return DB::transaction(function () use ($prepared, $sent) {
-            $approval = SalesQuotaApproval::query()->lockForUpdate()->find($prepared['approval_id']);
-            if (!$approval || $approval->status !== 'pending' || $approval->version !== $prepared['version']
-                || !$approval->expires_at?->isFuture()) return false;
-            $id = (int) $prepared['manager']->id;
-            $otp = $approval->otpFor($id);
-            if ($otp->otp_challenge_id !== $prepared['challenge'] || $otp->otp_delivery_status !== 'pending'
-                || !$otp->otp_expires_at?->isFuture()) return false;
-            $approval->saveOtpFor($id, $sent ? ['otp_delivery_status' => 'sent', 'otp_sent_at' => now()] : [
-                'otp_delivery_status' => 'failed', 'otp_hash' => null, 'otp_session_hash' => null,
-                'otp_recipient_hash' => null, 'otp_challenge_id' => null, 'otp_expires_at' => null,
-            ]);
-            return true;
-        }, 3);
-    }
-
-    private function otpFailureMessage(?string $reason): string
-    {
-        return match ($reason) {
-            'credentials' => 'ارتباط با حساب ملی‌پیامک تأیید نشد. از پشتیبانی بخواهید کلید اتصال و اطلاعات حساب پیامک را بررسی کند.',
-            'access' => 'دسترسی به سرویس پیامک برقرار نشد. از پشتیبانی بخواهید مجوز وب‌سرویس و نشانی‌های مجاز اتصال را بررسی کند.',
-            'pattern' => 'الگوی پیامک پذیرفته نشد. از پشتیبانی بخواهید شناسه و تأیید الگوی افزایش سهمیه را در ملی‌پیامک بررسی کند.',
-            'parameters' => 'اطلاعات ارسالی با الگوی پیامک سازگار نیست. پشتیبانی باید جایگاه اول را برای شماره پیش‌فاکتور و جایگاه دوم را برای کد شش‌رقمی بررسی کند.',
-            'credit' => 'لطفاً از مسئول سامانه بخواهید اعتبار حساب ملی‌پیامک را بررسی کند و پس از شارژ دوباره کد بگیرید.',
-            'recipient' => 'ارسال به شماره ثبت‌شده مدیر ممکن نشد. از پشتیبانی بخواهید شماره و وضعیت دریافت پیامک خدماتی را بررسی کند.',
-            'content' => 'ملی‌پیامک محتوای پیام را نپذیرفت. از پشتیبانی بخواهید متن الگو و مقادیر جایگزین را بررسی کند.',
-            'receipt_format' => 'ساختار رسید ملی‌پیامک قابل تشخیص نیست. این کد قابل استفاده نیست. زمان ارسال و شماره درخواست را به پشتیبانی بدهید تا پاسخ سرویس را بررسی کند.',
-            'rate_limit' => 'تعداد ارسال‌ها از حد مجاز سرویس پیامک گذشته است. کمی صبر کنید و سپس کد تازه بگیرید.',
-            'tls' => 'اتصال امن به ملی‌پیامک برقرار نشد. از پشتیبانی بخواهید گواهی‌های اتصال سرور را بررسی کند.',
-            'dns', 'connection' => 'ارتباط با ملی‌پیامک برقرار نشد. از پشتیبانی بخواهید اتصال سرور به سرویس پیامک را بررسی کند.',
-            'timeout', 'service' => 'پاسخ سرویس پیامک به‌موقع دریافت نشد یا سرویس موقتاً در دسترس نیست. پس از پایان زمان انتظار کد تازه بگیرید.',
-            'rejected' => 'سرویس پیامک درخواست را نپذیرفت. از پشتیبانی بخواهید گزارش ارسال و الگوی سهمیه را در ملی‌پیامک بررسی کند.',
-            'missing_receipt', 'unexpected_response' => 'رسید معتبر ارسال از ملی‌پیامک دریافت نشد. این کد قابل استفاده نیست. شماره درخواست و زمان ارسال را به پشتیبانی بدهید. پس از رفع مشکل، از همین درخواست کد تازه بگیرید.',
-            default => 'ارسال کد تأیید نشد. از پشتیبانی بخواهید سابقه ارسال این درخواست را بررسی کند.',
-        };
-    }
-
-    public function hasUsableChallenge(SalesQuotaApproval $approval, User $manager, string $sessionId): bool
-    {
-        $phone = $this->access->reviewPhone($manager);
-        $otp = $approval->otpFor($manager->id);
-        return $this->access->canAct($manager, $approval) && $sessionId !== ''
-            && $approval->status === 'pending' && $approval->expires_at?->isFuture()
-            && $otp->otp_delivery_status === 'sent' && $otp->otp_challenge_id && $otp->otp_hash
-            && $otp->otp_expires_at?->isFuture() && $phone
-            && hash_equals((string) $otp->otp_session_hash, $this->sessionHash($sessionId))
-            && hash_equals((string) $otp->otp_recipient_hash, $this->recipientHash($phone));
-    }
-
-    public function approve(User $manager, string $uuid, string $code, string $sessionId, int $version = 0): SalesQuotaApproval
-    {
-        return $this->finalizeApproval($manager, $uuid, $version, false, $code, $sessionId);
-    }
-
     public function approveSystem(User $manager, string $uuid, int $version): SalesQuotaApproval
     {
         abort_unless($version > 0, 422);
-        return $this->finalizeApproval($manager, $uuid, $version, true, '', '');
+        return $this->finalizeApproval($manager, $uuid, $version);
     }
 
-    private function finalizeApproval(User $manager, string $uuid, int $version, bool $system, string $code, string $sessionId): SalesQuotaApproval
+    public function approveEmergency(User $manager, string $uuid, int $version, string $reason): SalesQuotaApproval
     {
-        if (!$this->access->canApprove($manager) && !$this->access->isExecutive($manager)) abort(403);
-        abort_unless($system === $this->access->canApproveSystem($manager), 403);
-        $outcome = DB::transaction(function () use ($manager, $uuid, $code, $sessionId, $version, $system) {
+        abort_unless($this->access->isEmergencyReviewer($manager), 403);
+        abort_unless($version > 0, 422);
+        $reason = trim($reason);
+        if (mb_strlen($reason) < 5 || mb_strlen($reason) > 1500 || !preg_match('/[\p{L}\p{N}]/u', $reason)) {
+            throw ValidationException::withMessages(['reason' => 'دلیل تأیید اضطراری را بین ۵ تا ۱۵۰۰ نویسه وارد کنید.']);
+        }
+
+        return $this->finalizeApproval($manager, $uuid, $version, $reason);
+    }
+
+    private function finalizeApproval(User $manager, string $uuid, int $version, ?string $emergencyReason = null): SalesQuotaApproval
+    {
+        abort_unless($this->access->canApprove($manager) || $this->access->isExecutive($manager), 403);
+        $outcome = DB::transaction(function () use ($manager, $uuid, $version, $emergencyReason) {
             $candidate = $this->access->reviewQueue($manager)->where('uuid', $uuid)->firstOrFail(['requester_id','submit_version']);
             if ($candidate->submit_version) {
                 app(InventoryCountFreezeService::class)->fence();
                 User::query()->whereKey($candidate->requester_id)->lockForUpdate()->firstOrFail();
             }
             $manager = User::query()->whereKey($manager->id)->lockForUpdate()->firstOrFail();
-            abort_unless($system === $this->access->canApproveSystem($manager), 403);
+            abort_unless($this->access->canApprove($manager) || $this->access->isExecutive($manager), 403);
             $guard = app(SalesLimitGuard::class);
             $lockedRules = $guard->lockRules();
             $lookup = $this->access->reviewQueue($manager)->where('uuid', $uuid)->firstOrFail();
             $order = PreinvoiceOrder::query()->whereKey($lookup->preinvoice_order_id)->lockForUpdate()->firstOrFail();
             $approval = SalesQuotaApproval::query()->whereKey($lookup->id)->lockForUpdate()->firstOrFail();
-            abort_unless($this->access->canAct($manager, $approval), 403);
+            $emergency = $emergencyReason !== null;
+            abort_unless($emergency
+                ? $this->access->canApproveEmergency($manager, $approval)
+                : $this->access->canAct($manager, $approval), 403);
             if ($version > 0) abort_unless((int) $approval->version === $version, 409, 'درخواست به‌روز شده است؛ جزئیات را دوباره باز کنید.');
             $rule = $lockedRules?->firstWhere('id', $approval->rule_id);
             abort_unless($rule && $this->access->approverId($rule->settings) === (int) $approval->approver_id, 403);
@@ -502,12 +335,6 @@ class SalesQuotaApprovalService
             $this->assertExceptionsEnabled($rule);
 
             $this->requireFinalReviewer($approval);
-            if ($system) {
-                abort_if($approval->executive_id || (int) $approval->approver_id === (int) $manager->id, 403);
-            } elseif (($error = $this->verifyOtp($approval, $manager, $code, $sessionId)) !== null) {
-                return ['error' => $error];
-            }
-
             $assessment = $this->assessmentForApproval($approval, $order, $rule, true);
             if (!$this->matchesSnapshot($approval, $order, $rule, $assessment)) {
                 $this->markStale($approval);
@@ -530,7 +357,8 @@ class SalesQuotaApprovalService
                 'approval_expires_at' => $approvalExpires, 'approved_items_snapshot' => array_map(fn ($item) => $item + [
                     'approved_quantity' => $item['requested'], 'approved_projected_usage' => $item['used'] + $item['requested'],
                 ], $this->snapshot($assessment['results'])),
-                'otp_verified_at' => $system ? null : $decidedAt, 'system_approved_at' => $system ? $decidedAt : null,
+                'otp_verified_at' => null, 'system_approved_at' => $decidedAt,
+                ...($emergency ? ['emergency_reason' => $emergencyReason] : []),
                 'version' => (int) $approval->version + 1,
                 'otp_hash' => null, 'otp_session_hash' => null, 'otp_recipient_hash' => null,
                 'otp_challenge_id' => null, 'otp_expires_at' => null,
@@ -542,37 +370,18 @@ class SalesQuotaApprovalService
                 }
             }
             $this->notifyDecision($approval, 'approved');
+            $method = $emergency ? 'emergency' : 'system';
             ActivityLogger::logForActor($manager->id, 'sales_quota_approved', $approval,
-                $system ? 'درخواست سهمیه با تأیید سیستمی پذیرفته شد.' : 'درخواست سهمیه با کد پیامکی تأیید شد.',
-                ['approver_id' => $manager->id, 'order_id' => $order->id, 'method' => $system ? 'system' : 'otp']);
+                $emergency ? 'تأیید اضطراری فروش ویژه با ثبت دلیل انجام شد.' : 'درخواست سهمیه در سامانه تأیید شد.', [
+                'approver_id' => $manager->id, 'order_id' => $order->id, 'method' => $method,
+                ...($emergency ? ['reason' => $emergencyReason, 'forwarded_by' => $approval->forwarded_by,
+                    'executive_id' => $approval->executive_id] : []),
+            ]);
             return ['approval' => $approval->fresh()];
         }, 3);
 
         if (!empty($outcome['stale'])) throw ValidationException::withMessages(['request' => 'اطلاعات پیش‌فاکتور یا مصرف سهمیه تغییر کرده است؛ درخواست جدید لازم است.']);
-        if (!empty($outcome['error'])) throw ValidationException::withMessages(['otp' => $outcome['error']]);
         return $outcome['approval'];
-    }
-
-    /** Return the error so the failed attempt commits under the same request lock. */
-    private function verifyOtp(SalesQuotaApproval $approval, User $manager, string $code, string $sessionId): ?string
-    {
-        if (!$this->hasUsableChallenge($approval, $manager, $sessionId)) {
-            return 'کد معتبر نیست یا زمان استفاده از آن به پایان رسیده است. در همین نشست کد تازه‌ای بگیرید.';
-        }
-        $otp = $approval->otpFor($manager->id);
-        $context = $this->challengeContext($approval, (string) $otp->otp_challenge_id, $manager);
-        if (hash_equals((string) $otp->otp_hash, $this->otpHash($context, trim($code)))) return null;
-
-        $attempts = (int) $otp->otp_attempts + 1;
-        $blocked = $attempts >= (int) config('sales-quota.otp_max_attempts', 5);
-        $approval->saveOtpFor($manager->id, ['otp_attempts' => $attempts] + ($blocked ? [
-            'otp_hash' => null, 'otp_session_hash' => null, 'otp_recipient_hash' => null,
-            'otp_challenge_id' => null, 'otp_expires_at' => null,
-        ] : []));
-        ActivityLogger::logForActor($manager->id, 'sales_quota_otp_failed', $approval, 'کد واردشده برای تأیید سهمیه نادرست بود.', [
-            'approval_id' => $approval->id, 'manager_id' => $manager->id, 'attempts' => $attempts,
-        ]);
-        return $blocked ? 'پنج تلاش ناموفق انجام شد؛ درخواست قفل شد.' : 'کد یک‌بارمصرف صحیح نیست.';
     }
 
     public function reject(User $manager, string $uuid, string $reason, int $version = 0): SalesQuotaApproval
@@ -662,8 +471,9 @@ class SalesQuotaApprovalService
         return $approval;
     }
 
-    public function displayStatus(SalesQuotaApproval $approval): string
+    public function displayStatus(SalesQuotaApproval $approval, ?array &$liveAssessment = null): string
     {
+        $liveAssessment = null;
         if ($approval->status === 'pending' && !$approval->expires_at?->isFuture()) return 'expired';
         if ($approval->status === 'approved' && !$approval->approval_expires_at?->isFuture()) return 'expired';
         if (!in_array($approval->status, ['pending', 'approved'], true)) return $approval->status;
@@ -678,7 +488,9 @@ class SalesQuotaApprovalService
 
         try {
             $assessment = $this->assessmentForApproval($approval, $order, $rule, false);
-            return $this->matchesSnapshot($approval, $order, $rule, $assessment) ? $approval->status : 'stale';
+            if (!$this->matchesSnapshot($approval, $order, $rule, $assessment)) return 'stale';
+            $liveAssessment = $assessment;
+            return $approval->status;
         } catch (ValidationException) {
             return 'stale';
         }
@@ -699,7 +511,7 @@ class SalesQuotaApprovalService
         $scope = $status !== 'pending' && !$this->access->isExecutive($manager)
             ? $this->access->assignedRequests($manager) : $this->access->reviewQueue($manager);
         $query = $scope->with([
-            'requester:id,name', 'seller:id,name', 'order:id,uuid,customer_id',
+            'requester:id,name', 'seller:id,name', 'order:id,uuid,customer_id,total_price',
             'customer:id,first_name,last_name,company_name',
         ]);
         if ($status === 'expired') {
@@ -727,7 +539,13 @@ class SalesQuotaApprovalService
                     ->orWhere('uuid', 'like', '%'.$search.'%')
                     ->orWhereHas('requester', fn ($user) => $user->withoutArchived()->where('name', 'like', '%'.$search.'%'))
                     ->orWhereHas('seller', fn ($user) => $user->withoutArchived()->where('name', 'like', '%'.$search.'%'))
-                    ->orWhereHas('customer', fn ($customer) => $customer->where('first_name', 'like', '%'.$search.'%')->orWhere('last_name', 'like', '%'.$search.'%')->orWhere('company_name', 'like', '%'.$search.'%'));
+                    ->orWhereHas('customer', function ($customer) use ($search) {
+                        foreach (preg_split('/\s+/u', $search, 6, PREG_SPLIT_NO_EMPTY) as $word) {
+                            $customer->where(fn ($part) => $part->where('first_name', 'like', '%'.$word.'%')
+                                ->orWhere('last_name', 'like', '%'.$word.'%')
+                                ->orWhere('company_name', 'like', '%'.$word.'%'));
+                        }
+                    });
                 if (ctype_digit($search)) {
                     $sub->orWhere('id', (int) $search)->orWhere('customer_id', (int) $search);
                 }
@@ -735,13 +553,17 @@ class SalesQuotaApprovalService
         }
         // Scope and search first, then classify before pagination so no stale row takes a pending slot.
         $stale = [];
-        if (in_array($status, ['pending', 'stale', 'all'], true)) {
+        if (in_array($status, ['pending', 'stale', 'all', 'history'], true)) {
             [$live, $stale] = $this->pendingIds($query);
             if ($status === 'pending') {
                 $query->where('status', 'pending')->where('expires_at', '>', now())->whereIntegerInRaw('id', $live);
             } elseif ($status === 'stale') {
                 $query->where(fn ($q) => $q->where('status', 'stale')
                     ->orWhere(fn ($p) => $p->where('status', 'pending')->where('expires_at', '>', now())->whereIntegerInRaw('id', $stale)));
+            } elseif ($status === 'history' && $live) {
+                // Forwarded decisions stay in the first reviewer's history unless still actionable.
+                $waiting = $this->access->reviewQueue($manager)->whereIntegerInRaw('id', $live)->select('id');
+                $query->whereNotIn('id', $waiting);
             } elseif ($live) {
                 $query->orderByRaw("CASE WHEN status = 'pending' AND id IN (".implode(',', $live).") THEN 0 ELSE 1 END");
             }
@@ -890,14 +712,20 @@ class SalesQuotaApprovalService
             $executive = User::query()->activeErpUsers()->find($approval->executive_id);
             if (!$executive || !$this->access->canAct($executive, $approval)) return false;
         }
+        $reviewerId = $approval->currentReviewerId();
+        if ($approval->isEmergencyDecision()) {
+            $reviewer = User::query()->activeErpUsers()->find($approval->approved_by);
+            if (!$special || !$reviewer || !$this->access->canApproveEmergency($reviewer, $approval)) return false;
+            $reviewerId = (int) $reviewer->id;
+        }
         $approver = User::query()->whereKey($approval->approver_id)->first();
         $requester = User::find($approval->requester_id);
         if (!$requester || !$this->access->canRequest($requester)
             || (int) $approval->requester_id !== (int) $order->created_by
             || (int) $approval->customer_id !== (int) $order->customer_id
             || $this->access->approverId($rule->settings) !== (int) $approval->approver_id
-            || (int) $approval->approved_by !== $approval->currentReviewerId()
-            || (int) $approval->decided_by !== $approval->currentReviewerId()
+            || (int) $approval->approved_by !== $reviewerId
+            || (int) $approval->decided_by !== $reviewerId
             || !$approval->hasVerifiedDecision()
             || !$approver || !$this->access->canReviewRequest($approver, $approval)
             || (int) $approval->period_id !== (int) $assessment['period']->id
@@ -953,7 +781,7 @@ class SalesQuotaApprovalService
         if (in_array('absolute_limit', array_column($results, 'result'), true)) {
             if (!$order || !$rule || !$this->access->executiveFor((int) $order->created_by, (int) $order->seller_id, $this->access->approverId($rule->settings))) {
                 $name = SalesLimitGuard::displayItemName(collect($results)->firstWhere('result', 'absolute_limit'));
-                throw ValidationException::withMessages(['request' => 'برای «'.$name.'» فروش بیش از ۵۰٪ به تأیید مدیر اجرایی نیاز دارد. ارجاع برای این سفارش در دسترس نیست.']);
+                throw ValidationException::withMessages(['request' => 'برای «'.$name.'» فروش بیش از ۵۰٪ به تأیید مدیر داخلی نیاز دارد. ارجاع برای این سفارش در دسترس نیست.']);
             }
             return;
         }
@@ -1111,26 +939,5 @@ class SalesQuotaApprovalService
                 'unique_key' => 'sales_quota_decision:'.$approval->uuid.':'.$decision]
         );
         $this->outbox->stage($approval, 'decision_'.$decision, (int) $approval->requester_id);
-    }
-
-    private function challengeContext(SalesQuotaApproval $approval, string $challenge, User $reviewer): string
-    {
-        return implode('|', [$challenge, $approval->uuid, $approval->version, $approval->fingerprint,
-            $reviewer->id, $approval->rule_version, $approval->period_id]);
-    }
-
-    private function otpHash(string $challenge, string $code): string
-    {
-        return hash_hmac('sha256', $challenge.'|'.$code, (string) config('app.key').'|sales_quota_override|otp');
-    }
-
-    private function sessionHash(string $sessionId): string
-    {
-        return hash_hmac('sha256', $sessionId, (string) config('app.key').'|sales_quota_override|session');
-    }
-
-    private function recipientHash(string $phone): string
-    {
-        return hash_hmac('sha256', $phone, (string) config('app.key').'|sales_quota_override|recipient');
     }
 }

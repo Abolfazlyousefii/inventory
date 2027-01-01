@@ -1461,17 +1461,29 @@ if ($salesWorkflow) {
         <dialog id="salesQuotaRequestDialog" class="sales-quota-request-dialog" dir="rtl" aria-labelledby="salesQuotaDialogTitle">
             <div class="sales-quota-request-dialog__inner">
                 <header>
-                    <h3 id="salesQuotaDialogTitle">بررسی سهمیه هفتگی</h3>
+                    <div class="sales-quota-request-dialog__title">
+                        <h3 id="salesQuotaDialogTitle">بررسی سهمیه مشتری</h3>
+                        <span id="salesQuotaDocument"></span>
+                    </div>
+                    <ol id="salesQuotaLevels" aria-label="سطح تأیید سهمیه هفتگی" hidden>
+                        <li><span>تا ۳۰٪</span><b>فروشنده</b></li>
+                        <li><span>بیش از ۳۰٪ تا ۵۰٪</span><b>مدیر فروش</b></li>
+                        <li><span>بیش از ۵۰٪ تا ۱۰۰٪</span><b>مدیر داخلی</b></li>
+                    </ol>
                     <p id="salesQuotaRequestFeedback" role="status" aria-live="polite" hidden></p>
                 </header>
-                <div id="salesQuotaRequestItems" tabindex="0" aria-label="جزئیات سهمیه هر تنوع" hidden></div>
+                <div id="salesQuotaAdjustment" hidden>
+                    <span id="salesQuotaAdjustmentText" role="status"></span>
+                    <button type="button" id="salesQuotaUndo">برگرداندن</button>
+                </div>
+                <div id="salesQuotaRequestItems" tabindex="0" aria-label="اقلام نیازمند بررسی" hidden></div>
                 <div id="salesQuotaRequestFields" hidden>
-                    <label for="salesQuotaRequestReason">دلیل درخواست افزایش سهمیه</label>
-                    <textarea id="salesQuotaRequestReason" rows="3" minlength="5" maxlength="1500" required aria-describedby="salesQuotaRequestHelp" placeholder="نیاز مشتری را در حداقل ۵ نویسه توضیح دهید."></textarea>
+                    <label for="salesQuotaRequestReason">دلیل درخواست</label>
+                    <textarea id="salesQuotaRequestReason" rows="2" minlength="5" maxlength="1500" required aria-describedby="salesQuotaRequestHelp" placeholder="مثلاً مشتری برای تکمیل سفارش به این تعداد نیاز دارد."></textarea>
                     <p id="salesQuotaRequestHelp"></p>
                 </div>
                 <div class="sales-quota-request-dialog__actions">
-                    <button type="button" class="btn btn-light border" id="salesQuotaRequestClose">بازگشت و اصلاح تعداد</button>
+                    <button type="button" class="btn btn-light border" id="salesQuotaRequestClose">بازگشت به پیش‌فاکتور</button>
                     <button type="button" class="btn btn-light border" id="salesQuotaReviewRetry" hidden>بررسی دوباره</button>
                     <button type="button" class="btn btn-primary" id="salesQuotaRequestSubmit" disabled hidden>ارسال درخواست برای مدیر فروش</button>
                 </div>
@@ -4014,6 +4026,21 @@ if ($salesWorkflow) {
                     return currentAutosaveUuid;
                 },
                 draftUuid: () => currentAutosaveUuid,
+                // Only a single unambiguous central line may be adjusted from the quota review.
+                // Keep the same totals, local backup and explicit reduction consent as picker edits.
+                setQuotaQuantity: (productId, variantId, expected, quantity) => {
+                    if (isHydratingLocalDraft || isSubmittingProgrammatically || isSavingGroupSelection ||
+                        autosaveConflict || window.PreinvoiceQuota.isSubmitted() || window.PreinvoiceQuota.isPending() ||
+                        !Number.isSafeInteger(quantity) || quantity <= 0) return false;
+                    const matches = groupedSelections[productId]?.items.filter(item =>
+                        Number(item.variant_id) === variantId && !Number(item.source_warehouse_id));
+                    if (matches?.length !== 1 || Number(matches[0].quantity) !== expected) return false;
+                    matches[0].quantity = quantity;
+                    renderGroupSummary();
+                    updateTotal();
+                    confirmAutosaveChanges();
+                    return true;
+                },
                 snapshot: () => ({
                     draft_uuid: currentAutosaveUuid,
                     customer_id: Number(document.getElementById('customer_id')?.value || 0) || null,

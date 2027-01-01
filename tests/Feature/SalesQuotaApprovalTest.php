@@ -118,7 +118,7 @@ class SalesQuotaApprovalTest extends TestCase
             $this->fail('An absolute weekly limit must block an exception request.');
         } catch (ValidationException $exception) {
             $message = $exception->errors()['request'][0] ?? '';
-            $this->assertStringContainsString('بیش از ۵۰٪ به تأیید مدیر اجرایی', $message);
+            $this->assertStringContainsString('بیش از ۵۰٪ به تأیید مدیر داخلی', $message);
             $this->assertStringContainsString('PVD MAGSAFE · A17', $message);
             $this->assertStringNotContainsString('نیازی به درخواست استثنا ندارد', $message);
         }

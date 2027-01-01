@@ -298,8 +298,8 @@
                 const formatted = faNumber(count);
                 badge.textContent = count > 99 ? `${faNumber(99)}+` : formatted;
                 badge.hidden = count === 0;
-                badge.setAttribute('aria-label', `${formatted} درخواست سهمیه منتظر اقدام`);
-                badge.title = `${formatted} درخواست سهمیه منتظر اقدام`;
+                badge.setAttribute('aria-label', `${formatted} درخواست منتظر اقدام`);
+                badge.title = `${formatted} درخواست منتظر اقدام`;
             });
             return true;
         };
@@ -541,7 +541,7 @@
                     });
                 }
             } finally {
-                // Both notification endpoints already include the manager's quota count.
+                // Both notification endpoints already include the reviewer's pending count.
                 // Keep the dedicated endpoint for missing bells, legacy payloads and failures.
                 const endpoint = current() && !hasQuotaCount && quotaEndpoint();
                 if (endpoint) {

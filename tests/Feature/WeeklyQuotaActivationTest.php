@@ -105,14 +105,21 @@ final class WeeklyQuotaActivationTest extends TestCase
             'phone mismatch' => [['sales-quota.all_sellers_approver_phone' => '09121110002']],
             'log driver' => [['sms.default' => 'log']],
             'no credentials' => [['services.melipayamak.token' => null]],
-            'missing OTP' => [['sales-quota.otp_pattern' => null]],
-            'login pattern' => [['sales-quota.otp_pattern' => '901']],
+            'login pattern' => [['sales-quota.request_pattern' => '901']],
             'missing request' => [['sales-quota.request_pattern' => '']],
             'invalid result' => [['sales-quota.result_pattern' => 'abc']],
             'zero pattern' => [['sales-quota.request_pattern' => '0']],
             'duplicate notifications' => [['sales-quota.result_pattern' => '0903']],
             'OTP reused' => [['sales-quota.request_pattern' => '904']],
         ];
+    }
+
+    public function test_notification_setup_does_not_require_a_quota_code_template(): void
+    {
+        $rule = $this->draft();
+        config(['sales-quota.otp_pattern' => null, 'sales-quota.allow_production_activation' => true]);
+        $this->toggle($rule)->assertSuccessful();
+        $this->assertNotNull($rule->refresh()->enabled_at);
     }
 
     #[DataProvider('invalidSettings')]

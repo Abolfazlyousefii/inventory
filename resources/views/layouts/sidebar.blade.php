@@ -35,10 +35,8 @@
         ? ($correspondenceUnreadCount ?? $correspondencePopup['count'] ?? app(\App\Services\Correspondence\UnreadCorrespondence::class)->count($correspondenceUser)) : 0;
     $correspondenceCountText = strtr((string) $correspondenceCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
     $correspondenceBadgeText = $correspondenceCount > 99 ? '۹۹+' : $correspondenceCountText;
-    $quotaApproverVisible = $correspondenceUser instanceof \App\Models\User && app(\App\Services\SalesQuotaAccess::class)->canApprove($correspondenceUser);
-    $specialSalesVisible = $quotaApproverVisible || ($correspondenceUser instanceof \App\Models\User && app(\App\Services\SalesQuotaAccess::class)->isExecutive($correspondenceUser));
-    $quotaPendingCount = $specialSalesVisible ? app(\App\Services\SalesQuotaApprovalService::class)->pendingCount($correspondenceUser) : 0;
-    $quotaPendingBadge = $quotaPendingCount > 99 ? '۹۹+' : strtr((string) $quotaPendingCount, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']);
+    $quotaPendingText = \App\Support\SalesActivityFormat::number($quotaPendingCount);
+    $quotaPendingBadge = $quotaPendingCount > 99 ? '۹۹+' : $quotaPendingText;
     $leaveMenuVisible = $correspondenceUser instanceof \App\Models\User && (
         \App\Support\PermissionCatalog::userHasPermission($correspondenceUser, 'personnel.leaves.use')
         || \App\Support\PermissionCatalog::userHasPermission($correspondenceUser, 'personnel.leaves.review')
@@ -304,7 +302,11 @@
                         @endif
                         @if($specialSalesVisible)
                             <a class="sidebar-sublink {{ $is('commercial.special-sales.*') }}" href="{{ route('commercial.special-sales.index') }}">
-                                فروش ویژه <span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-sales-quota-badge data-sales-quota-pending-count data-endpoint="{{ route('commercial.sales-activity.quota-requests.pending-count') }}" @if($quotaPendingCount === 0) hidden @endif>{{ $quotaPendingBadge }}</span>
+                                فروش ویژه و سهمیه
+                                <span class="sidebar-correspondence-badge sidebar-correspondence-badge--child" data-sales-quota-badge data-sales-quota-pending-count
+                                      data-endpoint="{{ route('commercial.sales-activity.quota-requests.pending-count') }}"
+                                      aria-label="{{ $quotaPendingText }} درخواست منتظر اقدام" title="{{ $quotaPendingText }} درخواست منتظر اقدام"
+                                      @if($quotaPendingCount === 0) hidden @endif>{{ $quotaPendingBadge }}</span>
                             </a>
                         @endif
                         @canPermission('commercial.satisfaction.manage')

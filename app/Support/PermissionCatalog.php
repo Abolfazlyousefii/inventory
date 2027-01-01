@@ -245,7 +245,7 @@ class PermissionCatalog
                 'commercial.sales_activity.view' => 'مدیریت فعالیت فروش · مشاهدهٔ تیم مجاز',
                 'commercial.sales_activity.review' => 'مدیریت فعالیت فروش · تأیید و درخواست توضیح گزارش',
                 'commercial.sales_activity.all' => 'مدیریت فعالیت فروش · نظارت کل مجموعه (مستقل از فروش)',
-                'commercial.sales_quota.approve' => 'درخواست سهمیه فروش · مشاهده و تصمیم مدیر با OTP',
+                'commercial.sales_quota.approve' => 'فروش ویژه و سهمیه · بررسی و تصمیم مدیر',
                 'customers.view' => 'مشاهده اشخاص و طرف‌حساب‌ها',
                 'customers.status.manage' => 'فعال و غیرفعال‌سازی حساب مشتری',
                 'customers.create' => 'ثبت مشتری',

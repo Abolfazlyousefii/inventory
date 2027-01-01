@@ -31,9 +31,23 @@ final class SalesQuotaAccess
             && (int) $user->id !== (int) config('sales-quota.executive_user_id');
     }
 
-    public function canApproveSystem(User $user): bool
+    public function isEmergencyReviewer(User $user): bool
     {
-        return $this->isSystemReviewer($user) && $this->canApprove($user);
+        $id = config('sales-quota.emergency_reviewer_id');
+        return (is_int($id) || is_string($id)) && (string) $id === (string) $user->id
+            && $this->isSystemReviewer($user) && $this->canApprove($user);
+    }
+
+    /** An explicit final approval only. Never grant general executive or rejection rights. */
+    public function canApproveEmergency(User $user, SalesQuotaApproval $approval): bool
+    {
+        if (!$approval->executive_id || !$approval->requiresExecutive()
+            || !$this->isEmergencyReviewer($user) || !$this->canReviewRequest($user, $approval)) {
+            return false;
+        }
+
+        $executive = $this->executiveFor((int) $approval->requester_id, (int) $approval->seller_id, (int) $approval->approver_id);
+        return $executive && $this->canAct($executive, $approval);
     }
 
     private function isDelegate(User $user): bool
@@ -57,7 +71,7 @@ final class SalesQuotaAccess
             ->filter(fn (User $user) => $this->isDelegate($user) && $this->canReviewRequest($user, $approval));
     }
 
-    // The configured number constrains the registered destination. Never redirect a code.
+    // Keep the configured identity and the notification destination paired.
     public function approverPhone(User $manager): ?string
     {
         if ($this->isSystemReviewer($manager)) return null;
@@ -108,7 +122,7 @@ final class SalesQuotaAccess
         return $this->isExecutive($user) ? $user : null;
     }
 
-    // An editable contact number must never redirect an executive approval code.
+    // Use the registered account number for request notifications.
     private function executivePhone(User $user): ?string
     {
         $phone = PhoneNormalizer::normalize((string) $user->phone);
@@ -132,7 +146,17 @@ final class SalesQuotaAccess
 
     public function reviewQueue(User $user): Builder
     {
-        if (!$this->isExecutive($user)) return $this->assignedRequests($user)->whereNull('executive_id');
+        if (!$this->isExecutive($user)) {
+            $assigned = $this->assignedRequests($user);
+            if (!$this->isEmergencyReviewer($user)) return $assigned->whereNull('executive_id');
+
+            $executiveId = (int) config('sales-quota.executive_user_id');
+            return $assigned->where(fn ($scope) => $scope->whereNull('executive_id')
+                ->orWhere(fn ($forwarded) => $forwarded->where('executive_id', $executiveId)
+                    ->whereNotNull('forwarded_at')->whereRaw('forwarded_by = COALESCE(manager_delegate_id, approver_id)')
+                    ->where('forwarded_by', '!=', $executiveId)->where('requester_id', '!=', $executiveId)
+                    ->where(fn ($q) => $q->whereNull('seller_id')->orWhere('seller_id', '!=', $executiveId))));
+        }
         return SalesQuotaApproval::query()->where('executive_id', $user->id)
             ->whereNotNull('forwarded_at')->whereRaw('forwarded_by = COALESCE(manager_delegate_id, approver_id)')
             ->where('forwarded_by', '!=', $user->id)

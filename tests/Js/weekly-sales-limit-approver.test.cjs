@@ -74,8 +74,8 @@ test('saved weekly rule shows the assigned manager and escapes names in the deta
     await node('inspect').onclick();
     const html = node('#history-content').innerHTML;
     assert.match(html, /مدیر &lt;فروش&gt; \(شناسه ۱۶۰\)/);
-    assert.match(html, /۵۰٪.*ارجاع.*مهندس دست‌آموز/);
-    assert.doesNotMatch(html, /OTP|مدیر <فروش>/);
+    assert.match(html, /۵۰٪.*ارجاع مدیر فروش و تأیید نهایی مدیر داخلی/);
+    assert.doesNotMatch(html, /OTP|پیامک|مهندس دست‌آموز|مدیر <فروش>/);
 });
 
 test('disabled, legacy, missing and ineligible approvers are distinct and never display account zero', async () => {
@@ -118,15 +118,15 @@ test('weekly preview identifies the manager and simulation respects prior spendi
         };
         check('۲۰', 'test-result ok', /مجاز است/);
         if (enabled) {
-            assert.match(node('#preview-note').textContent, /۵۰٪.*ارجاع.*مهندس دست‌آموز/);
+            assert.match(node('#preview-note').textContent, /۵۰٪.*ارجاع مدیر فروش و تأیید نهایی مدیر داخلی/);
             assert.match(node('#preview-items').innerHTML, /سقف تأیید مدیر فروش/);
-            check('۴۰', 'preview-note', /درخواست استثنا ثبت کند/);
-            assert.doesNotMatch(node('#test-result').textContent, /مهندس دست‌آموز/);
-            check('۴۱', 'preview-note', /ارجاع.*تأیید نهایی مهندس دست‌آموز/);
-            check('۹۸', 'preview-note', /ارجاع.*تأیید نهایی مهندس دست‌آموز/);
+            check('۴۰', 'preview-note', /درخواست استثنا ثبت کند.*تأیید مدیر فروش.*کافی است/);
+            assert.doesNotMatch(node('#test-result').textContent, /مدیر داخلی|OTP|پیامک/);
+            check('۴۱', 'preview-note', /ارجاع مدیر فروش و تأیید نهایی مدیر داخلی/);
+            check('۹۸', 'preview-note', /ارجاع مدیر فروش و تأیید نهایی مدیر داخلی/);
             check('۹۹', 'test-result bad', /موجودی کافی نیست/);
         } else {
-            assert.doesNotMatch(node('#preview-note').textContent, /مهندس دست‌آموز/);
+            assert.doesNotMatch(node('#preview-note').textContent, /مدیر داخلی|ارجاع/);
             check('۴۰', 'test-result bad', /غیرفعال است. حداکثر ۲۰/);
             check('۴۱', 'test-result bad', /غیرفعال است. حداکثر ۲۰/);
         }
@@ -204,7 +204,7 @@ test('resume preselects only an eligible approver, requires selection, and leave
         const node = await app({override_enabled: false, override_approver_user_id: id}, {enabled: true});
         await node('exceptions').onclick();
         const field = node('#exception-approver');
-        assert.match(node('#history-content').innerHTML, /۵۰٪.*ارجاع.*مهندس دست‌آموز/);
+        assert.match(node('#history-content').innerHTML, /۵۰٪.*ارجاع مدیر فروش و تأیید نهایی مدیر داخلی/);
         assert.equal(field.value, expected);
         assert.match(node('#history-content').innerHTML, /مدیر &lt;فروش&gt;/);
         field.value = '';

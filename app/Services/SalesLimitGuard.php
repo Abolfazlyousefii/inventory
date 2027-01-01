@@ -271,7 +271,7 @@ final class SalesLimitGuard
             $name = self::displayItemName($first);
             $message = 'تعداد انتخاب‌شده از سهمیه عادی هفتگی بیشتر است. برای ادامه، درخواست افزایش سهمیه را ارسال کنید تا مدیر فروش آن را بررسی کند.';
             if ($special) {
-                $message = 'برای فروش بیش از ۵۰٪ «'.$name.'» درخواست فروش ویژه را به مدیر فروش بفرستید. تأیید نهایی با مهندس دست‌آموز است.';
+                $message = 'برای فروش بیش از ۵۰٪ «'.$name.'» درخواست فروش ویژه را به مدیر فروش بفرستید. تأیید نهایی با مدیر داخلی است.';
             } else $message .= ' '.$name.'؛ مصرف قبلی: '.$first['used'].'، مانده عادی: '.$first['normal_available'].'، حداکثر قابل درخواست با تأیید: '.$first['absolute_available'].'، تعداد انتخاب‌شده: '.$first['requested'];
             throw ValidationException::withMessages([
                 'preinvoice' => strtr($message, ['0'=>'۰','1'=>'۱','2'=>'۲','3'=>'۳','4'=>'۴','5'=>'۵','6'=>'۶','7'=>'۷','8'=>'۸','9'=>'۹']),
