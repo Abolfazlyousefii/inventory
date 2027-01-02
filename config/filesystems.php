@@ -85,6 +85,9 @@ return [
 
         'messenger_s3' => [
             'driver' => 's3',
+            // Bound connection failures during private uploads and best-effort cleanup.
+            'http' => ['connect_timeout' => 3, 'timeout' => 25],
+            'retries' => 0,
             'key' => env('MESSENGER_S3_KEY', env('AWS_ACCESS_KEY_ID')),
             'secret' => env('MESSENGER_S3_SECRET', env('AWS_SECRET_ACCESS_KEY')),
             'region' => env('MESSENGER_S3_REGION', env('AWS_DEFAULT_REGION')),

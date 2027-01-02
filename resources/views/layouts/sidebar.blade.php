@@ -21,7 +21,8 @@
     $salesActive = $reviewingTerms || $isSalesReturnRoute || $isRoute('sales-returns.*', 'preinvoice.create', 'preinvoice.my.*', 'persons.*', 'commercial.invoice-reassignments.*', 'commercial.customers.*', 'commercial.transfers.*', 'commercial.followups.*', 'commercial.sales-activity.*', 'commercial.special-sales.*', 'commercial.satisfaction.*');
     $financeOperationsActive = $isRoute('finance.operations.*', 'finance.reports.payment-calculator.*', 'finance.saeidian-cheques.*');
     $financeReportsActive = $isRoute('finance.reports.*') && ! $financeOperationsActive;
-    $financeActive = $reviewingReceipts || $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*');
+    $overviewVisible = auth()->check() && \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'finance.oversight.index');
+    $financeActive = $reviewingReceipts || $financeOperationsActive || $financeReportsActive || $isRoute('preinvoice.draft.*', 'account-statements.*', 'invoices.*', 'finance.cheques.*', 'finance.oversight.*');
     $personnelActive = $isRoute('users.*', 'admin.permissions.*', 'admin.roles.*', 'admin.personnel.*', 'personnel.*', 'correspondence.*', 'learning.*');
     $diamondActive = $isRoute('sales-credit.index', 'sales-credit.edit', 'sales-credit.update');
     $showDiamond = auth()->check() && \App\Support\PageAccessCatalog::userCanRoute(auth()->user(), 'sales-credit.index')
@@ -323,7 +324,7 @@
             </div>
         @endcanAnyPermission
 
-        @canAnyPermission(['preinvoices.finance.view','account_statements.view','invoices.view','cheques.view','finance.reports.view'])
+        @if($overviewVisible || \Illuminate\Support\Facades\Blade::check('canAnyPermission', ['preinvoices.finance.view','account_statements.view','invoices.view','cheques.view','finance.reports.view']))
             @php
                 $chequeReminders = app(\App\Services\ChequeFollowUpSummary::class)->sidebar(auth()->user());
             @endphp
@@ -384,10 +385,13 @@
                             <a class="sidebar-sublink {{ $financeReportsActive ? 'active' : '' }}" href="{{ route('finance.reports.index') }}">گزارش مالی</a>
                             <a class="sidebar-sublink {{ $financeOperationsActive ? 'active' : '' }}" href="{{ route('finance.operations.index') }}">عملیات مالی</a>
                         @endcanPermission
+                        @if($overviewVisible)
+                            <a class="sidebar-sublink {{ $is('finance.oversight.*') }}" href="{{ route('finance.oversight.index') }}">نظارت بر عملیات</a>
+                        @endif
                     </div>
                 </div>
             </div>
-        @endcanAnyPermission
+        @endif
 
         @if($personnelVisible)
             <div class="sidebar-accordion-item {{ $personnelActive ? 'is-open' : '' }}" data-accordion-section="personnel">

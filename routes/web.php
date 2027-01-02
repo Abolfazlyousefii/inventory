@@ -461,6 +461,15 @@ Route::middleware(['auth', 'route.permission'])->group(function () {
 
     Route::view('/finance/operations', 'finance.operations.index')->name('finance.operations.index');
 
+    Route::prefix('finance/operations-overview')->name('finance.oversight.')
+        ->controller(\App\Http\Controllers\OperationsOverviewController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/purchases', 'report')->name('purchases');
+            Route::get('/shipping', 'report')->name('shipping');
+            Route::get('/returns', 'report')->name('returns');
+            Route::get('/suppliers', 'report')->name('suppliers');
+        });
+
     Route::prefix('finance/reports')
         ->name('finance.reports.')
         ->group(function () {

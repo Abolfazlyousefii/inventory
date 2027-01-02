@@ -14,6 +14,7 @@ use App\Services\Personnel\PersonnelAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class CorrespondenceController extends Controller
@@ -372,8 +373,28 @@ class CorrespondenceController extends Controller
     {
         Access::authorize($request->user(),'view',$letter);
         $file=$letter->attachments()->whereKey($attachment)->firstOrFail();
-        $disk=AttachmentStorage::diskFor($file->path);
-        abort_unless($disk->exists($file->path),404);
-        return $disk->download($file->path,$file->name,['Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff','Content-Type'=>'application/octet-stream']);
+        $headers = ['Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff'];
+        try {
+            $disk = AttachmentStorage::diskFor($file->path);
+            // Open the stream before sending a 200 response, so an outage cannot produce an empty download.
+            $exists = $disk->exists($file->path);
+            $stream = $exists ? $disk->readStream($file->path) : null;
+            if ($exists && !is_resource($stream)) {
+                throw new \RuntimeException('Attachment stream unavailable.');
+            }
+        } catch (\Throwable $error) {
+            Log::warning('Correspondence attachment read failed.', ['exception' => $error::class]);
+            return response('دریافت پیوست فعلاً امکان‌پذیر نیست. لطفاً کمی بعد دوباره تلاش کنید.', 503,
+                $headers + ['Retry-After' => '60', 'Content-Type' => 'text/plain; charset=UTF-8']);
+        }
+        abort_unless($exists, 404);
+
+        return response()->streamDownload(static function () use ($stream) {
+            try {
+                fpassthru($stream);
+            } finally {
+                fclose($stream);
+            }
+        }, $file->name, $headers + ['Content-Type'=>'application/octet-stream']);
     }
 }

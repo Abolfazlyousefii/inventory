@@ -48,7 +48,12 @@ class AuthorizationCatalogRegressionTest extends TestCase
             ->assertSee('page.sales.returns')
             ->assertSee('برگشت از فروش')
             ->assertSee('page.commercial.invoice_reassignments')
-            ->assertSee('انتقال فروشنده فاکتور')
+            ->assertSee('انتقال فاکتور مشتری')
+            ->assertSee('page.finance.oversight.purchases')
+            ->assertSee('page.finance.oversight.shipping')
+            ->assertSee('page.finance.oversight.returns')
+            ->assertSee('page.finance.oversight.suppliers')
+            ->assertSee('نظارت بر عملیات · مشاهده ارسال بار')
             ->assertSee('page.warehouse.inbound_queue')
             ->assertSee('صف ورودی موجودی');
     }

@@ -50,7 +50,7 @@
         // Other forms can use inline jQuery and Select2 during parsing.
         $nativeWorkspace = request()->routeIs(
             'dashboard', 'sales-workflow.index', 'commercial.sales-activity.index',
-            'warehouse.shipping.index', 'products.index'
+            'warehouse.shipping.index', 'products.index', 'finance.oversight.*'
         );
     @endphp
     @unless($nativeWorkspace)
